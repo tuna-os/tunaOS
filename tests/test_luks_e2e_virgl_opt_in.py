@@ -17,8 +17,9 @@ WORKFLOW = yaml.safe_load((ROOT / ".github/workflows/luks-e2e.yml").read_text())
 STEPS = {s.get("name"): s for s in WORKFLOW["jobs"]["luks"]["steps"]}
 
 
-def test_dispatch_input_is_an_opt_in():
-    spec = WORKFLOW.get("on", WORKFLOW.get(True))["workflow_dispatch"]["inputs"]["virgl"]
+@pytest.mark.parametrize("trigger", ["workflow_dispatch", "workflow_call"])
+def test_input_is_an_opt_in(trigger):
+    spec = WORKFLOW.get("on", WORKFLOW.get(True))[trigger]["inputs"]["virgl"]
     assert spec["type"] == "boolean"
     assert spec["default"] is False
     assert STEPS["Prepare the hosted virgl display"]["if"] == "inputs.virgl"
@@ -89,3 +90,41 @@ def test_harness_firmware(ram, expected):
     # Every VM of a run boots the same firmware.
     assert script.count("if=pflash") == 2
     assert script.count('"${FIRMWARE_ARGS[@]}"') >= 6
+
+
+@pytest.mark.parametrize("virgl,published", [("false", "true"), ("true", "false")])
+def test_virgl_run_leaves_the_stable_gallery_alone(tmp_path, virgl, published):
+    """Virgl records no timelapse, so its sweep must not publish the gallery."""
+    step = next(s for s in WORKFLOW["jobs"]["generate-matrix"]["steps"] if s.get("id") == "gen")
+    assert step["env"]["VIRGL"] == "${{ inputs.virgl || false }}"
+    block = re.search(
+        r'^if \[\[ "\$FILTER_VARIANT" == "all" .*?^fi$', step["run"], re.MULTILINE | re.DOTALL
+    ).group(0)
+    output = tmp_path / "out"
+    env = {
+        "FILTER_VARIANT": "all",
+        "FILTER_FLAVOR": "all",
+        "TPM_AUTOUNLOCK": "false",
+        "ALLOW_BTRFS": "false",
+        "VIRGL": virgl,
+        "GITHUB_OUTPUT": str(output),
+    }
+    subprocess.run(["bash", "-euo", "pipefail", "-c", block], check=True, env=env)
+    assert output.read_text() == f"publish_latest={published}\n"
+
+
+def test_root_python_install_is_hashed():
+    """The display step runs pip as root: every package needs a checksum."""
+    run = STEPS["Prepare the hosted virgl display"]["run"]
+    assert "pipx" not in run
+    installs = [line for line in run.splitlines() if "pip install" in line]
+    assert installs
+    for line in installs:
+        assert "--require-hashes" in line
+        requirements = ROOT / re.search(r"-r (\S+)", line).group(1)
+        entries = requirements.read_text().replace("\\\n", " ").splitlines()
+        for entry in entries:
+            if entry and not entry.startswith("#"):
+                assert "==" in entry and "--hash=sha256:" in entry, entry
+    # An isolated sdist build would fetch unhashed build requirements.
+    assert "--no-build-isolation" in installs[-1]

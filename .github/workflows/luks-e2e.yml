@@ -138,6 +138,11 @@ on:
         required: false
         default: false
         type: boolean
+      virgl:
+        description: "Give the guest virgl over vgem (see the dispatch input)."
+        required: false
+        default: false
+        type: boolean
   schedule:
     # Full variant x installable-desktop sweep on the first day of each month
     # (passphrase-unlock only — see the header comment above).
@@ -202,6 +207,7 @@ jobs:
           TPM_SCHEDULE: ${{ github.event.schedule == '5 7 1 */3 *' }}
           VISUAL_JOURNEY: ${{ inputs.visual_journey || false }}
           ALLOW_BTRFS: ${{ inputs.allow_btrfs || false }}
+          VIRGL: ${{ inputs.virgl || false }}
           VISUAL_INDEX_DIGEST: ${{ inputs.visual_index_digest }}
           VISUAL_PLATFORM_DIGEST: ${{ inputs.visual_platform_digest }}
         run: |
@@ -244,8 +250,10 @@ jobs:
           # sweep. A single-cell post-build call or the quarterly TPM sweep
           # has a deliberately partial matrix and must leave that gallery
           # untouched; its per-cell artifact remains available for diagnosis.
+          # A virgl run records no timelapse, so it has nothing to publish.
           if [[ "$FILTER_VARIANT" == "all" && "$FILTER_FLAVOR" == "all" &&
-                "$TPM_AUTOUNLOCK" == "false" && "$ALLOW_BTRFS" != "true" ]]; then
+                "$TPM_AUTOUNLOCK" == "false" && "$ALLOW_BTRFS" != "true" &&
+                "$VIRGL" != "true" ]]; then
             echo "publish_latest=true" >> "$GITHUB_OUTPUT"
           else
             echo "publish_latest=false" >> "$GITHUB_OUTPUT"
@@ -551,8 +559,13 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get install -y qemu-system-gui qemu-system-modules-opengl \
-            libegl1 libegl-mesa0 libgl1-mesa-dri libgbm1 pipx
-          sudo PIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin pipx install vncdotool==1.2.0
+            libegl1 libegl-mesa0 libgl1-mesa-dri libgbm1 python3-venv
+          # Root runs this code, so every file is hashed. vncdotool is an sdist:
+          # its build backend comes first, and pip must not fetch another one.
+          sudo python3 -m venv /opt/vncdotool
+          sudo /opt/vncdotool/bin/pip install --require-hashes -r requirements-vncdotool-build.txt
+          sudo /opt/vncdotool/bin/pip install --require-hashes --no-build-isolation -r requirements-vncdotool.txt
+          sudo ln -s /opt/vncdotool/bin/vncdo /usr/local/bin/vncdo
           if [[ ! -e /dev/dri/renderD128 ]]; then
             sudo apt-get install -y "linux-modules-extra-$(uname -r)" || true
             sudo modprobe vgem || true

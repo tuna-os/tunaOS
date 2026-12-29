@@ -29,6 +29,11 @@
 # Returns 0 when the gate passes or is advisory, 1 on a fatal failure.
 #
 # The decision table, and why each row is what it is:
+#   virgl=1 and require_virgl=1
+#                  → pass when shot=drawn, else virgl_<shot> (blank, absent,
+#                    unmeasured); FATAL both ways. The caller opted in to judge
+#                    the VNC capture. Frames and the desktop contract do not
+#                    count.
 #   virgl=1        → skipped_virgl, advisory. screendump answers "no surface"
 #                    under GL scanout (see iso-e2e.sh's screenshot() comment)
 #                    so neither frames nor the capture measure anything here.
