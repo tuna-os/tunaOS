@@ -236,7 +236,7 @@ from tree_dump import (
 
 # Tests load this file by path, with only the siblings they list in sys.modules.
 sys.path.append(str(Path(__file__).resolve().parent))
-import visual_receipt  # noqa: E402
+import visual_receipt
 
 
 # QEMU's own GL display (egl-headless + virglrenderer on the host) can break

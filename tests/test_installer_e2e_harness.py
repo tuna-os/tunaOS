@@ -4663,7 +4663,7 @@ class SwitchGuest:
         self.pictures.setdefault(Path(ppm).stem.removeprefix("usb-"), self.up())
 
 
-def run_stage_7(monkeypatch, tmp_path, seat):
+def run_stage_7(monkeypatch, tmp_path, seat, cell="example:none"):
     """Run every stage on a fake guest: (guest, exit code, the stage 7 record)."""
     guest = SwitchGuest(seat)
     clock = {**vars(time), "monotonic": lambda: guest.now, "sleep": guest.sleep}
@@ -4684,7 +4684,8 @@ def run_stage_7(monkeypatch, tmp_path, seat):
                         lambda *_a: {"rc": 0, "samples": [], "output": ""})
     args = types.SimpleNamespace(
         work=tmp_path, virgl=False, tpm=False, no_atspi=False, ssh_port=2222, ssh_key="id",
-        cell="example:none", filesystem="xfs", baseline="", candidate=guest.CANDIDATE)
+        cell=cell, filesystem="xfs", baseline="", candidate=guest.CANDIDATE,
+        medium=tmp_path / "medium.iso")
     code = run_e2e._run_stages(args, "usb", tmp_path, tmp_path, lambda: None, [], {})
     stages_seen = json.loads((tmp_path / "usb-stages.json").read_text())["stages"]
     assert stages_seen[-1]["id"] == "switch-rollback"
@@ -4815,6 +4816,43 @@ def test_stage_7_accepts_a_session_that_the_image_logged_in(monkeypatch, tmp_pat
     _, code, record = run_stage_7(monkeypatch, tmp_path, lambda _boot, _up: SwitchGuest.IMAGE_USER)
     assert code == 0 and record["status"] == "pass"
     assert [(w["ready"], w["greeter"]) for w in record["greeter-wait"]] == [(True, False)] * 2
+
+
+@pytest.mark.parametrize("cell,listing,runs", [
+    ("yellowfin:gnome", None, True),
+    ("yellowfin:kde", None, False),
+    ("yellowfin:gnome", "", False),  # no desktop
+])
+def test_the_visual_receipt_follows_the_first_run_picture(monkeypatch, tmp_path, cell, listing, runs):
+    """#4103: yellowfin:gnome only, on a desktop, before stage 7 reboots."""
+    if listing is not None:
+        monkeypatch.setattr(SwitchGuest, "TESTER", listing)
+    calls = []
+
+    def first_run(*_args):
+        calls.append("first-run")
+        return {}
+
+    def record(*args, **kwargs):
+        # args[2] is root(): boot-0 is the first boot, before stage 7 restarts.
+        boot_id = args[2]("cat /proc/sys/kernel/random/boot_id")[1]
+        calls.append(("receipt", args[0], args[1], kwargs["booted"], boot_id))
+        return {"outcome": "not-run"}
+
+    monkeypatch.setattr(run_e2e, "first_run_picture", first_run)
+    monkeypatch.setattr(run_e2e.visual_receipt, "record", record)
+    monkeypatch.setattr(run_e2e, "missing_shell", lambda *_a: [])
+    monkeypatch.setattr(run_e2e, "picture_verdict", lambda *_a: (True, {}))
+    run_stage_7(monkeypatch, tmp_path, lambda _boot, _up: SwitchGuest.GREETER, cell=cell)
+    stages = json.loads((tmp_path / "usb-stages.json").read_text())["stages"]
+    desktop = next(s for s in stages if s["id"] == "desktop-status")
+    assert ("visual-receipt" in desktop) is runs
+    receipts = [c for c in calls if c[0] == "receipt"]
+    if not runs:
+        assert receipts == []
+        return
+    assert receipts == [("receipt", cell, "usb", SwitchGuest.BASELINE, "boot-0")]
+    assert calls.index("first-run") < calls.index(receipts[0])
 
 
 # ohio:tuna, run 50838111534: GDM took the seat after the login (#6047).

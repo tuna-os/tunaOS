@@ -4,14 +4,17 @@ One cell, yellowfin:gnome amd64. The screen contract and the region checks are
 those of scripts/install-checkpoints.py and tests/install-pipeline-screens.yaml.
 The receipt is `passed` only when every assertion passed. Splash and greeter
 have no capture here yet, so it cannot pass. It changes no stage verdict.
+The medium is built in the same run, so its class is `modified-canary`.
 """
 
 from __future__ import annotations
 
+import copy
 import importlib.util
 import json
 import os
 import re
+import subprocess
 import time
 from pathlib import Path
 
@@ -22,6 +25,10 @@ REPO = Path(__file__).resolve().parents[2]
 SPEC = REPO / "tests" / "install-pipeline-screens.yaml"
 WALLPAPER_URI = "file:///usr/share/backgrounds/tunaos/tunaos-default.jpg"
 UNIT = "tunaos-visual-about"
+# Seconds to wait for one surface to paint, and between two captures of it.
+PAINT_DEADLINE = 120
+PAINT_POLL = 10
+BOOT_ID = "cat /proc/sys/kernel/random/boot_id"
 IN_SESSION = (
     f"{AS_USER}uid=$(id -u {E2E_USER}); "
     f'in_session() {{ as_user {E2E_USER} env XDG_RUNTIME_DIR=/run/user/$uid '
@@ -53,16 +60,30 @@ def _guest(root, command):
 
 
 def _judge(ic, checkpoint, frame, asset, words):
-    """(outcome, detail) of one frame against its checkpoint of the contract."""
-    if ic.stddev(str(frame)) != -1 and ic.stddev(str(frame)) <= ic.BLANK_STDDEV:
-        return "failed", "the frame is blank"
+    """(outcome, detail, final) of one frame against its checkpoint of the contract.
+
+    A frame that is not final can still change: the surface may be painting.
+    """
+    checkpoint = copy.deepcopy(checkpoint)  # the geometry and words are per frame
     if not ic.HAVE_OCR:
-        return "blocked", "tesseract unavailable"
+        return "blocked", "tesseract unavailable", True
+    dev = ic.stddev(str(frame))
     text = ic.normalize(ic.ocr(str(frame)))
-    bad = [f for f in checkpoint.get("forbid", []) if f in text]
-    missing = [k for k in checkpoint.get("keywords", []) if k not in text]
-    if bad or missing:
-        return "failed", f"forbidden text {bad}, missing keywords {missing}"
+
+    def says(word):
+        return word.lower() in text or ic.despace(word.lower()) in ic.despace(text)
+
+    keywords, forbid = checkpoint.get("keywords", []), checkpoint.get("forbid", [])
+    forbidden = sorted(word for word in forbid if says(word))
+    need = all if checkpoint.get("match") == "all" else any
+    says_ok = need(says(word) for word in keywords) if keywords else None
+    verdict = ic.classify(None if dev == -1 else dev, False, {str(frame): text},
+                          keywords, forbid, says_ok, forbidden)
+    if forbidden:
+        return "failed", verdict[2], True
+    # Not painted is no proof of a wrong screen.
+    if verdict[1] == "frame-blank" or says_ok is False:
+        return "blocked", f"the surface never painted: {verdict[2]}", False
     ic.journey_geometry(checkpoint, {checkpoint["id"].removeprefix("visual-"): asset}, [str(frame)])
     results = []
     for region in checkpoint["regions"]:
@@ -71,19 +92,20 @@ def _judge(ic, checkpoint, frame, asset, words):
         if region["id"] in words:
             region["keywords"] = [words[region["id"]]]
         results.append(ic.judge_region(checkpoint["id"], region, [str(frame)], "yellowfin", False))
-    for outcome in ("failed", "blocked"):
-        hits = [f"{r['id']}: {r['reason']}" for r in results if r["outcome"] == outcome]
-        if hits:
-            return outcome, "; ".join(hits)
-    return "passed", ""
+    outcome, _, detail = ic.with_regions(verdict, results, False)
+    if outcome == "passed":
+        return "passed", "", True
+    return outcome, detail, False
 
 
-def collect(cell, boot, root, shot, *, medium, booted, baseline, evidence, sleep=time.sleep):
+def collect(cell, boot, root, shot, *, medium, booted, baseline, evidence,
+            sleep=time.sleep, clock=time.monotonic):
     """Capture wallpaper and About, then write <boot>-visual-receipt.json."""
     ic = checkpoints()
     assets = ic.journey_assets(cell.split(":")[0])
     contract = {c["id"]: c for c in ic.load_spec(str(SPEC))["checkpoints"]}
-    frames = {}
+    frames, tries, seen = {}, {}, {}
+    cleanup = ["not-run", "Settings was not started"]
     rows = [{"id": name, "outcome": "not-run", "detail": "this harness has no capture for it yet"}
             for name in ("splash", "greeter")]
 
@@ -91,17 +113,41 @@ def collect(cell, boot, root, shot, *, medium, booted, baseline, evidence, sleep
         row = {"id": name, "outcome": "blocked", "detail": ""}
         try:
             row["outcome"], row["detail"] = operation()
-        except (OSError, RuntimeError, ValueError, KeyError) as exc:
-            row["detail"] = str(exc)[:300]
+        except (OSError, RuntimeError, ValueError, KeyError, IndexError, TypeError,
+                subprocess.SubprocessError) as exc:
+            row["detail"] = f"{type(exc).__name__}: {exc}"[:300]
+        row.update(tries.get(name, {}))
         if name in frames:
             row["artifact"] = {"file": frames[name].name, "sha256": ic.file_digest(str(frames[name]))}
         rows.append(row)
 
-    def capture(name):
-        png = shot(f"6-visual-{name}")
-        if png is not None:
-            frames[name] = Path(png)
-        return png
+    def surface(name, words, alive=lambda: None, stale=()):
+        """(outcome, detail): capture until the frame passes, shows failure text or time runs out."""
+        deadline = clock() + PAINT_DEADLINE
+        record = tries[name] = {"attempts": 0}
+        while True:
+            record["attempts"] += 1
+            alive()
+            png = shot(f"6-visual-{name}-{record['attempts']}")
+            if png is None:
+                frames.pop(name, None)
+                outcome, detail, final = "not-run", "no frame", False
+            else:
+                frames[name] = Path(png)
+                digest = ic.frame_digest(str(png))
+                seen.setdefault(name, set()).add(digest)
+                if digest in stale:
+                    outcome, detail, final = "blocked", "stale frame: identical to an earlier surface", False
+                else:
+                    outcome, detail, final = _judge(
+                        ic, contract[f"visual-{name}"], frames[name], assets[name], words)
+            if outcome != "failed" or not final:
+                alive()
+            if outcome != "passed":
+                record.setdefault("first_failure", f"{outcome}: {detail}"[:300])
+            if final or clock() >= deadline:
+                return outcome, detail
+            sleep(PAINT_POLL)
 
     def wallpaper():
         out = _guest(root, IN_SESSION + "".join(
@@ -112,50 +158,74 @@ def collect(cell, boot, root, shot, *, medium, booted, baseline, evidence, sleep
             return "failed", f"the session uses another wallpaper: {out[:2]}"
         if out[2] != ic.InstalledJourney.digest(REPO / assets["wallpaper"]):
             return "failed", "the wallpaper bytes differ from the canonical file"
-        if capture("wallpaper") is None:
-            return "not-run", "no frame"
-        return _judge(ic, contract["visual-wallpaper"], frames["wallpaper"], assets["wallpaper"], {})
+        return surface("wallpaper", {})
 
     def about():
         release = dict(re.findall(r'^([A-Z_]+)="?([^"\n]*)"?$', _guest(root, "cat /etc/os-release"),
                                   re.MULTILINE))
         words = {"product-name": release["NAME"], "os-version": release["VERSION_ID"]}
-        active = f"in_session systemctl --user is-active {UNIT}.service"
+        if not all(word.strip() for word in words.values()):
+            return "blocked", "os-release has an empty NAME or VERSION_ID"
         _guest(root, IN_SESSION + f"in_session systemd-run --user --unit={UNIT} --collect "
                                   "gnome-control-center system about")
         try:
-            sleep(15)
-            _guest(root, IN_SESSION + active)
-            if capture("about") is None:
-                return "not-run", "no frame"
-            _guest(root, IN_SESSION + active)
+            return surface(
+                "about", words, stale=seen.get("wallpaper", ()),
+                alive=lambda: _guest(root, IN_SESSION + f"in_session systemctl --user is-active {UNIT}.service"))
         finally:
-            root(IN_SESSION + f"in_session systemctl --user stop {UNIT}.service")
-        if "wallpaper" in frames and ic.frame_digest(str(frames["about"])) == ic.frame_digest(
-                str(frames["wallpaper"])):
-            return "failed", "stale frame: identical to the wallpaper frame"
-        return _judge(ic, contract["visual-about"], frames["about"], assets["about"], words)
+            stop()
+
+    def stop():
+        try:
+            rc, out = root(IN_SESSION + f"in_session systemctl --user stop {UNIT}.service")
+        except (OSError, subprocess.SubprocessError) as exc:
+            rc, out = 1, str(exc)
+        cleanup[:] = ["passed", ""] if rc == 0 else ["blocked", f"Settings did not stop: {out.strip()[-200:]}"]
+
+    def boot_id():
+        value = _guest(root, BOOT_ID)
+        if not value:
+            raise RuntimeError("empty boot_id")
+        return value
 
     def binding():
+        if before is None:
+            return "blocked", "boot_id unread before the captures"
+        after = boot_id()
+        if after != before:
+            return "failed", "the guest restarted during the captures"
         status = json.loads(_guest(root, "bootc status --format=json"))
         now = status["status"]["booted"]["image"]["imageDigest"]
         if now != booted:
             return "failed", f"digest mismatch: stage 6 saw {booted}, the capture ran on {now}"
+        unbound = [name for name, ok in (
+            ("booted digest", ic.IMAGE_DIGEST.fullmatch(booted or "")),
+            ("baseline digest", ic.IMAGE_DIGEST.fullmatch(baseline or "")),
+            ("medium hash", ic.file_digest(str(medium)))) if not ok]
+        if unbound:
+            return "blocked", f"the receipt cannot bind: {', '.join(unbound)}"
+        confirmed.append(after)
         return "passed", ""
 
+    confirmed = []
+    try:
+        before = boot_id()
+    except (OSError, RuntimeError, subprocess.SubprocessError):
+        before = None
     assertion("wallpaper", wallpaper)
     assertion("about", about)
+    rows.append({"id": "cleanup", "outcome": cleanup[0], "detail": cleanup[1]})
     assertion("image-binding", binding)
     outcomes = {row["outcome"] for row in rows}
     receipt = {
         "schema_version": 1,
         "cell": cell,
         "boot": boot,
-        "proof_class": "installed-media",
+        "proof_class": "modified-canary",
         "booted_digest": booted,
         "baseline_digest": baseline,
         "medium_sha256": ic.file_digest(str(medium)),
-        "boot_id": root("cat /proc/sys/kernel/random/boot_id")[1].strip(),
+        "boot_id": confirmed[0] if confirmed else None,
         "run_id": os.environ.get("GITHUB_RUN_ID"),
         "attempt": os.environ.get("GITHUB_RUN_ATTEMPT"),
         "harness_sha256": ic.file_digest(__file__),
@@ -177,9 +247,10 @@ def record(cell, boot, root, shot, **kwargs):
         receipt = collect(cell, boot, root, shot, **kwargs)
     except Exception as exc:  # noqa: BLE001 - nothing here may touch the verdict
         note = {"outcome": "not-run", "note": f"{type(exc).__name__}: {exc}"[:300]}
-    else:
-        note = {"outcome": receipt["outcome"],
-                "assertions": {r["id"]: r["outcome"] for r in receipt["assertions"]}}
-    if note["outcome"] == "failed":
-        print(f"::warning title={cell} {boot}::visual receipt failed: {note['assertions']}")
+        print(f"::warning title={cell} {boot}::no visual receipt: {note['note']}")
+        return note
+    note = {"outcome": receipt["outcome"],
+            "assertions": {r["id"]: r["outcome"] for r in receipt["assertions"]}}
+    if {"failed", "blocked"} & set(note["assertions"].values()):
+        print(f"::warning title={cell} {boot}::visual receipt not proven: {note['assertions']}")
     return note
