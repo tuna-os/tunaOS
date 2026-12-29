@@ -29,10 +29,14 @@ global_platforms = ["linux/amd64", "linux/arm64"]
 #   wolffish      7.3.7 (2026-12-14 and 2026-12-16)
 #   marlin        7.3.11-arch1-2 (luks-e2e.yml run 51977090826, marlin:kde, 2026-12-26;
 #                 the probe chose ext4 although allow_btrfs=true)
-#   grouper       7.0.0-48-generic (gnome) and 7.0.0-56-generic (kde, cosmic,
-#                 xfce), read from the published amd64 images (2026-12-29;
-#                 tunaOS#6328). Ubuntu's changelogs for 7.0.0-44.44, 48.48,
-#                 56.56 and 57.57 do not list the fix.
+#   grouper       7.0.0-48-generic (gnome); 7.0.0-56-generic (kde, cosmic, xfce,
+#                 gnome-zfs, tuna); 7.3.0-1001-asahi-arm (gnome-asahi, arm64);
+#                 7.0.0-27-generic (niri, a leftover tag)
+#   stingray      7.3.0-15-generic (gnome, kde, xfce); 7.3.0-23-generic (cosmic);
+#                 7.3.0-11-generic (tuna)
+#                 grouper and stingray were read from the published images, amd64
+#                 unless noted (2026-12-29; tunaOS#6328). Ubuntu's changelogs for
+#                 these kernels do not list the fix; none was found for asahi.
 # None has reached 7.4-rc2, so no cell of these bases is listed below. Run
 # luks-e2e.yml with allow_btrfs=true on one cell at a time once a base ships a
 # fixed kernel, and add the cell only after the run is green.
