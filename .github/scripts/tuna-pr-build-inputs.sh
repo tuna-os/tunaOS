@@ -223,6 +223,7 @@ while IFS= read -r path || [[ -n "$path" ]]; do
 	# only from its own manual workflow.
 	scripts/adoption-snapshot.py | \
 		scripts/arm64-boot-probe.sh | \
+		scripts/bump-base-images.py | \
 		scripts/check-base-image-age.py | \
 		scripts/check-ci-contract.py | \
 		scripts/check-gate-liveness.py | \
