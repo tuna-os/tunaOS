@@ -47,6 +47,8 @@ def test_harness_environment(tmp_path, value):
     ]
     assert out == (expected if value else [])
     assert 'env "${gpu[@]}"' in run
+    step_env = STEPS["LUKS install + unlock verification"]["env"]
+    assert step_env["TUNAOS_E2E_VIRGL"] == "${{ inputs.virgl && '1' || '' }}"
 
 
 @pytest.mark.parametrize(
@@ -128,3 +130,42 @@ def test_root_python_install_is_hashed():
                 assert "==" in entry and "--hash=sha256:" in entry, entry
     # An isolated sdist build would fetch unhashed build requirements.
     assert "--no-build-isolation" in installs[-1]
+
+
+@pytest.mark.parametrize(
+    "flag,rc,result", [("require", "1", "virgl_blank"), ("", "0", "skipped_virgl")]
+)
+def test_harness_passes_the_strict_flag_to_the_pixel_gate(flag, rc, result):
+    """Run iso-e2e.sh's own call: without the flag, a black virgl run passes."""
+    script = (ROOT / "scripts/iso-e2e.sh").read_text()
+    call = re.search(r'^[ \t]*_pixel_line="\$\(pixel_gate .*\\\n.*$', script, re.MULTILINE)
+    assert call, "iso-e2e.sh has no pixel_gate call"
+    code = (
+        ". scripts/lib/pixel-gate.sh\n"
+        "_shot=blank _frames=0 _dc=ok _pixel_rc=0\n"
+        f"{call.group(0)}\n"
+        'echo "$_pixel_rc $_pixel_line"'
+    )
+    out = subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", code],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+        env={
+            "PATH": "/usr/bin:/bin",
+            "QEMU_NEEDS_VNC_SURFACE": "1",
+            "TUNAOS_PIXEL_GATE_VIRGL": flag,
+        },
+    ).stdout
+    assert out.startswith(f"{rc} ")
+    assert f"result={result} " in out
+
+
+def test_the_test_filter_names_the_hashed_requirements():
+    """A change to only these files must still run the tests that read them."""
+    filters = yaml.safe_load((ROOT / ".github/pr-filters.yml").read_text())
+    run = STEPS["Prepare the hosted virgl display"]["run"]
+    names = re.findall(r"-r (\S+)", run)
+    assert names
+    assert set(names) <= set(filters["filters"]["test"])
