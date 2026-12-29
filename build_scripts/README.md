@@ -18,6 +18,10 @@ build_scripts/
 │   ├── reporting.sh           # CI warnings, bootc lint, package manifest
 │   ├── custom_packages.py     # parse and validate custom/packages.yaml
 │   └── service-policy.sh      # unit, display-manager, and login policy
+├── ci-dnf-bin/                # PATH-shadowing wrapper for bihar dnf cache
+│   └── dnf                    #   when /run/ci-dnf-cache is mounted, injects
+│                              #   --setopt=cachedir and keepcache=1 (skips
+│                              #   `clean all|packages`, --version, -h, --help)
 │
 │   # ── base-image phases (run in numeric order) ─────────────────────
 ├── 00-copy-files.sh           # overlay system_files into the image
@@ -110,3 +114,13 @@ source-time initialization.
 
 `lib.sh` is a facade. Put a new function in a `lib/` module and source it from
 `lib.sh`. The same test file fails when `lib.sh` gains a function.
+
+When `/run/ci-dnf-cache` (or `TUNAOS_CI_DNF_CACHEDIR`) is a directory and appears
+as an active mountpoint in `/proc/self/mountinfo` (or `TUNAOS_CI_DNF_MOUNTINFO` in
+tests), `lib.sh` prepends `build_scripts/ci-dnf-bin` to `PATH` so `dnf` calls
+(including `dnf_retry`) pass `--setopt=cachedir=... --setopt=keepcache=1` to the
+real `dnf` without editing `/etc/dnf/dnf.conf` in the image. `ci-dnf-bin/dnf`
+repeats the `/proc/self/mountinfo` check so an existing unmounted directory
+(such as an empty `/run/ci-dnf-cache` left in a `SKIP_RECHUNK=1` image) passes
+through unchanged, as do `dnf clean all`, `dnf clean packages` (`99-cleanup.sh`
+runs the first), and `--version`/`-h`/`--help`.

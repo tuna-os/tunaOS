@@ -200,15 +200,19 @@ permissions: {}
 
 # A new push to a labelled pull request supersedes the run on its old head:
 # cancel that one (tuna-os/hive#248, 546 runs a week with a 44 min median
-# queue wait). Schedule and dispatch runs on main still queue, never cancel.
+# queue wait). Runs outside pull_request never cancel.
 # A `labeled` event for some other label starts a run whose `resolve` job is
 # skipped; it gets a group of its own so it cannot cancel the real run.
-# A push to main has its own group too: GitHub keeps one pending run per group,
-# so a shared group would let a merge replace a queued nightly or publish run.
-# An arm64=true dispatch runs only arm64-medium and gets its own group per run
-# so it cannot be evicted while pending in the shared main group (#6221).
+# Schedule and publishing workflow_dispatch runs (publish: true) share the
+# ref group and queue, keeping tag pushes and retention pruning serialized.
+# A push to main gets `-push` so a merge cannot replace a queued nightly or
+# publish run, and non-publishing workflow_dispatch runs (publish: false) each
+# get a per-run group so test dispatches run concurrently without queueing or
+# replacing a queued run.
+# An arm64=true dispatch runs only arm64-medium; it also gets a per-run group
+# even with publish: true, so it cannot be evicted while pending (#6221).
 concurrency:
-  group: image-installer-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'run-installer-e2e' && format('-other-label-{0}', github.run_id) || '' }}${{ github.event_name == 'push' && '-push' || '' }}${{ github.event_name == 'workflow_dispatch' && inputs.arm64 && format('-arm64-{0}', github.run_id) || '' }}
+  group: image-installer-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'run-installer-e2e' && format('-other-label-{0}', github.run_id) || '' }}${{ github.event_name == 'push' && '-push' || '' }}${{ github.event_name == 'workflow_dispatch' && (!inputs.publish || inputs.arm64) && format('-dispatch-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
