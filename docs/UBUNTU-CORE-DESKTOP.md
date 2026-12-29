@@ -336,7 +336,10 @@ the stages are in `snapper/ci.sh`.
 
 Status: the GNOME and KDE sessions start on the installed disk. Proven in the
 spike run 46966325294, with pictures and `snap list` in its evidence
-artifacts. The image is not a cell of the installer medium.
+artifacts. `snapper:gnome` is a cell of the installer medium, declared and
+not promoted. In `image-installer` run 52116840296 it passes stages 1 to 7 on
+USB and CD. There the installer makes the account, and no first-boot wizard
+runs.
 
 ### The workflow
 
@@ -411,8 +414,8 @@ artifacts. The image is not a cell of the installer medium.
   ("Welcome to Ubuntu") and the session name `ubuntu`.
 - Core manages the kernel and boot assets through the model. On Snapper,
   `bootc upgrade` replaces them.
-- Not run: the first-boot wizard of the release image and the installer
-  medium.
+- Not run: the first-boot wizard of a release image written with
+  `bootc install`, and the installer medium of desktops other than GNOME.
 
 ### In-house session snaps (#5428)
 

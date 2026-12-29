@@ -3165,9 +3165,9 @@ def installer_account_login(args, shot, qmp, proof):
         "guest": proof,
     }
     # Run 50945174477 (snapper:gnome) had a blank screen after the login on
-    # both lanes. The suspected cause is a password typed before the greeter
-    # existed. That is unproven, and so is the login itself, until an
-    # image-installer run passes this stage (tunaOS#5661).
+    # both lanes: the install had made no account. A password typed before the
+    # greeter exists is a separate risk, so Snapper waits for the greeter. The
+    # login passed on both lanes in run 52116840296 (tunaOS#5661).
     slow_first_boot = args.cell.startswith("snapper:")
     if slow_first_boot:
         wait = result["greeter-wait"] = wait_for_greeter(args)
