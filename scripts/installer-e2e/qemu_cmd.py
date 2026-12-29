@@ -153,7 +153,7 @@ def build_qemu_cmd(
             "-drive",
             f"file={medium},format=raw,if=none,id=usb,readonly=on",
             "-device",
-            "usb-storage,drive=usb,serial=MEDIUM",
+            "usb-storage,drive=usb,serial=MEDIUM,id=medium",
         ]
     elif boot != "disk":
         raise ValueError(f"boot must be cdrom, usb or disk, got {boot!r}")

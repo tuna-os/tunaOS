@@ -1386,6 +1386,7 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
         # The migration takes the target disk, so no installer stage can follow.
         sprout = next((r for r in stage_results if r.get("id") == "seed-sprout"), {})
         if sprout.get("status") == "pass":
+            before = session_before(args)
             record = seed_migrate_record(args, sprout)
             shot("seed-migrate")
         else:
@@ -1395,8 +1396,12 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
                 "error": "the live root is no sprout that can migrate (see seed-sprout): no disk was touched",
             }
         stage_results.append(record)
+        unplug_failed = False
         if record["status"] == "pass":
             migrated = record
+            unplugged = seed_unplug_record(args, before, qmp, shot)
+            stage_results.append(unplugged)
+            unplug_failed = unplugged["status"] != "pass"
             # The guest script enrolled the disk in the TPM on a TPM lane only.
             disk_unlock = MigrateUnlock(args, qmp, shot, shots / f"{boot}-unlock-probe.ppm", type_passphrase)
             record = seed_reboot_record(args, boot, migrated, qmp, shot, restart_from_disk, disk_unlock)
@@ -1409,7 +1414,8 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
                     record = seed_upgrade_rollback_record(args, migrated, shot, disk_unlock)
                     stage_results.append(record)
         # finish() makes a `todo` record a code of its own, as in stage 7.
-        return finish(evidence, boot, stage_results, a11y=a11y, code=1 if record["status"] == "fail" else 0)
+        failed = unplug_failed or record["status"] == "fail"
+        return finish(evidence, boot, stage_results, a11y=a11y, code=1 if failed else 0)
     # Stages 2-4: installer pages, install, unlock. AT-SPI matchers by
     # default; QEMU keys plus OCR where the toolkit has no AT-SPI.
     if args.no_atspi:
@@ -1716,6 +1722,83 @@ def add_seed_record(args, stage_results):
 
 
 
+
+
+# What must be the same before the migration and after the medium is pulled:
+# the compositor process, the boot and a file of the live user.
+SESSION_FACTS = (
+    'pid=$(pgrep -u liveuser -x gnome-shell | head -1); '
+    'echo "@@ shell"; echo "$pid $(awk \'{print $22}\' /proc/$pid/stat 2>/dev/null)"; '
+    'echo "@@ boot-id"; cat /proc/sys/kernel/random/boot_id; '
+    'echo "@@ note"; sha256sum < "$HOME/no-reboot-note.txt" | cut -d" " -f1'
+)
+
+
+def session_before(args):
+    """Write a file as the live user and record the running session."""
+    command = (
+        'head -c 65536 /dev/urandom > "$HOME/no-reboot-note.txt" && sync; '
+        f"{SESSION_FACTS}; "
+        'echo "@@ medium"; lsblk -nrspo NAME "$(cat /run/medium-seed-dev)" | tail -n 1'
+    )
+    _, out = ssh_run(args.ssh_port, args.ssh_key, command, timeout=60)
+    return seed_facts(out)
+
+
+def seed_unplug_record(args, before, qmp, shot):
+    """The `seed-unplug` record: pull the USB stick from the running session."""
+    start, problems, facts = time.monotonic(), [], {}
+
+    def guest(command, timeout=120):
+        rc, out = ssh_run(args.ssh_port, args.ssh_key, command, timeout=timeout)
+        return rc, out.strip()
+
+    try:
+        medium = before.get("medium", "")
+        _, facts["disks-before"] = guest("lsblk -o NAME,TYPE,SIZE,SERIAL,MOUNTPOINTS")
+        qmp.run({"execute": "device_del", "arguments": {"id": "medium"}})
+        time.sleep(15)
+        _, facts["disks-after"] = guest("lsblk -o NAME,TYPE,SIZE,SERIAL,MOUNTPOINTS")
+        rc, _ = guest(f"test -b {shlex.quote(medium)}")
+        if not medium or rc == 0:
+            problems.append(f"the medium {medium or 'unknown'} is still there")
+        # Read every block of the root from the disk, with no cache.
+        guest("sudo -n sh -c 'sync; echo 3 > /proc/sys/vm/drop_caches'")
+        rc, facts["scrub"] = guest("sudo -n btrfs scrub start -B -r /var 2>&1", timeout=1500)
+        if rc != 0 or "no errors found" not in facts["scrub"]:
+            problems.append("the scrub of the root after the unplug did not pass")
+        rc, facts["write"] = guest('echo after-unplug > "$HOME/after-unplug.txt" && sync && cat "$HOME/after-unplug.txt"')
+        if rc != 0:
+            problems.append("the live user cannot write a file")
+        rc, facts["launch"] = guest(
+            'export XDG_RUNTIME_DIR=/run/user/$(id -u); '
+            'export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus; '
+            "gapplication launch org.gnome.Nautilus 2>&1; sleep 15; pgrep -a -u liveuser nautilus"
+        )
+        if rc != 0:
+            problems.append("an application cannot start in the session")
+        shot("seed-unplug")
+        _, out = guest(SESSION_FACTS)
+        after = seed_facts(out)
+        for name in ("shell", "boot-id", "note"):
+            facts[f"{name}-before"], facts[f"{name}-after"] = before.get(name, ""), after.get(name, "")
+            if not before.get(name, "").strip() or before.get(name) != after.get(name):
+                problems.append(f"{name} changed or is missing")
+        _, facts["kernel-errors"] = guest(
+            "sudo -n dmesg | grep -iE 'I/O error|BTRFS (error|critical)|Buffer I/O' || true"
+        )
+    except (DriverError, subprocess.SubprocessError, OSError) as exc:
+        problems.append(f"the unplug check stopped: {exc}")
+    record = {
+        "id": "seed-unplug",
+        "status": "fail" if problems else "pass",
+        **facts,
+        "elapsed-seconds": round(time.monotonic() - start, 1),
+    }
+    if problems:
+        record["error"] = "; ".join(problems)
+    print(f"seed-unplug: {record['status']} {record.get('error', '')}")
+    return record
 
 
 def seed_migrate_record(args, sprout):
