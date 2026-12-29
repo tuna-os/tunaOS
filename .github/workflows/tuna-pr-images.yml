@@ -92,6 +92,7 @@ on:
       # image build reads them. A script that is not listed starts the builds.
       - '!scripts/adoption-snapshot.py'
       - '!scripts/arm64-boot-probe.sh'
+      - '!scripts/bump-base-images.py'
       - '!scripts/check-base-image-age.py'
       - '!scripts/check-ci-contract.py'
       - '!scripts/check-gate-liveness.py'
