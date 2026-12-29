@@ -128,8 +128,26 @@ Secure Boot (run 51994636608, artifact `image-installer-bonito-gnome` opened:
 the same live-file sha256 after each restart, and a TPM unlock; all nine pictures
 were opened: the desktop after the follow and rollback restarts, no prompt, and
 a boot splash after the upgrade restart, whose digest and sha256 come from the
-stage record). Secure Boot is `not run`; add `-f secure_boot=true` to the command
-above to run it. See
+stage record). Under a `-f secure_boot=true` dispatch on `bonito:gnome` from USB
+(TPM lane), live `SecureBoot` = 1 (`secure_boot.live.enabled: true`, `value: 1`),
+migration, restart from the migrated disk via `\EFI\fedora\shimx64.efi` (with
+kernel lockdown logged in `serial-usb-installed.log`), TPM unlock with no
+prompt, `bootc switch` with rollback, and `bootc upgrade` with rollback are
+`proven` (run [52042711819](https://github.com/tuna-os/tunaOS/actions/runs/52042711819),
+artifact `image-installer-bonito-gnome` opened: `results.json` has
+`"secure_boot": true`, `usb-stages.json` passed all six records with
+`tpm-unlock: pass`, `booted` baseline/candidate/baseline for
+`seed-upgrade-rollback`, and marker sha256 `8e4dbc7756b6...` across every
+restart; `serial-usb-installed.log` booted `\EFI\fedora\shimx64.efi` with kernel
+lockdown; all nine pictures were opened: live desktop and Welcome dialog, boot
+splash on `usb-seed-reboot` and `usb-seed-switch`, GNOME desktop with no
+passphrase prompt on `usb-seed-switch-rollback`, `usb-seed-upgrade-follow`,
+`usb-seed-upgrade`, and `usb-seed-upgrade-rollback`, and black `usb-0-boot-01`);
+`SecureBoot` = 1 on the migrated (installed) disk is `unproven` because
+`usb-stages.json` has `secure_boot.live` only and no `secure_boot.installed`
+(`scripts/installer-e2e/run_e2e.py` calls `secure_boot_fault(..., "installed")`
+only in the regular installer flow, not in the `btrfs_migrate` path); the
+`--no-tpm` typed-passphrase path with `secure_boot=true` is `not run`. See
 [btrfs-seed-migrate-hook.md](../installer-medium/docs/btrfs-seed-migrate-hook.md).
 
 ## Run it from a branch

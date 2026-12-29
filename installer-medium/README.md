@@ -257,10 +257,17 @@ Ventoy ISO mode support: its initrd does not have `medium-exfat`.
   `bonito:gnome` only (run 51563357760).
 - `hooks/medium-migrate-finish`: puts the boot files on the disk that the live
   system moved to. GRUB cells only, and only the `btrfs_migrate` probe calls it.
-  On `bonito:gnome` without Secure Boot, the restart from that disk with a TPM
-  unlock and `bootc switch` with rollback are proven (run 51607852357), and so
-  are `bootc upgrade` and rollback (run 51994636608). Secure Boot is not run
-  (`installer-medium/docs/btrfs-seed-migrate-hook.md`).
+  On `bonito:gnome` from USB without Secure Boot, the restart from that disk
+  with a TPM unlock and `bootc switch` with rollback are proven (run
+  51607852357), and so are `bootc upgrade` and rollback (run 51994636608). Under
+  a `secure_boot=true` dispatch on the TPM lane (run 52042711819), live
+  `SecureBoot` = 1 (`secure_boot.live`), restart via `\EFI\fedora\shimx64.efi`
+  with kernel lockdown in the serial log, TPM unlock, `bootc switch` with
+  rollback, and `bootc upgrade` with rollback are `proven`, while the migrated
+  disk's `SecureBoot` EFI variable is `unproven` (`secure_boot.installed` was
+  not read by the `btrfs_migrate` lane) and the `--no-tpm` typed-passphrase path
+  with `secure_boot=true` is `not run` (see
+  `installer-medium/docs/btrfs-seed-migrate-hook.md`).
 - `hooks/medium-install-post`, `medium-install-post@.service`: target-disk
   finish step that gnome-setup starts.
 - `installer-medium/docs/btrfs-seed-migrate-hook.md`,
