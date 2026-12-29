@@ -102,7 +102,21 @@ def test_a_single_manifest_of_the_only_platform_is_accepted(tmp_path: Path) -> N
     assert bump.update(root, "one", FakeRegistry(architectures=("amd64",), index=False))
 
 
-def test_one_unreadable_image_does_not_hide_the_others_but_all_do(tmp_path: Path) -> None:
+def test_one_unreadable_image_does_not_hide_the_others(tmp_path: Path) -> None:
+    class OneDown(FakeRegistry):
+        def get(self, registry, path, repo):
+            if repo == "o/image":
+                raise OSError("registry down")
+            return super().get(registry, path, repo)
+
+    root = _repo(tmp_path)
+    with (root / "tunaos.toml").open("a") as config:
+        config.write(f'[variants.two]\nbase_image = "quay.io/o/other:10@{OLD}"\nplatforms = ["linux/amd64"]\n'
+                     '[[variants.two.flavors]]\nid = "tuna"\nbuild_image = true\n')
+    assert bump.stale(root, OneDown()) == ["two"]
+
+
+def test_it_fails_when_no_image_can_be_read(tmp_path: Path) -> None:
     class Down:
         def get(self, *_):
             raise OSError("registry down")
@@ -142,17 +156,31 @@ def _git(cwd: Path, *args: str) -> str:
     return subprocess.run(["git", *args], cwd=cwd, check=True, text=True, capture_output=True).stdout.strip()
 
 
-def _publish(tmp_path: Path, root: Path, *, open_pr: str = "", closed_head: str = "") -> str:
-    """Run the push step with a stub `gh`; return the gh calls that write."""
+def _pr(number: int = 7, head: str = "", fork: bool = False) -> dict:
+    return {"number": number, "headRefOid": head, "isCrossRepository": fork}
+
+
+def _publish(tmp_path: Path, root: Path, *, open_prs: tuple = (), closed_prs: tuple = ()) -> str:
+    """Run the push step with a stub `gh`; return the gh calls that write.
+
+    The stub applies `--jq` as `gh` does, so the step's own filter is tested.
+    """
     log = tmp_path / "gh.log"
     log.write_text("")
     stub = tmp_path / "bin"
     stub.mkdir(exist_ok=True)
+    (tmp_path / "open.json").write_text(json.dumps(list(open_prs)))
+    (tmp_path / "closed.json").write_text(json.dumps(list(closed_prs)))
     (stub / "gh").write_text(
         "#!/usr/bin/env bash\n"
+        "answer() {\n"
+        '  file=$1; shift; filter=.\n'
+        '  while (($#)); do [[ $1 == --jq ]] && filter=$2; shift; done\n'
+        '  jq -r "$filter" "$file"\n'
+        "}\n"
         'case "$*" in\n'
-        f'  "pr list"*"--state open"*) echo "{open_pr}" ;;\n'
-        f'  "pr list"*"--state closed"*) echo "{closed_head}" ;;\n'
+        f'  "pr list"*"--state open"*) answer {tmp_path}/open.json "$@" ;;\n'
+        f'  "pr list"*"--state closed"*) answer {tmp_path}/closed.json "$@" ;;\n'
         f'  "pr create"*) echo "$*" >>{log} ;;\n'
         '  "auth setup-git") ;;\n'
         "  *) exit 9 ;;\n"
@@ -188,7 +216,12 @@ def test_the_push_step_publishes_once_per_digest(tmp_path: Path, monkeypatch: py
     # The same digest again: no push, and no second PR. The later commit date
     # gives a push away.
     monkeypatch.setenv("GIT_COMMITTER_DATE", "2001-01-01T00:00:00Z")
-    assert _publish(tmp_path, root, open_pr="7") == ""
-    assert _publish(tmp_path, root, closed_head=head) == "", "a person closed it"
+    assert _publish(tmp_path, root, open_prs=(_pr(),)) == ""
+    assert _publish(tmp_path, root, closed_prs=(_pr(head=head),)) == "", "a person closed it"
+    # A fork's branch of the same name is not this repository's PR.
+    fork = _pr(number=9, head=head, fork=True)
+    assert "pr create" in _publish(tmp_path, root, open_prs=(fork,))
+    assert "pr create" in _publish(tmp_path, root, closed_prs=(fork,))
+    assert _publish(tmp_path, root, open_prs=(fork, _pr())) == ""
     assert "pr create" in _publish(tmp_path, root), "the PR was never opened"
     assert _git(remote, "rev-parse", branch) == head

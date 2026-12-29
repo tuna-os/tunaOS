@@ -173,10 +173,13 @@ def test_exactly_the_provable_base_images_are_gated() -> None:
 
 def _arm(tmp_path: Path, files: list[str], diff: str, *, workflow: str = "Tuna PR images",
          branch: str = BASE_PREFIX + "albacore", head: str = HEAD, author: str = "app/renovate",
-         cross: bool = False) -> bool:
+         cross: bool = False, fork_first: bool = False) -> bool:
     """Run the arm step with a stub `gh`; return whether it armed the PR."""
-    (tmp_path / "pr.json").write_text(json.dumps([
-        {"number": 7, "headRefOid": head, "author": {"login": author}, "isCrossRepository": cross}]))
+    prs = [{"number": 7, "headRefOid": head, "author": {"login": author}, "isCrossRepository": cross}]
+    if fork_first:
+        prs.insert(0, {"number": 9, "headRefOid": "e" * 40, "author": {"login": "someone"},
+                       "isCrossRepository": True})
+    (tmp_path / "pr.json").write_text(json.dumps(prs))
     (tmp_path / "files").write_text("".join(f"{f}\n" for f in files))
     (tmp_path / "diff").write_text(diff)
     log = tmp_path / "merge.log"
@@ -254,3 +257,30 @@ def test_a_wrong_bump_workflow_pr_is_not_armed(tmp_path: Path, change: dict) -> 
 def test_a_bump_workflow_pr_with_other_changes_is_not_armed(tmp_path: Path) -> None:
     diff = BUMP + '+remove = ["sudo"]\n'
     assert not _arm(tmp_path, ["tunaos.toml"], diff, branch=AUTOMATION_PREFIX + "albacore", author="bot")
+
+
+@pytest.mark.parametrize("branch", [BASE_PREFIX + "albacore", AUTOMATION_PREFIX + "albacore"])
+def test_a_fork_pr_of_the_same_branch_name_does_not_block_arming(tmp_path: Path, branch: str) -> None:
+    assert _arm(tmp_path, ["tunaos.toml"], BUMP, branch=branch, fork_first=True)
+
+
+def test_a_fork_pr_of_the_same_branch_name_does_not_block_disarming(tmp_path: Path) -> None:
+    (tmp_path / "pr.json").write_text(json.dumps([
+        {"number": 9, "autoMergeRequest": None, "isCrossRepository": True},
+        {"number": 7, "autoMergeRequest": {}, "isCrossRepository": False}]))
+    log = tmp_path / "merge.log"
+    gh = tmp_path / "gh"
+    gh.write_text(
+        "#!/usr/bin/env bash\n"
+        'case "$1 $2" in\n'
+        f'  "pr list") cat {tmp_path}/pr.json ;;\n'
+        f'  "pr merge") echo "$*" >>{log} ;;\n'
+        "  *) exit 9 ;;\n"
+        "esac\n"
+    )
+    gh.chmod(0o755)
+    (step,) = GATE["jobs"]["disarm"]["steps"]
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "BRANCH": AUTOMATION_PREFIX + "albacore",
+           "GITHUB_STEP_SUMMARY": str(tmp_path / "summary.md")}
+    subprocess.run(["bash", "-c", step["run"]], env=env, check=True)
+    assert log.read_text() == "pr merge 7 --disable-auto\n"

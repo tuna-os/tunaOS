@@ -88,7 +88,9 @@ jobs:
           SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
-          pr_json=$(gh pr list --head "$BRANCH" --state open --json number,headRefOid,author,isCrossRepository)
+          # --head matches the branch name only, so drop the PRs of forks.
+          pr_json=$(gh pr list --head "$BRANCH" --state open --json number,headRefOid,author,isCrossRepository |
+            jq 'map(select(.isCrossRepository == false))')
           pr=$(jq -r '.[0].number // empty' <<<"$pr_json")
           if [[ -z "$pr" ]]; then
             echo "No open PR for $BRANCH."
@@ -96,11 +98,6 @@ jobs:
           fi
           author=$(jq -r '.[0].author.login' <<<"$pr_json")
           head=$(jq -r '.[0].headRefOid' <<<"$pr_json")
-          cross=$(jq -r '.[0].isCrossRepository' <<<"$pr_json")
-          if [[ "$cross" != "false" ]]; then
-            echo "#$pr is not from this repository; not arming."
-            exit 0
-          fi
           # bump-base-images.yml opens its branches as the bot token's user.
           if [[ "$BRANCH" == automation/base-image-* ]]; then
             if [[ "$WORKFLOW" != "Tuna PR images" ]]; then
@@ -181,7 +178,8 @@ jobs:
           BRANCH: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          pr_json=$(gh pr list --head "$BRANCH" --state open --json number,autoMergeRequest)
+          pr_json=$(gh pr list --head "$BRANCH" --state open --json number,autoMergeRequest,isCrossRepository |
+            jq 'map(select(.isCrossRepository == false))')
           PR=$(jq -r '.[0].number // empty' <<<"$pr_json")
           if [[ -z "$PR" ]] || jq -e '.[0].autoMergeRequest == null' <<<"$pr_json" >/dev/null; then
             echo "No armed PR for $BRANCH."

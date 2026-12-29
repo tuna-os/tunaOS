@@ -5,7 +5,8 @@ area: "dependencies"
 
 # Base image pins stay old while their tag moves (tunaOS#6085)
 
-**Symptom.** The `[deps] Base images older than 14 days` issue lists a variant
+**Symptom.** Base images older than 14 days, although the tag has a newer image:
+the `[deps] Base images older than 14 days` issue lists a variant
 with `the tag has an image of <date>`, and Renovate has no PR for it.
 
 **Cause.** `renovate.json` gives base image updates `prPriority: -1`, and the
