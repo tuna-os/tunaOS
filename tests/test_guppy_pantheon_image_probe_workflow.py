@@ -1,8 +1,12 @@
 """The guppy Pantheon image probe measures an image build; it never publishes (#5436).
 
-Falsification: add a trigger, a secret, a registry push or a layer cache to the
-workflow, or couple the LightDM greeter dump to verification success, and a
-test fails.
+It runs by hand and, by intent, on pull requests that change the overlay,
+Containerfile.gentoo, the Pantheon desktop scripts or the workflow, so that the
+measurement runs as PR CI.
+
+Falsification: add any other trigger or pull_request path, a secret, a registry
+push or a layer cache to the workflow, or couple the LightDM greeter dump to
+verification success, and a test fails.
 """
 
 from __future__ import annotations
@@ -32,9 +36,18 @@ def code() -> str:
     )
 
 
-def test_only_dispatch_triggers_it(doc):
+def test_dispatch_and_overlay_pull_requests_trigger_it(doc):
     # PyYAML resolves the bare key `on:` to the boolean True.
-    assert set(doc.get("on", doc.get(True))) == {"workflow_dispatch"}
+    triggers = doc.get("on", doc.get(True))
+    assert set(triggers) == {"workflow_dispatch", "pull_request"}
+    assert triggers["pull_request"] == {
+        "paths": [
+            "gentoo-overlay/**",
+            "Containerfile.gentoo",
+            "build_scripts/desktop/pantheon-*.sh",
+            ".github/workflows/guppy-pantheon-image-probe.yml",
+        ]
+    }
 
 
 def test_token_is_read_only_and_credentials_are_not_persisted(doc):
