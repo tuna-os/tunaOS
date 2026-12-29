@@ -570,13 +570,21 @@ def test_dnf_wrapper_applies_cachedir_and_keepcache_when_mounted(tmp_path):
 
     mounted_cache = tmp_path / "mounted-cache"
     mounted_cache.mkdir()
+    mountinfo = tmp_path / "mountinfo"
+    mountinfo.write_text(
+        f"42 1 0:100 / / rw,relatime - ext4 /dev/sda1 rw\n"
+        f"43 42 0:101 /slot-0/dnf {mounted_cache} rw,nosuid,nodev - ext4 /dev/nvme0n1 rw\n"
+        f"44 42 0:102 /other {mounted_cache}-sibling rw,relatime - tmpfs tmpfs rw\n",
+        encoding="utf-8",
+    )
 
-    def run_with_lib(cache_path: Path, commands: str) -> list[str]:
+    def run_with_lib(cache_path: Path | str, commands: str) -> list[str]:
         dnf_log.write_text("", encoding="utf-8")
         env = {
             "PATH": f"{real_bin}:/usr/bin:/bin",
             "REAL_DNF_LOG": str(dnf_log),
             "TUNAOS_CI_DNF_CACHEDIR": str(cache_path),
+            "TUNAOS_CI_DNF_MOUNTINFO": str(mountinfo),
             "BASE_IMAGE": "quay.io/almalinuxorg/almalinux-bootc:10-kitten",
         }
         proc = subprocess.run(
@@ -677,6 +685,7 @@ def test_dnf_wrapper_applies_cachedir_and_keepcache_when_mounted(tmp_path):
             "PATH": f"{real_bin}:/usr/bin:/bin",
             "REAL_DNF_LOG": str(dnf_log),
             "TUNAOS_CI_DNF_CACHEDIR": str(mounted_cache),
+            "TUNAOS_CI_DNF_MOUNTINFO": str(mountinfo),
             "BASE_IMAGE": "quay.io/almalinuxorg/almalinux-bootc:10-kitten",
         },
         text=True,
@@ -715,22 +724,148 @@ def test_lib_sh_adds_the_wrapper_dir_to_path_once_and_only_when_usable(tmp_path)
     wrapper_dir = str((build_scripts / "ci-dnf-bin").resolve())
     cache = tmp_path / "mounted-cache"
     cache.mkdir()
+    mountinfo = tmp_path / "mountinfo"
+    mountinfo.write_text(
+        f"42 1 0:100 / / rw,relatime - ext4 /dev/sda1 rw\n"
+        f"43 42 0:101 /slot-0/dnf {cache} rw,nosuid,nodev - ext4 /dev/nvme0n1 rw\n"
+        f"44 42 0:102 /other {cache}-sibling rw,relatime - tmpfs tmpfs rw\n",
+        encoding="utf-8",
+    )
 
     # Cache mounted: the wrapper dir comes first, and sourcing lib.sh again
     # (every build script sources it) does not stack a second entry.
-    path = _lib_path_after(build_scripts, {"TUNAOS_CI_DNF_CACHEDIR": str(cache)}, f"source '{build_scripts}/lib.sh'")
+    path = _lib_path_after(
+        build_scripts,
+        {"TUNAOS_CI_DNF_CACHEDIR": str(cache), "TUNAOS_CI_DNF_MOUNTINFO": str(mountinfo)},
+        f"source '{build_scripts}/lib.sh'\n"
+        "if compgen -v _ci_dnf_ >/dev/null; then echo 'LEAKED_CI_DNF_VAR' >&2; exit 1; fi",
+    )
     assert path[0] == wrapper_dir
     assert path.count(wrapper_dir) == 1
 
+    # Trailing slash on TUNAOS_CI_DNF_CACHEDIR still matches mountinfo entry.
+    path = _lib_path_after(
+        build_scripts,
+        {"TUNAOS_CI_DNF_CACHEDIR": f"{cache}/", "TUNAOS_CI_DNF_MOUNTINFO": str(mountinfo)},
+        "true",
+    )
+    assert path[0] == wrapper_dir
+
     # Cache absent (hosted build): PATH is untouched.
-    path = _lib_path_after(build_scripts, {"TUNAOS_CI_DNF_CACHEDIR": str(tmp_path / "absent")}, "true")
+    path = _lib_path_after(
+        build_scripts,
+        {"TUNAOS_CI_DNF_CACHEDIR": str(tmp_path / "absent"), "TUNAOS_CI_DNF_MOUNTINFO": str(mountinfo)},
+        "true",
+    )
+    assert wrapper_dir not in path
+
+    # Directory exists (e.g. leftover /run/ci-dnf-cache in SKIP_RECHUNK=1 image)
+    # but is NOT a mountpoint: PATH is untouched.
+    unmounted_cache = tmp_path / "unmounted-cache"
+    unmounted_cache.mkdir()
+    path = _lib_path_after(
+        build_scripts,
+        {"TUNAOS_CI_DNF_CACHEDIR": str(unmounted_cache), "TUNAOS_CI_DNF_MOUNTINFO": str(mountinfo)},
+        "true",
+    )
     assert wrapper_dir not in path
 
     # Cache mounted but the wrapper is not executable: no PATH entry that would
     # make every `dnf` call fail with "Permission denied".
     (build_scripts / "ci-dnf-bin" / "dnf").chmod(0o644)
-    path = _lib_path_after(build_scripts, {"TUNAOS_CI_DNF_CACHEDIR": str(cache)}, "true")
+    path = _lib_path_after(
+        build_scripts,
+        {"TUNAOS_CI_DNF_CACHEDIR": str(cache), "TUNAOS_CI_DNF_MOUNTINFO": str(mountinfo)},
+        "true",
+    )
     assert wrapper_dir not in path
+
+
+def test_existing_unmounted_directory_leaves_lib_path_and_dnf_args_unchanged(tmp_path):
+    """An empty directory without an active mount (e.g. SKIP_RECHUNK=1) must not activate the wrapper."""
+    build_scripts, real_bin, dnf_log, _ = _lib_fixture(tmp_path)
+    wrapper_dir = str((build_scripts / "ci-dnf-bin").resolve())
+    unmounted_cache = tmp_path / "unmounted-cache"
+    unmounted_cache.mkdir()
+    sibling_mount = tmp_path / "unmounted-cache-sibling"
+    sibling_mount.mkdir()
+    mountinfo = tmp_path / "mountinfo"
+    mountinfo.write_text(
+        f"42 1 0:100 / / rw,relatime - ext4 /dev/sda1 rw\n"
+        f"43 42 0:101 /other {sibling_mount} rw,relatime - tmpfs tmpfs rw\n",
+        encoding="utf-8",
+    )
+
+    env = {
+        "PATH": f"{real_bin}:/usr/bin:/bin",
+        "REAL_DNF_LOG": str(dnf_log),
+        "TUNAOS_CI_DNF_CACHEDIR": str(unmounted_cache),
+        "TUNAOS_CI_DNF_MOUNTINFO": str(mountinfo),
+        "BASE_IMAGE": "quay.io/almalinuxorg/almalinux-bootc:10-kitten",
+    }
+    proc = subprocess.run(
+        [
+            "bash",
+            "-c",
+            "\n".join(
+                [
+                    "set -euo pipefail",
+                    f"source '{build_scripts}/lib.sh'",
+                    'printf "PATH_IS=%s\\n" "$PATH"',
+                    "dnf -y install foo",
+                    "dnf_retry -y install bar",
+                    "pkg_clean",
+                ]
+            ),
+        ],
+        env=env,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    path_line = next(ln for ln in proc.stdout.splitlines() if ln.startswith("PATH_IS="))
+    assert wrapper_dir not in path_line.removeprefix("PATH_IS=").split(":")
+    assert dnf_log.read_text(encoding="utf-8").splitlines() == [
+        "-y install foo",
+        "-y install bar",
+        "clean all",
+    ]
+
+
+def test_dnf_wrapper_direct_invocation_passes_through_when_unmounted(tmp_path):
+    """Calling build_scripts/ci-dnf-bin/dnf directly without a mount passes args through unchanged."""
+    build_scripts, real_bin, dnf_log, _ = _lib_fixture(tmp_path)
+    wrapper = build_scripts / "ci-dnf-bin" / "dnf"
+    unmounted_cache = tmp_path / "unmounted-cache"
+    unmounted_cache.mkdir()
+    mountinfo = tmp_path / "mountinfo"
+    mountinfo.write_text(
+        f"42 1 0:100 / / rw,relatime - ext4 /dev/sda1 rw\n"
+        f"43 42 0:101 /other {unmounted_cache}-sibling rw,relatime - tmpfs tmpfs rw\n",
+        encoding="utf-8",
+    )
+
+    env = {
+        "PATH": f"{real_bin}:/usr/bin:/bin",
+        "REAL_DNF_LOG": str(dnf_log),
+        "TUNAOS_CI_DNF_CACHEDIR": str(unmounted_cache),
+        "TUNAOS_CI_DNF_MOUNTINFO": str(mountinfo),
+    }
+    for argv in (["-y", "install", "foo"], ["clean", "metadata"]):
+        proc = subprocess.run(
+            [str(wrapper), *argv],
+            env=env,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr
+
+    assert dnf_log.read_text(encoding="utf-8").splitlines() == [
+        "-y install foo",
+        "clean metadata",
+    ]
 
 
 def _run_wrapper_without_dnf_on_path(tmp_path: Path) -> subprocess.CompletedProcess[str]:

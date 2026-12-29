@@ -6,6 +6,10 @@
 set -euo pipefail
 
 CACHE_DIR="${TUNAOS_CI_DNF_CACHEDIR:-/run/ci-dnf-cache}"
+while [[ "${CACHE_DIR}" != "/" && "${CACHE_DIR}" == */ ]]; do
+	CACHE_DIR="${CACHE_DIR%/}"
+done
+MOUNTINFO_PATH="${TUNAOS_CI_DNF_MOUNTINFO:-/proc/self/mountinfo}"
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 REAL_DNF=""
@@ -26,7 +30,16 @@ if [[ -z "${REAL_DNF}" ]]; then
 	fi
 fi
 
-if [[ ! -d "${CACHE_DIR}" ]]; then
+_cache_mounted=false
+if [[ -n "${CACHE_DIR}" && -d "${CACHE_DIR}" && -r "${MOUNTINFO_PATH}" ]]; then
+	while IFS=' ' read -r _ _ _ _ _mnt _ || [[ -n "${_mnt:-}" ]]; do
+		if [[ "${_mnt:-}" == "${CACHE_DIR}" ]]; then
+			_cache_mounted=true
+			break
+		fi
+	done <"${MOUNTINFO_PATH}"
+fi
+if [[ "${_cache_mounted}" != true ]]; then
 	exec "${REAL_DNF}" "$@"
 fi
 
