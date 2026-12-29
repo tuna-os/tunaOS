@@ -4970,3 +4970,13 @@ def test_the_old_shell_picture_import_path_still_resolves():
     for name in old:
         assert getattr(shell_picture, name) == getattr(guest_checks, name), name
     assert run_e2e.cosmic_panel is shell_picture.cosmic_panel
+
+
+def test_stage_7_names_what_stage_6_missed_when_a_user_session_ran(monkeypatch, tmp_path):
+    """Run 51954301733 (bonito-rawhide:cosmic): tester was on seat0, and stage 7
+    still said "stage 6 found no user session"."""
+    monkeypatch.setattr(run_e2e, "picture_verdict", lambda *_a: (False, {"cosmic-panel-on-screen": False}))
+    _, _, record = run_stage_7(monkeypatch, tmp_path, lambda _boot, _up: SwitchGuest.GREETER)
+    assert record["status"] == "fail"
+    assert "no user session" not in record["error"]
+    assert "COSMIC panel" in record["error"]

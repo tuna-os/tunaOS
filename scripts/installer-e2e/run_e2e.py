@@ -1615,6 +1615,8 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
         switch_and_roll_back(args, root, out, digest, record, unlock, picture)
         if desktop:
             record["status"] = "pass"
+        elif result["user-session"]:
+            record["error"] = f"stage 6 saw no desktop: {result['error']}"
         else:
             # The switch and the rollback booted, but stage 6 saw no desktop:
             # a picture of a greeter proves no desktop (like a black screen).
@@ -3287,6 +3289,11 @@ def walk_ocr(shot, qmp, disk_page, max_steps=40, timeout=PAGE_TIMEOUT, tpm=False
             # OCR read "/dev/vda" as "/devi/vda" (run 45652764616) and as
             # "/devivda" (niri full screen, run 46308610826).
             row = next((w for w in found if re.search(r"/dev\w?/?vda", w[0])), None)
+            # COSMIC writes the path small and grey on a translucent window:
+            # OCR read "/dev/vda · 64 GiB · VirtIO" as "ae 64 gib virtlo" (run
+            # 51954301733). Only the 64 GiB target is on the virtio bus.
+            if row is None and re.search(r"\b64 gib\b", text):
+                row = next((w for w in found if re.fullmatch(r"virt[il1|]o", w[0].lower())), None)
             disk_page["text"] = text[:600]
             if row is not None:
                 disk_page["target"] = True
