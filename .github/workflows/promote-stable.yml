@@ -8,7 +8,8 @@
 # result, the newest scheduled bootc-lifecycle run, and Soak-After: <N>d
 # trailers on the commits since stable's revision. Each cell is logged as
 # PROMOTE, HOLD or NOOP with the rule that decided it, and the run stays green
-# when cells are held. docs/PIPELINE.md explains how to read the summary.
+# when gates hold cells. It fails when a failed lookup holds every cell.
+# docs/PIPELINE.md explains how to read the summary.
 #
 # Two jobs. `evaluate` is read-only and writes a plan: the tags to move and
 # the digests it evaluated. `apply` is the only job with packages: write. It
