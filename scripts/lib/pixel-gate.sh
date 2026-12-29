@@ -14,7 +14,7 @@
 # turns the measurable cases into a gate and names the unmeasurable ones
 # instead of silently passing them.
 #
-# pixel_gate <shot> <stddev> <frames> <virgl> [contract]
+# pixel_gate <shot> <stddev> <frames> <virgl> [contract] [require_virgl]
 #   shot    drawn | blank | unmeasured | absent — screenshot_sane's verdict
 #           on the installed-desktop capture (iso-e2e.sh computes it)
 #   stddev  the measured grayscale stddev, or empty when not measured
@@ -22,6 +22,7 @@
 #   virgl   1 when QEMU runs GL scanout (egl-headless), else 0
 #   contract  the installed system's desktop-contract verdict (ok|fail|absent),
 #           empty when unknown — the in-guest second opinion, see below
+#   require_virgl  1 = under virgl, only a drawn VNC capture passes (#6326)
 #
 # Prints exactly one evidence line:
 #   TUNAOS_LUKS_E2E_PIXEL_GATE result=<r> frames=<n> stddev=<s> fatal=<0|1>
@@ -75,10 +76,17 @@
 # hole stays open and documented (iso-e2e.sh). This gate closes the
 # black-console hole, which is the one that has actually shipped.
 pixel_gate() {
-	local shot="$1" stddev="$2" frames="$3" virgl="$4" contract="${5:-}"
+	local shot="$1" stddev="$2" frames="$3" virgl="$4" contract="${5:-}" require="${6:-0}"
 	local result fatal rc
 
-	if [[ "$virgl" == "1" ]]; then
+	if [[ "$virgl" == "1" && "$require" == "1" ]]; then
+		# screendump records no frames under GL scanout; judge the VNC still.
+		if [[ "$shot" == "drawn" ]]; then
+			result="pass" fatal=1 rc=0
+		else
+			result="virgl_${shot}" fatal=1 rc=1
+		fi
+	elif [[ "$virgl" == "1" ]]; then
 		result="skipped_virgl" fatal=0 rc=0
 	elif [[ "$shot" == "unmeasured" ]]; then
 		result="unmeasured" fatal=0 rc=0

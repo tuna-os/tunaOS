@@ -1007,6 +1007,17 @@ else
 fi
 rm -f "$MONITOR_SOCK" "$SERIAL_LOG" "$QEMU_PIDFILE"
 
+# TBOX_E2E_OVMF_RAM names a whole OVMF.fd for virgl runs: its variables live in
+# RAM, so no EFI variable write stalls the GL thread (OVMF_RAM_VARS in
+# scripts/installer-e2e/qemu_cmd.py, run 46172959439).
+FIRMWARE_ARGS=(
+	-drive "if=pflash,format=raw,readonly=on,file=${UEFI_CODE}"
+	-drive "if=pflash,format=raw,file=${OVMF_VARS}"
+)
+if [[ -n "${TBOX_E2E_OVMF_RAM:-}" ]]; then
+	FIRMWARE_ARGS=(-bios "$TBOX_E2E_OVMF_RAM")
+fi
+
 # ── Cleanup on exit ─────────────────────────────────────────────────────────
 
 # SLIRP netdev value for the live/installer VM. With restrict=on the
@@ -1348,8 +1359,7 @@ boot_live_iso() {
 		-m "$MEMORY" \
 		-smp "$CPUS" \
 		${TPM_ARGS} \
-		-drive "if=pflash,format=raw,readonly=on,file=${UEFI_CODE}" \
-		-drive "if=pflash,format=raw,file=${OVMF_VARS}" \
+		"${FIRMWARE_ARGS[@]}" \
 		-drive "if=none,id=iso,file=${ISO_PATH},media=cdrom,readonly=on,format=raw" \
 		-device virtio-scsi-pci,id=scsi \
 		-device scsi-cd,drive=iso \
@@ -2381,8 +2391,7 @@ run_install_generic() {
 		"${E2E_CREDENTIAL_ARGS[@]}" \
 		-accel "$ACCEL" -m "$MEMORY" -smp "$CPUS" \
 		${TPM_ARGS} \
-		-drive "if=pflash,format=raw,readonly=on,file=${UEFI_CODE}" \
-		-drive "if=pflash,format=raw,file=${OVMF_VARS}" \
+		"${FIRMWARE_ARGS[@]}" \
 		-drive "if=none,id=disk,file=${INSTALL_DISK},format=qcow2" \
 		-device virtio-blk-pci,drive=disk,bootindex=0 \
 		-netdev "user,id=net0" -device virtio-net-pci,netdev=net0 \
@@ -3194,8 +3203,7 @@ EOF
 			"${E2E_CREDENTIAL_ARGS[@]}" \
 			-accel "$ACCEL" -m "$MEMORY" -smp "$CPUS" \
 			${TPM_ARGS} \
-			-drive "if=pflash,format=raw,readonly=on,file=${UEFI_CODE}" \
-			-drive "if=pflash,format=raw,file=${OVMF_VARS}" \
+			"${FIRMWARE_ARGS[@]}" \
 			-drive "if=none,id=disk,file=${INSTALL_DISK},format=qcow2" \
 			-device virtio-blk-pci,drive=disk,bootindex=0 \
 			-netdev "user,id=net0${INSTALLED_HOSTFWD}" -device virtio-net-pci,netdev=net0 \
@@ -3377,7 +3385,8 @@ EOF
 			bash "${SCRIPT_DIR}/record-timelapse.sh" stop "$TIMELAPSE_DIR" || true
 			_frames="$(cat "${TIMELAPSE_DIR}/frame-count.txt" 2>/dev/null || true)"
 		fi
-		_pixel_line="$(pixel_gate "$_shot" "${SCREENSHOT_STDDEV:-}" "$_frames" "${QEMU_NEEDS_VNC_SURFACE:-0}" "$_dc")" || _pixel_rc=$?
+		_pixel_line="$(pixel_gate "$_shot" "${SCREENSHOT_STDDEV:-}" "$_frames" "${QEMU_NEEDS_VNC_SURFACE:-0}" "$_dc" \
+			"$([[ "${TUNAOS_PIXEL_GATE_VIRGL:-}" == require ]] && echo 1 || echo 0)")" || _pixel_rc=$?
 		record_luks_evidence "$_pixel_line"
 		if [[ "$_pixel_rc" -ne 0 ]]; then
 			if [[ "${TUNAOS_PIXEL_GATE:-1}" == "1" ]]; then
@@ -3454,8 +3463,7 @@ EOF
 				"${E2E_CREDENTIAL_ARGS[@]}" \
 				-accel "$ACCEL" -m "$MEMORY" -smp "$CPUS" \
 				${TPM_ARGS} \
-				-drive "if=pflash,format=raw,readonly=on,file=${UEFI_CODE}" \
-				-drive "if=pflash,format=raw,file=${OVMF_VARS}" \
+				"${FIRMWARE_ARGS[@]}" \
 				-drive "if=none,id=disk,file=${INSTALL_DISK},format=qcow2" \
 				-device virtio-blk-pci,drive=disk,bootindex=0 \
 				-netdev "user,id=net0" -device virtio-net-pci,netdev=net0 \
@@ -3524,8 +3532,7 @@ EOF
 		-m "$MEMORY" \
 		-smp "$CPUS" \
 		${TPM_ARGS} \
-		-drive "if=pflash,format=raw,readonly=on,file=${UEFI_CODE}" \
-		-drive "if=pflash,format=raw,file=${OVMF_VARS}" \
+		"${FIRMWARE_ARGS[@]}" \
 		-drive "if=none,id=disk,file=${INSTALL_DISK},format=qcow2" \
 		-device virtio-blk-pci,drive=disk,bootindex=0 \
 		-netdev "user,id=net0,hostfwd=tcp::${SSH_PORT}-:22" \
@@ -3666,8 +3673,7 @@ boot_disk_image() {
 		-accel "$ACCEL" \
 		-m "$MEMORY" \
 		-smp "$CPUS" \
-		-drive "if=pflash,format=raw,readonly=on,file=${UEFI_CODE}" \
-		-drive "if=pflash,format=raw,file=${OVMF_VARS}" \
+		"${FIRMWARE_ARGS[@]}" \
 		-drive "if=none,id=disk,file=${ISO_PATH},format=${fmt}" \
 		-device virtio-blk-pci,drive=disk \
 		-netdev "user,id=net0,hostfwd=tcp::${SSH_PORT}-:22" \

@@ -80,6 +80,11 @@ on:
         required: false
         default: false
         type: boolean
+      virgl:
+        description: "Give the guest virgl over vgem (niri needs it); the pixel gate stays fatal (tunaOS#6326)"
+        required: false
+        default: false
+        type: boolean
   # Callable so a build workflow can gate on one cell of this matrix without
   # duplicating the 300-line job below (post-build-luks-e2e.yml does exactly
   # that for Build Marlin). A reusable call cannot be `continue-on-error`, so
@@ -536,6 +541,25 @@ jobs:
 
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # The hosted GPU path of image-installer.yml (docs/IMAGE-INSTALLER.md):
+      # vgem gives QEMU a render node and Mesa renders on it in software.
+      # vncdotool captures the screen, which screendump cannot do under GL.
+      - name: Prepare the hosted virgl display
+        if: inputs.virgl
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y qemu-system-gui qemu-system-modules-opengl \
+            libegl1 libegl-mesa0 libgl1-mesa-dri libgbm1 pipx
+          sudo PIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin pipx install vncdotool==1.2.0
+          if [[ ! -e /dev/dri/renderD128 ]]; then
+            sudo apt-get install -y "linux-modules-extra-$(uname -r)" || true
+            sudo modprobe vgem || true
+          fi
+          test -c /dev/dri/renderD128
+          qemu-system-x86_64 -device help | grep -F virtio-vga-gl
+
       # Build a dev (SSHD-enabled) live ISO for this cell. dev=1 wires the
       # liveuser SSH login that iso-e2e.sh --luks drives the install over.
       #
@@ -681,6 +705,7 @@ jobs:
           # This workflow builds a dev ISO: never proof of a shipped system.
           TUNAOS_EVIDENCE_CLASS: modified-canary
           TUNAOS_INSTALLER_ALLOW_BTRFS: ${{ inputs.allow_btrfs && '1' || '' }}
+          TUNAOS_E2E_VIRGL: ${{ inputs.virgl && '1' || '' }}
         run: |
           if [[ "$TUNAOS_E2E_VISUAL_JOURNEY" == "1" ]]; then
             mkdir -m 700 luks-out
@@ -745,8 +770,15 @@ jobs:
           # reason as the two below it: `sudo -E` is subject to sudoers
           # env_keep/env_reset, and a gate flag that silently fails to arrive
           # turns a gate back into a warning without saying so.
+          gpu=()
+          if [[ "$TUNAOS_E2E_VIRGL" == "1" ]]; then
+            # udev re-creates the node 0660, so widen it right before QEMU.
+            sudo chmod a+rw /dev/dri/renderD128
+            gpu=(TBOX_E2E_GPU=virgl TUNAOS_PIXEL_GATE_VIRGL=require
+              TBOX_E2E_OVMF_RAM=/usr/share/ovmf/OVMF.fd)
+          fi
           . scripts/lib/sudo-env.sh
-          sudo "$(tunaos_sudo_preserve_env)" env FISHERMAN_OVERRIDE="$FISHERMAN_OVERRIDE" \
+          sudo "$(tunaos_sudo_preserve_env)" env "${gpu[@]}" FISHERMAN_OVERRIDE="$FISHERMAN_OVERRIDE" \
             E2E_WALL_CLOCK_DEADLINE="$E2E_WALL_CLOCK_DEADLINE" \
             TUNAOS_E2E_VERIFY_TPM_AUTOUNLOCK="$TUNAOS_E2E_VERIFY_TPM_AUTOUNLOCK" \
             E2E_CHECKPOINT_STRICT="$E2E_CHECKPOINT_STRICT" \
