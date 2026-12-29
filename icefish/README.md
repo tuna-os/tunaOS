@@ -258,9 +258,10 @@ not deployed yet.
   and configures `extra-substituters = file://$RUNNER_TEMP/nix-cache?trusted=true`
   plus `post-build-hook = icefish/ci/nix-cache-hook.sh`. Keys are scoped per job
   and flavor/package by the flake's inputs (`flake.lock`, `flake.nix`,
-  `icefish/pkgs/**`, `icefish/patches/**`, `icefish/modules/**`, `icefish/tests/**`,
-  `installer-medium/**`, and the `build_scripts` files read by `flake.nix`),
-  with per-job `restore-keys` only (no cross-job fallback).
+  `tunaos.toml`, `icefish/pkgs/**`, `icefish/patches/**`, `icefish/modules/**`,
+  `icefish/tests/**`, `icefish/keys/**`, `installer-medium/**`, and the
+  `build_scripts/` and `system_files/` inputs read by `flake.nix`), with
+  per-job `restore-keys` only (no cross-job fallback).
 - **Hook execution as `root`.** `nix-daemon` invokes
   [`ci/nix-cache-hook.sh`](ci/nix-cache-hook.sh) as `root` with a minimal
   environment (`RUNNER_TEMP` stripped and Nix omitted from `PATH`), so the hook
@@ -278,9 +279,12 @@ not deployed yet.
   [`ci/nix_cache_prune.py`](ci/nix_cache_prune.py) skips the upload unless new
   `.narinfo` entries were added and evicts oldest pre-existing entries (plus
   orphan `nar/` files) to cap each cached matrix-leg entry at 128 MiB
-  (`DEFAULT_MAX_BYTES`). Old key generations are not deleted automatically and
-  remain in the GitHub Actions cache until evicted after 7 days unused or by
-  LRU within the repository's 10 GiB limit.
+  (`DEFAULT_MAX_BYTES`). After `packages`, `build`, and `update-signature`
+  finish on `refs/heads/main`, the `cleanup-nix-cache` job (`actions: write`)
+  runs `nix_cache_prune.py gc-remote` to keep only the newest generation per
+  matrix leg (`DEFAULT_KEEP_GENERATIONS = 1`) and delete older `icefish-nix-*`
+  entries on `refs/heads/main`, keeping steady-state usage bounded within the
+  repository's 10 GiB cache limit.
 
 ## Layout
 

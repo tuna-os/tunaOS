@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import fnmatch
+import http.server
 import importlib.util
 import json
 import os
@@ -9,7 +10,9 @@ import re
 import stat
 import subprocess
 import sys
+import threading
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 
@@ -74,6 +77,9 @@ def test_icefish_readme_documents_ci_binary_cache_and_hook_links():
     assert re.search(r"^##\s+.*cache", text, re.IGNORECASE | re.MULTILINE)
     assert "nix-cache-hook.sh" in text
     assert "nix_cache_prune.py" in text
+    assert "gc-remote" in text
+    assert "cleanup-nix-cache" in text
+    assert "not deleted automatically" not in text
     assert (ROOT / "icefish/ci/nix-cache-hook.sh").is_file()
     assert (ROOT / "icefish/ci/nix_cache_prune.py").is_file()
 
@@ -99,6 +105,19 @@ def test_eval_job_does_not_restore_or_save_nix_cache():
     for step in steps:
         assert "actions/cache" not in str(step.get("uses", ""))
         assert "nix-cache-hook.sh" not in str(step.get("with", {}).get("extra_nix_config", ""))
+
+
+def _flake_input_paths() -> list[str]:
+    """Derive every repository path reference read by flake.nix."""
+    text = FLAKE.read_text(encoding="utf-8")
+    paths: set[str] = set()
+    for match in re.finditer(r"\./([A-Za-z0-9_./*-]+)", text):
+        rel = match.group(1).rstrip("/")
+        # `root = ./.` and `root = ./icefish` are fileset roots, not whole-tree inputs.
+        if rel in (".", "icefish"):
+            continue
+        paths.add(rel)
+    return sorted(paths)
 
 
 @pytest.mark.parametrize("job_name", CACHED_JOBS)
@@ -135,26 +154,25 @@ def test_cached_jobs_restore_init_configure_prune_and_save_nix_cache(job_name):
         f"{job_name}: unexpected whitespace outside expressions in key: {key!r}"
     )
     assert job_name in key
-    for token in (
-        "flake.lock",
-        "flake.nix",
-        "icefish/pkgs",
-        "icefish/patches",
-        "icefish/modules",
-        "icefish/tests",
-        "installer-medium",
-    ):
-        assert token in key, f"{job_name}: key misses {token}: {key}"
-    # Every build_scripts path read by flake.nix must be covered by hashFiles(...).
+    # Every path read by flake.nix (icefish/, build_scripts/, system_files/,
+    # installer-medium/, tunaos.toml) plus flake.lock and flake.nix must be
+    # covered by hashFiles(...).
     hash_match = re.search(r"hashFiles\(([^)]+)\)", key)
     assert hash_match is not None, f"{job_name}: key has no hashFiles(...): {key}"
     key_patterns = re.findall(r"'([^']+)'", hash_match.group(1))
-    flake_build_scripts = sorted(
-        set(re.findall(r"\./(build_scripts/[^\s;\"']+)", FLAKE.read_text(encoding="utf-8")))
-    )
-    assert flake_build_scripts
-    for rel_path in flake_build_scripts:
-        assert any(fnmatch.fnmatchcase(rel_path, pat) for pat in key_patterns), (
+    for required_file in ("flake.lock", "flake.nix"):
+        assert required_file in key_patterns, (
+            f"{job_name}: key hashFiles misses {required_file}: {key_patterns}"
+        )
+    flake_inputs = _flake_input_paths()
+    assert "tunaos.toml" in flake_inputs
+    assert "icefish/keys" in flake_inputs
+    assert any(p.startswith("system_files/") for p in flake_inputs)
+    assert any(p.startswith("build_scripts/") for p in flake_inputs)
+    for rel_path in flake_inputs:
+        target = ROOT / rel_path
+        sample = f"{rel_path}/sentinel" if target.is_dir() else rel_path
+        assert any(fnmatch.fnmatchcase(sample, pat) for pat in key_patterns), (
             f"{job_name}: key hashFiles misses flake.nix input {rel_path}: {key_patterns}"
         )
     # Unbounded per-run keys exhaust the 10 GB repository cache limit.
@@ -244,7 +262,7 @@ def test_build_icefish_lines_respect_150_char_yamllint_limit():
     assert long_lines == [], f"lines exceeding 150 chars: {long_lines}"
 
 
-def test_cached_legs_aggregate_budget_within_actions_cache_limit():
+def test_old_cache_generations_are_deleted_by_cleanup_job_within_actions_cache_limit():
     doc = load_workflow()
     jobs = doc["jobs"]
     actual_cached_jobs = {
@@ -254,16 +272,41 @@ def test_cached_legs_aggregate_budget_within_actions_cache_limit():
     }
     assert actual_cached_jobs == set(CACHED_JOBS)
 
+    # Only the push/main-only cleanup job holds actions: write; PR-reachable jobs stay read-only.
+    assert "cleanup-nix-cache" in jobs
+    cleanup = jobs["cleanup-nix-cache"]
+    assert set(cleanup["needs"]) == set(CACHED_JOBS)
+    cond = str(cleanup["if"])
+    assert "!cancelled()" in cond
+    assert "github.event_name != 'pull_request'" in cond
+    assert "github.ref == 'refs/heads/main'" in cond
+    assert "||" not in cond
+    assert cleanup["permissions"] == {"contents": "read", "actions": "write"}
+    for job_name, job in jobs.items():
+        if job_name != "cleanup-nix-cache":
+            assert (job.get("permissions") or {}).get("actions") != "write", (
+                f"{job_name} should not hold actions: write"
+            )
+    gc_step = next(
+        step for step in cleanup["steps"]
+        if "nix_cache_prune.py gc-remote" in str(step.get("run", ""))
+    )
+    assert gc_step["env"]["GH_TOKEN"] == "${{ github.token }}"
+    assert gc_step["env"]["GITHUB_REPOSITORY"] == "${{ github.repository }}"
+
     flavors = json.loads(subprocess.check_output([sys.executable, str(FLAVORS_SCRIPT)], text=True))
     package_legs = len(jobs["packages"]["strategy"]["matrix"]["package"])
     build_legs = len(flavors)
     update_signature_legs = 1
     total_legs = package_legs + build_legs + update_signature_legs
 
-    # Previous key generations are retained by GitHub Actions (7 days unused / 10 GiB LRU);
-    # keep at least 4 full generations within the 10 GiB repository cache limit.
-    max_bytes = load_prune_module().DEFAULT_MAX_BYTES
-    assert total_legs * max_bytes * 4 <= ACTIONS_CACHE_LIMIT_BYTES
+    mod = load_prune_module()
+    assert mod.DEFAULT_KEEP_GENERATIONS == 1
+    # Steady state retains at most DEFAULT_KEEP_GENERATIONS (1) entry per leg.
+    assert (
+        total_legs * mod.DEFAULT_MAX_BYTES * mod.DEFAULT_KEEP_GENERATIONS
+        <= ACTIONS_CACHE_LIMIT_BYTES
+    )
 
 
 # ── icefish/ci/nix-cache-hook.sh ─────────────────────────────────────────────
@@ -601,3 +644,166 @@ def test_prune_evicts_oldest_entries_keeps_new_and_shared_nars_and_removes_orpha
     assert new2_info.exists() and new2_nar.exists()
     total_size = sum(p.stat().st_size for p in cache_dir.rglob("*") if p.is_file())
     assert total_size <= 800
+
+
+def test_prune_default_keep_generations_is_1():
+    mod = load_prune_module()
+    assert mod.DEFAULT_KEEP_GENERATIONS == 1
+
+
+def _start_fake_cache_api(caches: list[dict], *, delete_status_by_id: dict[int, int] | None = None):
+    deleted_ids: list[int] = []
+    requests: list[tuple[str, str]] = []
+    delete_status_by_id = delete_status_by_id or {}
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            return
+
+        def do_GET(self):
+            requests.append(("GET", self.path))
+            parsed = urlparse(self.path)
+            if parsed.path != "/repos/tuna-os/tunaos/actions/caches":
+                self.send_response(404)
+                self.end_headers()
+                return
+            qs = parse_qs(parsed.query)
+            ref = qs.get("ref", [None])[0]
+            key_prefix = qs.get("key", [""])[0]
+            per_page = int(qs.get("per_page", ["100"])[0])
+            page = int(qs.get("page", ["1"])[0])
+            filtered = [
+                c for c in caches
+                if (ref is None or c.get("ref") == ref)
+                and str(c.get("key", "")).startswith(key_prefix)
+            ]
+            start = (page - 1) * per_page
+            batch = filtered[start:start + per_page]
+            body = json.dumps({"total_count": len(filtered), "actions_caches": batch}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_DELETE(self):
+            requests.append(("DELETE", self.path))
+            prefix = "/repos/tuna-os/tunaos/actions/caches/"
+            if not self.path.startswith(prefix):
+                self.send_response(404)
+                self.end_headers()
+                return
+            cache_id = int(self.path[len(prefix):])
+            status = delete_status_by_id.get(cache_id, 204)
+            if status == 204:
+                deleted_ids.append(cache_id)
+            self.send_response(status)
+            self.end_headers()
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return server, deleted_ids, requests
+
+
+def test_gc_remote_keeps_newest_per_leg_paginates_and_ignores_other_keys_and_refs():
+    h1 = "a" * 64
+    h2 = "b" * 64
+    h3 = "c" * 64
+    # Build >100 entries to exercise pagination across multiple pages.
+    caches = [
+        {"id": 1, "ref": "refs/heads/main", "key": f"icefish-nix-Linux-X64-build-gnome-{h1}",
+         "created_at": "2026-12-28T01:00:00Z"},
+        {"id": 2, "ref": "refs/heads/main", "key": f"icefish-nix-Linux-X64-build-gnome-{h3}",
+         "created_at": "2026-12-29T01:00:00Z"},
+        {"id": 3, "ref": "refs/heads/main", "key": f"icefish-nix-Linux-X64-build-gnome-{h2}",
+         "created_at": "2026-12-28T12:00:00Z"},
+        {"id": 4, "ref": "refs/heads/main", "key": f"icefish-nix-Linux-X64-packages-remora-{h1}",
+         "created_at": "2026-12-28T01:00:00Z"},
+        {"id": 5, "ref": "refs/heads/main", "key": f"icefish-nix-Linux-X64-packages-remora-{h2}",
+         "created_at": "2026-12-29T01:00:00Z"},
+        # Unrelated workflow cache and non-main ref must never be deleted.
+        {"id": 900, "ref": "refs/heads/main", "key": f"lint-tools-v2-Linux-X64-{h1}",
+         "created_at": "2026-12-01T00:00:00Z"},
+        {"id": 901, "ref": "refs/pull/123/merge", "key": f"icefish-nix-Linux-X64-build-gnome-{h1}",
+         "created_at": "2026-12-01T00:00:00Z"},
+    ]
+    for idx in range(105):
+        caches.append({
+            "id": 100 + idx,
+            "ref": "refs/heads/main",
+            "key": f"icefish-nix-Linux-X64-build-base-{idx:064x}",
+            "created_at": f"2026-12-20T00:{idx // 60:02d}:{idx % 60:02d}Z",
+        })
+
+    server, deleted_ids, requests = _start_fake_cache_api(caches)
+    try:
+        env = {
+            **os.environ,
+            "GH_TOKEN": "test-token",
+            "GITHUB_REPOSITORY": "tuna-os/tunaos",
+            "GITHUB_API_URL": f"http://127.0.0.1:{server.server_port}",
+        }
+        proc = subprocess.run(
+            [sys.executable, str(PRUNE_SCRIPT), "gc-remote"],
+            env=env, capture_output=True, text=True, check=False,
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    assert proc.returncode == 0, proc.stderr
+    # Kept: gnome id=2 (newest), remora id=5 (newest), base id=204 (idx=104 newest), plus 900/901.
+    expected_deleted = {1, 3, 4} | set(range(100, 204))
+    assert set(deleted_ids) == expected_deleted
+    assert 900 not in deleted_ids
+    assert 901 not in deleted_ids
+    get_requests = [p for m, p in requests if m == "GET"]
+    assert len(get_requests) >= 2
+
+
+def test_gc_remote_ignores_404_on_delete_and_fails_on_api_error():
+    h1 = "a" * 64
+    h2 = "b" * 64
+    caches = [
+        {"id": 10, "ref": "refs/heads/main", "key": f"icefish-nix-Linux-X64-update-signature-{h1}",
+         "created_at": "2026-12-28T01:00:00Z"},
+        {"id": 11, "ref": "refs/heads/main", "key": f"icefish-nix-Linux-X64-update-signature-{h2}",
+         "created_at": "2026-12-29T01:00:00Z"},
+    ]
+
+    # 404 on DELETE (already LRU-evicted) succeeds cleanly.
+    server_404, _, _ = _start_fake_cache_api(caches, delete_status_by_id={10: 404})
+    try:
+        env = {
+            **os.environ,
+            "GH_TOKEN": "test-token",
+            "GITHUB_REPOSITORY": "tuna-os/tunaos",
+            "GITHUB_API_URL": f"http://127.0.0.1:{server_404.server_port}",
+        }
+        proc_ok = subprocess.run(
+            [sys.executable, str(PRUNE_SCRIPT), "gc-remote"],
+            env=env, capture_output=True, text=True, check=False,
+        )
+    finally:
+        server_404.shutdown()
+        server_404.server_close()
+    assert proc_ok.returncode == 0, proc_ok.stderr
+
+    # 403 on DELETE returns non-zero.
+    server_403, _, _ = _start_fake_cache_api(caches, delete_status_by_id={10: 403})
+    try:
+        env = {
+            **os.environ,
+            "GH_TOKEN": "test-token",
+            "GITHUB_REPOSITORY": "tuna-os/tunaos",
+            "GITHUB_API_URL": f"http://127.0.0.1:{server_403.server_port}",
+        }
+        proc_err = subprocess.run(
+            [sys.executable, str(PRUNE_SCRIPT), "gc-remote"],
+            env=env, capture_output=True, text=True, check=False,
+        )
+    finally:
+        server_403.shutdown()
+        server_403.server_close()
+    assert proc_err.returncode != 0

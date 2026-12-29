@@ -1,22 +1,33 @@
 #!/usr/bin/env python3
-"""Snapshot and bound the size of the Icefish file:// Nix binary cache in CI.
+"""Snapshot, prune, and garbage-collect the Icefish Nix binary cache in CI.
 
-Used by .github/workflows/build-icefish.yml on refs/heads/main before
-actions/cache/save so each matrix leg only uploads when new derivations were
-cached and stays within a per-entry byte budget (DEFAULT_MAX_BYTES = 128 MiB
-per cached leg). Old key generations are not deleted automatically; GitHub
-Actions evicts unused entries after 7 days or by LRU within the repository's
-10 GiB cache limit.
+Used by .github/workflows/build-icefish.yml on refs/heads/main:
+- `snapshot` and `prune` cap each matrix leg's local file:// cache directory at
+  DEFAULT_MAX_BYTES (128 MiB) before actions/cache/save uploads only when new
+  .narinfo entries were added.
+- `gc-remote` runs in cleanup-nix-cache after the build jobs finish on
+  refs/heads/main to keep at most DEFAULT_KEEP_GENERATIONS (1) entry per
+  matrix leg in GitHub Actions caches and delete older generations.
 """
 from __future__ import annotations
 
 import argparse
+import json
 import os
-from collections import Counter
+import re
+import sys
+import urllib.error
+import urllib.request
+from collections import Counter, defaultdict
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlencode
 
 DEFAULT_MAX_BYTES = 128 * 1024 * 1024
+DEFAULT_KEEP_GENERATIONS = 1
+DEFAULT_CACHE_KEY_PREFIX = "icefish-nix-"
+LEG_KEY_RE = re.compile(r"^(icefish-nix-.+)-[0-9a-fA-F]{16,}$")
 
 
 @dataclass(frozen=True)
@@ -184,6 +195,139 @@ def cmd_prune(
     return 0
 
 
+def _created_sort_key(entry: dict) -> tuple[datetime, int]:
+    raw = str(entry.get("created_at") or "")
+    try:
+        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+    except ValueError:
+        dt = datetime.min.replace(tzinfo=timezone.utc)
+    return (dt, int(entry.get("id") or 0))
+
+
+def _github_headers(token: str) -> dict[str, str]:
+    return {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "icefish-nix-cache-prune",
+    }
+
+
+def _list_remote_caches(
+    api_url: str,
+    repo: str,
+    token: str,
+    ref: str,
+    key_prefix: str,
+) -> list[dict]:
+    base = api_url.rstrip("/")
+    caches: list[dict] = []
+    page = 1
+    per_page = 100
+    while True:
+        query = urlencode(
+            {
+                "ref": ref,
+                "key": key_prefix,
+                "per_page": per_page,
+                "page": page,
+                "sort": "created_at",
+                "direction": "desc",
+            }
+        )
+        url = f"{base}/repos/{repo}/actions/caches?{query}"
+        req = urllib.request.Request(url, headers=_github_headers(token), method="GET")
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        batch = payload.get("actions_caches") or []
+        caches.extend(batch)
+        if len(batch) < per_page:
+            break
+        page += 1
+    return caches
+
+
+def _delete_remote_cache(api_url: str, repo: str, token: str, cache_id: int) -> bool:
+    base = api_url.rstrip("/")
+    url = f"{base}/repos/{repo}/actions/caches/{cache_id}"
+    req = urllib.request.Request(url, headers=_github_headers(token), method="DELETE")
+    try:
+        with urllib.request.urlopen(req, timeout=30):
+            return True
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return False
+        raise
+
+
+def cmd_gc_remote(
+    repo: str,
+    token: str,
+    api_url: str,
+    ref: str,
+    key_prefix: str,
+    keep: int,
+) -> int:
+    if "/" not in repo:
+        print(f"nix-cache-gc: invalid repository {repo!r}", file=sys.stderr)
+        return 2
+    if not token:
+        print("nix-cache-gc: missing GH_TOKEN / GITHUB_TOKEN", file=sys.stderr)
+        return 2
+    if keep < 1:
+        print(f"nix-cache-gc: --keep must be >= 1, got {keep}", file=sys.stderr)
+        return 2
+
+    try:
+        caches = _list_remote_caches(api_url, repo, token, ref, key_prefix)
+    except (urllib.error.URLError, OSError, json.JSONDecodeError) as exc:
+        print(f"nix-cache-gc: failed to list caches: {exc}", file=sys.stderr)
+        return 1
+
+    by_leg: dict[str, list[dict]] = defaultdict(list)
+    for entry in caches:
+        if entry.get("ref") != ref:
+            continue
+        key = str(entry.get("key") or "")
+        if not key.startswith(key_prefix):
+            continue
+        match = LEG_KEY_RE.fullmatch(key)
+        if match is None:
+            continue
+        by_leg[match.group(1)].append(entry)
+
+    kept = 0
+    deleted = 0
+    already_gone = 0
+    errors = 0
+    for leg_prefix, entries in sorted(by_leg.items()):
+        ordered = sorted(entries, key=_created_sort_key, reverse=True)
+        kept += min(len(ordered), keep)
+        for stale in ordered[keep:]:
+            cache_id = stale.get("id")
+            if cache_id is None:
+                continue
+            try:
+                if _delete_remote_cache(api_url, repo, token, int(cache_id)):
+                    deleted += 1
+                else:
+                    already_gone += 1
+            except (urllib.error.URLError, OSError, ValueError) as exc:
+                print(
+                    f"nix-cache-gc: failed to delete {leg_prefix} id={cache_id}: {exc}",
+                    file=sys.stderr,
+                )
+                errors += 1
+
+    print(
+        f"nix-cache-gc: legs={len(by_leg)} kept={kept} deleted={deleted} "
+        f"already_gone={already_gone} errors={errors}"
+    )
+    return 1 if errors else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -205,11 +349,35 @@ def main(argv: list[str] | None = None) -> int:
                 default=int(os.environ.get("NIX_CACHE_MAX_BYTES", DEFAULT_MAX_BYTES)),
             )
 
+    gc_p = sub.add_parser("gc-remote")
+    gc_p.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", ""))
+    gc_p.add_argument(
+        "--token",
+        default=os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or "",
+    )
+    gc_p.add_argument(
+        "--api-url",
+        default=os.environ.get("GITHUB_API_URL", "https://api.github.com"),
+    )
+    gc_p.add_argument("--ref", default="refs/heads/main")
+    gc_p.add_argument("--key-prefix", default=DEFAULT_CACHE_KEY_PREFIX)
+    gc_p.add_argument("--keep", type=int, default=DEFAULT_KEEP_GENERATIONS)
+
     args = parser.parse_args(argv)
     if args.command == "snapshot":
         if args.cache_dir is None or args.before is None:
             parser.error("--cache-dir and --before (or RUNNER_TEMP) are required")
         return cmd_snapshot(args.cache_dir, args.before)
+
+    if args.command == "gc-remote":
+        return cmd_gc_remote(
+            args.repo,
+            args.token,
+            args.api_url,
+            args.ref,
+            args.key_prefix,
+            args.keep,
+        )
 
     if args.cache_dir is None:
         _write_output(args.github_output, False)
