@@ -928,8 +928,13 @@ expect_generation() {
 }
 
 # Install one app from the store and open it in the session of the gate account
-# (#6005). This is a report: the store and the app are not ours,
-# so a failure is a warning and does not stop the build.
+# (#6005). This is a gate: build-snapper.yml run 52037877528 showed the app
+# open for 45 seconds on gnome, kde, xfce, cosmic, niri and pantheon. A dead app
+# stops the VM and fails the build.
+#
+# The app starts after the session has made its socket. On Tuna the app ran
+# at 68 seconds, before the compositor had a socket, and found no display (the
+# same run); the other desktops had one by 37 to 50 seconds.
 #
 # It records what a dead app needs for a diagnosis: the sockets in the runtime
 # directory and in those of the snaps, the Wayland messages of the app, and
@@ -945,7 +950,11 @@ store_app_report() {
 		echo '--- sockets'
 		ls -la \$XDG_RUNTIME_DIR | grep -i wayland
 		sudo find \$XDG_RUNTIME_DIR/snap.* -maxdepth 1 -type s -ls
-		for s in \$XDG_RUNTIME_DIR/wayland-[0-9]; do [ -S \$s ] && export WAYLAND_DISPLAY=\${s##*/} && break; done
+		for i in \$(seq 1 60); do
+			for s in \$XDG_RUNTIME_DIR/wayland-[0-9]; do [ -S \$s ] && export WAYLAND_DISPLAY=\${s##*/} && break; done
+			[ -n \"\${WAYLAND_DISPLAY:-}\" ] && break
+			sleep 2
+		done
 		echo \"--- app, WAYLAND_DISPLAY=\${WAYLAND_DISPLAY:-unset}\"
 		since=\$(date '+%F %T')
 		WAYLAND_DEBUG=1 timeout 45 snap run $STORE_APP >/tmp/store-app.out 2>&1; echo store-app-exit=\$?
@@ -964,8 +973,10 @@ store_app_report() {
 	if grep -q '^store-app-exit=124$' "$EV/store-app.log"; then
 		echo "store app: $STORE_APP stayed open for 45 seconds" | tee -a "$EV/facts.txt"
 	else
-		echo "::warning::lifecycle: the store app $STORE_APP did not stay open on $DESKTOP (#6005)"
+		echo "::error::lifecycle: the store app $STORE_APP did not stay open on $DESKTOP (#6005)"
 		echo "store app: $STORE_APP did not stay open" >>"$EV/facts.txt"
+		vm_stop
+		exit 1
 	fi
 }
 

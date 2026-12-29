@@ -338,6 +338,30 @@ Status: the GNOME and KDE sessions start on the installed disk. Proven in the
 spike run 46966325294, with pictures and `snap list` in its evidence
 artifacts. The image is not a cell of the installer medium.
 
+Store apps ([#6005](https://github.com/tuna-os/tunaOS/issues/6005)): the lifecycle
+stage of `snapper/ci.sh` installs `gnome-calculator` from the Snap Store and
+runs it for 45 seconds in the session of the gate account. `build-snapper.yml`
+run 52037877528 (`store-app-exit` and the `store app:` line in `facts.txt` of
+each evidence artifact) gave:
+
+| Desktop | `gnome-calculator` |
+| :--- | :--- |
+| GNOME, KDE, Xfce, COSMIC, Niri, Pantheon | Proven: stayed open for 45 seconds (`store-app-exit=124`) |
+| Tuna | Failed: `Failed to open display`, `WAYLAND_DISPLAY=unset` |
+
+On Tuna the log shows `wayland-0` linked to the directory of the session snap,
+the marker of `snapper-link-wayland` still there, and no socket in that
+directory 68 seconds after boot. The app had been started before the compositor
+made its socket. The other desktops had their socket by 37 to 50 seconds. This
+is the cause the evidence supports. The run kept no journal of the Tuna session
+for that boot, so CI must confirm that the app opens after the change: the app
+now starts after the session has made a `wayland-<n>` socket (up to 120 seconds).
+
+The stage is a gate. A store app that does not stay open stops the VM and fails
+the build. Proven: one app, `gnome-calculator`, on six of seven desktops. The
+Tuna result stays unproven until a run shows it open. The image is not a cell of
+the installer medium.
+
 ### The workflow
 
 - The `snapper` record in `tunaos.toml` sets the desktops and the image. The

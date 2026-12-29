@@ -10,14 +10,14 @@ cosmic-comp and Niri make wayland-1 and Tuna made tuna-nested-<pid>, but the
 app looks for wayland-0. On Xfce, AppArmor kept the keymap of labwc from it.
 
 The tests hold: the patch turns off exactly these two implicit slots, and the
-lifecycle report tells an app that stays open from one that exits, without
-stopping the build. The helper links wayland-0 to the socket that the session
-makes, and the wlroots rule stays read-only.
+lifecycle gate tells an app that stays open from one that exits, and fails the
+build for the latter after it stops the VM. The helper links wayland-0 to the
+socket that the session makes, and the wlroots rule stays read-only.
 
 Falsification: behavioural for the report, which runs the real function with
-a stub SSH: accept any exit status and the "exits" case fails. Behavioural for
-the helper, with real sockets: link a fixed wayland-0, accept every wayland-*
-name or drop the marker, and the wayland-1 case fails. Structural for
+a stub SSH: accept any exit status and the "dead app" cases fail. Behavioural
+for the helper, with real sockets: link a fixed wayland-0, accept every
+wayland-* name or drop the marker, and the wayland-1 case fails. Structural for
 the patch: drop either interface from it and
 test_snapd_offers_no_display_slot_of_its_own fails.
 """
@@ -52,18 +52,42 @@ def test_the_greeter_snap_is_no_candidate_on_other_desktops():
     assert "TestStoreAppSkipsGreeterDisplay" in PATCH
 
 
-@pytest.mark.parametrize(("status", "is_open"), [(124, True), (1, False)])
-def test_the_report_tells_an_open_app_from_a_dead_one(tmp_path, status, is_open):
+def _run_report(tmp_path, status):
     function = re.search(r"^STORE_APP=.*?^\}$", CI, re.MULTILINE | re.DOTALL).group(0)
     script = f"""set -euo pipefail
 EV={tmp_path}; DESKTOP=gnome
 log() {{ :; }}
 sshg() {{ echo store-app-exit={status}; }}
+vm_stop() {{ echo vm_stop >>{tmp_path}/calls; }}
 {function}
-store_app_report"""
-    out = subprocess.run(["bash", "-c", script], check=True, capture_output=True, text=True).stdout
-    assert ("::warning::" not in out) is is_open
-    assert ("stayed open" in (tmp_path / "facts.txt").read_text()) is is_open
+store_app_report
+echo reached-the-end"""
+    return subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+
+
+def test_an_open_app_passes_the_gate(tmp_path):
+    run = _run_report(tmp_path, 124)
+    assert run.returncode == 0 and "reached-the-end" in run.stdout
+    assert "::error::" not in run.stdout
+    assert "stayed open" in (tmp_path / "facts.txt").read_text()
+    assert not (tmp_path / "calls").exists()
+
+
+@pytest.mark.parametrize("status", [0, 1, 137])
+def test_a_dead_app_fails_the_gate_after_the_vm_stops(tmp_path, status):
+    run = _run_report(tmp_path, status)
+    assert run.returncode != 0 and "reached-the-end" not in run.stdout
+    assert "::error::" in run.stdout and "::warning::" not in run.stdout
+    assert "did not stay open" in (tmp_path / "facts.txt").read_text()
+    assert (tmp_path / "calls").read_text() == "vm_stop\n"
+
+
+def test_the_app_starts_after_the_session_made_its_socket():
+    # Tuna had no socket 68 seconds after boot (run 52037877528): the app ran
+    # before the compositor and ended with "Failed to open display".
+    function = re.search(r"^STORE_APP=.*?^\}$", CI, re.MULTILINE | re.DOTALL).group(0)
+    wait = function.index("seq 1 60")
+    assert wait < function.index("-S \\$s") < function.index("snap run $STORE_APP")
 
 
 HELPER = ROOT / "snapper/rootfs/usr/libexec/snapper-link-wayland"
