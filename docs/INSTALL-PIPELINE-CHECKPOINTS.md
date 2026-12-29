@@ -380,6 +380,25 @@ tests do not establish published-image runtime acceptance; the VM leg remains
 separately dispatchable.
 
 
+## Visual receipt of the image-installer lane (#4103)
+
+`image-installer.yml` runs `scripts/installer-e2e/visual_receipt.py` for
+`yellowfin:gnome` only, after stage 6 found a desktop. It reuses the
+`visual-wallpaper` and `visual-about` checkpoints and their region checks. It
+writes `<boot>-visual-receipt.json` into the evidence artifact. The receipt
+binds the medium, the booted and baseline digests, the harness, contract and
+config hashes, and the hash of each judged frame.
+
+| Assertion | Status in this lane |
+|---|---|
+| wallpaper, About, image binding | captured and judged |
+| splash, greeter | `not-run`: no capture yet |
+
+The receipt outcome is `passed` only when every assertion passed. Thus it
+cannot pass yet. It changes no stage verdict and no exit code. A `failed`
+receipt prints a warning. No receipt means that nothing was proven. The region
+boxes are not calibrated on a real frame, so treat a first result as unproven.
+
 ## Adding a desktop — the calibration procedure
 
 Each desktop has its own keyword lists. The five installer frontends are
