@@ -462,31 +462,6 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # Keep at most one Actions cache generation per matrix leg on main so key
-  # churn cannot exceed the repository's 10 GiB cache limit. Runs in its own
-  # push/schedule-only job so pull_request jobs never hold actions: write.
-  cleanup-nix-cache:
-    name: Prune old Nix caches
-    needs: [packages, build, update-signature]
-    if: >-
-      ${{ !cancelled() && github.event_name != 'pull_request'
-      && github.ref == 'refs/heads/main'
-      && !inputs.gpu_only && !inputs.boot_loop }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      actions: write
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - name: Prune older Icefish Nix cache generations
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-        run: python3 icefish/ci/nix_cache_prune.py gc-remote
-
       - uses: sigstore/cosign-installer@v4.1.4
         # niri is pushed by niri-gpu, after its session draws on a real GPU.
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && matrix.flavor != 'niri'

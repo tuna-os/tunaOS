@@ -262,6 +262,56 @@ def test_build_icefish_lines_respect_150_char_yamllint_limit():
     assert long_lines == [], f"lines exceeding 150 chars: {long_lines}"
 
 
+def _parse_workflow_jobs_text(text: str) -> list[tuple[str, str]]:
+    """Parse 2-space job keys and their raw text blocks under `jobs:` without PyYAML."""
+    lines = text.splitlines()
+    in_jobs = False
+    current_name: str | None = None
+    current_lines: list[str] = []
+    parsed: list[tuple[str, str]] = []
+
+    for line in lines:
+        if not in_jobs:
+            if re.match(r"^jobs:\s*(?:#.*)?$", line):
+                in_jobs = True
+            continue
+        if re.match(r"^[^\s#]", line):
+            break
+        match = re.match(r"^  ([A-Za-z0-9_-]+):\s*(?:#.*)?$", line)
+        if match:
+            if current_name is not None:
+                parsed.append((current_name, "\n".join(current_lines)))
+            current_name = match.group(1)
+            current_lines = [line]
+        elif current_name is not None:
+            current_lines.append(line)
+
+    if current_name is not None:
+        parsed.append((current_name, "\n".join(current_lines)))
+    return parsed
+
+
+def test_build_icefish_job_keys_are_unique_and_publish_stays_in_build():
+    parsed = _parse_workflow_jobs_text(WORKFLOW.read_text(encoding="utf-8"))
+    job_names = [name for name, _ in parsed]
+    assert job_names, "expected at least one job under jobs:"
+
+    duplicates = sorted({name for name in job_names if job_names.count(name) > 1})
+    assert duplicates == [], f"duplicate job keys under jobs:: {duplicates}"
+
+    assert job_names.count("cleanup-nix-cache") == 1
+    assert job_names.index("niri-gpu") < job_names.index("cleanup-nix-cache")
+    assert job_names.index("build") < job_names.index("update-signature")
+
+    jobs_by_name = dict(parsed)
+    build_block = jobs_by_name["build"]
+    cleanup_block = jobs_by_name["cleanup-nix-cache"]
+    for token in ("sigstore/cosign-installer", "Publish", "COSIGN_PRIVATE_KEY", "COSIGN_PASSWORD"):
+        assert token in build_block, f"expected {token!r} inside build job before update-signature"
+        assert token not in cleanup_block, f"unexpected {token!r} inside cleanup-nix-cache job"
+    assert build_block.index("sigstore/cosign-installer") < build_block.index("Publish")
+
+
 def test_old_cache_generations_are_deleted_by_cleanup_job_within_actions_cache_limit():
     doc = load_workflow()
     jobs = doc["jobs"]
