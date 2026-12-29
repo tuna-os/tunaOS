@@ -4980,3 +4980,97 @@ def test_stage_7_names_what_stage_6_missed_when_a_user_session_ran(monkeypatch, 
     assert record["status"] == "fail"
     assert "no user session" not in record["error"]
     assert "COSMIC panel" in record["error"]
+
+
+# --- the arm64 lane, --arch arm64 (tunaOS#6221) ------------------------------
+
+
+def _arm64_cmd(tmp_path, boot, **kwargs):
+    kwargs.setdefault("kvm", False)
+    return run_e2e.build_qemu_cmd(
+        "m.iso", "t.qcow2", tmp_path, 2222, boot, "/code.fd",
+        ovmf_vars=tmp_path / "vars.fd", arch="arm64", **kwargs,
+    )
+
+
+def test_arm64_qemu_cmd_boots_the_virt_machine_under_tcg(tmp_path):
+    cmd = _arm64_cmd(tmp_path, "usb", tpm_sock="/tmp/tpm.sock")
+    flat = " ".join(cmd)
+    assert cmd[0] == "qemu-system-aarch64"
+    assert cmd[cmd.index("-machine") + 1] == "virt"
+    # `max` under TCG offers FEAT_MOPS, which QEMU 8.2.2 emulates wrongly (#2989).
+    assert cmd[cmd.index("-cpu") + 1] == "neoverse-n1" and cmd[cmd.index("-accel") + 1] == "tcg"
+    assert "virtio-gpu-pci" in cmd and "-vga" not in cmd
+    # `virt` has no PS/2 keyboard: without usb-kbd QMP send-key reaches nothing.
+    assert cmd.index("qemu-xhci,id=xhci") < cmd.index("usb-kbd")
+    assert "tpm-tis-device,tpmdev=tpm0" in cmd and "tpm-crb" not in flat
+    assert "usb-storage,drive=usb,serial=MEDIUM,bootindex=0" in cmd
+    assert f"if=pflash,format=raw,unit=1,file={tmp_path / 'vars.fd'}" in cmd
+
+
+def test_arm64_cdrom_is_a_scsi_cd_and_the_installed_disk_boots_first(tmp_path):
+    cd = _arm64_cmd(tmp_path, "cdrom")
+    assert "-cdrom" not in cd
+    assert "virtio-scsi-pci,id=scsi" in cd and "scsi-cd,drive=medium,bootindex=0" in cd
+    disk = _arm64_cmd(tmp_path, "disk")
+    assert "virtio-blk-pci,drive=target,serial=TARGET,bootindex=0" in disk
+    assert "m.iso" not in " ".join(disk)
+
+
+@pytest.mark.parametrize("flag", ["secure_boot", "virgl"])
+def test_arm64_refuses_secure_boot_and_virgl(tmp_path, flag):
+    with pytest.raises(ValueError, match="arm64"):
+        _arm64_cmd(tmp_path, "usb", **{flag: True})
+    with pytest.raises(SystemExit):
+        run_e2e.main(["--arch", "arm64", "--dry-run", f"--{flag.replace('_', '-')}"])
+
+
+def test_the_default_arch_is_amd64_and_its_command_is_unchanged(tmp_path):
+    default = run_e2e.build_qemu_cmd("m.iso", "t.qcow2", tmp_path, 2222, "cdrom", "/code.fd", kvm=False)
+    amd64 = run_e2e.build_qemu_cmd(
+        "m.iso", "t.qcow2", tmp_path, 2222, "cdrom", "/code.fd", kvm=False, arch="amd64"
+    )
+    assert default == amd64
+    assert default[0] == "qemu-system-x86_64" and "-cdrom" in default and "usb-kbd" not in default
+
+
+@pytest.mark.parametrize(
+    "argv,arch,code,stamp",
+    [
+        ([], "amd64", qemu_cmd.OVMF_FILES[False][0], 300),
+        (["--arch", "arm64"], "arm64", "/usr/share/AAVMF/AAVMF_CODE.fd", 1800),
+        (["--arch", "arm64", "--stamp-timeout", "60"], "arm64", "/usr/share/AAVMF/AAVMF_CODE.fd", 60),
+    ],
+)
+def test_the_arch_flag_picks_firmware_and_waits(monkeypatch, argv, arch, code, stamp):
+    seen = []
+    monkeypatch.setattr(run_e2e, "run_cell", lambda args: seen.append(args) or 0)
+    assert run_e2e.main([*argv, "--dry-run"]) == 0
+    assert (seen[0].arch, seen[0].ovmf_code, seen[0].stamp_timeout) == (arch, code, stamp)
+
+
+def test_arm64_guest_gets_ttys0_on_the_virt_serial_port():
+    arm = " ".join(run_e2e.ssh_access_args("ssh-ed25519 AAAA t", arch="arm64"))
+    amd = " ".join(run_e2e.ssh_access_args("ssh-ed25519 AAAA t"))
+    decode = lambda flat: __import__("base64").b64decode(
+        re.search(r"tmpfiles\.extra=([A-Za-z0-9+/=]+)", flat).group(1)
+    ).decode()
+    assert "L+ /dev/ttyS0 - - - - /dev/ttyAMA0\n" in decode(arm)
+    assert "ttyAMA0" not in decode(amd)
+
+
+def test_the_arm64_job_runs_the_seven_stages_and_publishes_nothing():
+    doc, _ = _installer_workflow()
+    job = doc["jobs"]["arm64-medium"]
+    steps = {s.get("name"): s for s in job["steps"]}
+    e2e = steps["End-to-end with screenshots"]["run"]
+    for term in ("--arch arm64", '--cell "$CELL"', "--boot usb", "--no-kvm", "--tpm", "--filesystem ext4"):
+        assert term in e2e
+    assert steps["Upload evidence"]["with"]["name"] == "image-installer-marlin-gnome-arm64"
+    assert steps["Upload evidence"]["if"] == "always()"
+    assert steps["Show the evidence of a failed lane"]["if"] == "failure()"
+    assert job["steps"][-1]["name"] == "Lane verdicts" and job["steps"][-1]["if"] == "always()"
+    for package in ("qemu-system-arm", "qemu-efi-aarch64", "swtpm-tools", "tesseract-ocr"):
+        assert package in steps["Prepare arm64 host"]["run"]
+    assert job["timeout-minutes"] <= 360
+    assert job["permissions"] == {"contents": "read"}

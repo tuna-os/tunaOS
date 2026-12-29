@@ -20,7 +20,7 @@ def build_netdev(ssh_port, offline=True):
     return f"user,id=net0{restrict},hostfwd=tcp:127.0.0.1:{ssh_port}-:22"
 
 
-def kvm_args(kvm=True):
+def kvm_args(kvm=True, arch="amd64"):
     """Hardware accel when /dev/kvm allows it, TCG fallback otherwise.
 
     kvm=False (--no-kvm) forces TCG even where /dev/kvm exists."""
@@ -31,7 +31,10 @@ def kvm_args(kvm=True):
     # equivalent.
     if kvm and node.exists() and os.access(node, os.R_OK | os.W_OK):
         return ["-accel", "kvm", "-cpu", "host"]
-    return ["-accel", "tcg", "-cpu", "max"]
+    # Never `max` for arm64 under TCG: QEMU 8.2.2 (Ubuntu 24.04) offers
+    # FEAT_MOPS and emulates it wrongly, so the guest corrupts its own memory
+    # (#2989, failure catalog row 287). neoverse-n1 has no MOPS.
+    return ["-accel", "tcg", "-cpu", "neoverse-n1" if arch == "arm64" else "max"]
 
 
 # The whole OVMF build (code and variables in one image) for GPU cells: under
@@ -54,6 +57,11 @@ OVMF_FILES = {
     False: ("/usr/share/OVMF/OVMF_CODE_4M.fd", "/usr/share/OVMF/OVMF_VARS_4M.fd"),
     True: ("/usr/share/OVMF/OVMF_CODE_4M.secboot.fd", "/usr/share/OVMF/OVMF_VARS_4M.ms.fd"),
 }
+
+# Ubuntu's qemu-efi-aarch64, the arm64 lane (tunaOS#6221).
+AAVMF_FILES = ("/usr/share/AAVMF/AAVMF_CODE.fd", "/usr/share/AAVMF/AAVMF_VARS.fd")
+
+ARM64_HAS_NO_SECURE_BOOT_OR_VIRGL = "--arch arm64 does not support --secure-boot or --virgl"
 
 SECURE_BOOT_NEEDS_NO_VIRGL = (
     "--secure-boot does not work with --virgl: a virgl lane boots "
@@ -95,10 +103,14 @@ def build_qemu_cmd(
     record=False,
     disk_cache=None,
     secure_boot=False,
+    arch="amd64",
 ):
     """QEMU command booting the medium bytes as CD-ROM or as a USB disk."""
     if secure_boot and virgl:
         raise ValueError(SECURE_BOOT_NEEDS_NO_VIRGL)
+    arm64 = arch == "arm64"
+    if arm64 and (secure_boot or virgl):
+        raise ValueError(ARM64_HAS_NO_SECURE_BOOT_OR_VIRGL)
     work = Path(work)
     target_device = "virtio-blk-pci,drive=target,serial=TARGET"
     if boot == "disk":
@@ -107,19 +119,25 @@ def build_qemu_cmd(
         # 49576158474); make the installed disk first in QEMU's boot order
         # instead of relying on the lane-specific OVMF BootOrder.
         target_device += ",bootindex=0"
+    if arm64:
+        machine = ["virt"]
+    elif secure_boot:
+        machine = ["q35,smm=on", "-global", "driver=cfi.pflash01,property=secure,value=on"]
+    else:
+        machine = ["q35"]
     cmd = [
-        "qemu-system-x86_64",
+        "qemu-system-aarch64" if arm64 else "qemu-system-x86_64",
         "-machine",
         # Only SMM may write the variable store, so the guest cannot turn
         # Secure Boot off behind the firmware's back.
-        *(["q35,smm=on", "-global", "driver=cfi.pflash01,property=secure,value=on"] if secure_boot else ["q35"]),
+        *machine,
         # cosmic-comp is killed for memory in 4 GiB (installer-smoke.yml, run
         # 31216208138); the live root is a tmpfs overlay on top of that.
         "-m",
         "8192",
         "-smp",
         "4",
-        *kvm_args(kvm),
+        *kvm_args(kvm, arch),
         *firmware_args(ovmf_code, ovmf_vars, virgl=virgl),
         # q35 has no USB controller of its own: without one QEMU stops with
         # "No 'usb-bus' bus found for device 'usb-tablet'".
@@ -127,6 +145,8 @@ def build_qemu_cmd(
         "qemu-xhci,id=xhci",
         "-device",
         "usb-tablet",
+        # `virt` has no PS/2 keyboard: QMP send-key needs a USB one.
+        *(["-device", "usb-kbd"] if arm64 else []),
         "-netdev",
         build_netdev(ssh_port, offline),
         "-device",
@@ -146,14 +166,26 @@ def build_qemu_cmd(
         # QMP socket, and ten screendumps a second on the stage socket would
         # queue the stages' own commands behind them.
         cmd += ["-qmp", f"unix:{work}/{RECORD_QMP},server=on,wait=off"]
-    if boot == "cdrom":
+    # AAVMF tries the network first without a boot index on the medium.
+    first = ",bootindex=0" if arm64 else ""
+    if boot == "cdrom" and arm64:
+        # `virt` has no IDE bus, so -cdrom has nowhere to go.
+        cmd += [
+            "-drive",
+            f"file={medium},format=raw,if=none,id=medium,media=cdrom,readonly=on",
+            "-device",
+            "virtio-scsi-pci,id=scsi",
+            "-device",
+            f"scsi-cd,drive=medium{first}",
+        ]
+    elif boot == "cdrom":
         cmd += ["-cdrom", str(medium)]
     elif boot == "usb":
         cmd += [
             "-drive",
             f"file={medium},format=raw,if=none,id=usb,readonly=on",
             "-device",
-            "usb-storage,drive=usb,serial=MEDIUM",
+            f"usb-storage,drive=usb,serial=MEDIUM{first}",
         ]
     elif boot != "disk":
         raise ValueError(f"boot must be cdrom, usb or disk, got {boot!r}")
@@ -164,7 +196,7 @@ def build_qemu_cmd(
             "-tpmdev",
             "emulator,id=tpm0,chardev=chrtpm",
             "-device",
-            "tpm-crb,tpmdev=tpm0",
+            f"{'tpm-tis-device' if arm64 else 'tpm-crb'},tpmdev=tpm0",
         ]
     if virgl:
         # QEMU 8.2 screendump has no console surface for a GL scanout ("no
@@ -173,6 +205,8 @@ def build_qemu_cmd(
         # screenshots come from a VNC socket (Qmp.screendump).
         cmd += ["-display", "egl-headless,gl=on", "-device", "virtio-vga-gl"]
         cmd += ["-vnc", f"unix:{work}/vnc.sock"]
+    elif arm64:
+        cmd += ["-display", "none", "-device", "virtio-gpu-pci"]
     else:
         cmd += ["-display", "none", "-vga", "virtio"]
     cmd.extend(extra)
