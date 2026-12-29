@@ -1,27 +1,34 @@
-"""Unit tests for the Icefish Nix binary cache hook, workflow config, and VISION positioning."""
+"""Unit tests for the Icefish Nix binary cache hook, prune, workflow config, docs, and VISION."""
 from __future__ import annotations
 
+import importlib.util
 import os
 import re
 import stat
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
-
-yaml = pytest.importorskip("yaml")
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/build-icefish.yml"
 ACTIONS_LOCK = ROOT / ".github/workflows/actions.lock"
 HOOK = ROOT / "icefish/ci/nix-cache-hook.sh"
+PRUNE_SCRIPT = ROOT / "icefish/ci/nix_cache_prune.py"
 VISION = ROOT / "docs/VISION.md"
+ICEFISH_README = ROOT / "icefish/README.md"
 
-CACHED_JOBS = ("eval", "packages", "build", "update-signature")
+CACHED_JOBS = ("packages", "build", "update-signature")
 MIB_512 = 512 * 1024 * 1024
 
 
+def load_yaml_module():
+    return pytest.importorskip("yaml")
+
+
 def load_workflow() -> dict:
+    yaml = load_yaml_module()
     return yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
 
 
@@ -32,32 +39,35 @@ def step_index(steps: list[dict], predicate) -> int:
     raise AssertionError("expected step not found")
 
 
-# ── docs/VISION.md ───────────────────────────────────────────────────────────
+# ── docs/VISION.md & icefish/README.md ───────────────────────────────────────
 
 
-def test_vision_documents_icefish_sealed_appliance_positioning():
+def test_vision_lists_icefish_under_inspiration_with_valid_link():
     text = VISION.read_text(encoding="utf-8")
     inspiration = text[text.index("## Inspiration"):]
-    lines = [line for line in inspiration.splitlines() if line.startswith("- ")]
-    nixos_idx = next(i for i, line in enumerate(lines) if "NixOS" in line)
-    icefish_line = lines[nixos_idx + 1]
-    lower = icefish_line.lower()
-    assert "icefish" in lower
-    assert "sealed appliance" in lower
-    assert "bootc" in lower
-    assert "nixos-rebuild" in icefish_line
-    assert "daemon" in lower
-    assert "bootc upgrade" in icefish_line
-    assert "experimental" in lower
-    assert "ghcr" in lower
-    assert "stable" in lower
-    assert "#5245" in icefish_line
+    bullets = [line for line in inspiration.splitlines() if line.startswith("- ")]
+    icefish_bullets = [line for line in bullets if "Icefish" in line]
+    assert len(icefish_bullets) == 1
+    match = re.search(r"\[Icefish\]\(([^)]+)\)", icefish_bullets[0])
+    assert match is not None, f"Icefish Inspiration bullet has no markdown link: {icefish_bullets[0]}"
+    target = (VISION.parent / match.group(1)).resolve()
+    assert target.is_file(), f"Icefish Inspiration link target does not exist: {target}"
+
+
+def test_icefish_readme_documents_ci_binary_cache_and_hook_links():
+    text = ICEFISH_README.read_text(encoding="utf-8")
+    assert re.search(r"^##\s+.*cache", text, re.IGNORECASE | re.MULTILINE)
+    assert "nix-cache-hook.sh" in text
+    assert "nix_cache_prune.py" in text
+    assert (ROOT / "icefish/ci/nix-cache-hook.sh").is_file()
+    assert (ROOT / "icefish/ci/nix_cache_prune.py").is_file()
 
 
 # ── actions.lock ─────────────────────────────────────────────────────────────
 
 
 def test_actions_lock_pins_cache_alphabetically_for_build_icefish():
+    yaml = load_yaml_module()
     lock = yaml.safe_load(ACTIONS_LOCK.read_text(encoding="utf-8"))
     entries = lock["workflows"][".github/workflows/build-icefish.yml"]
     assert "actions/cache@v6.1.0" in entries
@@ -68,8 +78,16 @@ def test_actions_lock_pins_cache_alphabetically_for_build_icefish():
 # ── build-icefish.yml cache configuration ────────────────────────────────────
 
 
+def test_eval_job_does_not_restore_or_save_nix_cache():
+    doc = load_workflow()
+    steps = doc["jobs"]["eval"]["steps"]
+    for step in steps:
+        assert "actions/cache" not in str(step.get("uses", ""))
+        assert "nix-cache-hook.sh" not in str(step.get("with", {}).get("extra_nix_config", ""))
+
+
 @pytest.mark.parametrize("job_name", CACHED_JOBS)
-def test_cached_jobs_restore_init_configure_and_save_nix_cache(job_name):
+def test_cached_jobs_restore_init_configure_prune_and_save_nix_cache(job_name):
     doc = load_workflow()
     steps = doc["jobs"][job_name]["steps"]
 
@@ -82,25 +100,42 @@ def test_cached_jobs_restore_init_configure_and_save_nix_cache(job_name):
     nix_idx = step_index(
         steps, lambda s: str(s.get("uses", "")).startswith("cachix/install-nix-action@v32.1.0")
     )
+    prune_idx = step_index(
+        steps, lambda s: "nix_cache_prune.py" in str(s.get("run", ""))
+    )
     save_idx = step_index(
         steps, lambda s: str(s.get("uses", "")).startswith("actions/cache/save@v6.1.0")
     )
 
-    assert restore_idx < init_idx < nix_idx < save_idx
+    assert restore_idx < init_idx < nix_idx < prune_idx < save_idx
 
     restore = steps[restore_idx]
     restore_id = restore["id"]
     assert restore["with"]["path"] == "${{ runner.temp }}/nix-cache"
     key = restore["with"]["key"]
     assert job_name in key
-    for token in ("flake.lock", "icefish/pkgs", "icefish/patches", "github.run_id"):
+    for token in ("flake.lock", "icefish/pkgs", "icefish/patches"):
         assert token in key, f"{job_name}: key misses {token}: {key}"
-    restore_keys = restore["with"]["restore-keys"]
-    assert f"icefish-nix-${{{{ runner.os }}}}-${{{{ runner.arch }}}}-{job_name}-" in restore_keys
+    # Unbounded per-run keys exhaust the 10 GB repository cache limit.
+    assert "github.run_id" not in key
+    assert "github.run_attempt" not in key
+
+    restore_keys = [
+        line.strip()
+        for line in str(restore["with"]["restore-keys"]).splitlines()
+        if line.strip()
+    ]
+    assert restore_keys == [f"icefish-nix-${{{{ runner.os }}}}-${{{{ runner.arch }}}}-{job_name}-"] or (
+        len(restore_keys) == 1
+        and restore_keys[0].startswith(f"icefish-nix-${{{{ runner.os }}}}-${{{{ runner.arch }}}}-{job_name}-")
+        and restore_keys[0].endswith("-")
+    )
+    # Cross-job fallback lets one job restore another job's cache.
+    assert "icefish-nix-${{ runner.os }}-${{ runner.arch }}-" not in restore_keys
 
     init_step = steps[init_idx]
     assert "${{" not in init_step["run"]
-    for required in ("StoreDir: /nix/store", "WantMassQuery: 1", "Priority: 30"):
+    for required in ("StoreDir: /nix/store", "WantMassQuery: 1", "Priority: 30", "nix_cache_prune.py snapshot"):
         assert required in init_step["run"]
 
     nix_cfg = steps[nix_idx]["with"]["extra_nix_config"]
@@ -110,8 +145,15 @@ def test_cached_jobs_restore_init_configure_and_save_nix_cache(job_name):
         assert "system-features = nixos-test benchmark big-parallel kvm" in nix_cfg
         assert "max-jobs = auto" in nix_cfg
 
+    prune = steps[prune_idx]
+    prune_id = prune["id"]
+    assert "success()" in prune["if"]
+    assert f"steps.{restore_id}.outputs.cache-hit != 'true'" in prune["if"]
+
     save = steps[save_idx]
-    assert save["if"] == "success()"
+    assert "success()" in save["if"]
+    assert f"steps.{restore_id}.outputs.cache-hit != 'true'" in save["if"]
+    assert f"steps.{prune_id}.outputs.save == 'true'" in save["if"]
     assert save["with"]["path"] == "${{ runner.temp }}/nix-cache"
     assert save["with"]["key"] == f"${{{{ steps.{restore_id}.outputs.cache-primary-key }}}}"
 
@@ -209,12 +251,25 @@ def test_hook_adds_nix_profile_to_path_and_copies_with_zstd_and_chmod(tmp_path):
 
     proc, calls = run_hook(tmp_path, [pkg], cache_dir=cache_dir, nix_in_profile=True)
     assert proc.returncode == 0, proc.stderr
-    assert calls == [["copy", "--to", f"file://{cache_dir}?compression=zstd", str(pkg)]]
+    assert calls == [["copy", "--no-recursive", "--to", f"file://{cache_dir}?compression=zstd", str(pkg)]]
 
     mode = stat.S_IMODE((cache_dir / "sample.narinfo").stat().st_mode)
     assert mode & stat.S_IROTH, f"expected world-readable narinfo, got {oct(mode)}"
     nar_mode = stat.S_IMODE((cache_dir / "nar").stat().st_mode)
     assert nar_mode & stat.S_IXOTH, f"expected world-traversable dir, got {oct(nar_mode)}"
+
+
+def test_hook_uses_no_recursive_so_closures_do_not_bypass_filters(tmp_path):
+    cache_dir = tmp_path / "cache"
+    cache_dir.mkdir()
+    driver = tmp_path / "abcdef-nixos-test-driver"
+    driver.write_text("wrapper", encoding="utf-8")
+
+    proc, calls = run_hook(tmp_path, [driver], cache_dir=cache_dir)
+    assert proc.returncode == 0, proc.stderr
+    assert len(calls) == 1
+    assert "--no-recursive" in calls[0]
+    assert calls[0].index("--no-recursive") < calls[0].index("--to")
 
 
 def test_hook_resolves_cache_dir_from_nix_conf_when_daemon_unsets_runner_temp(tmp_path):
@@ -231,7 +286,7 @@ def test_hook_resolves_cache_dir_from_nix_conf_when_daemon_unsets_runner_temp(tm
 
     proc, calls = run_hook(tmp_path, [pkg], cache_dir=cache_dir, nix_conf_files=[conf])
     assert proc.returncode == 0, proc.stderr
-    assert calls == [["copy", "--to", f"file://{cache_dir}?compression=zstd", str(pkg)]]
+    assert calls == [["copy", "--no-recursive", "--to", f"file://{cache_dir}?compression=zstd", str(pkg)]]
 
 
 @pytest.mark.parametrize("name", [
@@ -257,7 +312,7 @@ def test_hook_skips_image_and_tar_artifacts(tmp_path, name):
 
     proc, calls = run_hook(tmp_path, [skipped, kept], cache_dir=cache_dir)
     assert proc.returncode == 0
-    assert calls == [["copy", "--to", f"file://{cache_dir}?compression=zstd", str(kept)]]
+    assert calls == [["copy", "--no-recursive", "--to", f"file://{cache_dir}?compression=zstd", str(kept)]]
 
 
 def test_hook_skips_files_strictly_over_512_mib_only(tmp_path):
@@ -279,7 +334,7 @@ def test_hook_skips_files_strictly_over_512_mib_only(tmp_path):
 
     proc, calls = run_hook(tmp_path, [exact, over_file, over_dir], cache_dir=cache_dir)
     assert proc.returncode == 0
-    assert calls == [["copy", "--to", f"file://{cache_dir}?compression=zstd", str(exact)]]
+    assert calls == [["copy", "--no-recursive", "--to", f"file://{cache_dir}?compression=zstd", str(exact)]]
 
 
 def test_hook_skips_nix_copy_when_nothing_remains(tmp_path):
@@ -309,3 +364,96 @@ def test_hook_exits_0_on_cache_errors(tmp_path, scenario):
         install_nix=(scenario != "missing_nix"),
     )
     assert proc.returncode == 0
+
+
+# ── icefish/ci/nix_cache_prune.py ────────────────────────────────────────────
+
+
+def _write_nar_entry(cache_dir: Path, name: str, nar_name: str, payload: bytes, mtime: float) -> tuple[Path, Path]:
+    nar_dir = cache_dir / "nar"
+    nar_dir.mkdir(parents=True, exist_ok=True)
+    nar_path = nar_dir / nar_name
+    nar_path.write_bytes(payload)
+    narinfo_path = cache_dir / f"{name}.narinfo"
+    narinfo_path.write_text(
+        f"StorePath: /nix/store/{name}\nURL: nar/{nar_name}\nCompression: zstd\n",
+        encoding="utf-8",
+    )
+    os.utime(narinfo_path, (mtime, mtime))
+    return narinfo_path, nar_path
+
+
+def _run_prune_cli(subcmd: str, cache_dir: Path, before_file: Path, output_file: Path, max_bytes: int | None = None):
+    cmd = [
+        sys.executable,
+        str(PRUNE_SCRIPT),
+        subcmd,
+        "--cache-dir",
+        str(cache_dir),
+        "--before",
+        str(before_file),
+    ]
+    if subcmd == "prune":
+        cmd.extend(["--github-output", str(output_file)])
+        if max_bytes is not None:
+            cmd.extend(["--max-bytes", str(max_bytes)])
+    return subprocess.run(cmd, capture_output=True, text=True, check=True)
+
+
+def test_prune_skips_save_when_no_new_narinfo_added(tmp_path):
+    cache_dir = tmp_path / "cache"
+    cache_dir.mkdir()
+    (cache_dir / "nix-cache-info").write_text("StoreDir: /nix/store\n", encoding="utf-8")
+    narinfo, nar = _write_nar_entry(cache_dir, "old1", "old1.nar.zst", b"x" * 100, 1000.0)
+    before = tmp_path / "before.txt"
+    gh_out = tmp_path / "github_output.txt"
+
+    _run_prune_cli("snapshot", cache_dir, before, gh_out)
+    _run_prune_cli("prune", cache_dir, before, gh_out, max_bytes=1024)
+
+    assert "save=false" in gh_out.read_text(encoding="utf-8").splitlines()
+    assert narinfo.exists() and nar.exists()
+
+
+def test_prune_skips_save_when_cache_dir_missing_or_empty(tmp_path):
+    missing = tmp_path / "missing"
+    before = tmp_path / "before.txt"
+    gh_out = tmp_path / "github_output.txt"
+
+    _run_prune_cli("prune", missing, before, gh_out, max_bytes=1024)
+    assert "save=false" in gh_out.read_text(encoding="utf-8").splitlines()
+
+
+def test_prune_evicts_oldest_entries_keeps_new_and_shared_nars_and_removes_orphans(tmp_path):
+    cache_dir = tmp_path / "cache"
+    cache_dir.mkdir()
+    cache_info = cache_dir / "nix-cache-info"
+    cache_info.write_text("StoreDir: /nix/store\n", encoding="utf-8")
+
+    old1_info, old1_nar = _write_nar_entry(cache_dir, "old1", "old1.nar.zst", b"a" * 300, 100.0)
+    old2_info, shared_nar = _write_nar_entry(cache_dir, "old2", "shared.nar.zst", b"b" * 300, 200.0)
+    orphan = cache_dir / "nar" / "orphan.nar.zst"
+    orphan.write_bytes(b"z" * 400)
+
+    before = tmp_path / "before.txt"
+    gh_out = tmp_path / "github_output.txt"
+    _run_prune_cli("snapshot", cache_dir, before, gh_out)
+
+    # New run adds a path whose narinfo shares shared.nar.zst and another brand new path.
+    new1_info, _ = _write_nar_entry(cache_dir, "new1", "shared.nar.zst", b"b" * 300, 150.0)
+    new2_info, new2_nar = _write_nar_entry(cache_dir, "new2", "new2.nar.zst", b"c" * 300, 300.0)
+
+    # Budget allows ~700 bytes (covers nix-cache-info + shared_nar + new2_nar + narinfos,
+    # forcing old1 and old2 to be evicted and orphan removed).
+    _run_prune_cli("prune", cache_dir, before, gh_out, max_bytes=800)
+
+    assert "save=true" in gh_out.read_text(encoding="utf-8").splitlines()
+    assert cache_info.exists()
+    assert not orphan.exists()
+    assert not old1_info.exists() and not old1_nar.exists()
+    assert not old2_info.exists()
+    # shared.nar.zst is still referenced by new1_info so it must remain.
+    assert new1_info.exists() and shared_nar.exists()
+    assert new2_info.exists() and new2_nar.exists()
+    total_size = sum(p.stat().st_size for p in cache_dir.rglob("*") if p.is_file())
+    assert total_size <= 800

@@ -93,7 +93,7 @@ if ((${#copy_paths[@]} == 0)); then
 	exit 0
 fi
 
-if ! nix copy --to "file://${cache_dir}?compression=zstd" "${copy_paths[@]}" >&2; then
+if ! nix copy --no-recursive --to "file://${cache_dir}?compression=zstd" "${copy_paths[@]}" >&2; then
 	echo "nix-cache-hook: warning: nix copy failed; ignoring cache error" >&2
 fi
 

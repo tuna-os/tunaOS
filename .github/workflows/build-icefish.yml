@@ -161,32 +161,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - name: Restore Nix binary cache
-        id: nix_cache
-        uses: actions/cache/restore@v6.1.0
-        with:
-          path: ${{ runner.temp }}/nix-cache
-          key: icefish-nix-${{ runner.os }}-${{ runner.arch }}-eval-${{ hashFiles('flake.lock','icefish/pkgs/**','icefish/patches/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            icefish-nix-${{ runner.os }}-${{ runner.arch }}-eval-${{ hashFiles('flake.lock','icefish/pkgs/**','icefish/patches/**') }}-
-            icefish-nix-${{ runner.os }}-${{ runner.arch }}-eval-
-            icefish-nix-${{ runner.os }}-${{ runner.arch }}-
-      - name: Initialize Nix binary cache
-        run: |
-          cache_dir="${RUNNER_TEMP}/nix-cache"
-          mkdir -p "$cache_dir"
-          if [[ ! -f "$cache_dir/nix-cache-info" ]]; then
-            printf '%s\n' \
-              'StoreDir: /nix/store' \
-              'WantMassQuery: 1' \
-              'Priority: 30' \
-              >"$cache_dir/nix-cache-info"
-          fi
       - uses: cachix/install-nix-action@v32.1.0
-        with:
-          extra_nix_config: |
-            extra-substituters = file://${{ runner.temp }}/nix-cache?trusted=true
-            post-build-hook = ${{ github.workspace }}/icefish/ci/nix-cache-hook.sh
       - name: Evaluate every flavor
         env:
           FLAVORS: ${{ needs.resolve.outputs.flavors }}
@@ -207,13 +182,6 @@ jobs:
           nix eval --raw ".#checks.x86_64-linux.base-update-signature.drvPath"; echo
       - name: Nix formatting
         run: nix fmt -- --ci
-      - name: Save Nix binary cache
-        if: success()
-        continue-on-error: true
-        uses: actions/cache/save@v6.1.0
-        with:
-          path: ${{ runner.temp }}/nix-cache
-          key: ${{ steps.nix_cache.outputs.cache-primary-key }}
 
   packages:
     name: build (${{ matrix.package }})
@@ -234,15 +202,13 @@ jobs:
         uses: actions/cache/restore@v6.1.0
         with:
           path: ${{ runner.temp }}/nix-cache
-          key: icefish-nix-${{ runner.os }}-${{ runner.arch }}-packages-${{ matrix.package }}-${{ hashFiles('flake.lock','icefish/pkgs/**','icefish/patches/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: icefish-nix-${{ runner.os }}-${{ runner.arch }}-packages-${{ matrix.package }}-${{ hashFiles('flake.lock','icefish/pkgs/**','icefish/patches/**') }}
           restore-keys: |
-            icefish-nix-${{ runner.os }}-${{ runner.arch }}-packages-${{ matrix.package }}-${{ hashFiles('flake.lock','icefish/pkgs/**','icefish/patches/**') }}-
             icefish-nix-${{ runner.os }}-${{ runner.arch }}-packages-${{ matrix.package }}-
-            icefish-nix-${{ runner.os }}-${{ runner.arch }}-
       - name: Initialize Nix binary cache
         run: |
           cache_dir="${RUNNER_TEMP}/nix-cache"
-          mkdir -p "$cache_dir"
+          mkdir -p "$cache_dir/nar" "$cache_dir/realisations"
           if [[ ! -f "$cache_dir/nix-cache-info" ]]; then
             printf '%s\n' \
               'StoreDir: /nix/store' \
@@ -250,6 +216,7 @@ jobs:
               'Priority: 30' \
               >"$cache_dir/nix-cache-info"
           fi
+          python3 icefish/ci/nix_cache_prune.py snapshot
       - uses: cachix/install-nix-action@v32.1.0
         with:
           extra_nix_config: |
@@ -266,8 +233,12 @@ jobs:
         run: |
           file -L result/libexec/fishermand
           ! ldd result/libexec/fishermand
+      - name: Prune Nix binary cache
+        id: nix_cache_prune
+        if: success() && steps.nix_cache.outputs.cache-hit != 'true'
+        run: python3 icefish/ci/nix_cache_prune.py prune
       - name: Save Nix binary cache
-        if: success()
+        if: success() && steps.nix_cache.outputs.cache-hit != 'true' && steps.nix_cache_prune.outputs.save == 'true'
         continue-on-error: true
         uses: actions/cache/save@v6.1.0
         with:
@@ -359,16 +330,14 @@ jobs:
         uses: actions/cache/restore@v6.1.0
         with:
           path: ${{ runner.temp }}/nix-cache
-          key: icefish-nix-${{ runner.os }}-${{ runner.arch }}-build-${{ matrix.flavor }}-${{ hashFiles('flake.lock','icefish/pkgs/**','icefish/patches/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: icefish-nix-${{ runner.os }}-${{ runner.arch }}-build-${{ matrix.flavor }}-${{ hashFiles('flake.lock','icefish/pkgs/**','icefish/patches/**') }}
           restore-keys: |
-            icefish-nix-${{ runner.os }}-${{ runner.arch }}-build-${{ matrix.flavor }}-${{ hashFiles('flake.lock','icefish/pkgs/**','icefish/patches/**') }}-
             icefish-nix-${{ runner.os }}-${{ runner.arch }}-build-${{ matrix.flavor }}-
-            icefish-nix-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Initialize Nix binary cache
         run: |
           cache_dir="${RUNNER_TEMP}/nix-cache"
-          mkdir -p "$cache_dir"
+          mkdir -p "$cache_dir/nar" "$cache_dir/realisations"
           if [[ ! -f "$cache_dir/nix-cache-info" ]]; then
             printf '%s\n' \
               'StoreDir: /nix/store' \
@@ -376,6 +345,7 @@ jobs:
               'Priority: 30' \
               >"$cache_dir/nix-cache-info"
           fi
+          python3 icefish/ci/nix_cache_prune.py snapshot
 
       - uses: cachix/install-nix-action@v32.1.0
         with:
@@ -422,8 +392,13 @@ jobs:
           ./install-driver/bin/nixos-test-driver -o evidence/install 2>&1 | tee evidence/install/log.txt
           exit "${PIPESTATUS[0]}"
 
+      - name: Prune Nix binary cache
+        id: nix_cache_prune
+        if: success() && steps.nix_cache.outputs.cache-hit != 'true'
+        run: python3 icefish/ci/nix_cache_prune.py prune
+
       - name: Save Nix binary cache
-        if: success()
+        if: success() && steps.nix_cache.outputs.cache-hit != 'true' && steps.nix_cache_prune.outputs.save == 'true'
         continue-on-error: true
         uses: actions/cache/save@v6.1.0
         with:
@@ -497,16 +472,14 @@ jobs:
         uses: actions/cache/restore@v6.1.0
         with:
           path: ${{ runner.temp }}/nix-cache
-          key: icefish-nix-${{ runner.os }}-${{ runner.arch }}-update-signature-${{ hashFiles('flake.lock','icefish/pkgs/**','icefish/patches/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: icefish-nix-${{ runner.os }}-${{ runner.arch }}-update-signature-${{ hashFiles('flake.lock','icefish/pkgs/**','icefish/patches/**') }}
           restore-keys: |
-            icefish-nix-${{ runner.os }}-${{ runner.arch }}-update-signature-${{ hashFiles('flake.lock','icefish/pkgs/**','icefish/patches/**') }}-
             icefish-nix-${{ runner.os }}-${{ runner.arch }}-update-signature-
-            icefish-nix-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Initialize Nix binary cache
         run: |
           cache_dir="${RUNNER_TEMP}/nix-cache"
-          mkdir -p "$cache_dir"
+          mkdir -p "$cache_dir/nar" "$cache_dir/realisations"
           if [[ ! -f "$cache_dir/nix-cache-info" ]]; then
             printf '%s\n' \
               'StoreDir: /nix/store' \
@@ -514,6 +487,7 @@ jobs:
               'Priority: 30' \
               >"$cache_dir/nix-cache-info"
           fi
+          python3 icefish/ci/nix_cache_prune.py snapshot
 
       - uses: cachix/install-nix-action@v32.1.0
         with:
@@ -534,8 +508,13 @@ jobs:
           set -o pipefail
           ./update-driver/bin/nixos-test-driver -o evidence/update-signature 2>&1 | tee evidence/update-signature/log.txt
 
+      - name: Prune Nix binary cache
+        id: nix_cache_prune
+        if: success() && steps.nix_cache.outputs.cache-hit != 'true'
+        run: python3 icefish/ci/nix_cache_prune.py prune
+
       - name: Save Nix binary cache
-        if: success()
+        if: success() && steps.nix_cache.outputs.cache-hit != 'true' && steps.nix_cache_prune.outputs.save == 'true'
         continue-on-error: true
         uses: actions/cache/save@v6.1.0
         with:

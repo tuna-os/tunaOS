@@ -244,6 +244,40 @@ can change.
 - None of these updates brings a new glibc, so none includes a nixpkgs bump.
   These figures do not show the cost of one.
 
+## CI binary cache
+
+`build-icefish.yml` uses a free GitHub Actions-cache-backed `file://` Nix
+substituter on its `packages`, `build`, and `update-signature` jobs (`eval`
+only evaluates/formats and does not cache). This is a stopgap; the dedicated
+binary cache in
+[#5241](https://github.com/tuna-os/tunaOS/issues/5241) (Attic or Cachix) is
+not deployed yet.
+
+- **Restore and substituter.** Each job restores `$RUNNER_TEMP/nix-cache` before
+  installing Nix, initializes `nix-cache-info` (`Priority: 30`) when missing,
+  and configures `extra-substituters = file://$RUNNER_TEMP/nix-cache?trusted=true`
+  plus `post-build-hook = icefish/ci/nix-cache-hook.sh`. Keys are scoped per job
+  and flavor/package by `flake.lock`, `icefish/pkgs/**`, and
+  `icefish/patches/**`, with per-job `restore-keys` only (no cross-job
+  fallback).
+- **Hook execution as `root`.** `nix-daemon` invokes
+  [`ci/nix-cache-hook.sh`](ci/nix-cache-hook.sh) as `root` with a minimal
+  environment (`RUNNER_TEMP` stripped and Nix omitted from `PATH`), so the hook
+  adds Nix profile directories to `PATH`, discovers the `file://` directory from
+  `nix.conf`, copies newly built paths with `nix copy --no-recursive --to ...?compression=zstd`
+  (so dependencies that reference image outputs do not pull closures into the
+  cache), runs `chmod -R a+rX` so the runner user can archive them, and exits `0`
+  on cache errors.
+- **Skip and size bounds.** The hook skips OCI/disk/archive outputs (`*-oci*`,
+  `*-image*`, `*-bootc-image*`, `*-bootcImage*`, `*-disk-image*`,
+  `*-docker-image*`, `*-raw-image*`, `*.tar*`, `*.tgz`, `*.tbz2`, `*.txz`,
+  `*.tzst`, `*.iso`, `*.qcow2`, `*.raw`, `*.img`) and any output containing a
+  file over 512 MiB. Before saving on a cache miss,
+  [`ci/nix_cache_prune.py`](ci/nix_cache_prune.py) skips the upload unless new
+  `.narinfo` entries were added and evicts oldest pre-existing entries (plus
+  orphan `nar/` files) to cap each cache at 512 MiB against the repository's
+  10 GiB Actions cache limit.
+
 ## Layout
 
 | Path | Contents |
@@ -253,7 +287,7 @@ can change.
 | `pkgs/` | remora, uupd, tuna-desktop, fishermand, gnome-setup and the installer medium payload. |
 | `tests/` | The two VM tests of each flavor, the boot loop and the update signature test. |
 | `patches/` | The patch to nixos-bootc. |
-| `ci/` | The niri GPU job of the workflow. |
+| `ci/` | Workflow helpers: niri GPU test, publishing, update-delta measurement, and the Nix binary cache hook/pruner. |
 
 The flavors are `base` and the `desktops` of the `[[sibling_images]]` record
 with `id = "icefish"` in `tunaos.toml`, in lowercase. To add a desktop, add
