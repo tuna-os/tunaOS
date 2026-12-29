@@ -52,10 +52,10 @@ is_skipped_artifact() {
 	local path="$1"
 	local name="${path##*/}"
 	case "$name" in
-	*-oci | *-oci-* | *-image | *-image.* | *-bootc-image* | *-bootcImage* | *-disk-image* | *-docker-image* | *-raw-image*)
+	*-oci* | *-image* | *-bootcImage*)
 		return 0
 		;;
-	*.tar | *.tar.* | *.tgz | *.tbz2 | *.txz | *.tzst | *.iso | *.qcow2 | *.raw | *.img)
+	*.tar* | *.tgz | *.tbz2 | *.txz | *.tzst | *.iso | *.qcow2 | *.raw | *.img)
 		return 0
 		;;
 	esac

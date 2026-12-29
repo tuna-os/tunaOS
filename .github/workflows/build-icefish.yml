@@ -205,7 +205,15 @@ jobs:
           key: >-
             icefish-nix-${{ runner.os }}-${{ runner.arch }}-packages-${{
             matrix.package }}-${{
-            hashFiles('flake.lock','icefish/pkgs/**','icefish/patches/**') }}
+            hashFiles('flake.lock', 'flake.nix', 'icefish/pkgs/**',
+            'icefish/patches/**', 'icefish/modules/**', 'icefish/tests/**',
+            'installer-medium/**', 'build_scripts/checks/verify-branding*.sh',
+            'build_scripts/checks/verify-desktop-experience.sh',
+            'build_scripts/checks/verify-base-contract.sh',
+            'build_scripts/lib/flatpakrepo-pin.sh',
+            'build_scripts/lib/identity.env',
+            'build_scripts/desktop/niri-system-config.sh',
+            'build_scripts/desktop/dms-release-line.sh') }}
           restore-keys: |
             icefish-nix-${{ runner.os }}-${{ runner.arch }}-packages-${{ matrix.package }}-
       - name: Initialize Nix binary cache
@@ -339,7 +347,15 @@ jobs:
           key: >-
             icefish-nix-${{ runner.os }}-${{ runner.arch }}-build-${{
             matrix.flavor }}-${{
-            hashFiles('flake.lock','icefish/pkgs/**','icefish/patches/**') }}
+            hashFiles('flake.lock', 'flake.nix', 'icefish/pkgs/**',
+            'icefish/patches/**', 'icefish/modules/**', 'icefish/tests/**',
+            'installer-medium/**', 'build_scripts/checks/verify-branding*.sh',
+            'build_scripts/checks/verify-desktop-experience.sh',
+            'build_scripts/checks/verify-base-contract.sh',
+            'build_scripts/lib/flatpakrepo-pin.sh',
+            'build_scripts/lib/identity.env',
+            'build_scripts/desktop/niri-system-config.sh',
+            'build_scripts/desktop/dms-release-line.sh') }}
           restore-keys: |
             icefish-nix-${{ runner.os }}-${{ runner.arch }}-build-${{ matrix.flavor }}-
 
@@ -486,7 +502,15 @@ jobs:
           path: ${{ runner.temp }}/nix-cache
           key: >-
             icefish-nix-${{ runner.os }}-${{ runner.arch }}-update-signature-${{
-            hashFiles('flake.lock','icefish/pkgs/**','icefish/patches/**') }}
+            hashFiles('flake.lock', 'flake.nix', 'icefish/pkgs/**',
+            'icefish/patches/**', 'icefish/modules/**', 'icefish/tests/**',
+            'installer-medium/**', 'build_scripts/checks/verify-branding*.sh',
+            'build_scripts/checks/verify-desktop-experience.sh',
+            'build_scripts/checks/verify-base-contract.sh',
+            'build_scripts/lib/flatpakrepo-pin.sh',
+            'build_scripts/lib/identity.env',
+            'build_scripts/desktop/niri-system-config.sh',
+            'build_scripts/desktop/dms-release-line.sh') }}
           restore-keys: |
             icefish-nix-${{ runner.os }}-${{ runner.arch }}-update-signature-
 

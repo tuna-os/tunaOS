@@ -1,7 +1,9 @@
 """Unit tests for the Icefish Nix binary cache hook, prune, workflow config, docs, and VISION."""
 from __future__ import annotations
 
+import fnmatch
 import importlib.util
+import json
 import os
 import re
 import stat
@@ -18,9 +20,20 @@ HOOK = ROOT / "icefish/ci/nix-cache-hook.sh"
 PRUNE_SCRIPT = ROOT / "icefish/ci/nix_cache_prune.py"
 VISION = ROOT / "docs/VISION.md"
 ICEFISH_README = ROOT / "icefish/README.md"
+FLAKE = ROOT / "flake.nix"
+FLAVORS_SCRIPT = ROOT / "scripts/icefish-flavors.py"
 
 CACHED_JOBS = ("packages", "build", "update-signature")
-MIB_128 = 128 * 1024 * 1024
+ACTIONS_CACHE_LIMIT_BYTES = 10 * 1024 * 1024 * 1024
+
+
+def load_prune_module():
+    spec = importlib.util.spec_from_file_location("nix_cache_prune", PRUNE_SCRIPT)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["nix_cache_prune"] = mod
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def load_yaml_module():
@@ -61,11 +74,6 @@ def test_icefish_readme_documents_ci_binary_cache_and_hook_links():
     assert re.search(r"^##\s+.*cache", text, re.IGNORECASE | re.MULTILINE)
     assert "nix-cache-hook.sh" in text
     assert "nix_cache_prune.py" in text
-    assert "128 MiB" in text
-    assert "512 MiB" not in text
-    assert "1.625 GiB" in text
-    assert "3.25 GiB" in text
-    assert "10 GiB" in text
     assert (ROOT / "icefish/ci/nix-cache-hook.sh").is_file()
     assert (ROOT / "icefish/ci/nix_cache_prune.py").is_file()
 
@@ -127,8 +135,28 @@ def test_cached_jobs_restore_init_configure_prune_and_save_nix_cache(job_name):
         f"{job_name}: unexpected whitespace outside expressions in key: {key!r}"
     )
     assert job_name in key
-    for token in ("flake.lock", "icefish/pkgs", "icefish/patches"):
+    for token in (
+        "flake.lock",
+        "flake.nix",
+        "icefish/pkgs",
+        "icefish/patches",
+        "icefish/modules",
+        "icefish/tests",
+        "installer-medium",
+    ):
         assert token in key, f"{job_name}: key misses {token}: {key}"
+    # Every build_scripts path read by flake.nix must be covered by hashFiles(...).
+    hash_match = re.search(r"hashFiles\(([^)]+)\)", key)
+    assert hash_match is not None, f"{job_name}: key has no hashFiles(...): {key}"
+    key_patterns = re.findall(r"'([^']+)'", hash_match.group(1))
+    flake_build_scripts = sorted(
+        set(re.findall(r"\./(build_scripts/[^\s;\"']+)", FLAKE.read_text(encoding="utf-8")))
+    )
+    assert flake_build_scripts
+    for rel_path in flake_build_scripts:
+        assert any(fnmatch.fnmatchcase(rel_path, pat) for pat in key_patterns), (
+            f"{job_name}: key hashFiles misses flake.nix input {rel_path}: {key_patterns}"
+        )
     # Unbounded per-run keys exhaust the 10 GB repository cache limit.
     assert "github.run_id" not in key
     assert "github.run_attempt" not in key
@@ -214,6 +242,28 @@ def test_build_icefish_lines_respect_150_char_yamllint_limit():
         if len(line) > 150 and "secrets.COSIGN_" not in line
     ]
     assert long_lines == [], f"lines exceeding 150 chars: {long_lines}"
+
+
+def test_cached_legs_aggregate_budget_within_actions_cache_limit():
+    doc = load_workflow()
+    jobs = doc["jobs"]
+    actual_cached_jobs = {
+        name
+        for name, job in jobs.items()
+        if any("actions/cache" in str(step.get("uses", "")) for step in (job.get("steps") or []))
+    }
+    assert actual_cached_jobs == set(CACHED_JOBS)
+
+    flavors = json.loads(subprocess.check_output([sys.executable, str(FLAVORS_SCRIPT)], text=True))
+    package_legs = len(jobs["packages"]["strategy"]["matrix"]["package"])
+    build_legs = len(flavors)
+    update_signature_legs = 1
+    total_legs = package_legs + build_legs + update_signature_legs
+
+    # Previous key generations are retained by GitHub Actions (7 days unused / 10 GiB LRU);
+    # keep at least 4 full generations within the 10 GiB repository cache limit.
+    max_bytes = load_prune_module().DEFAULT_MAX_BYTES
+    assert total_legs * max_bytes * 4 <= ACTIONS_CACHE_LIMIT_BYTES
 
 
 # ── icefish/ci/nix-cache-hook.sh ─────────────────────────────────────────────
@@ -340,11 +390,18 @@ def test_hook_resolves_cache_dir_from_nix_conf_when_daemon_unsets_runner_temp(tm
 
 @pytest.mark.parametrize("name", [
     "aaaa-icefish-gnome-oci",
+    "aaaa-icefish-oci-layers",
+    "aaaa-foo-oci-config",
     "aaaa-bootc-image",
+    "aaaa-bootcImage",
+    "aaaa-icefish-image-layers",
+    "aaaa-foo-image-root",
+    "aaaa-image.raw",
     "aaaa-nixos-disk-image-x86_64",
     "aaaa-archive.tar",
     "aaaa-archive.tar.gz",
     "aaaa-archive.tar.zst",
+    "aaaa-archive.tarball",
     "aaaa-archive.tgz",
     "aaaa-live.iso",
     "aaaa-disk.qcow2",
@@ -366,22 +423,43 @@ def test_hook_skips_image_and_tar_artifacts(tmp_path, name):
     ]
 
 
-def test_hook_skips_files_strictly_over_128_mib_only(tmp_path):
+@pytest.mark.parametrize("name", [
+    "bbbb-remora-0.1.0",
+    "bbbb-fishermand-0.1.0",
+    "bbbb-gnome-setup-1.0",
+    "bbbb-medium-payload-gnome-1.0",
+    "bbbb-tuna-desktop-1.0",
+])
+def test_hook_does_not_skip_normal_packages(tmp_path, name):
     cache_dir = tmp_path / "cache"
     cache_dir.mkdir()
+    pkg = tmp_path / name
+    pkg.write_text("pkg", encoding="utf-8")
 
-    exact = tmp_path / "exact-128mib"
+    proc, calls = run_hook(tmp_path, [pkg], cache_dir=cache_dir)
+    assert proc.returncode == 0
+    assert calls == [
+        ["copy", "--no-recursive", "--to", f"file://{cache_dir}?compression=zstd", str(pkg)]
+    ]
+
+
+def test_hook_skips_files_strictly_over_prune_default_max_bytes(tmp_path):
+    cache_dir = tmp_path / "cache"
+    cache_dir.mkdir()
+    max_bytes = load_prune_module().DEFAULT_MAX_BYTES
+
+    exact = tmp_path / "exact-max-bytes"
     with exact.open("wb") as f:
-        f.truncate(MIB_128)
+        f.truncate(max_bytes)
 
-    over_file = tmp_path / "over-128mib-file"
+    over_file = tmp_path / "over-max-bytes-file"
     with over_file.open("wb") as f:
-        f.truncate(MIB_128 + 1)
+        f.truncate(max_bytes + 1)
 
-    over_dir = tmp_path / "over-128mib-dir"
+    over_dir = tmp_path / "over-max-bytes-dir"
     over_dir.mkdir()
     with (over_dir / "big.blob").open("wb") as f:
-        f.truncate(MIB_128 + 1)
+        f.truncate(max_bytes + 1)
 
     proc, calls = run_hook(tmp_path, [exact, over_file, over_dir], cache_dir=cache_dir)
     assert proc.returncode == 0
@@ -462,12 +540,8 @@ def _run_prune_cli(
 
 
 def test_prune_default_max_bytes_is_128_mib():
-    spec = importlib.util.spec_from_file_location("nix_cache_prune", PRUNE_SCRIPT)
-    assert spec is not None and spec.loader is not None
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules["nix_cache_prune"] = mod
-    spec.loader.exec_module(mod)
-    assert mod.DEFAULT_MAX_BYTES == MIB_128
+    mod = load_prune_module()
+    assert mod.DEFAULT_MAX_BYTES == 128 * 1024 * 1024
 
 
 def test_prune_skips_save_when_no_new_narinfo_added(tmp_path):

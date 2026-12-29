@@ -3,10 +3,10 @@
 
 Used by .github/workflows/build-icefish.yml on refs/heads/main before
 actions/cache/save so each matrix leg only uploads when new derivations were
-cached and stays within a per-entry byte budget (128 MiB per leg; 13 legs
-total across packages, build, and update-signature = ~1.625 GiB per key hash,
-~3.25 GiB across two key generations, well under the 10 GiB Actions cache
-limit).
+cached and stays within a per-entry byte budget (DEFAULT_MAX_BYTES = 128 MiB
+per cached leg). Old key generations are not deleted automatically; GitHub
+Actions evicts unused entries after 7 days or by LRU within the repository's
+10 GiB cache limit.
 """
 from __future__ import annotations
 

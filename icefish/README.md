@@ -257,9 +257,10 @@ not deployed yet.
   installing Nix, initializes `nix-cache-info` (`Priority: 30`) when missing,
   and configures `extra-substituters = file://$RUNNER_TEMP/nix-cache?trusted=true`
   plus `post-build-hook = icefish/ci/nix-cache-hook.sh`. Keys are scoped per job
-  and flavor/package by `flake.lock`, `icefish/pkgs/**`, and
-  `icefish/patches/**`, with per-job `restore-keys` only (no cross-job
-  fallback).
+  and flavor/package by the flake's inputs (`flake.lock`, `flake.nix`,
+  `icefish/pkgs/**`, `icefish/patches/**`, `icefish/modules/**`, `icefish/tests/**`,
+  `installer-medium/**`, and the `build_scripts` files read by `flake.nix`),
+  with per-job `restore-keys` only (no cross-job fallback).
 - **Hook execution as `root`.** `nix-daemon` invokes
   [`ci/nix-cache-hook.sh`](ci/nix-cache-hook.sh) as `root` with a minimal
   environment (`RUNNER_TEMP` stripped and Nix omitted from `PATH`), so the hook
@@ -269,19 +270,17 @@ not deployed yet.
   cache), runs `chmod -R a+rX` so the runner user can archive them, and exits `0`
   on cache errors.
 - **Skip and size bounds.** The hook skips OCI/disk/archive outputs (`*-oci*`,
-  `*-image*`, `*-bootc-image*`, `*-bootcImage*`, `*-disk-image*`,
-  `*-docker-image*`, `*-raw-image*`, `*.tar*`, `*.tgz`, `*.tbz2`, `*.txz`,
-  `*.tzst`, `*.iso`, `*.qcow2`, `*.raw`, `*.img`) and any output containing a
-  file over 128 MiB. Only `refs/heads/main` prunes and saves caches (pull
-  requests restore `main`'s entries without uploading PR-scoped caches). Before
-  saving on `refs/heads/main` after a cache miss,
+  `*-image*`, `*-bootcImage*`, `*.tar*`, `*.tgz`, `*.tbz2`, `*.txz`, `*.tzst`,
+  `*.iso`, `*.qcow2`, `*.raw`, `*.img`) and any output containing a file over
+  128 MiB. Only `refs/heads/main` prunes and saves caches (pull requests restore
+  `main`'s entries without uploading PR-scoped caches). Before saving on
+  `refs/heads/main` after a cache miss,
   [`ci/nix_cache_prune.py`](ci/nix_cache_prune.py) skips the upload unless new
   `.narinfo` entries were added and evicts oldest pre-existing entries (plus
-  orphan `nar/` files) to cap each matrix-leg cache entry at 128 MiB. Across
-  the 13 cached matrix legs (4 `packages` legs, 8 `build` legs, and 1
-  `update-signature` leg), the aggregate cache stays bounded at ~1.625 GiB per
-  key hash (~3.25 GiB across two key generations), well within the repository's
-  10 GiB Actions cache limit.
+  orphan `nar/` files) to cap each cached matrix-leg entry at 128 MiB
+  (`DEFAULT_MAX_BYTES`). Old key generations are not deleted automatically and
+  remain in the GitHub Actions cache until evicted after 7 days unused or by
+  LRU within the repository's 10 GiB limit.
 
 ## Layout
 
