@@ -1,8 +1,8 @@
 {
  "schemaVersion": 1,
  "kind": "build-health",
- "generatedAt": "2026-12-29T15:04:38Z",
- "sourceRevision": "cf812a46345a809211b8db9849258990a9359b81",
+ "generatedAt": "2026-12-29T16:52:46Z",
+ "sourceRevision": "9d7432d1ccf7a8c124c58c57638b1a41f0aec137",
  "coverageDigest": "sha256:533788b2a45f50b7e2335c679762a11070b8e99f9579fc0ba4137dda0105cf86",
  "collection": {
   "status": "degraded",
@@ -6991,9 +6991,9 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "unknown",
+   "status": "stale",
    "reasons": [
-    "The image was promoted; no package receipt confirms its supply"
+    "The last build result is from 2026-12-27"
    ],
    "measuredAt": "2026-12-27T16:41:12Z"
   },
@@ -7032,9 +7032,9 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "unknown",
+   "status": "stale",
    "reasons": [
-    "The image was promoted; no package receipt confirms its supply"
+    "The last build result is from 2026-12-27"
    ],
    "measuredAt": "2026-12-27T16:41:12Z"
   },
