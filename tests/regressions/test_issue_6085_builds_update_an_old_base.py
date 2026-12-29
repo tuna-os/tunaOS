@@ -274,8 +274,9 @@ def test_the_skipjack_upgrade_compiles_the_policy_before_the_home_labels():
 
 @pytest.mark.parametrize("linked", [False, True], ids=["two-directories", "var-lib-is-a-link"])
 def test_the_restore_leaves_the_policy_store_of_the_upgrade(tmp_path, linked):
-    """tunaOS#6079: the compose removed or changed store files. Making those
-    edits again would delete new modules or put an old policy over the new one."""
+    """tunaOS#6079: `rpm -Va` reports store files as removed or changed by the
+    compose. Making those edits again would delete new modules or put an old
+    policy over the new one."""
     root = tmp_path / "root"
     (root / "etc/selinux").mkdir(parents=True)
     (root / "var/lib").mkdir(parents=True)
@@ -308,6 +309,35 @@ base_edits_restore {saved}
     subprocess.run(["bash", "-c", script], check=True, capture_output=True, text=True)
     for name in missing + changed:
         assert (root / name).is_file() and (root / name).read_text() == "new\n", name
+
+
+def test_the_restore_keeps_the_modules_when_the_upgrade_makes_the_link(tmp_path):
+    """tunaOS#6079: the base has no /var/lib/selinux, so `rpm -Va` lists the
+    package's module files there as missing. The systemd upgrade then links
+    /var/lib/selinux to /etc/selinux, and removing those paths "again" deleted
+    the modules in use, although the policy package did not change."""
+    root = tmp_path / "root"
+    modules = [f"selinux/targeted/active/modules/100/{name}/cil" for name in ("base", "kmscon")]
+    for name in modules:
+        (root / "etc" / name).parent.mkdir(parents=True)
+        (root / "etc" / name).write_text("in use\n")
+    (root / "var/lib").mkdir(parents=True)
+    saved = tmp_path / "saved"
+    saved.mkdir()
+    rows = "".join(f"echo 'missing     {root}/var/lib/{name}'\n" for name in modules)
+    script = f"""set -euo pipefail
+export TUNAOS_SELINUX_ROOT={root}
+source {ROOT}/build_scripts/lib/base-edits.sh
+rpm() {{
+{rows}}}
+base_edits_save {saved}
+ln -s ../../etc/selinux {root}/var/lib/selinux
+rpm() {{ :; }}
+base_edits_restore {saved}
+"""
+    subprocess.run(["bash", "-c", script], check=True, capture_output=True, text=True)
+    for name in modules:
+        assert (root / "etc" / name).is_file(), name
 
 
 def test_an_owner_that_did_not_change_is_not_set_again(tmp_path):

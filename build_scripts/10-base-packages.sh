@@ -209,10 +209,10 @@ fi
 #   - grub2*, shim*: installs and bootupd use the payload in
 #     /usr/lib/bootupd/updates, and the new files in /boot/efi do not stay.
 #
-# selinux-policy* is upgraded with the rest (tunaOS#6079): the new
-# container-selinux module did not compile against the held policy modules. The
-# package writes to /var/lib/selinux and the base compiles from /etc/selinux, so
-# selinux-policy-store.sh moves the new modules there and its check follows.
+# selinux-policy* is upgraded with the rest (tunaOS#6079), so that Skipjack
+# ships the current policy. The package writes to /var/lib/selinux and the base
+# compiles from /etc/selinux, so selinux-policy-store.sh moves the new modules
+# there and its check follows.
 #
 # --nobest: newer libsemanage and policycoreutils need libselinux 3.11, which the
 # ceiling above blocks, and best=True in the base's dnf.conf made that fail the
