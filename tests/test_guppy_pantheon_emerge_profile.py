@@ -178,12 +178,18 @@ def run_helpers(root, bindir):
     }
     for helper in (
         "pantheon-greeter-refresh.sh",
+        "pantheon-lightdm-ordering.sh",
         "pantheon-session-user-units.sh",
         "pantheon-set-branding.sh",
         "pantheon-terminal-shortcut.sh",
     ):
-        # greeter-refresh takes its root from the environment, the others from $1.
-        args = [] if helper == "pantheon-greeter-refresh.sh" else [str(root)]
+        # greeter-refresh and lightdm-ordering read TUNAOS_DM_ROOT from the environment;
+        # the others take $1.
+        args = (
+            []
+            if helper in ("pantheon-greeter-refresh.sh", "pantheon-lightdm-ordering.sh")
+            else [str(root)]
+        )
         result = subprocess.run(["bash", str(DESKTOP / helper), *args], env=env, capture_output=True, text=True, check=False)
         assert result.returncode == 0, f"{helper}: {result.stderr}"
     return env
@@ -235,3 +241,6 @@ def test_a_gentoo_shaped_tree_passes_the_session_contract(tmp_path):
     assert run_contract(root, env).returncode == 0
     assert "tunaos-initial-setup-wrapper" in (root / "usr/bin/io.elementary.initial-setup").read_text()
     assert (root / "usr/libexec/tunaos/io.elementary.initial-setup").read_text() == "#!/bin/sh\nexit 0\n"
+    ordering = root / "usr/lib/systemd/system/lightdm.service.d/50-tunaos-accounts.conf"
+    assert ordering.exists()
+    assert "After=accounts-daemon.service" in ordering.read_text()
