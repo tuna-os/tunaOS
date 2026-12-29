@@ -21,12 +21,21 @@
 # user in /etc/passwd), and stays as it is. Python's *.pyc files are left out:
 # the compose regenerates them, and an old one must not go over the cache of a
 # newer module.
+#
+# The SELinux module store and compiled policy are left out too (tunaOS#6079).
+# The base has no package files in /var/lib/selinux, so `rpm -Va` lists them as
+# missing. The upgrade links /var/lib/selinux to /etc/selinux, those paths then
+# exist, and removing them "again" deletes the modules in use (modules/100),
+# also when the policy package did not change. semodule then fails with `Failed
+# to resolve typealiasactual statement` on modules/200/container. Run
+# selinux-policy-store.sh after the restore: it makes the store match the
+# installed package.
 
 # One line for each path that differs from its package: "c /path" for content or
 # a link target, "m /path" for mode or owner only, "- /path" for a missing path.
 # %ghost files have no packaged content and are left out. `rpm -V` exits
 # non-zero when it finds a difference, so only a failure with no output is an
-# error.
+# error. TUNAOS_SELINUX_ROOT is a test root.
 _base_edits_list() {
 	local out line flags path
 	out="$(rpm -Va --nodeps --noscripts --nomtime)" || [[ -n "$out" ]] || return 1
@@ -35,6 +44,9 @@ _base_edits_list() {
 		[[ "$line" =~ ^([^ ]+)\ +(([cdlr])\ )?(/.*)$ ]] || continue
 		flags="${BASH_REMATCH[1]}" path="${BASH_REMATCH[4]}"
 		[[ "$path" != *.pyc ]] || continue
+		case "${path#"${TUNAOS_SELINUX_ROOT:-}"}" in
+		/var/lib/selinux/* | /etc/selinux/*/active/* | /etc/selinux/*/policy/*) continue ;;
+		esac
 		case "$flags" in
 		missing) echo "- $path" ;;
 		*[S5L]*) echo "c $path" ;;
