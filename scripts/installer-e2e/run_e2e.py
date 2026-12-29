@@ -234,6 +234,10 @@ from tree_dump import (
     summarize,
 )
 
+# Tests load this file by path, with only the siblings they list in sys.modules.
+sys.path.append(str(Path(__file__).resolve().parent))
+import visual_receipt
+
 
 # QEMU's own GL display (egl-headless + virglrenderer on the host) can break
 # in the middle of a run: virglrenderer drops the GL context of a guest
@@ -1583,6 +1587,12 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
     # Last: the language walk needs cosmic-initial-setup still running.
     if desktop:
         result["first-run-windows"] = first_run_picture(flavor, shot, qmp, root)
+    # After first_run_picture: a first-run window would cover the wallpaper.
+    if desktop and visual_receipt.wanted(args.cell):
+        result["visual-receipt"] = visual_receipt.record(
+            args.cell, boot, root, shot, medium=args.medium, booted=digest,
+            baseline=args.baseline, evidence=evidence,
+        )
     # Stage 7: bootc switch plus rollback (Utah phase rules).
     if not args.candidate:
         stage_results.append(

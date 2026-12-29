@@ -380,6 +380,37 @@ tests do not establish published-image runtime acceptance; the VM leg remains
 separately dispatchable.
 
 
+## Visual receipt of the image-installer lane (#4103)
+
+`image-installer.yml` runs `scripts/installer-e2e/visual_receipt.py` for
+`yellowfin:gnome` only, after stage 6 found a desktop. It reuses the
+`visual-wallpaper` and `visual-about` checkpoints and their region checks. It
+writes `<boot>-visual-receipt.json` into the evidence artifact.
+
+The class of this receipt is `modified-canary`. The same run builds the medium,
+and the harness injects SSH access. It is not proof of a shipped image.
+
+The receipt binds the medium, the booted and baseline digests, the boot ID and
+the hashes of the harness, contract, config, assets and judged frames.
+
+| Assertion | Status in this lane |
+|---|---|
+| wallpaper, About | captured and judged |
+| cleanup | the About window stopped |
+| image binding | same boot, expected digest, all bindings present |
+| splash, greeter | `not-run`: no capture yet |
+
+Each surface gets captures for up to 120 seconds. Failure text on the screen is
+`failed` at once. A surface that never paints, or an empty OCR transcript, is
+`blocked`, not `failed`. All frames stay in the evidence, and the receipt keeps
+the first unsuccessful result.
+
+The receipt outcome is `passed` only when every assertion passed. Thus it
+cannot pass yet. It changes no stage verdict and no exit code. A `failed` or
+`blocked` assertion prints a warning. No receipt means that nothing was proven.
+The region boxes are not calibrated on a real frame, so treat a first result as
+unproven.
+
 ## Adding a desktop — the calibration procedure
 
 Each desktop has its own keyword lists. The five installer frontends are
