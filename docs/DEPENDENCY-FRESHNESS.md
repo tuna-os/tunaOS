@@ -129,15 +129,16 @@ helps then, so the builds of these variants update the packages of the base:
 | `grouper`, `stingray` | `apt-get upgrade` in `Containerfile.ubuntu`, before the bootc toolchain copy | Installed from the archive, so it is current |
 | `skipjack` | `dnf upgrade` in `build_scripts/10-base-packages.sh` | Stays at the version of the base image |
 
-- The Skipjack upgrade excludes `kernel*`, `grub2*`, `shim*` and
-  `selinux-policy*`. These stay at the version of the base image, and their
-  fixes reach Skipjack only with a newer base image:
+- The Skipjack upgrade excludes `kernel*`, `grub2*` and `shim*`. These stay at
+  the version of the base image, and their fixes reach Skipjack only with a newer
+  base image:
   - GRUB and shim are installed from the payload in `/usr/lib/bootupd/updates`.
     The compose made it, and the build does not make it again. After an upgrade
     the rpm database would show a version that no install gets.
-  - The base keeps its SELinux module store in `/etc/selinux`. A newer
-    `selinux-policy` writes its modules to `/var/lib/selinux`, so the effective
-    policy would not change.
+- The upgrade includes `selinux-policy*`. The base keeps its SELinux module
+  store in `/etc/selinux`, and the package writes to `/var/lib/selinux`, so
+  `build_scripts/selinux-policy-store.sh` moves the new modules and compiles the
+  policy. `verify-selinux-policy-store.sh` fails the build if they differ.
 - The Skipjack build fails if the upgrade changes one of those packages or moves
   libselinux off its pin in `image-versions.yaml`.
 - Skipjack does not get every non-kernel update. The upgrade uses `--nobest`, so
@@ -162,8 +163,8 @@ helps then, so the builds of these variants update the packages of the base:
 A bootc base is composed by rpm-ostree, which edits and removes files that
 packages own. An upgrade in the build writes the packaged copies back. On the
 pinned `centos-bootc:stream10`, an upgrade of all packages but the kernel undid
-these, among others. `selinux-policy*` and `grub2*` are now excluded, so the
-first and last rows show what the same upgrade does to any package not held:
+these, among others. `grub2*` is now excluded, so the last row shows what the
+same upgrade does to any package not held:
 
 | Path | The base's edit | Effect when lost |
 |---|---|---|

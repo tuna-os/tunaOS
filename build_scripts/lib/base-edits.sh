@@ -20,13 +20,16 @@
 # A path that still differs was kept by rpm, or changed by a scriptlet (a new
 # user in /etc/passwd), and stays as it is. Python's *.pyc files are left out:
 # the compose regenerates them, and an old one must not go over the cache of a
-# newer module.
+# newer module. The SELinux module store and compiled policy are left out too
+# (tunaOS#6079): selinux-policy-store.sh rebuilds them from the installed
+# package, and an old file must not go over a new one, or a new module be
+# removed because the compose did not have it.
 
 # One line for each path that differs from its package: "c /path" for content or
 # a link target, "m /path" for mode or owner only, "- /path" for a missing path.
 # %ghost files have no packaged content and are left out. `rpm -V` exits
 # non-zero when it finds a difference, so only a failure with no output is an
-# error.
+# error. TUNAOS_SELINUX_ROOT is a test root.
 _base_edits_list() {
 	local out line flags path
 	out="$(rpm -Va --nodeps --noscripts --nomtime)" || [[ -n "$out" ]] || return 1
@@ -35,6 +38,9 @@ _base_edits_list() {
 		[[ "$line" =~ ^([^ ]+)\ +(([cdlr])\ )?(/.*)$ ]] || continue
 		flags="${BASH_REMATCH[1]}" path="${BASH_REMATCH[4]}"
 		[[ "$path" != *.pyc ]] || continue
+		case "${path#"${TUNAOS_SELINUX_ROOT:-}"}" in
+		/var/lib/selinux/* | /etc/selinux/*/active/* | /etc/selinux/*/policy/*) continue ;;
+		esac
 		case "$flags" in
 		missing) echo "- $path" ;;
 		*[S5L]*) echo "c $path" ;;
