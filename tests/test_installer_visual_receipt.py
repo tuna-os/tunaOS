@@ -30,9 +30,11 @@ BLOCKED_FAULTS = ("empty-ocr", "exit-before", "exit-during", "never-painted", "b
                   "boot-id", "no-image", "no-baseline", "no-medium", "empty-name")
 
 
-def run(tmp_path, monkeypatch, fault=None):
+def run(tmp_path, monkeypatch, fault=None, calls=None):
     mod = load()
     ic = mod.checkpoints()
+    # The verdicts must not depend on ImageMagick: the CI test job has none.
+    monkeypatch.setattr(ic, "IM", None)
     assets = {**ic.journey_assets("yellowfin"),
               "about": f"{CORPUS}/logo-marlin.png",
               "wallpaper": f"{CORPUS}/wallpaper-marlin.png"}
@@ -54,7 +56,8 @@ def run(tmp_path, monkeypatch, fault=None):
 
     monkeypatch.setattr(ic, "ocr", ocr)
     wallpaper_sha = ic.InstalledJourney.digest(ROOT / assets["wallpaper"])
-    calls = {"is-active": 0, "boot_id": 0}
+    calls = {} if calls is None else calls
+    calls.update({"is-active": 0, "boot_id": 0, "stop": 0})
 
     def root(command, timeout=120):
         if "os-release" in command:
@@ -79,8 +82,12 @@ def run(tmp_path, monkeypatch, fault=None):
             calls["is-active"] += 1
             if fault == "exit-before" or fault == "exit-during" and calls["is-active"] > 1:
                 return 3, "inactive"
-        if "--user stop" in command and fault == "stop":
-            return 1, "stop timed out"
+        if "systemd-run" in command and fault == "launch-timeout":
+            return 1, "no answer"
+        if "--user stop" in command:
+            calls["stop"] += 1
+            if fault == "stop":
+                return 1, "stop timed out"
         return 0, "active"
 
     def shot(name):
@@ -209,3 +216,12 @@ def test_an_unproven_surface_is_a_warning(monkeypatch, capsys, fault):
                                                            "assertions": rows})
     mod.record("yellowfin:gnome", "usb", None, None)
     assert ("::warning" in capsys.readouterr().out) is bool(fault)
+
+
+def test_a_launch_without_an_answer_still_stops_settings(tmp_path, monkeypatch):
+    calls = {}
+    receipt = run(tmp_path, monkeypatch, "launch-timeout", calls)
+    # The guest may have started the unit before SSH gave up.
+    assert calls["stop"] == 1
+    assert outcomes(receipt)["about"] == "blocked"
+    assert outcomes(receipt)["cleanup"] == "passed"

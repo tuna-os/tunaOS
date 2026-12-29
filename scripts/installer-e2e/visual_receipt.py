@@ -59,6 +59,20 @@ def _guest(root, command):
     return out.strip()
 
 
+def _deviation(ic, frame):
+    """Grayscale deviation in [0,1]. Pillow measures it where ImageMagick cannot."""
+    dev = ic.stddev(str(frame))
+    if dev != -1:
+        return dev
+    image_mod = ic._pil_image()
+    if image_mod is None:
+        return None
+    from PIL import ImageStat
+
+    with image_mod.open(frame) as image:
+        return ImageStat.Stat(image.convert("L")).stddev[0] / 255
+
+
 def _judge(ic, checkpoint, frame, asset, words):
     """(outcome, detail, final) of one frame against its checkpoint of the contract.
 
@@ -67,7 +81,7 @@ def _judge(ic, checkpoint, frame, asset, words):
     checkpoint = copy.deepcopy(checkpoint)  # the geometry and words are per frame
     if not ic.HAVE_OCR:
         return "blocked", "tesseract unavailable", True
-    dev = ic.stddev(str(frame))
+    dev = _deviation(ic, frame)
     text = ic.normalize(ic.ocr(str(frame)))
 
     def says(word):
@@ -77,7 +91,7 @@ def _judge(ic, checkpoint, frame, asset, words):
     forbidden = sorted(word for word in forbid if says(word))
     need = all if checkpoint.get("match") == "all" else any
     says_ok = need(says(word) for word in keywords) if keywords else None
-    verdict = ic.classify(None if dev == -1 else dev, False, {str(frame): text},
+    verdict = ic.classify(dev, False, {str(frame): text},
                           keywords, forbid, says_ok, forbidden)
     if forbidden:
         return "failed", verdict[2], True
@@ -166,9 +180,10 @@ def collect(cell, boot, root, shot, *, medium, booted, baseline, evidence,
         words = {"product-name": release["NAME"], "os-version": release["VERSION_ID"]}
         if not all(word.strip() for word in words.values()):
             return "blocked", "os-release has an empty NAME or VERSION_ID"
-        _guest(root, IN_SESSION + f"in_session systemd-run --user --unit={UNIT} --collect "
-                                  "gnome-control-center system about")
+        # A launch without an answer may still have started the unit: always stop it.
         try:
+            _guest(root, IN_SESSION + f"in_session systemd-run --user --unit={UNIT} --collect "
+                                      "gnome-control-center system about")
             return surface(
                 "about", words, stale=seen.get("wallpaper", ()),
                 alive=lambda: _guest(root, IN_SESSION + f"in_session systemctl --user is-active {UNIT}.service"))
@@ -180,7 +195,7 @@ def collect(cell, boot, root, shot, *, medium, booted, baseline, evidence,
             rc, out = root(IN_SESSION + f"in_session systemctl --user stop {UNIT}.service")
         except (OSError, subprocess.SubprocessError) as exc:
             rc, out = 1, str(exc)
-        cleanup[:] = ["passed", ""] if rc == 0 else ["blocked", f"Settings did not stop: {out.strip()[-200:]}"]
+        cleanup[:] = ["passed", ""] if rc == 0 else ["blocked", f"the stop of Settings failed: {out.strip()[-200:]}"]
 
     def boot_id():
         value = _guest(root, BOOT_ID)

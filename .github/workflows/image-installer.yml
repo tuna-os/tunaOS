@@ -502,7 +502,7 @@ jobs:
           # xorriso: repart/verify-hybrid.sh reads the El Torito catalog of the medium.
           sudo apt-get install -y podman qemu-system-x86 qemu-utils ovmf swtpm swtpm-tools \
             openssh-client skopeo zstd tesseract-ocr ffmpeg btrfs-progs flatpak wl-clipboard xorriso \
-            python3-pil python3-yaml librsvg2-bin
+            python3-pil python3-yaml librsvg2-bin imagemagick
           # sbverify: secure-boot/stage-medium.sh checks the signed chain with it.
           # env_keep: the build step passes the mode to build-medium.sh through sudo.
           if [[ "$SECURE_BOOT" == "true" ]]; then
