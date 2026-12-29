@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -65,6 +66,28 @@ def test_a_new_or_a_missing_flavor_is_built(monkeypatch, capsys):
 def test_a_failed_comparison_builds_everything(monkeypatch, capsys, broken):
     fake_nix(monkeypatch, {"base": tree(base=1), "head": tree(base=1), broken: None})
     assert ask(capsys, ["base", "gnome"]) == ["base", "gnome"]
+
+
+def test_both_trees_get_the_same_file_times(monkeypatch, capsys, tmp_path):
+    """flake.nix stamps the newest file time of a tree into the images."""
+    seen = {}
+
+    def run(command, **_):
+        tree = Path(re.search(r'getFlake "path:([^"]+)"', command[5]).group(1))
+        seen[tree.name] = {p.lstat().st_mtime for p in (tree, *tree.rglob("*"))}
+        return subprocess.CompletedProcess(command, 0, json.dumps(["a", "b", "c"]))
+
+    for name, when in (("base", 1_000_000_000), ("head", 1_000_000_007)):
+        (tmp_path / name / "sub").mkdir(parents=True)
+        (tmp_path / name / "sub" / "file").write_text("same")
+        (tmp_path / name / "link").symlink_to("missing")
+        for path in (tmp_path / name / "sub" / "file", tmp_path / name / "sub", tmp_path / name):
+            os.utime(path, (when, when))
+    monkeypatch.setattr(script.subprocess, "run", run)
+    assert script.main(["--base", str(tmp_path / "base"), "--head", str(tmp_path / "head"),
+                        "--flavors", '["base"]']) == 0
+    assert json.loads(capsys.readouterr().out) == []
+    assert seen == {"base": {script.MTIME}, "head": {script.MTIME}}
 
 
 def test_the_script_compares_all_that_the_build_job_builds():

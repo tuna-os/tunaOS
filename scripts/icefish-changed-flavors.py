@@ -6,6 +6,10 @@ that goes into them. If the hashes are the same in two trees, building and
 booting the flavor from the second tree repeats the first. tunaos.toml triggers
 build-icefish.yml, and most edits to it concern other variants.
 
+Both trees first get the same file times. A "path:" flake takes its
+lastModifiedDate from them, and flake.nix stamps it into the images, so two
+checkouts made a few seconds apart would never compare as equal.
+
 Every flavor is printed when the comparison itself fails, so that a broken
 comparison costs time and never a test.
 
@@ -16,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -26,6 +31,16 @@ OUTPUTS = (("packages", "image"), ("checks", "published-boot"), ("checks", "inst
 # One process evaluates one flavor of one tree, and frees its memory when it
 # ends. All flavors in one process passed the 16 GB of a GitHub runner.
 JOBS = 3
+# The file time given to both trees. Any fixed time does.
+MTIME = 315532800  # 1980-01-01
+
+
+def level_mtimes(tree: Path) -> None:
+    """Give a tree and all in it the same modification time."""
+    os.utime(tree, (MTIME, MTIME))
+    for directory, folders, files in os.walk(tree):
+        for name in folders + files:
+            os.utime(os.path.join(directory, name), (MTIME, MTIME), follow_symlinks=False)
 
 
 def derivations(tree: Path, flavor: str) -> list[str | None]:
@@ -54,6 +69,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--flavors", type=json.loads, required=True)
     args = parser.parse_args(argv)
     try:
+        for tree in (args.base, args.head):
+            if tree.exists():
+                level_mtimes(tree)
         with ThreadPoolExecutor(JOBS) as pool:
             base, head = (
                 {flavor: pool.submit(derivations, tree, flavor) for flavor in args.flavors}
