@@ -449,8 +449,8 @@ is unproven.**
 With the input on:
 
 - The medium build gets `MEDIUM_SECURE_BOOT` from the cell, so
-  `stage-medium.sh` checks the chain. On a Debian cell it stages shim and the
-  signed systemd-boot first.
+  `stage-medium.sh` checks the chain. On a systemd-boot cell it stages shim and
+  the signed systemd-boot first.
 - `run_e2e.py --secure-boot` boots `OVMF_CODE_4M.secboot.fd` with a copy of
   `OVMF_VARS_4M.ms.fd` (Microsoft keys enrolled) and SMM. The copy stays for
   the restart into the installed system.
