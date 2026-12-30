@@ -30,7 +30,7 @@ session settings, default settings, icon theme, terminal and settings daemon.
 | grouper | Ubuntu 26.04 resolute | Archive: `plank`, icon theme only. PPA publishes `gala` for resolute but not wingpanel, greeter, initial-setup, polkit agent, settings-daemon | **Unsupported** (already recorded in `tunaos.toml`). Revisit when the PPA publishes the rest for 26.04 |
 | stingray | Ubuntu rolling (26.10 stonking) | Archive: `plank`, icon theme only. PPA publishes nothing for stonking | **Unsupported** |
 | sailfin | openSUSE Tumbleweed | Partial: `pantheon-*` apps, `switchboard` 8.0.3, `pantheon-agent-polkit`, `pantheon-settings-daemon`, `pantheon-dock`, lightdm. No `gala`, `wingpanel`, greeter, initial-setup. `X11:Pantheon` OBS repo returns 404 | **Unsupported** without in-house `gala`/`wingpanel`/greeter packages |
-| guppy | Gentoo | Not in `::gentoo`. Third-party overlay `pimvullers/elementary` (listed in the Gentoo overlay index, last push 2026-11-24) has gala 8.6.2, wingpanel, pantheon-greeter 8.1.2, pantheon-meta | **In progress.** The ebuilds live in the in-repo `gentoo-overlay/` (owner decision 2026-12-04, #5436). The pantheon profile has an `emerge` section (unproven in an image build). `guppy:pantheon` is not declared yet. The overlay set, plugs included, resolves and builds (proven). Running the desktop is unproven (see below) |
+| guppy | Gentoo | Not in `::gentoo`. Third-party overlay `pimvullers/elementary` (listed in the Gentoo overlay index, last push 2026-11-24) has gala 8.6.2, wingpanel, pantheon-greeter 8.1.2, pantheon-meta | **In progress.** The ebuilds live in the in-repo `gentoo-overlay/` (owner decision 2026-12-04, #5436). The pantheon profile has an `emerge` section. The overlay set, plugs included, resolves and builds (proven). The `guppy:pantheon` image builds and passes its desktop checks (proven, run 52568048210). The flavor is declared and held from promotion. Running the desktop is unproven (see below) |
 | wahoo | Fedora ELN (tracks Rawhide) | Not measured directly; ELN follows Rawhide, where `gala`/`wingpanel` are retired | **Unsupported** (inference from Rawhide) |
 | hummingbird | Rawhide fork | Ships no desktop by design (`docs/HUMMINGBIRD.md`) and Rawhide has no gala | **Unsupported** |
 
@@ -214,7 +214,7 @@ desktop is unproven.
    that the image builds and passes both desktop checks. The job ran from
    16:51:12Z to 19:22:56Z, about 2h32m, with no layer cache.
 
-## guppy: work before the flavor
+## guppy: build cache and promotion
 
 ### Build cache plan
 

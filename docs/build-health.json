@@ -3,7 +3,7 @@
  "kind": "build-health",
  "generatedAt": "2026-12-29T16:52:46Z",
  "sourceRevision": "9d7432d1ccf7a8c124c58c57638b1a41f0aec137",
- "coverageDigest": "sha256:533788b2a45f50b7e2335c679762a11070b8e99f9579fc0ba4137dda0105cf86",
+ "coverageDigest": "sha256:a2d19276b7cf93b5c68ecbe1d379b13cacb5c02764258d5ba90cfa9a942f73c1",
  "collection": {
   "status": "degraded",
   "sources": [
@@ -5361,6 +5361,54 @@
    "target": {
     "cpuBaseline": "armv8-a",
     "flavor": "kde",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "guppy"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "pantheon",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "guppy"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "No recent run built this image"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "pantheon",
     "hardwareScope": "generic",
     "platform": "linux/arm64",
     "variant": "guppy"
