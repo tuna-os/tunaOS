@@ -7687,8 +7687,8 @@ gpg_fingerprint = "A2A6AE245C8B2FC3A5CCCC5487283E7A6DFC22BC"
 schema_version = 2
 systemd_repo = "https://github.com/systemd/systemd.git"
 systemd_ref = "5371d8fe424c2183db505f570c9465691b9da489"
-fisherman_repo = "https://github.com/tuna-os/installer.git"
-fisherman_ref = "4d101ccc507a2af638e30a23e5dbdc6aabfc06f8"
+fisherman_repo = "https://github.com/tuna-os/fisherman.git"
+fisherman_ref = "54dc425db21f752a0653a888481e7bf3ba51cfdb"
 chunk_bytes = 134217728
 headless = ["base"]
 
