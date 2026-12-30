@@ -21,9 +21,10 @@
 # btrfs. An explicit 1 or 0 wins (scripts/lib/btrfs_default.py). Unset here,
 # the output is xfs/ext4. With the variable set, the rules are:
 #   1. EL family (ID or ID_LIKE has rhel, centos, almalinux, rocky or ol) keeps
-#      its xfs/ext4 result. EL10 has no btrfs. hummingbird (ID=hummingbird)
-#      and wahoo (ID=eln) carry rhel in ID_LIKE but are treated as Fedora
-#      (btrfs-capable kernel and btrfs-progs, #6331), so rule 2 applies.
+#      its xfs/ext4 result. EL10 has no btrfs. wahoo (ID=eln) has none either:
+#      ELN builds btrfs.ko into kernel-modules-internal only (#6331).
+#      hummingbird (ID=hummingbird) carries rhel in ID_LIKE but is treated as
+#      Fedora (btrfs built into its kernel), so rule 2 applies.
 #   2. Only a positively known non-EL family gets btrfs: ID or ID_LIKE has
 #      fedora, arch, opensuse/suse, ubuntu, debian or gentoo. No os-release,
 #      or an unknown family, keeps the old result. Never guessed.
@@ -158,9 +159,10 @@ all_kernels_have_verity_fix() {
 if [[ "${TUNAOS_INSTALLER_ALLOW_BTRFS:-0}" == "1" ]]; then
 	_words="$(os_family_words)"
 	_id="${_words%% *}"
-	# hummingbird (Rawhide fork) and eln (wahoo) carry rhel in ID_LIKE but ship
-	# a btrfs-capable kernel and btrfs-progs (tunaOS#6331); they follow Fedora.
-	if [[ "$_id" == "hummingbird" || "$_id" == "eln" ]]; then
+	# hummingbird (Rawhide fork) carries rhel in ID_LIKE but its kernel has btrfs
+	# built in (tunaOS#6331), so it follows Fedora. eln (wahoo) does not: its
+	# image has btrfs-progs and no btrfs module (LUKS E2E run 52650008374).
+	if [[ "$_id" == "hummingbird" ]]; then
 		_words="fedora"
 	fi
 	if has_word "$_words" rhel centos almalinux rocky ol; then
