@@ -125,7 +125,7 @@ Until then it keeps its current stack, so that its nightly build does not stop.
 | Variant | Base | Aurora packages (2026-12-24) | Work |
 |---|---|---|---|
 | `bonito` | Fedora 44 | Fedora 45 (Fedora 44 is frozen) | Build the `gnome-asahi` image on Fedora 45, or move `bonito` to it |
-| `grouper` | Ubuntu 26.04 | Ubuntu 26.04 | Change `ubuntu-kernel.sh` |
+| `grouper` | Ubuntu 26.04 | Ubuntu 26.04 | Done in `ubuntu-kernel.sh`, built by `aurora-grouper.yml`. Not booted on a Mac |
 | `yellowfin`, `albacore`, `skipjack` | EL10 | none | Rebuild the Aurora packages for EL10. GNOME on aarch64 is also missing |
 
 Aurora also publishes for Arch Linux ARM and Debian. It has nothing for
@@ -272,9 +272,8 @@ Asahi system to an Aurora image. Our installer
 these images yet.
 
 **Ubuntu.** The front covers the Ubuntu `update-aura` package too, and the
-tests run it. The `grouper` installer (`install-aurora-apt.sh`) must call
-`install-aurora-bootbin.sh` after `apt-get install`. Without that call the
-aurora verifier profile fails.
+tests run it. The `grouper` installer (`install-aurora-apt.sh`) calls
+`install-aurora-bootbin.sh` after `apt-get install`.
 
 **BuildStream images.** `ohio`, `brussels` and `tromso` install with
 `bootc install to-disk --composefs-backend --bootloader systemd`. They do not

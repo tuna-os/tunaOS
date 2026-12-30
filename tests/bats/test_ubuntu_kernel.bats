@@ -112,7 +112,7 @@ fi
 exec "$(command -v dpkg)" "\$@"
 EOF
 
-  # The script's cleanup is `rm -rf "${APT_LISTS_DIR}"/*`. Left at its default
+  # The script's cleanup is `rm -rf "${APT_LISTS_DIR:?}"/*`. Left at its default
   # that is the HOST's /var/lib/apt/lists: unwritable on the GitHub runner, so
   # rm exits non-zero and `set -e` failed every success-path test here; and
   # writable anywhere the suite runs as root, where it silently deleted them.
@@ -200,7 +200,7 @@ installed_pkg() {
 }
 
 @test "the asahi path is not routed through the composefs kernel choice" {
-  # ENABLE_ASAHI installs a 16K-page asahi kernel from a PPA; it must not be
+  # ENABLE_ASAHI installs a 16K-page Aurora kernel from a pinned release; it must not be
   # silently swapped for linux-generic-hwe by the branch above.
   publish linux-generic 6.8.0-137-generic n
   run env ENABLE_ASAHI=1 MODULES_DIR="$MODULES" BOOT_DIR="$BOOT" bash "$SCRIPT"
@@ -219,6 +219,6 @@ installed_pkg() {
   [ "$status" -ne 0 ]
   # Both exits from the script clean up; both must go through the variable.
   # Anchored on the whole command so the comment explaining it does not count.
-  run bash -c "grep -cF 'apt-get clean -y && rm -rf \"\${APT_LISTS_DIR}\"/*' '$SCRIPT'"
+  run bash -c "grep -cF 'apt-get clean -y && rm -rf \"\${APT_LISTS_DIR:?}\"/*' '$SCRIPT'"
   [ "$output" -eq 2 ]
 }
