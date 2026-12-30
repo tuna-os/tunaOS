@@ -109,7 +109,7 @@ tunaos_run_tacklebox() {
 		local sha cache bin
 		# Read the pin relative to this file, not the working directory, and
 		# keep no literal fallback: it goes stale behind the pin (tunaOS#6242).
-		sha="${TACKLEBOX_SHA:-$(grep '^\s*tacklebox:' "$(dirname "${BASH_SOURCE[0]}")/../../image-versions.yaml" | sed 's/.*"\(.*\)".*/\1/')}"
+		sha="${TACKLEBOX_SHA:-$(grep '^\s*tacklebox:' "$(dirname "${BASH_SOURCE[0]}")/../../image-versions.yaml" | sed 's/.*"\(.*\)".*/\1/' || true)}"
 		[[ -n "$sha" ]] || {
 			echo "ERROR: no tacklebox pin in image-versions.yaml and TACKLEBOX_SHA is unset" >&2
 			return 1

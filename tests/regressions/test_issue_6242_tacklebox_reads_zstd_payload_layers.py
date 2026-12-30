@@ -7,15 +7,22 @@ which refuses zstd layers, so the yellowfin:kde arm64 ISO failed
 A source build selects its commit from image-versions.yaml. The adapter used to
 read that file from the working directory and fall back to the literal 3b45982,
 which predates the fix.
+
+Falsification: behavioural for the source build. Restore the working-directory
+read and the 3b45982 fallback and the adapter leaves the pin; drop the `|| true`
+on the pin lookup and `errexit` ends a strict shell with no error. Structural for
+the pin: set it back to d5324fb and the pin test goes red.
 """
 
 from __future__ import annotations
 
 import os
 import runpy
+import shutil
 import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -72,3 +79,33 @@ def test_source_build_selects_the_pin_from_any_directory(tmp_path: Path) -> None
     )
     assert result.returncode == 0, result.stderr
     assert "Building tacklebox" not in result.stderr
+
+
+@pytest.mark.parametrize("versions", ["downloads: {}\n", None], ids=["no-entry", "no-file"])
+def test_source_build_without_a_pin_says_why(tmp_path: Path, versions: str | None) -> None:
+    """The ISO scripts run under strict mode, where a failed grep ends the shell."""
+    lib = tmp_path / "scripts/lib/tacklebox.sh"
+    lib.parent.mkdir(parents=True)
+    shutil.copy(ROOT / "scripts/lib/tacklebox.sh", lib)
+    if versions is not None:
+        (tmp_path / "image-versions.yaml").write_text(versions)
+    (tmp_path / "recipe.json").write_text("{}\n")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("TACKLEBOX_", "TBOX_"))}
+    env |= {"TACKLEBOX_FROM_SOURCE": "1", "TACKLEBOX_CACHE": str(tmp_path / "cache")}
+    result = subprocess.run(
+        [
+            "bash",
+            "-c",
+            'set -euo pipefail; source "$1"; tunaos_run_tacklebox recipe.json . test.iso',
+            "_",
+            str(lib),
+        ],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        check=False,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode != 0
+    assert "no tacklebox pin" in result.stderr
