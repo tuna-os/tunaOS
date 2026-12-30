@@ -60,7 +60,9 @@ Cells that this table does not name have no complete run that we can cite.
 
 | Cell | Result | Run ids | What it ran on | Not proven |
 |---|---|---|---|---|
-| `albacore:gnome-nvidia-hwe` (EL10, fc44 kernel) | Unproven. The cell builds again (`build_image = true`) as the trial of tunaOS#2518. | None | Not run | The Gate boot past `sysroot.mount`. Until it passes, `yellowfin:gnome-nvidia-hwe` and `skipjack:gnome-nvidia-hwe` stay `build_image: false`. |
+| `albacore:gnome-nvidia-hwe` (EL10, fc44 kernel) | Boot and desktop contract proven. | `build-albacore.yml` 52773504100 | A VM; the Gate installs the image to an xfs disk | NVIDIA hardware. An installer run. |
+| `yellowfin:gnome-nvidia-hwe` (EL10, fc44 kernel) | Unproven. The cell builds (tunaOS#2518). | None | Not run | Its own Gate boot past `sysroot.mount`. |
+| `skipjack:gnome-nvidia-hwe` (EL10, fc44 kernel) | Unproven. The cell builds (tunaOS#2518). | None | Not run | Its own Gate boot past `sysroot.mount`. |
 
 ## btrfs root
 

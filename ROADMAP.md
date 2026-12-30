@@ -318,7 +318,7 @@ each piece of work still needs its own tracker.
 | # | Priority | Owner | Tracker | Blocker | Next action | Exit evidence |
 |---|-------------------|-------|---------|---------|-------------|------------------------|
 | 1 | Installer qualification and the image-based installer | architect / ci-maintainer | [#4905](https://github.com/tuna-os/tunaos/issues/4905), [#3380](https://github.com/tuna-os/tunaos/issues/3380), [#3474](https://github.com/tuna-os/tunaos/issues/3474) | A nightly image rebuild withdraws the proof for a cell until the next installer run | Get one green nightly, starting with the two reference journeys (Yellowfin and Grouper) | 14 green nightlies in a row for the promoted cells |
-| 2 | First external production adopter | strategist | None open (#3305 closed) | Needs a real user who consents to be named, and a named person to find them | Maintainer names who asks | One verifiable entry in ADOPTERS.md |
+| 2 | First external production adopter | Hive | [#6514](https://github.com/tuna-os/tunaOS/issues/6514) | Needs a real user who consents to be named | List the leads and draft the outreach; the maintainer sends anything that goes to another organization | One verifiable entry in ADOPTERS.md |
 | 3 | SBOM attestation on every published image | sec-check | None open (#1187 closed) | Cause of the 62 gaps is not diagnosed | Find why five variants miss attestation, then add a scheduled coverage check | The check reports no missing platform image |
 | 4 | Bonito promotion and the Fedora 45 base | ci-maintainer | None open (#272, #1171 closed) | None known | Move the `bonito` base to Fedora 45 with the checklist in [FEDORA-BASE-POLICY.md](docs/FEDORA-BASE-POLICY.md), then collect the all-cell evidence | A promotion PR with the evidence ledger |
 | 5 | Policy close-out: lifecycle, package sources, governance | strategist / sec-check | None open (#1175, #1319, #1168 closed) | Two sources need a signature fix; the niri COPRs need Tideforge packages | Fix the CachyOS and openSUSE Virtualization signature checks, plan the niri move, audit Packman; link GOVERNANCE.md from CONTRIBUTING.md and add the ladder | No DRAFT label, and no source in use without an admission |
@@ -334,14 +334,12 @@ each piece of work still needs its own tracker.
 3. Advertise only the cells that hold installer evidence, then widen the claim.
    [MATRIX-STATUS.md](docs/MATRIX-STATUS.md) says which cells those are.
 4. Bonito moves to Fedora 45 before promotion.
-5. One external production adopter stays a hard gate for "Mature".
-
+5. One external production adopter stays a hard gate for "Mature". Hive looks for
+   it.
 6. Six third-party source groups are signed off, and the others are rejected or
    deferred, or wait for a fix ([PACKAGE-SOURCING.md](PACKAGE-SOURCING.md#allowlist-current)).
    All seven held flavors stay held
    ([VARIANT-LIFECYCLE.md](VARIANT-LIFECYCLE.md#admission-record)).
-
-**Still open**: who finds the first adopter.
 
 ---
 

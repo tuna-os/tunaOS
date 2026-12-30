@@ -23,7 +23,7 @@ each row. The digest is the image the probe inputs came from
 | `yellowfin:gnome-hwe` | gnome | gnome-setup | xfs | grub | ostree | distro-chain | amd64 | supported | `94694857102a` read 2026-11-25 |
 | `yellowfin:gnome-asahi` | gnome | gnome-setup | xfs | - | - | - | arm64 | unverified | not built: build_image is false in tunaos.toml |
 | `yellowfin:gnome-nvidia` | gnome | gnome-setup | xfs | grub | ostree | distro-chain | amd64 | supported | `277e69659f38` read 2026-11-25 |
-| `yellowfin:gnome-nvidia-hwe` | gnome | gnome-setup | xfs | - | - | - | amd64 | unverified | not built: build_image is false in tunaos.toml |
+| `yellowfin:gnome-nvidia-hwe` | gnome | gnome-setup | xfs | - | - | - | amd64 | unverified | built since tunaOS#2518: its own Gate boot has not run; scan after the first rebuild |
 | `yellowfin:cosmic-hwe` | cosmic | org.tunaos.InstallerCosmic | xfs | grub | ostree | distro-chain | amd64 | supported | `7d94d9b97bdf` read 2026-11-25 |
 | `yellowfin:cosmic-nvidia` | cosmic | org.tunaos.InstallerCosmic | xfs | grub | ostree | distro-chain | amd64 | supported | `4928b37e51ae` read 2026-11-25 |
 | `yellowfin:kde-hwe` | kde | org.tunaos.InstallerKde | xfs | grub | ostree | distro-chain | amd64 | supported | `f8a43b2750d0` read 2026-11-25 |
@@ -41,7 +41,7 @@ each row. The digest is the image the probe inputs came from
 | `albacore:gnome-hwe` | gnome | gnome-setup | xfs | grub | ostree | distro-chain | amd64 | supported | `e1cd1b73ce07` read 2026-11-25 |
 | `albacore:gnome-asahi` | gnome | gnome-setup | xfs | - | - | - | arm64 | unverified | not built: build_image is false in tunaos.toml |
 | `albacore:gnome-nvidia` | gnome | gnome-setup | xfs | grub | ostree | distro-chain | amd64 | supported | `913e015edc7c` read 2026-11-25 |
-| `albacore:gnome-nvidia-hwe` | gnome | gnome-setup | xfs | - | - | - | amd64 | unverified | trial cell of tunaOS#2518: no Gate boot has passed sysroot.mount; scan after the first rebuild |
+| `albacore:gnome-nvidia-hwe` | gnome | gnome-setup | xfs | - | - | - | amd64 | unverified | Gate boot passed (run 52773504100, tunaOS#2518); no scan of the published image yet; scan after the next rebuild |
 | `albacore:cosmic-hwe` | cosmic | org.tunaos.InstallerCosmic | xfs | grub | ostree | distro-chain | amd64 | supported | `531d6ca1f0e5` read 2026-11-25 |
 | `albacore:cosmic-nvidia` | cosmic | org.tunaos.InstallerCosmic | xfs | grub | ostree | distro-chain | amd64 | supported | `5595d170c46f` read 2026-11-25 |
 | `albacore:kde-hwe` | kde | org.tunaos.InstallerKde | xfs | grub | ostree | distro-chain | amd64 | supported | `dc0038c52fe0` read 2026-11-25 |
@@ -59,7 +59,7 @@ each row. The digest is the image the probe inputs came from
 | `skipjack:gnome-hwe` | gnome | gnome-setup | xfs | grub | ostree | distro-chain | amd64 | supported | `2fa8fd3ec1f0` read 2026-11-25 |
 | `skipjack:gnome-asahi` | gnome | gnome-setup | xfs | - | - | - | arm64 | unverified | not built: build_image is false in tunaos.toml |
 | `skipjack:gnome-nvidia` | gnome | gnome-setup | xfs | grub | ostree | distro-chain | amd64 | supported | `6eccb7709cc0` read 2026-11-25 |
-| `skipjack:gnome-nvidia-hwe` | gnome | gnome-setup | xfs | - | - | - | amd64 | unverified | not built: build_image is false in tunaos.toml |
+| `skipjack:gnome-nvidia-hwe` | gnome | gnome-setup | xfs | - | - | - | amd64 | unverified | built since tunaOS#2518: its own Gate boot has not run; scan after the first rebuild |
 | `skipjack:cosmic-hwe` | cosmic | org.tunaos.InstallerCosmic | xfs | grub | ostree | distro-chain | amd64 | supported | `e79c4c0e45be` read 2026-11-25 |
 | `skipjack:cosmic-nvidia` | cosmic | org.tunaos.InstallerCosmic | xfs | grub | ostree | distro-chain | amd64 | supported | `563b9aee3412` read 2026-11-25 |
 | `skipjack:kde-hwe` | kde | org.tunaos.InstallerKde | xfs | grub | ostree | distro-chain | amd64 | supported | `ec6fc0b92c9b` read 2026-11-25 |

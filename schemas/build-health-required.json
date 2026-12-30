@@ -1,5 +1,5 @@
 {
-  "coverageDigest": "sha256:a2d19276b7cf93b5c68ecbe1d379b13cacb5c02764258d5ba90cfa9a942f73c1",
+  "coverageDigest": "sha256:d9a7d38b67430c0e820b8914441a4f9c877dd73206b94f1a2275f72c149b31b9",
   "kind": "required-targets",
   "schemaVersion": 1,
   "targets": [
@@ -3044,6 +3044,20 @@
     {
       "publication": {
         "repository": "ghcr.io/tuna-os/skipjack",
+        "tag": "gnome-nvidia-hwe"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "x86-64-v3",
+        "flavor": "gnome-nvidia-hwe",
+        "hardwareScope": "generic",
+        "platform": "linux/amd64",
+        "variant": "skipjack"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/skipjack",
         "tag": "kde"
       },
       "required": true,
@@ -4030,6 +4044,20 @@
       "target": {
         "cpuBaseline": "x86-64-v3",
         "flavor": "gnome-nvidia",
+        "hardwareScope": "generic",
+        "platform": "linux/amd64",
+        "variant": "yellowfin"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/yellowfin",
+        "tag": "gnome-nvidia-hwe"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "x86-64-v3",
+        "flavor": "gnome-nvidia-hwe",
         "hardwareScope": "generic",
         "platform": "linux/amd64",
         "variant": "yellowfin"
