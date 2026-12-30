@@ -229,6 +229,12 @@ done
 # (skipjack base-nvidia, 2026-12-06) failed with "nothing provides
 # nvidia-libXNVCtrl = 3:615.78.08 needed by nvidia-settings" because the repo
 # only carries the newest driver. -devel and -debuginfo are left out.
+#
+# A Fedora bundle on a non-Fedora base (EL10 HWE) also leaves out the X11
+# driver: EL10 has no Xorg server. Run 52755686118 (albacore:gnome-nvidia-hwe)
+# failed with "nothing provides xorg-x11-server-Xorg(x86-64) needed by
+# xorg-x11-nvidia-3:620.85.02-1.fc44.x86_64". nvidia-xconfig requires
+# xorg-x11-nvidia (negativo17 fedora-44 repodata), so it goes with it.
 if [[ "${#BUNDLE_USERSPACE_RPMS[@]}" -gt 0 ]]; then
 	mapfile -t _nv_extra < <(compgen -G "${AKMODS_NVIDIA_USERSPACE_DIR}/*.$(uname -m).rpm" || true)
 	mapfile -t -O "${#_nv_extra[@]}" _nv_extra < <(compgen -G "${AKMODS_NVIDIA_USERSPACE_DIR}/*.noarch.rpm" || true)
@@ -236,6 +242,14 @@ if [[ "${#BUNDLE_USERSPACE_RPMS[@]}" -gt 0 ]]; then
 		case " ${BUNDLE_USERSPACE_RPMS[*]} " in *" ${_nv_rpm} "*) continue ;; esac
 		_nv_name="$(rpm -qp --queryformat '%{NAME}' "${_nv_rpm}")"
 		case "${_nv_name}" in *-devel | *-debuginfo | *-debugsource) continue ;; esac
+		case "${_nv_name}" in
+		xorg-x11-nvidia | nvidia-xconfig)
+			if [[ "${NVIDIA_REPO_ID}" == fedora-nvidia ]] && ! grep -qx 'ID=fedora' /etc/os-release; then
+				echo "==> skipping ${_nv_name}: it needs an Xorg server, which this non-Fedora base does not have"
+				continue
+			fi
+			;;
+		esac
 		if [[ "$(rpm -qp --queryformat '%{VERSION}' "${_nv_rpm}")" == "${BUNDLE_KMOD_VERSION}" ]]; then
 			BUNDLE_USERSPACE_RPMS+=("${_nv_rpm}")
 		fi

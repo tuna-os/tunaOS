@@ -22,6 +22,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 RENDER = ROOT / "scripts/branding/render-sibling-branding.py"
+FASTFETCH_STUB = ROOT / "tests/fixtures/fastfetch-stub.py"
 SPEC = importlib.util.spec_from_file_location(
     "sibling_branding_config_under_test", ROOT / "scripts/lib/tunaos_config.py"
 )
@@ -183,10 +184,7 @@ def booted(tmp_path: Path, sibling: str) -> tuple[Path, Path, dict[str, str]]:
     stubs = tmp_path / "bin"
     stubs.mkdir()
     fastfetch = stubs / "fastfetch"
-    fastfetch.write_text(
-        f"#!/bin/sh\necho 'system    {env['SIBLING_NAME']}  ·  part of {env['TUNAOS_PROJECT_NAME']}, "
-        f"built on {env['SIBLING_BASE']}'\n"
-    )
+    shutil.copyfile(FASTFETCH_STUB, fastfetch)
     fastfetch.chmod(0o755)
     return root, stubs, env
 
@@ -250,6 +248,34 @@ def test_the_runtime_check_fails_on_an_upstream_brand(tmp_path, damage, failed):
     assert result.returncode == 1
     verdict = next(l for l in result.stdout.splitlines() if l.startswith("TUNAOS_BRANDING_FAIL"))
     assert failed in verdict.split("failed=")[1].split(",")
+
+
+@pytest.mark.parametrize(
+    "module, key, value",
+    [
+        ("os", "format", "{pretty-name}"),
+        ("os", "format", "{pretty-name}  ·  part of Elsewhere"),
+        ("os", "format", "Elsewhere  ·  part of {project}"),
+        ("custom", "format", ""),
+        ("custom", "format", "Elsewhere"),
+        ("custom", "format", "{base} Nightly"),
+        ("custom", "key", "based on"),
+    ],
+)
+def test_the_runtime_check_fails_on_a_wrong_fastfetch(tmp_path, module, key, value):
+    sibling = BUILDSTREAM[0]["id"]
+    root, stubs, env = booted(tmp_path, sibling)
+    path = root / "etc/xdg/fastfetch/config.jsonc"
+    text = path.read_text()
+    fastfetch = json.loads(text[text.index("{") :])
+    target = next(m for m in fastfetch["modules"] if isinstance(m, dict) and m["type"] == module)
+    target[key] = value.replace("{project}", env["TUNAOS_PROJECT_NAME"]).replace(
+        "{base}", env["SIBLING_BASE"]
+    )
+    path.write_text(json.dumps(fastfetch))
+    result = check(root, stubs)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "failed=fastfetch" in result.stdout
 
 
 def test_a_sibling_name_is_validated():
