@@ -178,7 +178,7 @@ jobs:
         run: sudo apt-get update -y && sudo apt-get install -y --no-install-recommends dracut-core
 
       # Rootful and IS_CI=1, as reusable-build-image.yml builds it. SKIP_RECHUNK
-      # as on its pull requests. The base is the digest of the first slice.
+      # as on its pull requests. The base is the tag of the first slice.
       - name: Build bonito:gnome on Fedora 45
         run: |
           set -o pipefail

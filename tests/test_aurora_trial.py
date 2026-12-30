@@ -678,7 +678,7 @@ def test_a_change_to_any_script_the_trial_runs_starts_the_workflow():
     assert seen <= paths, seen - paths
 
 
-def test_the_recipe_job_builds_bonito_gnome_asahi_on_the_pinned_fedora_45_base():
+def test_the_recipe_job_builds_bonito_gnome_asahi_on_the_fedora_45_base():
     doc = yaml.safe_load(WORKFLOW.read_text())
     commands = "\n".join(step.get("run", "") for step in doc["jobs"]["recipe"]["steps"]).replace("\\\n", " ")
     commands = re.sub(r" +", " ", commands)

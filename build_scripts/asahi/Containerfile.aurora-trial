@@ -3,7 +3,11 @@
 # publishes it. The production Asahi build is Containerfile.overlay.
 #
 # The context is build_scripts/. The mounts match Containerfile.overlay.
-FROM quay.io/fedora/fedora-bootc:45@sha256:84d3b4c6a7420f123f4c233fd468dc66fc9a9f0def243b7ea37c711b8e48dc82
+#
+# A tag, not a digest (tunaOS#6500): Quay deletes replaced fedora-bootc
+# manifests, and the pull of a deleted digest fails the trial on every PR.
+# renovate.json stops Renovate from pinning it.
+FROM quay.io/fedora/fedora-bootc:45
 
 ARG ASAHI_STACK
 
