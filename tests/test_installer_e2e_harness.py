@@ -5129,3 +5129,85 @@ def test_the_arm64_job_runs_the_seven_stages_and_publishes_nothing():
         assert package in steps["Prepare arm64 host"]["run"]
     assert job["timeout-minutes"] <= 360
     assert job["permissions"] == {"contents": "read"}
+
+
+def test_the_events_monitor_is_added_only_when_asked(tmp_path):
+    def cmd(**kwargs):
+        return " ".join(run_e2e.build_qemu_cmd(
+            "m.iso", "t.qcow2", tmp_path, 2222, "cdrom", "/code.fd", **kwargs))
+
+    assert f"unix:{tmp_path}/qmp-events.sock,server=on,wait=off" in cmd(events=True)
+    assert "qmp-events.sock" not in cmd()
+
+
+@pytest.mark.parametrize("cell, wanted", [("yellowfin:gnome", True), ("yellowfin:kde", False)])
+def test_only_the_receipt_cell_gets_the_events_monitor(tmp_path, monkeypatch, cell, wanted):
+    seen = {}
+
+    def no_qemu(*args, **kwargs):
+        seen.update(kwargs)
+        raise OSError("no QEMU in this test")
+
+    monkeypatch.setattr(run_e2e, "build_qemu_cmd", no_qemu)
+    monkeypatch.setattr(run_e2e, "finish", lambda *a, **k: 1)
+    for name in ("target-usb.qcow2", "vars.fd", "id.pub"):
+        (tmp_path / name).write_text("x")
+    args = types.SimpleNamespace(
+        work=str(tmp_path), tpm=False, ovmf_vars=str(tmp_path / "vars.fd"), medium="m.iso",
+        ssh_port=2222, ssh_key=str(tmp_path / "id"), ovmf_code="/code.fd", offline=True,
+        virgl=False, kvm=False, cell=cell)
+    assert run_e2e.run_boot(args, "usb", tmp_path, tmp_path) == 1
+    assert seen["events"] is wanted
+
+
+@pytest.mark.parametrize("tpm", [False, True])
+def test_stage_6_hands_the_receipt_a_boot_watch_that_sees_typing(tmp_path, monkeypatch, tpm):
+    """Both unlock paths of the greeter restart must change what the watch calls typed()."""
+    given = {}
+    stubs = {
+        "ssh_run": lambda *a, **k: (0, "app_id=installer"),
+        "secure_boot_fault": lambda *a, **k: None,
+        "blank": lambda *a, **k: False,
+        "locale_state": lambda *a, **k: "",
+        "flatpak_state": lambda *a, **k: "",
+        "add_seed_record": lambda *a, **k: None,
+        "middle_stages_atspi": lambda *a, **k: 0,
+        "wait_installed_system": lambda *a, **k: (True, ""),
+        "installer_made_account": lambda *a, **k: True,
+        "installer_account_login": lambda *a, **k: {"id": "first-boot-setup", "status": "pass"},
+        "apply_el10_cmdline_check": lambda args, result: result,
+        "root_shell": lambda args: lambda command, timeout=120: (0, ""),
+        "bootc_digest": lambda out: "sha256:" + "a" * 64,
+        "mac_state": lambda *a, **k: {},
+        "settled_shot": lambda *a, **k: (None, False),
+        "recovery_key_opens_the_disk": lambda *a, **k: None,
+        "unlock_verdict": lambda *a, **k: None,
+        "login_screen": lambda *a, **k: False,
+        "user_session": lambda *a, **k: True,
+        "missing_shell": lambda *a, **k: [],
+        "picture_verdict": lambda *a, **k: (True, {}),
+        "first_run_picture": lambda *a, **k: [],
+        "finish": lambda *a, **k: 0,
+        "type_disk_passphrase": lambda *a, **k: True,
+        "disk_prompt_on_screen": lambda *a, **k: True,
+        "TPM_GRACE": 0,
+    }
+    for name, stub in stubs.items():
+        monkeypatch.setattr(run_e2e, name, stub)
+    typed = []
+    monkeypatch.setattr(run_e2e.Qmp, "screendump", lambda self, ppm, png=True: ppm)
+    monkeypatch.setattr(run_e2e.Qmp, "type_line", lambda self, text: typed.append(text))
+    monkeypatch.setattr(run_e2e.visual_receipt, "record",
+                        lambda *a, **k: given.update(k) or {"outcome": "not-run"})
+    args = types.SimpleNamespace(
+        work=str(tmp_path), virgl=False, tpm=tpm, recovery_key="key", cell="yellowfin:gnome",
+        ssh_port=2222, ssh_key="id", btrfs_migrate=False, no_atspi=False, filesystem="ext4",
+        medium="m.iso", baseline="", candidate="")
+    run_e2e._run_stages(args, "usb", tmp_path, tmp_path, lambda: None, [], {})
+    watch = given["watch"]
+    assert watch.events_sock == tmp_path / "qmp-events.sock"
+    assert Path(watch.grab(7)).name.startswith("usb-6-visual-splash-007.")
+    before = watch.typed()
+    given["unlock"]()
+    assert watch.typed() != before
+    assert typed == (["key"] if tpm else [])

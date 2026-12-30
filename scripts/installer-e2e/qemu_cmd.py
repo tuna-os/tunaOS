@@ -12,6 +12,8 @@ from pathlib import Path
 
 # The QMP socket of the screen recorder, next to the stage socket.
 RECORD_QMP = "qmp-record.sock"
+# The QMP socket that the visual receipt keeps open to see the guest reset.
+EVENTS_QMP = "qmp-events.sock"
 
 
 def build_netdev(ssh_port, offline=True):
@@ -101,6 +103,7 @@ def build_qemu_cmd(
     ovmf_vars=None,
     serial=None,
     record=False,
+    events=False,
     disk_cache=None,
     secure_boot=False,
     arch="amd64",
@@ -166,6 +169,8 @@ def build_qemu_cmd(
         # QMP socket, and ten screendumps a second on the stage socket would
         # queue the stages' own commands behind them.
         cmd += ["-qmp", f"unix:{work}/{RECORD_QMP},server=on,wait=off"]
+    if events:
+        cmd += ["-qmp", f"unix:{work}/{EVENTS_QMP},server=on,wait=off"]
     # AAVMF tries the network first without a boot index on the medium.
     first = ",bootindex=0" if arm64 else ""
     if boot == "cdrom" and arm64:
