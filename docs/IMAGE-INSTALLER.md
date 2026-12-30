@@ -121,6 +121,10 @@ With `-f fishermand_install=true` the same lane lets `fishermand` do the install
 with the calls of an installer frontend: an account, a language, a host name and
 an encrypted disk. A file is saved as the live user before it. After the restart
 the account must take its password, and own that file.
+This is `proven` on `bonito:gnome` from USB with a TPM, without Secure Boot (run
+52772778008, picture of the login screen opened). That run had the `fishermand` of
+tuna-os/fisherman#594. The pinned one copies the medium instead, and the lane then
+fails with "the handoff did not keep the session" until the pin moves (#6495).
 
 On `bonito:gnome` from USB, without Secure Boot, these are `proven` (run
 51607852357, all five records passed, artifact opened): the migration, the
