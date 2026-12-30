@@ -56,7 +56,7 @@ MAX_CHUNK_BYTES = 256 << 20
 # EL10 bootc bases (tunaOS#4908): AlmaLinux and CentOS Stream 10. Measured
 # 2026-11-22 from the variants.*.base_image pins in tunaos.toml: yellowfin and
 # albacore carry almalinux-bootc:10, skipjack carries centos-bootc:stream10.
-EL10_BASE = re.compile(r"almalinux|centos-bootc")
+EL10_BASE = re.compile(r"almalinux|centos-bootc|eln-bootc")
 CELL = re.compile(r"[a-z0-9][a-z0-9-]*:[a-z0-9][a-z0-9-]*")
 COMMIT = re.compile(r"[0-9a-f]{40}")
 MAX_DECLARED = 64
@@ -97,7 +97,11 @@ def desktop_of(name):
 
 
 def is_el10(base_image):
-    """True when a variant base image is an EL10 bootc base."""
+    """True when a variant base image follows the EL10 filesystem rule (xfs, no btrfs).
+
+    That is the EL10 bootc bases, and Fedora ELN, whose kernel packages put
+    btrfs.ko in kernel-modules-internal only (tunaOS#6331).
+    """
     return bool(EL10_BASE.search(base_image or ""))
 
 
