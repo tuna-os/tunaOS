@@ -575,6 +575,28 @@ def test_stage_medium_stages_then_checks_a_systemd_boot_cell(pki, tmp_path):
     assert done.returncode == 1 and "EFI/Linux/vmlinuz" in done.stderr
 
 
+def test_stage_medium_puts_the_loader_under_the_name_an_opensuse_shim_starts(pki, tmp_path):
+    esp = systemd_boot_esp(pki, tmp_path / "esp")
+    files = distro_files(pki, tmp_path / "files")
+    env = {"MEDIUM_SB_DISTRO_DIR": str(files), "MEDIUM_SB_PINS": distro_pin(pki)}
+    done = stage_medium(pki, esp, MEDIUM_SB_LOADER_NAME="grub.efi", **env)
+    assert done.returncode == 0, done.stderr
+    loader = (files / "systemd-bootx64.efi.signed").read_bytes()
+    assert (esp / "EFI/BOOT/grub.efi").read_bytes() == loader
+    assert not (esp / "EFI/BOOT/grubx64.efi").exists()
+
+
+def test_distro_stage_refuses_a_loader_name_no_shim_starts(pki, tmp_path):
+    esp = systemd_boot_esp(pki, tmp_path / "esp")
+    before = tree(esp)
+    files = distro_files(pki, tmp_path / "files")
+    with pytest.raises(sb.SecureBootError, match="loader name"):
+        sb.stage_distro_chain(
+            esp, files, (distro_pin(pki),), certs_dir=pki.certs, loader_name="../x.efi"
+        )
+    assert tree(esp) == before
+
+
 def test_stage_medium_changes_nothing_on_a_grub_esp(pki, tmp_path):
     esp = pki.distro_esp(tmp_path / "esp")
     before = tree(esp)
@@ -619,17 +641,19 @@ def _shim_argument(tmp_path: Path, cell: str, mode: str) -> str:
         ("albacore:gnome", "distro-chain", ""),
         ("flounder:kde", "distro-chain", "shim-signed"),
         ("flounder-sid:gnome", "distro-chain", "shim-signed"),
+        ("sailfin:gnome", "", ""),
+        ("sailfin:gnome", "distro-chain", "shim"),
     ),
 )
-def test_only_a_debian_secure_boot_build_asks_for_the_shim(tmp_path, cell, mode, package):
+def test_only_a_systemd_boot_secure_boot_build_asks_for_the_shim(tmp_path, cell, mode, package):
     assert _shim_argument(tmp_path, cell, mode) == package
 
 
 def test_a_systemd_boot_base_with_no_shim_source_stops_before_the_build(tmp_path):
     env = _medium_env(tmp_path, "distro-chain")
-    done = run("bash", MEDIUM / "build-live-image.sh", "sailfin:gnome", env=env)
+    done = run("bash", MEDIUM / "build-live-image.sh", "marlin:gnome", env=env)
     assert done.returncode == 1
-    assert "not supported yet" in done.stderr and "sailfin:gnome" in done.stderr
+    assert "not supported yet" in done.stderr and "marlin:gnome" in done.stderr
     assert not (tmp_path / "podman.args").exists()
 
 
@@ -675,6 +699,58 @@ def test_live_layer_refuses_a_package_without_the_shim_and_another_architecture(
         assert tree(root) == {}
 
 
+def _live_shim_zypper(
+    tmp_path: Path, arch: str = "x86_64", ships: str = "shim-opensuse.efi", loader: bool = True
+):
+    """live-distro-shim.sh on an openSUSE base: stub zypper, rpm and rpm2archive."""
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    payload = tmp_path / "payload/usr/share/efi/x86_64"
+    payload.mkdir(parents=True)
+    (payload / ships).write_text("shim")
+    (payload / "MokManager.efi").write_text("x")
+    for name, body in {
+        "zypper": f'echo "$*" >>"{tmp_path}/zypper.args"\n'
+        'while [[ $# -gt 0 ]]; do [[ "$1" != --pkg-cache-dir ]] || cache="$2"; '
+        '[[ "$1" != download ]] || { mkdir -p "$cache/oss" && echo rpm >"$cache/oss/shim.rpm"; }; shift; done',
+        "rpm": f"echo {arch}",
+        "rpm2archive": f'cat >/dev/null; tar -czf - -C "{tmp_path}/payload" .',
+    }.items():
+        (stubs / name).write_text(f"#!/bin/bash\n{body}\n")
+        (stubs / name).chmod(0o755)
+    root = tmp_path / "root"
+    root.mkdir()
+    if loader:
+        (root / "usr/lib/systemd/boot/efi").mkdir(parents=True)
+        (root / "usr/lib/systemd/boot/efi/systemd-bootx64.efi").write_text("sd-boot")
+    # Only the stubs and these tools: a host apt-get must not be found.
+    for tool in ("bash", "cat", "tar", "gzip", "mktemp", "mkdir", "rm", "install", "find", "touch"):
+        (stubs / tool).symlink_to(shutil.which(tool))
+    env = {**os.environ, "PATH": str(stubs), "DISTRO_SHIM_ROOT": str(root)}
+    return run(stubs / "bash", MEDIUM / "live-distro-shim.sh", "shim", env=env), root
+
+
+def test_live_layer_takes_the_opensuse_shim_and_names_the_signed_loader(tmp_path):
+    done, root = _live_shim_zypper(tmp_path)
+    assert done.returncode == 0, done.stderr
+    files = tree(root)
+    assert files["usr/lib/tunaos/secure-boot/distro/shimx64.efi.signed"] == b"shim"
+    # openSUSE signs systemd-boot in place; distro-files.sh takes the .signed name.
+    assert files["usr/lib/systemd/boot/efi/systemd-bootx64.efi.signed"] == b"sd-boot"
+    assert len(files) == 3
+    commands = (tmp_path / "zypper.args").read_text().split()
+    assert "download" in commands and "install" not in commands
+
+
+@pytest.mark.parametrize(
+    "kwargs", ({"ships": "renamed.efi"}, {"arch": "aarch64"}, {"loader": False})
+)
+def test_live_layer_refuses_an_opensuse_base_it_cannot_serve(tmp_path, kwargs):
+    done, root = _live_shim_zypper(tmp_path, **kwargs)
+    assert done.returncode != 0
+    assert not (root / "usr/lib/tunaos").exists()
+
+
 def test_distro_files_come_out_of_the_live_image(tmp_path):
     image = tmp_path / "image"
     paths = (
@@ -710,6 +786,9 @@ def test_build_medium_hands_the_distro_files_to_systemd_boot_cells_only(tmp_path
     debian = steps("flounder:kde")
     assert debian.index("distro-files.sh") < debian.index("stage-medium.sh")
     assert "-> EFI/BOOT/BOOTX64.EFI" in debian and "-> EFI/BOOT/grubx64.efi" in debian
+    assert "EFI/BOOT/grub.efi" not in debian
+    opensuse = steps("sailfin:gnome")
+    assert "-> EFI/BOOT/grub.efi" in opensuse and "EFI/BOOT/grubx64.efi" not in opensuse
     grub = steps("albacore:gnome")
     assert "distro-files.sh" not in grub and "EFI/BOOT/BOOTX64.EFI" not in grub
 
