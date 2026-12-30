@@ -7573,39 +7573,15 @@ gpg_fingerprint = "A2A6AE245C8B2FC3A5CCCC5487283E7A6DFC22BC"
 # (installer-medium/evidence/images.json). EL10 bases stay on xfs; other
 # bases use btrfs (ext4 only for a composefs image whose kernel lacks the
 # btrfs fs-verity fix). installer-medium/docs/cells.md is the generated table.
-# fisherman_ref is the tuna-os/fisherman dev head the medium builds `fishermand`
-# from (a static Go binary; docs/FISHERMAND.md there). Resolved 2026-11-26 with
-# `gh api repos/tuna-os/fisherman/commits/dev`. It has the real executor
-# (fisherman#520), the btrfs fix (#527; run 45624212413), the saved recovery
-# key of a native frontend (#532; "io.systemd.System", run 45671929202), the
-# disk vendor of a virtio disk (#537), ConfigureTarget accessibility (#539),
-# the firmware boot entry named after the image (#541), the live locale,
-# keymap and time zone carried by SysInstall Run (#540; run 45690452449) and
-# no install with an empty LUKS passphrase (#543), whose finalize check tests
-# the keyslots only, not the LUKS2 tokens (#544; run 45820164130 failed every
-# install on #543 alone).
-# fisherman moved into tuna-os/installer with its history (installer#495;
-# tuna-os/fisherman is archived), so the pin is an installer commit
-# (fisherman/ there). 6a208cf1 = the tuna-os/fisherman commit 4968eaae
-# subtree-merged, plus six fishermand fixes: systemd-repart gets the disk's
-# sector size, so a copied XFS keeps working on the LUKS volume (#5119, EL10
-# albacore:kde and albacore:gnome stage 3), and systemd-firstboot --copy-*
-# replaces the image's own locale.conf (Ubuntu's systemd 255 fails with "File
-# exists", run 46057651259, gurnard:pantheon), ListSlots from the luksDump JSON (cryptsetup 2.8.7,
-# brussels:xfce; was the build-time patch of #5134) and the user account
-# written in process (useradd --root fails on EL10 shadow-utils 4.15), and root=UUID= added to an
-# installed boot entry that has none (Ubuntu composefs, gurnard:pantheon), and the progress bar following the image copy (installer#515; progress read from repart's sd_notify, #518) and the live session's desktop carried to the new account's AccountsService record (brussels:xfce). 6a208cf1 adds the
-# stderr of a failed systemd-repart to fishermand's journal, with repart at
-# debug level: the failed event keeps only the last line, which said nothing
-# on Snapper (installer#547, #5593). It is a commit of the branch
-# fix/repart-stderr-journal (installer#547), stacked on
-# fix/xfs-uuid-luks-sector (installer#517, stacked on installer#495); keep
-# those branches until the work is merged, then move the pin to the merge.
-# 4d101ccc (branch fix/postfix-luks-name-root, installer#570) maps the LUKS
-# root as "root" (rd.luks.name=<uuid>=root, not rd.luks.uuid=). bootc removes
-# root= from a systemd-boot composefs entry on update, and a second mapper name
-# then stopped the boot after `bootc switch` (tromso:kde, #5780).
-# Move it with a reviewed bump, never to a branch name.
+# fisherman_ref is the tuna-os/fisherman `dev` commit the medium builds
+# `fishermand` from (a static Go binary; docs/FISHERMAND.md there). Resolved
+# 2026-12-30 with `gh api repos/tuna-os/fisherman/commits/dev`. It has the
+# Cancel that holds during the disk check (#597; before it, the disk could
+# still be erased) and the fixes that only tuna-os/installer branches had
+# (#595). Until 2026-12-30 the medium built an installer commit (4d101ccc).
+# One fix is not on `dev` yet, tuna-os/fisherman#561 (the LUKS root is mapped
+# as "root", tunaOS#5780): installer-medium/daemon/patches/ carries it.
+# Move the pin with a reviewed bump, never to a branch name.
 # systemd_ref is a pinned systemd main commit: the Varlink sysinstall API
 # needs post-262, and encrypted-root support reached main in systemd#44337
 # (merged 2026-10-30). The install toggles patch (systemd#44968, still open)
@@ -7617,8 +7593,8 @@ gpg_fingerprint = "A2A6AE245C8B2FC3A5CCCC5487283E7A6DFC22BC"
 schema_version = 2
 systemd_repo = "https://github.com/systemd/systemd.git"
 systemd_ref = "5371d8fe424c2183db505f570c9465691b9da489"
-fisherman_repo = "https://github.com/tuna-os/installer.git"
-fisherman_ref = "4d101ccc507a2af638e30a23e5dbdc6aabfc06f8"
+fisherman_repo = "https://github.com/tuna-os/fisherman.git"
+fisherman_ref = "31f32ef366158c8a09eb1814db5dac586573568f"
 chunk_bytes = 134217728
 headless = ["base"]
 

@@ -12,8 +12,8 @@ The copy is not an initrd hook. `fishermand` runs `systemd-repart` with
 `CopyBlocks=` definitions on the medium's PARTUUIDs. The root lands in
 LUKS2 with a transient key. The daemon then enrolls the user passphrase or
 recovery key, mounts the copy, writes its UUIDs, removes the live entry,
-and grows the root. See `fisherman/fisherman/internal/repart` and
-`internal/postfix` in `tuna-os/installer` at the `fisherman_ref` that
+and grows the root. See `fisherman/internal/repart` and
+`internal/postfix` in `tuna-os/fisherman` at the `fisherman_ref` that
 `tunaos.toml` pins.
 
 The `hooks/initrd-90medium-install/hooks.d/` slot stays for the btrfs
@@ -21,8 +21,8 @@ seed/migrate work of #4908. EL10 needs no hook there.
 
 ## Handoff
 
-`fishermand` decides the takeover mode. In `tuna-os/installer` at the
-`fisherman_ref` that `tunaos.toml` pins (`6a208cf`),
+`fishermand` decides the takeover mode. In `tuna-os/fisherman` at the
+`fisherman_ref` that `tunaos.toml` pins (`31f32ef`),
 `handoff.Decide()` returns `soft_reboot` for an EL base, but
 `handoff.Handoff()` returns `ErrDeferred` for `soft_reboot`. `DecideHandoff()`
 passes empty facts and returns `reboot`. So the pinned
