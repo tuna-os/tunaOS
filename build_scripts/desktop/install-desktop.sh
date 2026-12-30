@@ -210,8 +210,8 @@ _td_install_companions() {
 			echo "baseurl=$(tunaos_repo_url "${url}")"
 			echo "enabled=1"
 			echo "gpgcheck=1"
-			# No repomd.xml.asc is published. Each package is signed.
-			echo "repo_gpgcheck=0"
+			# Each package is signed; see the helper for the metadata.
+			echo "repo_gpgcheck=$(tunaos_repo_metadata_gpgcheck "${url}")"
 			echo "gpgkey=$(tunaos_repo_url https://repo.tunaos.org/public.gpg)"
 			echo "priority=200"
 			if [[ "${family}" == zypper ]]; then
@@ -1040,7 +1040,7 @@ if [[ "${_TD_OS}" == "el10" || "${_TD_OS}" == "fedora" || "${_TD_OS}" == "rawhid
 				echo "gpgcheck=1"
 				echo "gpgkey=$(tunaos_repo_url https://repo.tunaos.org/public.gpg)"
 			fi
-			echo "repo_gpgcheck=0"
+			echo "repo_gpgcheck=$(tunaos_repo_metadata_gpgcheck "${_TD_RB}")"
 			echo "skip_if_unavailable=False"
 			[[ -n "${_TD_RP}" && "${_TD_RP}" != "null" ]] && echo "priority=${_TD_RP}"
 		} >"/etc/yum.repos.d/${_TD_RN}.repo"

@@ -295,6 +295,8 @@ gpgkey=https://repo.tunaos.org/public.gpg
 repo_gpgcheck=0
 priority=5
 REPO
+	sed -i "s/^repo_gpgcheck=.*/repo_gpgcheck=$(tunaos_repo_metadata_gpgcheck https://repo.tunaos.org/hummingbird/20251124-x86_64/)/" \
+		/etc/yum.repos.d/tunaos-hummingbird.repo
 	# --skip-broken as well as --skip-unavailable: the two are different
 	# misses and only one of them was covered. On 2026-09-03 (run
 	# 33699113444, both arches) tunaos-hummingbird began serving

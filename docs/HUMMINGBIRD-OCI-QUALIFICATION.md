@@ -47,7 +47,22 @@ Before the candidate builds, these must all pass, with no unsigned fallback:
    `experiences/tuna/tideforge-public.gpg`.
 
 The candidate also fails if its shim log shows a read of the mirror, or if it
-built without one file served from the override.
+built without `repodata/repomd.xml.asc` served from the override. Its build sets
+`repo_gpgcheck=1` and `gpgcheck=1` on `tunaos-hummingbird`. Production builds
+keep `repo_gpgcheck=0`.
+
+The signing key is the committed one, not one from the artifact: the artifact
+holds RPMs and `repodata/` only. Check 3 proves that this key signed them.
+
+## R2 deny (#5928)
+
+Before the candidate build, iptables drops every DNS question from the runner and
+its containers for `repo.tunaos.org`, `download.tunaos.org`, `r2.dev` and
+`r2.cloudflarestorage.com`, with their subdomains. One control lookup per name
+must be counted (`deny-control.txt`), then the counters are reset. After the
+build, any counted packet fails the arm; `deny-proof.txt` holds the counters.
+The deny is by name, so it does not see a connection to a literal IP address.
+No run has used the deny or `repo_gpgcheck=1` yet.
 
 The transport pin is newer than the one in `rpm_rehearsal.json`. The live tag
 has two layers (repodata, then the whole tree), and the older tool accepts one.
@@ -86,7 +101,7 @@ boot result is `not-run`, never a pass.
 Of the verdicts, only `same-package-set` can pass. Both arms also read live upstream repositories,
 so a difference in a package that TunaOS does not build can be upstream drift.
 
-Artifacts (30 days): the digest, Cosign output, shim logs, build log,
+Artifacts (30 days): the digest, Cosign output, deny files, shim logs, build log,
 `rpm-qa.tsv` and `status.json` of each arm, `boot/` of the booted candidates,
 and `comparison.json` per flavor.
 

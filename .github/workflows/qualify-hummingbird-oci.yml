@@ -128,6 +128,14 @@ jobs:
             --destination "$RUNNER_TEMP/oci-repo" --evidence "$EVIDENCE" 2>&1 | tee "$EVIDENCE/verify.log"
           echo "TUNAOS_REPO_SHIM_LOCAL=hummingbird/20251124-x86_64/=$RUNNER_TEMP/oci-repo" >> "$GITHUB_ENV"
 
+      # After the pull, so that only the image build runs under the deny rules.
+      - name: Deny the R2 package routes
+        id: deny
+        if: matrix.arm == 'candidate'
+        run: |
+          set -euo pipefail
+          sudo python3 scripts/qualify-hummingbird-oci.py deny on | tee "$EVIDENCE/deny-control.txt"
+
       - name: Build the image
         id: build
         run: |
@@ -161,6 +169,7 @@ jobs:
           shopt -s nullglob
           for log in /tmp/ghcr-repo-shim.*.log; do sudo cat "$log" | tee "$EVIDENCE/$(basename "$log")" > /dev/null; done
           if [ "$ARM" = candidate ]; then
+            sudo python3 scripts/qualify-hummingbird-oci.py deny check | tee "$EVIDENCE/deny-proof.txt"
             python3 scripts/qualify-hummingbird-oci.py isolation --build "$BUILD" "$EVIDENCE"/ghcr-repo-shim.*.log
           fi
 

@@ -5,6 +5,7 @@ access is stubbed to fail, so a request that leaked past the override shows up.
 """
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import subprocess
@@ -205,10 +206,11 @@ def test_a_missing_arm_is_a_harness_error(tmp_path):
 
 def test_isolation_needs_an_override_hit_and_no_mirror_read(tmp_path):
     log = tmp_path / "shim.log"
-    used = f"ghcr-repo-shim: local override {PREFIX}: /{PREFIX}repodata/repomd.xml -> 200\n"
+    unsigned = f"ghcr-repo-shim: local override {PREFIX}: /{PREFIX}repodata/repomd.xml -> 200\n"
+    used = unsigned + unsigned.replace("repomd.xml", "repomd.xml.asc")
     log.write_text(used)
     harness().check_isolation([log])
-    for bad in ("", used + "ghcr-repo-shim: tuna-os/tunaos-repo/hummingbird-20251124-x86_64:current -> sha256:0\n"):
+    for bad in ("", unsigned, used + "ghcr-repo-shim: tuna-os/tunaos-repo/hummingbird-20251124-x86_64:current -> sha256:0\n"):
         log.write_text(bad)
         with pytest.raises(ValueError):
             harness().check_isolation([log])
@@ -323,6 +325,89 @@ def test_the_workflow_boots_the_candidate_and_keeps_the_evidence():
         assert name in keep["run"]
     record = next(s for s in steps if " status " in s.get("run", ""))
     assert record["env"]["BOOT"] == "${{ steps.boot.outcome }}"
+
+
+# ── R2 deny, metadata signatures and fail-closed verification (#5928) ────────
+
+
+def deny_check(tmp_path, listing: str) -> subprocess.CompletedProcess:
+    for tool in ("iptables", "ip6tables"):
+        stub = tmp_path / tool
+        stub.write_text(f"#!/bin/sh\ncat <<'EOF'\n{listing}EOF\n")
+        stub.chmod(0o755)
+    return subprocess.run([sys.executable, str(ROOT / "scripts/qualify-hummingbird-oci.py"), "deny", "check"],
+                          env={"PATH": f"{tmp_path}:/usr/bin:/bin"}, capture_output=True, text=True, check=False)
+
+
+def rules(hit: str = "") -> str:
+    return "".join(f"  {int(name == hit)}  0 DROP udp -- * * 0.0.0.0/0 0.0.0.0/0 /* r2-deny:{name} */\n"
+                   for name in harness().DENIED)
+
+
+def test_a_request_to_a_denied_host_fails(tmp_path):
+    assert deny_check(tmp_path, rules()).returncode == 0
+    for name in harness().DENIED:
+        run = deny_check(tmp_path, rules(hit=name))
+        assert run.returncode == 1 and name in run.stderr
+
+
+def test_absent_deny_rules_fail(tmp_path):
+    assert deny_check(tmp_path, "").returncode == 1
+
+
+def test_every_r2_route_is_denied_in_dns_wire_form():
+    module = harness()
+    assert set(module.DENIED) == {"repo.tunaos.org", "download.tunaos.org", "r2.dev", "r2.cloudflarestorage.com"}
+    assert module.dns_wire("r2.dev") == "|02|r2|03|dev|00|"
+
+
+def pull_with(tmp_path, monkeypatch, cosign_exit: int, key: Path | None = None) -> Path:
+    module = harness()
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    ran = tmp_path / "transport-ran"
+    (tools / "transport.py").write_text(f"open({str(ran)!r}, 'w')\n")
+    monkeypatch.setattr(module, "TRANSPORT_SHA256",
+                        hashlib.sha256((tools / "transport.py").read_bytes()).hexdigest())
+    (tools / "cosign").write_text(f"#!/bin/sh\nexit {cosign_exit}\n")
+    (tools / "cosign").chmod(0o755)
+    if key:
+        monkeypatch.setattr(module, "KEY", key)
+    monkeypatch.setattr(sys, "argv", ["q", "pull", "--digest", "sha256:" + "0" * 64, "--tools", str(tools),
+                                      "--destination", str(tmp_path / "repo"),
+                                      "--evidence", str(tmp_path / "evidence")])
+    assert module.main() == 1
+    return ran
+
+
+def test_a_failed_verification_stops_before_the_pull(tmp_path, monkeypatch):
+    assert not pull_with(tmp_path, monkeypatch, cosign_exit=1).exists()
+
+
+def test_a_missing_key_stops_before_the_pull(tmp_path, monkeypatch):
+    assert not pull_with(tmp_path, monkeypatch, cosign_exit=0, key=tmp_path / "absent.gpg").exists()
+
+
+@pytest.mark.parametrize("marker,url,value", [
+    (True, "https://repo.tunaos.org/hummingbird/20251124-$basearch/", "1"),
+    (False, "https://repo.tunaos.org/hummingbird/20251124-$basearch/", "0"),
+    (True, "https://repo.tunaos.org/xfce/44-x86_64/", "0"),
+])
+def test_only_the_qualification_build_checks_hummingbird_metadata(marker, url, value):
+    script = (f"getent() {{ return {0 if marker else 2}; }}\n. {ROOT}/build_scripts/lib/tunaos-repo.sh\n"
+              'tunaos_repo_metadata_gpgcheck "$1"')
+    run = subprocess.run(["bash", "-c", script, "-", url], capture_output=True, text=True, check=True)
+    assert run.stdout.strip() == value
+
+
+def test_the_workflow_denies_r2_before_the_candidate_build_and_keeps_the_proof():
+    steps = yaml.safe_load(WORKFLOW.read_text())["jobs"]["build"]["steps"]
+    ids = [s.get("id") for s in steps]
+    deny = steps[ids.index("deny")]
+    assert ids.index("prepare") < ids.index("deny") < ids.index("build")
+    assert deny["if"] == "matrix.arm == 'candidate'" and "deny on" in deny["run"]
+    check = steps[ids.index("isolation")]["run"]
+    assert "deny check" in check and "deny-proof.txt" in check
 
 
 # ── Workflow ─────────────────────────────────────────────────────────────────

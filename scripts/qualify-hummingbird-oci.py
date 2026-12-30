@@ -8,6 +8,7 @@ docs/HUMMINGBIRD-OCI-QUALIFICATION.md. Nothing here publishes anything.
   fetch      download the checksum-pinned transport tool, ORAS and Cosign
   pull       verify and extract the repository; any failure exits non-zero
   isolation  prove from the shim logs that a build read only the override
+  deny       as root: drop DNS for the R2 routes, later fail if any was asked for
   status     record the outcome of one arm's steps, the boot among them
   compare    diff the two arms' package sets, name the kind of failure and
              report the boot outcomes beside it
@@ -20,6 +21,7 @@ import io
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import tarfile
@@ -36,6 +38,10 @@ ISSUER = "https://token.actions.githubusercontent.com"
 KEY = ROOT / "experiences/tuna/tideforge-public.gpg"
 MIRROR = "tunaos-repo/hummingbird-20251124-x86_64"
 OVERRIDE_HIT = re.compile(r"local override hummingbird/20251124-x86_64/: \S+ -> 200")
+ASC_HIT = re.compile(r"local override hummingbird/20251124-x86_64/: \S+/repomd\.xml\.asc -> 200")
+# The R2 package routes. Each name also covers its subdomains (r2.dev buckets).
+DENIED = ("repo.tunaos.org", "download.tunaos.org", "r2.dev", "r2.cloudflarestorage.com")
+IPTABLES = ("iptables", "ip6tables")
 FLAVORS = ("cosmic", "gnome", "tuna")
 # cosmic needs a DRM render node, which hosted runners lack, so it is not booted.
 BOOTED_FLAVORS = ("gnome", "tuna")
@@ -122,8 +128,57 @@ def check_isolation(logs: list[Path], built: bool = True) -> None:
     text = "".join(path.read_text(errors="replace") for path in logs)
     if built and not OVERRIDE_HIT.search(text):
         raise ValueError("the shim logs show no file served from the local override")
+    if built and not ASC_HIT.search(text):
+        raise ValueError("no build read repomd.xml.asc: repo_gpgcheck=1 was not in effect")
     if MIRROR in text:
         raise ValueError(f"the candidate build read {MIRROR}")
+
+
+def dns_wire(name: str) -> str:
+    """NAME as it appears in a DNS question, in iptables --hex-string form."""
+    return "".join(f"|{len(label):02x}|{label}" for label in name.split(".")) + "|00|"
+
+
+def deny_on() -> None:
+    """Drop DNS questions for DENIED from this host and its containers, then prove it."""
+    for tool in IPTABLES:
+        for name in DENIED:
+            for chain in ("OUTPUT", "PREROUTING"):
+                for protocol in ("udp", "tcp"):
+                    subprocess.run([tool, "-t", "mangle", "-I", chain, "-p", protocol, "--dport", "53",
+                                    "-m", "string", "--algo", "bm", "--icase", "--hex-string", dns_wire(name),
+                                    "-m", "comment", "--comment", f"r2-deny:{name}", "-j", "DROP"], check=True)
+    for name in DENIED:
+        try:
+            socket.getaddrinfo(f"control-{os.getpid()}.{name}", 443)
+        except OSError:
+            continue
+        raise ValueError(f"{name} still resolves: the deny rules are not in the DNS path")
+    hits, listing = deny_counts()
+    print(listing)
+    if missed := [name for name in DENIED if not hits.get(name)]:
+        raise ValueError(f"the control lookup was not counted for {missed}")
+    for tool in IPTABLES:
+        subprocess.run([tool, "-t", "mangle", "-Z"], check=True)
+
+
+def deny_counts() -> tuple[dict[str, int], str]:
+    """Packets dropped per denied name, and the rule listing that shows them."""
+    listing = "".join(subprocess.run([tool, "-t", "mangle", "-L", "-v", "-n", "-x"], check=True,
+                                     capture_output=True, text=True).stdout for tool in IPTABLES)
+    hits: dict[str, int] = {}
+    for packets, name in re.findall(r"^\s*(\d+)\s.*/\* r2-deny:(\S+) \*/", listing, re.MULTILINE):
+        hits[name] = hits.get(name, 0) + int(packets)
+    return hits, listing
+
+
+def deny_check() -> None:
+    hits, listing = deny_counts()
+    print(listing)
+    if absent := [name for name in DENIED if name not in hits]:
+        raise ValueError(f"the deny rules are absent for {absent}")
+    if reached := {name: count for name, count in hits.items() if count}:
+        raise ValueError(f"the build asked for a denied host: {reached}")
 
 
 def _arm(directory: Path) -> tuple[str, set[str]]:
@@ -199,6 +254,7 @@ def main() -> int:
     isolation = commands.add_parser("isolation")
     isolation.add_argument("--build", required=True)
     isolation.add_argument("logs", type=Path, nargs="*")
+    commands.add_parser("deny").add_argument("action", choices=("on", "check"))
     status = commands.add_parser("status")
     status.add_argument("evidence", type=Path)
     for name in ("prepare", "build", "isolation"):
@@ -221,6 +277,8 @@ def main() -> int:
             pull(args.digest, args.tools, args.destination, args.evidence)
         elif args.command == "isolation":
             check_isolation(args.logs, built=args.build == "success")
+        elif args.command == "deny":
+            {"on": deny_on, "check": deny_check}[args.action]()
         elif args.command == "status":
             args.evidence.mkdir(parents=True, exist_ok=True)
             record = {k: getattr(args, k) for k in ("prepare", "build", "isolation")}
