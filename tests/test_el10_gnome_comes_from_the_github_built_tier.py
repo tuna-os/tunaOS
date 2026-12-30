@@ -139,12 +139,12 @@ def test_the_script_no_longer_treats_a_copr_as_a_stack_source():
 
 
 @pytest.mark.parametrize("variant", sorted(PINNED))
-def test_el10_gnome_is_amd64_only_until_the_tier_has_aarch64(variants, variant):
+def test_el10_gnome_is_amd64_only_until_an_arm64_build_passes(variants, variant):
     flavors = {f["id"]: f for f in variants[variant]["flavors"]}
     for fid in ("gnome", "gnome-hwe"):
         assert flavors[fid].get("platforms") == AMD64, (
             f"{variant}:{fid} declares {flavors[fid].get('platforms', variants[variant]['platforms'])}; "
-            "re-adding arm64 requires an aarch64 cell in tunaos-packages and removing the "
+            "re-adding arm64 requires a passing arm64 image build and removing the "
             "variant from PINNED in the same change"
         )
     asahi = flavors.get("gnome-asahi")
@@ -320,8 +320,9 @@ def test_the_aarch64_pin_resolves_and_reaches_the_build(tmp_path):
     assert f'"{ARM_ARG}=${{gnome50_el10_packages_aarch64_ref}}"' in text
 
 
-def test_the_containerfile_selects_the_repository_by_target_arch():
-    """An arm64 build must never mount the x86_64 repository."""
+def test_the_containerfile_has_one_repository_stage_per_architecture():
+    """Which one a build takes is TARGETARCH, which build-image-inner.sh passes
+    (tests/test_build_uses_the_single_image_resolver.py runs it)."""
     text = CONTAINERFILE.read_text()
     preamble = text[: re.search(r"^FROM ", text, flags=re.MULTILINE).start()]
     assert re.search(r"^ARG TARGETARCH$", preamble, flags=re.MULTILINE)
@@ -331,6 +332,49 @@ def test_the_containerfile_selects_the_repository_by_target_arch():
     assert stages[f"{PIN}-amd64"] == "${GNOME50_EL10_PACKAGES_IMAGE_REF}"
     assert stages[f"{PIN}-arm64"] == f"${{{ARM_ARG}}}"
     assert stages[PIN] == f"{PIN}-${{TARGETARCH}}"
+
+
+GUARD = ROOT / "build_scripts" / "checks" / "mounted-repo-arch.sh"
+
+
+@pytest.mark.parametrize(
+    "machine,packages,accepted",
+    [
+        ("x86_64", ["a.x86_64.rpm", "b.noarch.rpm"], True),
+        ("aarch64", ["a.aarch64.rpm", "b.noarch.rpm"], True),
+        ("aarch64", ["a.x86_64.rpm", "b.noarch.rpm"], False),
+        ("x86_64", ["a.aarch64.rpm", "b.noarch.rpm"], False),
+        ("aarch64", ["b.noarch.rpm"], False),
+        ("x86_64", [], False),
+    ],
+)
+def test_the_mount_guard_rejects_a_repository_for_another_arch(tmp_path, machine, packages, accepted):
+    """A direct `podman build` gets no TARGETARCH from the engine, so the gnome
+    stage checks what it actually mounted (tunaOS#5973)."""
+    repo = tmp_path / "repo" / "build-chain"  # the layout of the published image
+    repo.mkdir(parents=True)
+    for name in packages:
+        (repo / name).touch()
+    uname = tmp_path / "uname"
+    uname.write_text(f"#!/usr/bin/env bash\necho {machine}\n")
+    uname.chmod(uname.stat().st_mode | stat.S_IEXEC)
+    out = subprocess.run(
+        ["bash", str(GUARD), str(tmp_path / "repo")],
+        check=False, capture_output=True, text=True,
+        env={**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"},
+    )
+    assert (out.returncode == 0) is accepted, out.stderr
+    if not accepted:
+        assert machine in out.stderr
+
+
+def test_the_gnome_stage_runs_the_mount_guard_before_the_install():
+    assert GUARD.stat().st_mode & stat.S_IEXEC
+    stages = re.split(r"^FROM ", CONTAINERFILE.read_text(), flags=re.MULTILINE)
+    gnome = next(s for s in stages if s.startswith("base-no-de AS gnome\n"))
+    guard = f"/run/context/build_scripts/checks/{GUARD.name} {MOUNT} &&"
+    assert guard in gnome
+    assert gnome.index(guard) < gnome.index("desktop/install-desktop.sh gnome")
 
 
 def test_the_pin_checker_probes_the_aarch64_pin_too():

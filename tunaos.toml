@@ -835,8 +835,9 @@ platforms = ["linux/amd64", "linux/amd64/v2"]
 # ── Stage 3 ────────────────────────────────────────────────────────────
 # HWE: no ISO — install the standard ISO then `bootc switch` to *-hwe
 id = "gnome-hwe"
-# Layers on gnome, which is amd64-only while the GNOME 50 tier has
-# no aarch64 index (see gnome above).
+# Layers on gnome, which is amd64-only until an arm64 image build
+# passes (see gnome above). -hwe on arm64 also needs its own review
+# of the kernel and drivers (tunaOS#5973).
 platforms = ["linux/amd64", "linux/amd64/v2"]
 stage = 3
 build_image = true
@@ -851,8 +852,8 @@ id = "gnome-asahi"
 stage = 3
 platforms = ["linux/arm64"]
 # Off while gnome is amd64-only: this is the arm64 leg of gnome, and
-# the GNOME 50 tier has no aarch64 index yet (see gnome above). Turn
-# back on with the arm64 platform there.
+# no arm64 gnome image build has passed yet (see gnome above). Its
+# kernel and drivers also need their own review (tunaOS#5973).
 build_image = false
 build_iso = false
 build_qcow2 = false
@@ -1117,8 +1118,9 @@ platforms = ["linux/amd64", "linux/amd64/v2"]
 # ── Stage 3 ────────────────────────────────────────────────────────────
 # HWE: no ISO — install the standard ISO then `bootc switch` to *-hwe
 id = "gnome-hwe"
-# Layers on gnome, which is amd64-only while the GNOME 50 tier has
-# no aarch64 index (see gnome above).
+# Layers on gnome, which is amd64-only until an arm64 image build
+# passes (see gnome above). -hwe on arm64 also needs its own review
+# of the kernel and drivers (tunaOS#5973).
 platforms = ["linux/amd64", "linux/amd64/v2"]
 stage = 3
 build_image = true
@@ -1133,8 +1135,8 @@ id = "gnome-asahi"
 stage = 3
 platforms = ["linux/arm64"]
 # Off while gnome is amd64-only: this is the arm64 leg of gnome, and
-# the GNOME 50 tier has no aarch64 index yet (see gnome above). Turn
-# back on with the arm64 platform there.
+# no arm64 gnome image build has passed yet (see gnome above). Its
+# kernel and drivers also need their own review (tunaOS#5973).
 build_image = false
 build_iso = false
 build_qcow2 = false
@@ -1397,8 +1399,9 @@ platforms = ["linux/amd64"]
 # ── Stage 3 ────────────────────────────────────────────────────────────
 # HWE: no ISO — install the standard ISO then `bootc switch` to *-hwe
 id = "gnome-hwe"
-# Layers on gnome, which is amd64-only while the GNOME 50 tier has
-# no aarch64 index (see gnome above).
+# Layers on gnome, which is amd64-only until an arm64 image build
+# passes (see gnome above). -hwe on arm64 also needs its own review
+# of the kernel and drivers (tunaOS#5973).
 platforms = ["linux/amd64", "linux/amd64/v2"]
 stage = 3
 build_image = true
@@ -1413,8 +1416,8 @@ id = "gnome-asahi"
 stage = 3
 platforms = ["linux/arm64"]
 # Off while gnome is amd64-only: this is the arm64 leg of gnome, and
-# the GNOME 50 tier has no aarch64 index yet (see gnome above). Turn
-# back on with the arm64 platform there.
+# no arm64 gnome image build has passed yet (see gnome above). Its
+# kernel and drivers also need their own review (tunaOS#5973).
 build_image = false
 build_iso = false
 build_qcow2 = false
@@ -7887,7 +7890,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "12541009366566a51e389514ffc8fc955a68bd1e8562c046ae321ad37edbc375"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "cfd0b42315581b95c872bedc9e658aba4109ff404ca9000111d71da991d3f8ee"
+target_observation_sha256 = "e630552e7952ad64c5f47f6c3069de2256df184eb79be798b28c5b365779187b"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"

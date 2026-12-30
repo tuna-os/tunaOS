@@ -71,9 +71,24 @@ common_image_ref="$(resolve_image_ref common)"
 brew_image_ref="$(resolve_image_ref brew)"
 utah_packages_ref="$(resolve_image_ref utah-packages)"
 gnome50_el10_packages_ref="$(resolve_image_ref gnome50-el10-packages)"
-# Both architectures are passed: PLATFORM can name several, and
-# Containerfile.el10 picks by TARGETARCH (tunaOS#5973).
+# Both pins are passed; Containerfile.el10 picks one by TARGETARCH, set below.
 gnome50_el10_packages_aarch64_ref="$(resolve_image_ref gnome50-el10-packages-aarch64)"
+# Containerfile.el10 picks its GNOME repository by TARGETARCH (tunaOS#5973).
+# Pass it: buildah 1.46.1 fills the automatic value with the HOST's architecture
+# in a FROM line. One value serves one architecture, so a PLATFORM list that
+# mixes amd64 and arm64 stops here.
+target_arch_args=()
+if [[ "${CONTAINERFILE:-}" == "Containerfile.el10" ]]; then
+	# linux/amd64/v2 is amd64: the architecture is the second field.
+	target_arch="$(tr ',' '\n' <<<"${PLATFORM}" | cut -d/ -f2 | sort -u)"
+	case "${target_arch}" in
+	amd64 | arm64) target_arch_args=("--build-arg" "TARGETARCH=${target_arch}") ;;
+	*)
+		echo "ERROR: Containerfile.el10 builds one architecture at a time, amd64 or arm64; PLATFORM is '${PLATFORM}'. Run one build per architecture (tunaOS#5973)." >&2
+		exit 1
+		;;
+	esac
+fi
 # One signed nvidia-driver-selinux copy, read only by the nvidia overlay when
 # negativo17.org does not answer (tunaOS#6060). It follows the akmods stream
 # chosen further down: Fedora 44 for HWE and bonito, EL10 otherwise. The fc44
@@ -134,6 +149,7 @@ BUILD_ARGS+=("--build-arg" "UTAH_PACKAGES_IMAGE_REF=${utah_packages_ref}")
 BUILD_ARGS+=("--build-arg" "GNOME50_EL10_PACKAGES_IMAGE_REF=${gnome50_el10_packages_ref}")
 BUILD_ARGS+=("--build-arg" "GNOME50_EL10_PACKAGES_AARCH64_IMAGE_REF=${gnome50_el10_packages_aarch64_ref}")
 BUILD_ARGS+=("--build-arg" "NVIDIA_DRIVER_SELINUX_IMAGE_REF=${nvidia_driver_selinux_ref}")
+BUILD_ARGS+=("${target_arch_args[@]}")
 BUILD_ARGS+=("${wolfi_packages_args[@]}")
 BUILD_ARGS+=("--build-arg" "ENABLE_HWE=${ENABLE_HWE}")
 BUILD_ARGS+=("--build-arg" "ENABLE_ASAHI=${ENABLE_ASAHI:-0}")

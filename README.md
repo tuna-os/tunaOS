@@ -77,10 +77,10 @@ What is not the same, and not finished: the kernel, the package set and the rele
 | **Snapper** | Ubuntu Core Desktop snaps (snapd, composefs bootc; experimental), built in this repository from [`snapper/`](snapper/) | `ghcr.io/tuna-os/snapper` | GNOME, KDE, XFCE, COSMIC, Niri, Tuna, Pantheon | x86_64 |
 
 GNOME on the EL10 variants comes from the tunaOS GNOME 50 package tier.
-GitHub Actions builds this tier without COPR. The tier supports only x86_64
-today, so the `gnome` and `gnome-hwe` images have only x86_64 support.
-The `gnome-asahi` image is off until the tier adds aarch64
-([tunaos-packages#673](https://github.com/tuna-os/tunaos-packages/issues/673)).
+GitHub Actions builds this tier without COPR. The tier has x86_64 and aarch64
+repositories, but no arm64 GNOME image build has passed yet. So the `gnome` and
+`gnome-hwe` images have only x86_64 support, and the `gnome-asahi` image is off
+([#5973](https://github.com/tuna-os/tunaos/issues/5973)).
 Every GNOME image uses GNOME 50 or newer. The project does not promote older versions.
 
 Hummingbird is x86_64 only. This includes its base. The aarch64 package
