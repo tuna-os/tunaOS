@@ -371,10 +371,10 @@ PYEOF
 	# The installer now defaults omitted filesystems to btrfs, so every leaf
 	# names its root filesystem explicitly using the same rule as
 	# scripts/lib/installer_medium.py and installer-medium/evidence/images.json:
-	# xfs on EL10 bases, ext4 when declared/measured on a composefs cell, and
+	# xfs on EL10 and ELN bases, ext4 when declared/measured on a composefs cell, and
 	# btrfs on every other base.
 	CATALOG_IS_EL10=false
-	if [[ "${IS_ALMALINUX:-false}" == true || "${IS_ALMALINUXKITTEN:-false}" == true || "${IS_CENTOS:-false}" == true || "${IS_RHEL:-false}" == true ]] && [[ "${IS_HUMMINGBIRD:-false}" != true && "${IS_ELN:-false}" != true ]]; then
+	if [[ "${IS_ALMALINUX:-false}" == true || "${IS_ALMALINUXKITTEN:-false}" == true || "${IS_CENTOS:-false}" == true || "${IS_RHEL:-false}" == true ]] && [[ "${IS_HUMMINGBIRD:-false}" != true ]] || [[ "${IS_ELN:-false}" == true ]]; then
 		CATALOG_IS_EL10=true
 	fi
 	python3 - "${RECIPE_FILE%/*}/images.json" "${IMAGE_PRETTY_NAME}" "${RECIPE_IMGREF}" "/run/context" "${VARIANT_KEY}:${TUNAOS_IMAGE_FLAVOR:-${IMAGE_FLAVOR}}" "${CATALOG_IS_EL10}" "${BASE_IMAGE}" <<'PYEOF'

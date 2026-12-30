@@ -132,7 +132,7 @@ def test_el10_build_writes_xfs_on_catalog_leaf(tmp_path, variant, flavor, flag):
         ("bonito", "niri", "IS_FEDORA", "btrfs"),
         ("bonito", "gnome-hwe", "IS_FEDORA", "btrfs"),
         ("bonito", "kde-nvidia", "IS_FEDORA", "btrfs"),
-        ("wahoo", "gnome", "IS_ELN", "btrfs"),
+        ("wahoo", "gnome", "IS_ELN", "xfs"),
         ("hummingbird", "gnome", "IS_HUMMINGBIRD", "btrfs"),
         ("marlin", "gnome", "IS_ARCH", "ext4"),
         ("marlin", "kde-nvidia", "IS_ARCH", "ext4"),
@@ -164,7 +164,7 @@ def test_non_el_build_writes_expected_filesystem_on_catalog_leaf(
         ("albacore", "gnome", "IS_FEDORA", "quay.io/almalinuxorg/almalinux-bootc:10", "xfs"),
         ("bonito", "niri", "IS_FEDORA", "quay.io/fedora/fedora-bootc:43", "btrfs"),
         ("grouper", "gnome", "IS_UBUNTU", "docker.io/library/ubuntu:noble", "btrfs"),
-        ("wahoo", "gnome", "IS_ELN", "registry.fedoraproject.org/eln-bootc:latest", "btrfs"),
+        ("wahoo", "gnome", "IS_ELN", "registry.fedoraproject.org/eln-bootc:latest", "xfs"),
         ("hummingbird", "gnome", "IS_HUMMINGBIRD", "quay.io/hummingbird-bootc/fedora:latest", "btrfs"),
     ],
     ids=[
@@ -429,9 +429,9 @@ def test_verify_installer_catalog_rejects_invalid_or_mismatched_filesystem(
         ),
         (
             {"IS_ELN": "true", "IS_RHEL": "true", "BASE_IMAGE": "registry.fedoraproject.org/eln-bootc:latest"},
-            "xfs",
+            "btrfs",
             False,
-            "non-EL",
+            "xfs",
         ),
     ],
     ids=[
@@ -440,7 +440,7 @@ def test_verify_installer_catalog_rejects_invalid_or_mismatched_filesystem(
         "fork-non-el-btrfs-ok",
         "fork-non-el-xfs-fail",
         "fork-hummingbird-xfs-fail",
-        "fork-eln-xfs-fail",
+        "fork-eln-btrfs-fail",
     ],
 )
 def test_verify_installer_catalog_env_paths_for_fork_imgref(
