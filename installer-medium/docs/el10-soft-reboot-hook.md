@@ -22,12 +22,13 @@ seed/migrate work of #4908. EL10 needs no hook there.
 ## Handoff
 
 `fishermand` decides the takeover mode. In `tuna-os/fisherman` at the
-`fisherman_ref` that `tunaos.toml` pins (`31f32ef`),
+`fisherman_ref` that `tunaos.toml` pins (`4c8177ef`),
 `handoff.Decide()` returns `soft_reboot` for an EL base, but
 `handoff.Handoff()` returns `ErrDeferred` for `soft_reboot`. `DecideHandoff()`
-passes empty facts and returns `reboot`. So the pinned
-daemon asks for a normal reboot on every cell. That can change with the
-pin: read the source again when `fisherman_ref` moves.
+never passes the EL fact. It returns `migrate` on a btrfs seed medium that can
+move the running system, and `reboot` otherwise. So the pinned daemon asks for
+a normal reboot on every EL10 cell. That can change with the pin: read the
+source again when `fisherman_ref` moves.
 
 A normal reboot loads the kernel and the command line from the boot entry
 that the post-install fixups wrote. That entry has no `tunaos.live`.
