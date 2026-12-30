@@ -23,9 +23,15 @@ import tunaos_config
 for variant_id, variant in tunaos_config.load()["variants"].items():
     if name not in (variant_id, variant.get("publish_name"), *variant.get("aliases", [])):
         continue
-    for flavor in variant["flavors"]:
-        if flavor["id"].endswith("-asahi") and "asahi_stack" in flavor:
+    apple = [flavor for flavor in variant["flavors"] if flavor["id"].endswith("-asahi")]
+    for flavor in apple:
+        if "asahi_stack" in flavor:
             print(flavor["asahi_stack"])
             sys.exit(0)
+    # The Ubuntu bases have no asahi_stack key: ubuntu-kernel.sh installs Aurora
+    # for every -asahi build of Containerfile.ubuntu.
+    if apple and "/ubuntu:" in variant["base_image"]:
+        print("aurora")
+        sys.exit(0)
 print("asahi")
 PY

@@ -33,6 +33,7 @@ SIMULATED = (
 EXCLUDED = {
     "build-snapper.yml": "the pull_request job is read-only (gate build and QEMU boot, multi-gigabyte); the push/sign job never runs on pull_request",
     "actions-security.yml": "read-only lockfile and zizmor checks; no secret or write path",
+    "aurora-grouper.yml": "read-only arm64 image build (multi-gigabyte) with no secret, login or push; the token is the same for every persona",
     "arm64-boot-probe.yml": "read-only install and boot of published arm64 images (multi-gigabyte, emulated); the GHCR login uses GITHUB_TOKEN to pull, and nothing is pushed",
     "aurora-trial-families.yml": "read-only arm64 image builds (multi-gigabyte) with no secret, login or push; the token is the same for every persona",
     "aurora-trial.yml": "read-only arm64 image builds (multi-gigabyte) with no secret, login or push; the token is the same for every persona",

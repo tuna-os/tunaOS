@@ -1,5 +1,5 @@
 {
-  "coverageDigest": "sha256:9fbc99842fc2e5e7da3987650f0bc1850a9175ce04dbfb62e012f87421b1f0cb",
+  "coverageDigest": "sha256:684ee3dce7312065cdb08324bc3a0e5759a7169d766f4ab199c94ffe98e3d7af",
   "kind": "required-targets",
   "schemaVersion": 1,
   "targets": [
@@ -1896,6 +1896,20 @@
     {
       "publication": {
         "repository": "ghcr.io/tuna-os/grouper",
+        "tag": "kde-asahi"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "armv8-a",
+        "flavor": "kde-asahi",
+        "hardwareScope": "apple-silicon",
+        "platform": "linux/arm64",
+        "variant": "grouper"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/grouper",
         "tag": "tuna"
       },
       "required": true,
@@ -1945,6 +1959,20 @@
         "cpuBaseline": "armv8-a",
         "flavor": "xfce",
         "hardwareScope": "generic",
+        "platform": "linux/arm64",
+        "variant": "grouper"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/grouper",
+        "tag": "xfce-asahi"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "armv8-a",
+        "flavor": "xfce-asahi",
+        "hardwareScope": "apple-silicon",
         "platform": "linux/arm64",
         "variant": "grouper"
       }
@@ -3380,6 +3408,20 @@
     {
       "publication": {
         "repository": "ghcr.io/tuna-os/stingray",
+        "tag": "gnome-asahi"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "armv8-a",
+        "flavor": "gnome-asahi",
+        "hardwareScope": "apple-silicon",
+        "platform": "linux/arm64",
+        "variant": "stingray"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/stingray",
         "tag": "kde"
       },
       "required": true,
@@ -3401,6 +3443,20 @@
         "cpuBaseline": "armv8-a",
         "flavor": "kde",
         "hardwareScope": "generic",
+        "platform": "linux/arm64",
+        "variant": "stingray"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/stingray",
+        "tag": "kde-asahi"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "armv8-a",
+        "flavor": "kde-asahi",
+        "hardwareScope": "apple-silicon",
         "platform": "linux/arm64",
         "variant": "stingray"
       }
@@ -3457,6 +3513,20 @@
         "cpuBaseline": "armv8-a",
         "flavor": "xfce",
         "hardwareScope": "generic",
+        "platform": "linux/arm64",
+        "variant": "stingray"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/stingray",
+        "tag": "xfce-asahi"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "armv8-a",
+        "flavor": "xfce-asahi",
+        "hardwareScope": "apple-silicon",
         "platform": "linux/arm64",
         "variant": "stingray"
       }
