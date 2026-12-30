@@ -1,8 +1,53 @@
 #!/bin/sh
-# usage: snapper-session-denials SESSION <journal
+# usage: snapper-session-denials SESSION [denied|allowed [LIMIT]] <journal
 # The AppArmor denials of the session snap's own profiles, snap.SESSION.*
 # (#5608). A kernel line names the denied profile in profile=, a D-Bus line in
 # label=. The leading space or ^ keeps peer_label= out: a denial of another
 # snap that only talked to the session does not count. snap-update-ns.SESSION
 # is snapd's mount helper, not the session, and does not count either.
-grep 'apparmor="DENIED"' | grep -E "(^| )(profile|label)=\"snap\.$1\." | sort -u
+#
+# With "allowed": what strict confinement would block, as a devmode run logs it.
+# These are the ALLOWED lines of the same profiles, and the seccomp lines
+# (type=1326, or SECCOMP from the audit transport) of the same profiles, named
+# in subj=: the shell and the layout binaries run from paths outside
+# /snap/SESSION/. A seccomp line without subj= is selected by that path. The
+# parts that differ between two copies of one line are removed. type=1326
+# stays: snapper/ci.sh runs this filter again on the output.
+#
+# With LIMIT: at most that many lines of each kind (file, dbus, seccomp), and a
+# "snapper-cut:" line, first, for each kind that was cut. A later run of this
+# filter keeps those lines.
+own="(^| )(profile|label)=\"snap[.]$1[.]"
+subj="(^| )subj=\"?=?snap[.]$1[.]"
+
+select_lines() {
+	if [ "$1" != allowed ]; then
+		grep -E "^snapper-cut: |apparmor=\"DENIED\"" | grep -E "^snapper-cut: |$own"
+		return
+	fi
+	awk -v own="$own" -v subj="$subj" -v exe="exe=\"/snap/$2/" '
+		/^snapper-cut: / ||
+		(/apparmor="ALLOWED"/ && $0 ~ own) ||
+		(/type=1326 |(^| )SECCOMP / && (/(^| )subj=/ ? $0 ~ subj : index($0, exe)))' |
+		sed -E 's/\r$//
+			s/^\[ *[0-9.]+\] //
+			s/audit\([0-9.]+:[0-9]+\):? ?//
+			s/^SECCOMP /type=1326 /
+			s/^audit: (type=1326 )/\1/
+			s/^(audit: type=[0-9]+ |AVC )//
+			s/(^| )(pid|peer_pid|fd|ip)=[^ '\'']+/\1\2=*/g
+			s#/proc/[0-9]+/#/proc/*/#g'
+}
+
+select_lines "$2" "$1" | sort -u | awk -v limit="${3:-0}" '
+	/^snapper-cut: / { print; next }
+	{
+		kind = /syscall=/ && !/apparmor=/ ? "seccomp" : /operation="dbus_/ ? "dbus" : "file"
+		if (++total[kind] <= limit || !limit) kept[++n] = $0
+	}
+	END {
+		for (kind in total)
+			if (limit && total[kind] > limit)
+				printf "snapper-cut: %s: %d lines, first %d shown\n", kind, total[kind], limit
+		for (i = 1; i <= n; i++) print kept[i]
+	}'

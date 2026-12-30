@@ -832,6 +832,52 @@ def test_the_booted_initramfs_is_read_from_boot_then_from_the_modules(tmp_path, 
     assert set(log.read_text().split()) == {str(boot if in_boot else modules)}
 
 
+@pytest.mark.parametrize("embedded, accepted", [
+    ("source", True),  # the image build: dracut runs before the tokens are filled
+    ("rendered", True),  # the medium build: dracut runs again on the installed root
+    ("another-name", False),
+    ("another-token-left", False),
+])
+def test_the_splash_config_in_the_initramfs_is_the_source_or_its_rendering(embedded, accepted):
+    """Run 52775386550: the medium rebuilt the initramfs and the splash row failed."""
+    mod = _load_module()
+    assets = mod.journey_assets("yellowfin")
+    system_files = Path(mod.REPO_ROOT) / "system_files"
+    theme = assets["theme"]
+    config_path = f"usr/share/plymouth/themes/{theme}/{theme}.plymouth"
+    source = (system_files / config_path).read_bytes()
+    token = b"@TUNAOS_PROJECT_NAME@"
+    assert token in source
+    content = {
+        "source": source,
+        "rendered": source.replace(token, b"TunaOS"),
+        "another-name": source.replace(token, b"Bluefin"),
+        "another-token-left": source.replace(token, b"TunaOS", 1),
+    }[embedded]
+
+    def observe(command):
+        if command == "plymouth-set-default-theme":
+            return theme
+        if command == "sha256sum /usr/lib64/plymouth/script.so":
+            return "plugin-sha  -"
+        if "lsinitrd -f" in command:
+            path = command.split("lsinitrd -f ")[1].split()[0]
+            if path.endswith("script.so"):
+                return "plugin-sha  -"
+            data = content if path == config_path else (system_files / path).read_bytes()
+            return f"{hashlib.sha256(data).hexdigest()}  -"
+        if "lsinitrd" in command:
+            return "x usr/lib64/plymouth/script.so"
+        return "f" * 64 + "  img"
+
+    if accepted:
+        evidence = mod.splash_consumer(observe, assets)
+        assert evidence["files"][config_path] == hashlib.sha256(content).hexdigest()
+    else:
+        with pytest.raises(ValueError, match="canonical asset mismatch"):
+            mod.splash_consumer(observe, assets)
+
+
 def test_the_journey_splash_runs_the_shared_check_and_binds_its_frame(tmp_path, monkeypatch):
     mod = _load_module()
     frame = tmp_path / "visual-splash.png"

@@ -30,8 +30,8 @@ Gates for the selected generation (docs/rfc/rfc018-testing-stable-rings.md):
                    or by a ``variant/<variant>`` label
   desktop contract the newest desktop-contract-sweep result for the cell is
                    pass (artifact desktop-contract-baseline, all.json)
-  lifecycle        no job for the cell failed in the newest scheduled
-                   bootc-lifecycle.yml run (job name ``variant:flavor (arch)``)
+  lifecycle        every job expected for the cell succeeded in the newest
+                   scheduled bootc-lifecycle.yml run (``variant:flavor (arch)``)
   Soak-After       every commit between the stable and candidate revisions is
                    scanned for ``Soak-After: <N>d``; the candidate waits for
                    the largest N
@@ -94,7 +94,6 @@ COMMIT = re.compile(r"[0-9a-f]{7,40}\Z")
 SOAK_AFTER = re.compile(r"^Soak-After:[ \t]*([0-9]+)[ \t]*d[ \t]*$", re.I | re.M)
 LIFECYCLE_WORKFLOW = "bootc-lifecycle.yml"
 LIFECYCLE_JOB = re.compile(r"(?P<cell>[^\s:]+:[^\s:]+) \((?P<arch>[a-z0-9_-]+)\)\Z")
-LIFECYCLE_FAILED = ("failure", "timed_out")
 GH_ATTEMPTS = 3
 COPY_ATTEMPTS = 4
 # A copy re-uploads every layer that the destination repository lacks. An
@@ -314,28 +313,45 @@ def architectures(raw: dict) -> frozenset[str]:
                      for m in raw.get("manifests") or []) - {"", "unknown"}
 
 
+def lifecycle_arches(cell: Cell) -> tuple[str, ...]:
+    """The architectures bootc-lifecycle.yml tests for the cell; none for a
+    base or beta cell. This is the rule of the ``lifecycle`` matrix in its
+    generate-matrix job; tests/test_promote_stable.py keeps the two equal."""
+    if cell.flavor == "base" or cell.flavor.startswith("base-"):
+        return ()
+    if ("rawhide" in cell.variant or "sid" in cell.variant or cell.variant == "guppy"
+            or "asahi" in cell.flavor or "zfs" in cell.flavor):
+        return ()
+    return tuple(a for a in ("amd64", "arm64") if f"linux/{a}" in cell.platforms)
+
+
 def lifecycle_gate(cell: Cell, lifecycle: Lifecycle | None,
                    added: frozenset[str] = frozenset()) -> tuple[bool, str]:
     """bootc-lifecycle.yml checks the published bare tag of each non-beta cell,
-    one job per arch. A failed job holds the cell; a cell the run did not
-    check (beta lane, no scheduled run yet) is n/a, not a hold.
+    one job per arch. The cell passes only when the job of every expected arch
+    succeeded: a cancelled, skipped or missing job tested nothing.
 
     ``added`` are the architectures that the candidate has and stable lacks.
     Their jobs fail because stable has no such image, and only this promotion
     can add it, so they do not hold the cell."""
+    expected = lifecycle_arches(cell)
+    if not expected:
+        return True, f"lifecycle: n/a (cell not in the {LIFECYCLE_WORKFLOW} matrix)"
+    required = [a for a in expected if a not in added]
+    new = sorted(added.intersection(expected))
     if lifecycle is None:
-        return True, f"lifecycle: n/a (no completed scheduled {LIFECYCLE_WORKFLOW} run)"
-    arches = lifecycle.arches.get(cell.name)
-    if not arches:
-        return True, f"lifecycle: n/a (cell not in run {lifecycle.run_id})"
-    failed = sorted(a for a, conclusion in arches.items() if conclusion in LIFECYCLE_FAILED
-                    and a not in added)
-    if failed:
-        return False, (f"lifecycle: {', '.join(failed)} failed (run {lifecycle.run_id}, "
-                       f"{lifecycle.day})")
-    new = sorted(added & arches.keys())
+        if not required:
+            return True, f"lifecycle: n/a ({', '.join(new)} is new to stable)"
+        return False, (f"lifecycle: {', '.join(required)} not tested (no completed scheduled "
+                       f"{LIFECYCLE_WORKFLOW} run)")
+    arches = lifecycle.arches.get(cell.name, {})
+    held = [f"{a} not in run {lifecycle.run_id} yet" if a not in arches
+            else f"{a} {arches[a] or 'has no conclusion'}"
+            for a in required if arches.get(a) != "success"]
+    if held:
+        return False, f"lifecycle: {', '.join(held)} (run {lifecycle.run_id}, {lifecycle.day})"
     note = f"; {', '.join(new)} is new to stable" if new else ""
-    if new and not arches.keys() - added:
+    if not required:
         return True, f"lifecycle: n/a (run {lifecycle.run_id}{note})"
     return True, f"lifecycle pass (run {lifecycle.run_id}, {lifecycle.day}{note})"
 
@@ -811,7 +827,7 @@ def gather_facts(repo: str, cells: list[Cell]) -> tuple[Facts, dict[str, str]]:
     try:
         lifecycle = latest_lifecycle(repo)
         lifecycle_note = (f"scheduled run {lifecycle.run_id} ({lifecycle.day})" if lifecycle
-                          else "no completed scheduled run; every cell is n/a")
+                          else "no completed scheduled run; every cell in its matrix holds")
     except FactError as exc:
         lifecycle_error = f"lookup failed ({exc})"
         lifecycle_note = f"{lifecycle_error}; every cell holds"

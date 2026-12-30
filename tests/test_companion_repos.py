@@ -148,4 +148,4 @@ def test_every_niri_base_gets_zirconiums_tools():
 
 def test_the_arch_image_does_not_keep_the_repository():
     stage = (ROOT / "Containerfile.arch").read_text().split("FROM base-no-de AS niri\n")[1].split("\nFROM ")[0]
-    assert re.search(r"install-desktop\.sh niri && \\\n +sed -i '/\^\\\[tunaos\\\]\$/,/\^Server = /d' /etc/pacman\.conf", stage)
+    assert re.search(r"install-desktop\.sh niri && \\\n +\S+/arch-tunaos-repo\.sh remove", stage)
