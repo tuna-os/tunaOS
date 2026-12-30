@@ -8,9 +8,9 @@ the compare-and-set skip and the digest check are pinned without network.
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, date, datetime
 import importlib.util
-import json
 import json
 from pathlib import Path
 import json
@@ -421,17 +421,58 @@ def test_lifecycle_jobs_are_grouped_by_cell_and_beta_jobs_are_ignored():
     }
 
 
-def test_lifecycle_failure_holds_and_an_unchecked_cell_is_na():
+def test_lifecycle_failure_holds_and_names_the_arch_and_conclusion():
     lifecycle = ps.lifecycle_from_jobs("77", date(2026, 10, 29), LIFECYCLE_JOBS)
     assert ps.lifecycle_gate(cell("albacore", "gnome"), lifecycle) == (
         True, "lifecycle pass (run 77, 2026-10-29)")
     assert ps.lifecycle_gate(cell("albacore", "kde"), lifecycle) == (
-        False, "lifecycle: arm64 failed (run 77, 2026-10-29)")
-    assert not ps.lifecycle_gate(cell("yellowfin", "niri"), lifecycle)[0]
-    ok, why = ps.lifecycle_gate(cell("bonito-rawhide", "kde"), lifecycle)
-    assert ok and why == "lifecycle: n/a (cell not in run 77)"
-    ok, why = ps.lifecycle_gate(cell(), None)
-    assert ok and why.startswith("lifecycle: n/a (no completed scheduled bootc-lifecycle.yml run")
+        False, "lifecycle: arm64 failure (run 77, 2026-10-29)")
+
+
+@pytest.mark.parametrize("arches, why", [
+    ({"amd64": "cancelled", "arm64": "skipped"}, "amd64 cancelled, arm64 skipped"),
+    ({"amd64": "success", "arm64": "timed_out"}, "arm64 timed_out"),
+    ({"amd64": "success", "arm64": ""}, "arm64 has no conclusion"),
+    ({"amd64": "success"}, "arm64 not in run 77 yet"),
+    (None, "amd64 not in run 77 yet, arm64 not in run 77 yet"),
+])
+def test_lifecycle_holds_every_arch_that_did_not_succeed(arches, why):
+    found = {"albacore:gnome": arches} if arches else {}
+    lifecycle = ps.Lifecycle("77", date(2026, 10, 29), found)
+    assert ps.lifecycle_gate(cell(), lifecycle) == (
+        False, f"lifecycle: {why} (run 77, 2026-10-29)")
+
+
+def test_lifecycle_without_a_scheduled_run_holds_an_expected_cell():
+    assert ps.lifecycle_gate(cell(), None) == (
+        False, ("lifecycle: amd64, arm64 not tested (no completed scheduled "
+                "bootc-lifecycle.yml run)"))
+
+
+@pytest.mark.parametrize("variant, flavor", [
+    ("bonito-rawhide", "kde"), ("flounder-sid", "gnome"), ("guppy", "gnome"),
+    ("bonito", "gnome-asahi"), ("bonito", "gnome-zfs"), ("albacore", "base"),
+    ("albacore", "base-nvidia"),
+])
+def test_a_cell_outside_the_lifecycle_matrix_is_na(variant, flavor):
+    lifecycle = ps.Lifecycle("77", date(2026, 10, 29), {})
+    for run in (lifecycle, None):
+        assert ps.lifecycle_gate(cell(variant, flavor), run) == (
+            True, "lifecycle: n/a (cell not in the bootc-lifecycle.yml matrix)")
+
+
+def test_expected_arches_match_the_lifecycle_workflow_matrix():
+    """Run the workflow's own jq program on the build config and compare."""
+    workflow = (ROOT / ".github/workflows/bootc-lifecycle.yml").read_text()
+    program = re.search(r"\n +matrix=\"\$\(.*?'(\{include: .*?\]\})'\)\"", workflow, re.DOTALL)[1]
+    config = tunaos_config.matrix(tunaos_config.load())
+    args = [arg for name in ("fv", "ff", "fa") for arg in ("--arg", name, "all")]
+    out = subprocess.run(["jq", "-c", *args, program], input=json.dumps(config),
+                         capture_output=True, text=True, check=True).stdout
+    tested = {(j["variant"], j["flavor"], j["arch"]) for j in json.loads(out)["include"]}
+    assert tested
+    assert {(c.variant, c.flavor, arch) for c in ps.cells_from_config(config, "ghcr.io/tuna-os")
+            for arch in ps.lifecycle_arches(c)} == tested
 
 
 def test_an_architecture_that_stable_lacks_does_not_hold_the_image_that_adds_it():
@@ -440,7 +481,8 @@ def test_an_architecture_that_stable_lacks_does_not_hold_the_image_that_adds_it(
     assert ps.lifecycle_gate(kde, lifecycle, frozenset({"arm64"})) == (
         True, "lifecycle pass (run 77, 2026-10-29; arm64 is new to stable)")
     assert not ps.lifecycle_gate(kde, lifecycle, frozenset({"amd64"}))[0]
-    ok, why = ps.lifecycle_gate(cell("yellowfin", "niri"), lifecycle, frozenset({"amd64"}))
+    niri = replace(cell("yellowfin", "niri"), platforms=("linux/amd64",))
+    ok, why = ps.lifecycle_gate(niri, lifecycle, frozenset({"amd64"}))
     assert ok and why == "lifecycle: n/a (run 77; amd64 is new to stable)"
 
 
