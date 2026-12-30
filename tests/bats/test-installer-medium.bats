@@ -900,30 +900,127 @@ EOF2
   bash -n "${MEDIUM}/hooks/medium-migrate-btrfs"
 }
 
-@test "30-medium-composefs-verity enables verity and makes the karg strict" {
-  T="$(mktemp -d)"
-  mkdir -p "${T}/root/composefs/objects/ab" "${T}/esp/loader/entries"
-  : >"${T}/root/composefs/objects/ab/cdef"
-  echo 'options composefs=?abc123 rw' >"${T}/esp/loader/entries/a.conf"
-  run env MEDIUM_VERITY_DRY_RUN=1 MEDIUM_FINISH_ROOT="${T}/root" MEDIUM_FINISH_ESP="${T}/esp" \
+# A composefs root with one object and one entry: verity_tree ENTRY_DIR KARG.
+# The fsverity stub logs its arguments; STUB_* spoil one of its answers.
+verity_tree() {
+  T="${BATS_TEST_TMPDIR}/verity"
+  DIGEST="ab$(printf 'c%.0s' {1..126})"
+  OBJ="${T}/root/composefs/objects/ab/${DIGEST:2}"
+  ENTRY="${T}/$1/a.conf"
+  mkdir -p "${OBJ%/*}" "${ENTRY%/*}" "${T}/esp" "${T}/bin"
+  : >"${OBJ}"
+  printf 'title a\noptions %s rw\n' "$2" >"${ENTRY}"
+  cat >"${T}/bin/fsverity" <<'STUB'
+#!/bin/sh
+echo "$*" >>"$T/calls"
+for last; do :; done
+dir="${last%/*}"
+name="${dir##*/}${last##*/}"
+case "$1" in
+measure) [ -n "${STUB_MEASURE-}" ] || exit 1; echo "$STUB_MEASURE $last" ;;
+digest) echo "${STUB_DIGEST-$name}" ;;
+enable) [ -z "${STUB_ENABLE_FAIL-}" ] ;;
+esac
+STUB
+  chmod +x "${T}/bin/fsverity"
+}
+verity() {
+  run env PATH="${T}/bin:${PATH}" T="${T}" MEDIUM_FINISH_ROOT="${T}/root" MEDIUM_FINISH_ESP="${T}/esp" "$@" \
     "${MEDIUM}/hooks/post.d/30-medium-composefs-verity" /dev/null
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"fsverity enable ${T}/root/composefs/objects/ab/cdef"* ]]
-  [[ "$output" == *"strict composefs karg"* ]]
-  # dry run leaves the entry alone
-  grep -q 'composefs=?abc123' "${T}/esp/loader/entries/a.conf"
-  rm -rf "${T}"
 }
 
-@test "30-medium-composefs-verity skips an ostree root and an unset caller" {
-  T="$(mktemp -d)"
-  run env MEDIUM_FINISH_ROOT="${T}" MEDIUM_FINISH_ESP="${T}" \
-    "${MEDIUM}/hooks/post.d/30-medium-composefs-verity" /dev/null
+@test "30-medium-composefs-verity enables sha512 verity and makes each karg spelling strict" {
+  for dir in root/boot/loader/entries esp/loader/entries; do
+    for karg in 'composefs=?abc' 'composefs.digest=?v1-sha512-12:abc'; do
+      rm -rf "${BATS_TEST_TMPDIR}/verity"
+      verity_tree "${dir}" "${karg}"
+      verity
+      [ "$status" -eq 0 ] || { echo "$output" >&2; false; }
+      grep -qxF -- "enable --hash-alg=sha512 --block-size=4096 ${OBJ}" "${T}/calls"
+      grep -qxF -- "options ${karg/\?/} rw" "${ENTRY}"
+    done
+  done
+}
+
+@test "30-medium-composefs-verity keeps the karg optional when an object cannot be protected" {
+  for spoil in STUB_ENABLE_FAIL=1 STUB_DIGEST=0000 STUB_MEASURE=sha256:0000; do
+    rm -rf "${BATS_TEST_TMPDIR}/verity"
+    verity_tree esp/loader/entries 'composefs=?abc'
+    verity "${spoil}"
+    [ "$status" -ne 0 ]
+    grep -qF 'composefs=?abc' "${ENTRY}"
+    # A content that does not match its name is never enabled.
+    [ "${spoil}" = STUB_ENABLE_FAIL=1 ] || ! grep -q '^enable' "${T}/calls"
+  done
+}
+
+@test "30-medium-composefs-verity accepts an object that has the right verity" {
+  verity_tree esp/loader/entries 'composefs=?abc'
+  verity STUB_MEASURE="sha512:${DIGEST}"
+  [ "$status" -eq 0 ]
+  ! grep -q '^enable' "${T}/calls"
+  grep -qF 'options composefs=abc rw' "${ENTRY}"
+}
+
+@test "30-medium-composefs-verity refuses no entry, no object, a foreign file and a failed find" {
+  verity_tree esp/loader/entries 'root=UUID=x'
+  verity
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no boot entry"* ]]
+  [ ! -e "${T}/calls" ]
+
+  printf 'options composefs=?abc\n' >"${ENTRY}"
+  : >"${T}/root/composefs/objects/ab/short"
+  verity
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"not named by a sha512 digest"* ]]
+
+  rm "${T}/root/composefs/objects/ab/"*
+  verity
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"has no objects"* ]]
+
+  : >"${OBJ}"
+  printf '#!/bin/sh\nexit 1\n' >"${T}/bin/find"
+  chmod +x "${T}/bin/find"
+  verity
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"cannot list"* ]]
+  grep -qF 'composefs=?abc' "${ENTRY}"
+}
+
+@test "30-medium-composefs-verity refuses a session with no fsverity" {
+  command -v fsverity && skip "this host has fsverity"
+  verity_tree esp/loader/entries 'composefs=?abc'
+  rm "${T}/bin/fsverity"
+  verity
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"fsverity-utils"* ]]
+}
+
+@test "30-medium-composefs-verity changes nothing in either dry run" {
+  for var in MEDIUM_VERITY_DRY_RUN MEDIUM_FINISH_DRY_RUN; do
+    rm -rf "${BATS_TEST_TMPDIR}/verity"
+    verity_tree root/boot/loader/entries 'composefs=?abc'
+    verity "${var}=1"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"fsverity enable --hash-alg=sha512"* ]]
+    [[ "$output" == *"strict composefs karg"* ]]
+    [ ! -e "${T}/calls" ]
+    grep -qF 'composefs=?abc' "${ENTRY}"
+  done
+}
+
+@test "30-medium-composefs-verity skips an ostree root and an unset caller, unless composefs is required" {
+  T="${BATS_TEST_TMPDIR}"
+  verity
   [ "$status" -eq 0 ]
   [[ "$output" == *"no composefs repository"* ]]
-  run "${MEDIUM}/hooks/post.d/30-medium-composefs-verity" /dev/null
+  verity MEDIUM_VERITY_REQUIRED=1
+  [ "$status" -ne 0 ]
+  run env -u MEDIUM_FINISH_ROOT -u MEDIUM_FINISH_ESP "${MEDIUM}/hooks/post.d/30-medium-composefs-verity" /dev/null
   [ "$status" -eq 0 ]
-  rm -rf "${T}"
+  [[ "$output" == *"MEDIUM_FINISH_ROOT/ESP unset, nothing to do"* ]]
 }
 
 @test "the default build never seeds the medium (tunaOS#4908)" {
