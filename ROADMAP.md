@@ -27,8 +27,8 @@ status; a planned outcome or a green draft PR is not a shipped result.
 
 | Variant | Base | Desktops | Status |
 |---------|------|----------|--------|
-| Yellowfin | AlmaLinux Kitten 10 | GNOME, KDE, COSMIC, Niri, XFCE | Mature |
-| Albacore | AlmaLinux 10 | GNOME, KDE, COSMIC, Niri, XFCE | Mature |
+| Yellowfin | AlmaLinux Kitten 10 | GNOME, KDE, COSMIC, Niri, XFCE | Beta |
+| Albacore | AlmaLinux 10 | GNOME, KDE, COSMIC, Niri, XFCE | Beta |
 | Skipjack | CentOS Stream 10 | GNOME, KDE, COSMIC, Niri, XFCE | Beta |
 | Bonito / Bonito Rawhide | Fedora 44 / Rawhide | GNOME, KDE, COSMIC, Niri, XFCE | Beta |
 | Sailfin | openSUSE Tumbleweed (rolling) | GNOME, KDE, COSMIC, Niri, XFCE | Beta |
@@ -291,7 +291,7 @@ that it does not, and the goal moves to the Q1 2027 table.
 | Adoption metrics | **Met**, with gaps | The [2026-10-22 snapshot](docs/adoption-metrics/snapshots/2026-10-22.md) merged on 2026-10-24, before the 2026-11-01 deadline. It has no R2, pageview, contributor or adoption-call figures. The [November](https://github.com/tuna-os/tunaOS/actions/runs/41321570389) and [December](https://github.com/tuna-os/tunaOS/actions/runs/46822998727) snapshots are not in the repository; the November artifact expires on 2027-01-30 |
 | Issue triage policy | **Met** | [TRIAGE-POLICY.md](TRIAGE-POLICY.md) |
 | Redfin (RHEL 10) local-build alpha | **Met** | [docs/rhel-setup.md](docs/rhel-setup.md); public CI is out of scope |
-| Fedora base readiness | **Met** as a policy | [FEDORA-BASE-POLICY.md](docs/FEDORA-BASE-POLICY.md). [Fedora 45 shipped](https://fedoramagazine.org/announcing-fedora-linux-45/) in November and Bonito still builds on Fedora 44, so the transition needs a decision |
+| Fedora base readiness | **Met** as a policy | [FEDORA-BASE-POLICY.md](docs/FEDORA-BASE-POLICY.md). [Fedora 45 shipped](https://fedoramagazine.org/announcing-fedora-linux-45/) in November and Bonito still builds on Fedora 44, so Q1 carries the transition |
 | Installer qualification, and flavor equality of installs | **Not met**, carried over | 15 of 72 tested cells are proven at their published image; the other 92 published cells have no installer test ([MATRIX-STATUS.md](docs/MATRIX-STATUS.md)). No Yellowfin or Albacore cell is in the 15: their tested desktops passed in the newest run (2026-12-27), but the tested image is not the published one or cannot be compared with it |
 | Image-based installer for every desktop | **Not met**, carried over | [ADR 0018](docs/adr/0018-image-installer-suite-and-fisherman-retirement.md) needs 14 green nightlies in a row. None of the 28 scheduled runs from 2026-12-03 to 2026-12-30 was green (26 failed, 2 cancelled). The newest, [52770736968](https://github.com/tuna-os/tunaOS/actions/runs/52770736968), failed at runner setup and tested no cell |
 | Adoption evidence | **Not met**, carried over | 0 external production adopters in [ADOPTERS.md](ADOPTERS.md). This alone blocks the "Mature" claim. #3305 was closed as not planned |
@@ -309,39 +309,35 @@ Q3 gates stay open until those roadmaps are refreshed.
 
 ---
 
-## Q1 2027 (January–March) — PROPOSED
+## Q1 2027 (January–March) — "Prove what we ship"
 
-**Status: proposal.** The maintainer has not approved this section. The order is
-a recommendation. Until it is approved, no row here is a commitment, and it does
-not authorize new work or new trackers.
+**Status**: the maintainer approved these priorities and their order on
+2026-12-30. An approved row sets direction. It does not authorize a publish, and
+each piece of work still needs its own tracker.
 
-**Proposed theme**: prove what we already ship, before new variants.
-
-| # | Proposed priority | Owner | Tracker | Blocker | Next action | Proposed exit evidence |
+| # | Priority | Owner | Tracker | Blocker | Next action | Exit evidence |
 |---|-------------------|-------|---------|---------|-------------|------------------------|
 | 1 | Installer qualification and the image-based installer | architect / ci-maintainer | [#4905](https://github.com/tuna-os/tunaos/issues/4905), [#3380](https://github.com/tuna-os/tunaos/issues/3380), [#3474](https://github.com/tuna-os/tunaos/issues/3474) | A nightly image rebuild withdraws the proof for a cell until the next installer run | Get one green nightly, starting with the two reference journeys (Yellowfin and Grouper) | 14 green nightlies in a row for the promoted cells |
-| 2 | First external production adopter | strategist | None open (#3305 closed) | Needs a real user who consents to be named | Maintainer decides who asks, and where | One verifiable entry in ADOPTERS.md |
+| 2 | First external production adopter | strategist | None open (#3305 closed) | Needs a real user who consents to be named, and a named person to find them | Maintainer names who asks | One verifiable entry in ADOPTERS.md |
 | 3 | SBOM attestation on every published image | sec-check | None open (#1187 closed) | Cause of the 62 gaps is not diagnosed | Find why five variants miss attestation, then add a scheduled coverage check | The check reports no missing platform image |
-| 4 | Bonito promotion and the Fedora 45 base | ci-maintainer | None open (#272, #1171 closed) | Decision on the base | Decide Fedora 44 or 45, then collect the all-cell evidence | A promotion PR with the evidence ledger |
+| 4 | Bonito promotion and the Fedora 45 base | ci-maintainer | None open (#272, #1171 closed) | None known | Move the `bonito` base to Fedora 45 with the checklist in [FEDORA-BASE-POLICY.md](docs/FEDORA-BASE-POLICY.md), then collect the all-cell evidence | A promotion PR with the evidence ledger |
 | 5 | Policy close-out: lifecycle, package sources, governance | strategist / sec-check | None open (#1175, #1319, #1168 closed) | Maintainer sign-offs | Sign or reject each held flavor and Tier-3 source; link GOVERNANCE.md from CONTRIBUTING.md and add the ladder | No DRAFT label and no unsigned row |
 | 6 | Release and metrics reliability | ci-maintainer | None open (#4427 closed) | None known | Decide on the 190 drafts; commit the monthly snapshots | No missed stream for four weeks; a snapshot in the repository each month |
 | 7 | Org-wide dependency freshness | sec-check | None open (#1193 closed) | No org-wide measurement | Add a scheduled report of Renovate health per repository | A report with no halted repository |
 | 8 | tromso first stable release | tromso maintainer | None open (tromso#83 closed) | Not assessed here | Set the gate in the tromso roadmap | A stable release in that repository |
 
-**Decisions for the maintainer**
+**Maintainer decisions, 2026-12-30**
 
-1. Approve, reorder or cut the Q1 priorities above.
-2. Keep "Mature" on Yellowfin and Albacore, or move them to Beta? The status
-   table defines Mature as an all-cells claim. Their desktops passed the newest
-   installer run, but none is proven at the published image. Recommended: Beta
-   until they are.
-3. Qualify all 72 tested cells, or advertise fewer? Recommended: narrow the
-   release claim to the cells that hold evidence, then widen it.
-4. Move Bonito to Fedora 45 before promotion? Recommended: yes. The base policy
-   tracks the current stable release, and that is now Fedora 45.
-5. Keep one external production adopter as a hard gate for "Mature", and who
-   owns finding it? Recommended: keep it.
-6. Sign off or reject the Tier-3 package sources and the held flavors.
+1. The Q1 priorities above are approved.
+2. Yellowfin and Albacore move from Mature to Beta until their published images
+   are proven. No variant is Mature today.
+3. Advertise only the cells that hold installer evidence, then widen the claim.
+   [MATRIX-STATUS.md](docs/MATRIX-STATUS.md) says which cells those are.
+4. Bonito moves to Fedora 45 before promotion.
+5. One external production adopter stays a hard gate for "Mature".
+
+**Still open**: who finds the first adopter, and the sign-off of the Tier-3
+package sources and the held flavors.
 
 ---
 
