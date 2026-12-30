@@ -327,6 +327,22 @@ The request to Aurora to read ostree itself is drafted in
 [aurora-ostree-boot-bin.md](../upstream-drafts/aurora-ostree-boot-bin.md).
 It has not been sent.
 
+### Bootloader
+
+The owner prefers systemd-boot. The Aura installer asks bootc for it, and bootc
+installs it only with the composefs backend.
+
+Measured on 2026-12-25 in the layers of the published images:
+`grouper:gnome-asahi` has systemd-boot and composefs on. `bonito:gnome-asahi`
+has a bootupd GRUB and shim payload, composefs off, and no systemd-boot.
+
+The Fedora path of `overlay/asahi.sh` now runs `asahi/use-systemd-boot.sh`: it
+adds `systemd-boot-unsigned`, removes the GRUB and shim payload, and turns
+composefs on. The EL10 path does not change, and EL10 still has GRUB.
+
+Not run: an installation and a boot of the new `bonito` image. A system that is
+installed with GRUB keeps its GRUB, and bootupd has no more payload to update it.
+
 ### When to publish an Aurora image
 
 All of these must be true:
