@@ -1,8 +1,8 @@
 {
  "schemaVersion": 1,
  "kind": "build-health",
- "generatedAt": "2026-12-30T14:14:26Z",
- "sourceRevision": "55dd91a6fb2d5cdb1ccdb82f748ac9423c33a2f2",
+ "generatedAt": "2026-12-30T18:04:05Z",
+ "sourceRevision": "c453ee21d6e97f9a8be950826aa54d82e6d2069c",
  "coverageDigest": "sha256:9fbc99842fc2e5e7da3987650f0bc1850a9175ce04dbfb62e012f87421b1f0cb",
  "collection": {
   "status": "degraded",
@@ -810,7 +810,24 @@
    },
    "required": true,
    "scheduled": true,
-   "latestAttempt": null,
+   "latestAttempt": {
+    "identity": {
+     "repository": "tuna-os/tunaOS",
+     "workflow": ".github/workflows/build-albacore.yml",
+     "runId": 52773504100,
+     "runAttempt": 1,
+     "sourceRevision": "6c9250bfb9d9b46f6059165d44e3dbfbcfc3f461",
+     "startedAt": "2026-12-30T14:47:29Z"
+    },
+    "status": "success",
+    "imageDigest": null,
+    "measuredAt": "2026-12-30T15:52:38Z",
+    "evidence": [
+     {
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/52773504100"
+     }
+    ]
+   },
    "lastVerifiedPublication": null,
    "packageReadiness": {
     "status": "unknown",
@@ -818,11 +835,12 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "missing",
+   "status": "unknown",
    "reasons": [
-    "No recent run built this image"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
-   "measuredAt": null
+   "measuredAt": "2026-12-30T14:47:29Z"
   },
   {
    "target": {
@@ -5380,9 +5398,9 @@
     "evidence": []
    },
    "contractStatus": "pass",
-   "status": "unknown",
+   "status": "stale",
    "reasons": [
-    "The image was promoted; no package receipt confirms its supply",
+    "The last build result is from 2026-12-22",
     "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": "2026-12-22T14:20:39Z"
@@ -10049,17 +10067,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-wolffish.yml",
-     "runId": 52484892588,
+     "runId": 52765765566,
      "runAttempt": 1,
-     "sourceRevision": "cf812a46345a809211b8db9849258990a9359b81",
-     "startedAt": "2026-12-29T08:48:18Z"
+     "sourceRevision": "55dd91a6fb2d5cdb1ccdb82f748ac9423c33a2f2",
+     "startedAt": "2026-12-30T14:03:37Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-29T09:36:05Z",
+    "measuredAt": "2026-12-30T14:34:59Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/52484892588"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/52765765566"
      }
     ]
    },
@@ -10074,7 +10092,7 @@
    "reasons": [
     "The image was promoted; no package receipt confirms its supply"
    ],
-   "measuredAt": "2026-12-29T08:48:18Z"
+   "measuredAt": "2026-12-30T14:03:37Z"
   },
   {
    "target": {
