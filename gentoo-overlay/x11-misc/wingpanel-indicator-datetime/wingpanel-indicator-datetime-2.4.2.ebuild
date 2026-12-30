@@ -19,7 +19,7 @@ DEPEND="
 	dev-libs/libical[vala]
 	<dev-libs/granite-7:0
 	gnome-extra/evolution-data-server[vala]
-	gui-libs/libhandy:1
+	gui-libs/libhandy:1[vala]
 	x11-libs/gtk+:3
 	x11-misc/wingpanel
 "

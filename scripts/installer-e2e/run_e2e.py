@@ -19,16 +19,13 @@ from __future__ import annotations
 
 import argparse
 import base64
-import collections
 import contextlib
-import difflib
 import hashlib
 import json
 import os
 import re
 import shlex
 import shutil
-import socket
 import subprocess
 import sys
 import threading
@@ -38,13 +35,201 @@ from pathlib import Path
 import evidence_checks
 import ocr_fallback
 import proposed_hostname
-from atspi_match import PRESS_ROLES, RECOVERY_KEY_RE, qualify
+from atspi_match import PRESS_ROLES, RECOVERY_KEY_RE, qualify  # noqa: F401  (PRESS_ROLES, qualify: kept for callers)
 from driver import Driver, DriverError
-from qmp_input import abs_move, click_at
+from guest_checks import (  # noqa: F401  (names re-exported for callers and tests)
+    ACCOUNT_PROBE,
+    AS_USER,
+    BLANK_SHARE,
+    COSMIC_FLAVORS,
+    DAEMON_SECTIONS,
+    DESKTOP_DIAG,
+    DESKTOP_DIAG_TIMEOUT,
+    DESKTOP_MIN_COLORS,
+    DISK_KMSG,
+    DISK_PROMPT_WORDS,
+    DISPLAY_MANAGER_USERS,
+    DOCK_BAND_TOP,
+    E2E_PASSWORD,
+    E2E_USER,
+    EMERGENCY_COMMANDS,
+    ENABLE_A11Y,
+    ESCAPE_DESKTOPS,
+    FIRST_RUN_PROCESSES,
+    FLATPAK_STATE,
+    GREETER_CARD,
+    GREETER_PAINT,
+    GREETER_POLL,
+    GREETER_PROBE,
+    GREETER_TIMEOUT,
+    GUEST_WL_PASTE,
+    GUEST_WL_PASTE_FIND,
+    GUEST_WL_PASTE_INSTALL,
+    INSTALLED_PROBE,
+    JOURNAL_NOISE,
+    LIGHTDM_SEAT_SECTIONS,
+    LOCALE_STATE,
+    LOGIN_DIAGNOSTICS,
+    LOGIN_SUMMARY,
+    LOGIN_SUMMARY_FACTS,
+    LOGIN_SUMMARY_JOURNAL,
+    MAC_PROBE,
+    MIGRATE_DIAGNOSTICS,
+    MIGRATE_LIMIT,
+    MIGRATE_PROBE,
+    MIGRATE_SSH_LIMIT,
+    MIN_DOCK_LAUNCHERS,
+    PAGE_TIMEOUT,
+    PANEL_ROWS,
+    PANEL_SHARE,
+    PANTHEON_GREETER_PROBE,
+    PANTHEON_GREETER_REGION,
+    QT_ATSPI_NOISE,
+    REBOOT_PROBE_ATTEMPT_LIMIT,
+    REBOOT_PROBE_ATTEMPTS,
+    REBOOT_PROBE_END,
+    REBOOT_PROBE_LIMIT,
+    REBOOT_PROBE_PAUSE,
+    RECOVERY_KEY_CHECK,
+    RUNTIME_DIR,
+    SCREEN_H,
+    SCREEN_W,
+    SECTION_MARK,
+    SEED_PROBE,
+    SHELL_DIAGNOSTICS,
+    SHELL_PROCESSES,
+    SNAPPER_DIAG,
+    SNAPPER_UNITS,
+    SSH_TIMEOUT,
+    STAMP_LOOKUP,
+    STAMP_TIMEOUT,
+    SWITCH_GREETER_TIMEOUT,
+    TPM_ASKED,
+    TPM_DIAGNOSTICS,
+    TPM_GRACE,
+    WIZARD_GRACE,
+    WIZARD_USER,
+    _icon,
+    _panel,
+    _runs,
+    blank,
+    cap_sections,
+    cosmic_panel,
+    count_greeter_cards_in_words,
+    daemon_state_command,
+    dock_icon_count,
+    gdm_user_rank,
+    greeter_asks_user_name,
+    greeter_lists_users,
+    greeter_on_seat,
+    greeter_word,
+    human_accounts,
+    is_installed_system,
+    is_pantheon_cell,
+    last_section,
+    lightdm_hides_users,
+    live_kernel_args,
+    login_screen,
+    mac_state,
+    migrate_problems,
+    migrate_replies,
+    missing_shell,
+    ocr_install_ended,
+    other_seat_sessions,
+    pantheon_greeter_card_count,
+    picture_words,
+    process_names,
+    reboot_probe,
+    reboot_summary,
+    recovery_key_opens_the_disk,
+    seat0_users,
+    seed_facts,
+    seed_reboot_problems,
+    short_hash,
+    ssh_base,
+    stats_devices,
+    top_bar_clock,
+    tpm_row,
+    unlock_verdict,
+    user_session,
+    wizard_on_seat,
+)
+from qemu_cmd import (  # noqa: F401  (names re-exported for callers and tests)
+    AAVMF_FILES,
+    ARM64_HAS_NO_SECURE_BOOT_OR_VIRGL,
+    EVENTS_QMP,
+    OVMF_FILES,
+    OVMF_RAM_VARS,
+    RECORD_QMP,
+    SECURE_BOOT_NEEDS_NO_VIRGL,
+    build_netdev,
+    build_qemu_cmd,
+    firmware_args,
+    kvm_args,
+)
+from qmp_client import QCODES, Qmp, _recv_exact, vnc_screendump  # noqa: F401  (names re-exported for callers and tests)
+from qmp_input import abs_move, click_at  # noqa: F401  (abs_move: kept for callers)
+from stage_walkers import (  # noqa: F401  (names re-exported for callers and tests)
+    A11Y_READ,
+    ACCENT_BUTTON_WAIT,
+    APP_FALLBACKS,
+    CITY_KEYS,
+    CITY_RE,
+    DUMP_ERROR_LIMIT,
+    E2E_CITY,
+    ENTRY_ROLES,
+    FIRST_BOOT_DIAGNOSTICS,
+    GIS,
+    GIS_LAST,
+    GIS_NAMES,
+    GIS_PROCESS,
+    INSTALL_NAMES,
+    LANGUAGE_PAGE_LOOKS,
+    LANGUAGE_PAGE_PRESSES,
+    LANGUAGE_PROBE,
+    LIVE_MARKER,
+    MIN_LANGUAGE_ROWS,
+    NATIVE_APP_PREFIX,
+    NATIVE_NAMES,
+    POINTER_REST,
+    RECOVERY_ACK_NAMES,
+    RECOVERY_DONE_NAMES,
+    ROW_ROLES,
+    WALK_NAMES,
+    a11y_result,
+    acknowledge_recovery_key,
+    add_language_page,
+    clipboard_read,
+    cosmic_language_page,
+    disk_radio_by_label,
+    dump_failure,
+    entry_value,
+    initial_setup_command,
+    installer_made_account,
+    installer_windows,
+    key_press,
+    language_verdict,
+    photograph_progress,
+    pick_gdm_user,
+    pick_greeter_user,
+    pick_listed_user,
+    press_screen_reader,
+    resolve_app,
+    same_page,
+    screen_reader_box,
+    session_app_command,
+    setup_entry_value,
+    setup_row,
+    wait_for_accent_button,
+    walk_install,
+    walk_native,
+    walk_to_disk,
+    walk_to_language_page,
+)
 from stages import EL10_REBOOT_TODO, plan_for_cell, stage_ids
 from tree_dump import (
     GUEST_DUMP_SOURCE,
-    GUEST_PYTHON_ENV,
+    GUEST_PYTHON_ENV,  # noqa: F401  (kept for callers)
     parse_tree,
     ssh_dump_command,
     ssh_node_command,
@@ -52,314 +237,9 @@ from tree_dump import (
     summarize,
 )
 
-SCREEN_W, SCREEN_H = 1280, 800
-SSH_TIMEOUT = 600
-STAMP_TIMEOUT = 300
-PAGE_TIMEOUT = 600
-
-
-def build_netdev(ssh_port, offline=True):
-    """SLIRP netdev value; restrict=on keeps the SSH forward, drops egress."""
-    restrict = ",restrict=on" if offline else ""
-    return f"user,id=net0{restrict},hostfwd=tcp:127.0.0.1:{ssh_port}-:22"
-
-
-def kvm_args(kvm=True):
-    """Hardware accel when /dev/kvm allows it, TCG fallback otherwise.
-
-    kvm=False (--no-kvm) forces TCG even where /dev/kvm exists."""
-    node = Path("/dev/kvm")
-    # The CPU model matters: EL10 userspace needs x86-64-v3, and QEMU's
-    # default model (qemu64) is x86-64-v1, so an EL10 cell cannot start init
-    # on it. `host` passes the runner's CPU through; `max` is the TCG
-    # equivalent.
-    if kvm and node.exists() and os.access(node, os.R_OK | os.W_OK):
-        return ["-accel", "kvm", "-cpu", "host"]
-    return ["-accel", "tcg", "-cpu", "max"]
-
-
-# The whole OVMF build (code and variables in one image) for GPU cells: under
-# `-bios` its variables live in RAM, so an EFI variable write is no block
-# write. With a pflash variable store, the install's bootloader step (EFI boot
-# entries) is a synchronous block write in a vCPU thread, whose wait runs
-# QEMU's main-loop work there too, virtio-gpu's virgl GL among it: QEMU then
-# logs "eglMakeCurrent failed: EGL_BAD_ACCESS" and the guest's GL output
-# stops (bonito:niri hosted runs 46172959439 and 46158455238: the first fault
-# in the bootloader step, both lanes). Run 46180862395 with this image: no
-# fault in either lane. The cost: the boot entry does not outlive the
-# restart into the installed system, which boots by the removable path.
-OVMF_RAM_VARS = "/usr/share/ovmf/OVMF.fd"
-
-# The two halves of Ubuntu's ovmf package, by --secure-boot. `ms` is the
-# variable store with the Microsoft keys enrolled and Secure Boot active;
-# `secboot` is the build that stops when QEMU has no SMM (README.Debian of
-# ovmf 2024.02-2ubuntu0.10, tunaOS#4955).
-OVMF_FILES = {
-    False: ("/usr/share/OVMF/OVMF_CODE_4M.fd", "/usr/share/OVMF/OVMF_VARS_4M.fd"),
-    True: ("/usr/share/OVMF/OVMF_CODE_4M.secboot.fd", "/usr/share/OVMF/OVMF_VARS_4M.ms.fd"),
-}
-
-SECURE_BOOT_NEEDS_NO_VIRGL = (
-    "--secure-boot does not work with --virgl: a virgl lane boots "
-    f"-bios {OVMF_RAM_VARS}, which has no Secure Boot variable store"
-)
-
-
-def firmware_args(ovmf_code, ovmf_vars=None, virgl=False):
-    """OVMF as two pflash drives: the code read-only, the variables writable.
-
-    `-bios OVMF_CODE_4M.fd` does not start: the file is the code half of a
-    split build ("qemu: could not load PC BIOS", run 45557106112). The
-    variable store is a per-lane copy, so the boot entry that the install
-    writes is still there after the reboot into the installed system.
-    GPU cells (virgl) boot OVMF_RAM_VARS instead.
-    """
-    if virgl:
-        return ["-bios", OVMF_RAM_VARS]
-    out = ["-drive", f"if=pflash,format=raw,unit=0,readonly=on,file={ovmf_code}"]
-    if ovmf_vars:
-        out += ["-drive", f"if=pflash,format=raw,unit=1,file={ovmf_vars}"]
-    return out
-
-
-def build_qemu_cmd(
-    medium,
-    target_disk,
-    work,
-    ssh_port,
-    boot,
-    ovmf_code,
-    offline=True,
-    tpm_sock=None,
-    virgl=False,
-    kvm=True,
-    extra=(),
-    ovmf_vars=None,
-    serial=None,
-    record=False,
-    disk_cache=None,
-    secure_boot=False,
-):
-    """QEMU command booting the medium bytes as CD-ROM or as a USB disk."""
-    if secure_boot and virgl:
-        raise ValueError(SECURE_BOOT_NEEDS_NO_VIRGL)
-    work = Path(work)
-    target_device = "virtio-blk-pci,drive=target,serial=TARGET"
-    if boot == "disk":
-        # Stage 7 reboots this disk-only VM in place. The USB lane failed at
-        # that reboot while CD-ROM passed with identical digests (run
-        # 49576158474); make the installed disk first in QEMU's boot order
-        # instead of relying on the lane-specific OVMF BootOrder.
-        target_device += ",bootindex=0"
-    cmd = [
-        "qemu-system-x86_64",
-        "-machine",
-        # Only SMM may write the variable store, so the guest cannot turn
-        # Secure Boot off behind the firmware's back.
-        *(["q35,smm=on", "-global", "driver=cfi.pflash01,property=secure,value=on"] if secure_boot else ["q35"]),
-        # cosmic-comp is killed for memory in 4 GiB (installer-smoke.yml, run
-        # 31216208138); the live root is a tmpfs overlay on top of that.
-        "-m",
-        "8192",
-        "-smp",
-        "4",
-        *kvm_args(kvm),
-        *firmware_args(ovmf_code, ovmf_vars, virgl=virgl),
-        # q35 has no USB controller of its own: without one QEMU stops with
-        # "No 'usb-bus' bus found for device 'usb-tablet'".
-        "-device",
-        "qemu-xhci,id=xhci",
-        "-device",
-        "usb-tablet",
-        "-netdev",
-        build_netdev(ssh_port, offline),
-        "-device",
-        "virtio-net-pci,netdev=net0",
-        "-drive",
-        # --disk-cache=unsafe skips flushes: the disk is disposable.
-        f"file={target_disk},format=qcow2,if=none,id=target" + (f",cache={disk_cache}" if disk_cache else ""),
-        "-device",
-        target_device,
-        "-serial",
-        f"file:{work}/{serial or f'serial-{boot}.log'}",
-        "-qmp",
-        f"unix:{work}/qmp.sock,server=on,wait=off",
-    ]
-    if record:
-        # The recorder has a monitor of its own: QEMU serves one client per
-        # QMP socket, and ten screendumps a second on the stage socket would
-        # queue the stages' own commands behind them.
-        cmd += ["-qmp", f"unix:{work}/{RECORD_QMP},server=on,wait=off"]
-    if boot == "cdrom":
-        cmd += ["-cdrom", str(medium)]
-    elif boot == "usb":
-        cmd += [
-            "-drive",
-            f"file={medium},format=raw,if=none,id=usb,readonly=on",
-            "-device",
-            "usb-storage,drive=usb,serial=MEDIUM",
-        ]
-    elif boot != "disk":
-        raise ValueError(f"boot must be cdrom, usb or disk, got {boot!r}")
-    if tpm_sock:
-        cmd += [
-            "-chardev",
-            f"socket,id=chrtpm,path={tpm_sock}",
-            "-tpmdev",
-            "emulator,id=tpm0,chardev=chrtpm",
-            "-device",
-            "tpm-crb,tpmdev=tpm0",
-        ]
-    if virgl:
-        # QEMU 8.2 screendump has no console surface for a GL scanout ("no
-        # surface", karnataka pod, medium run 45822993049). egl-headless still
-        # copies each frame into that surface for the VNC server, so the
-        # screenshots come from a VNC socket (Qmp.screendump).
-        cmd += ["-display", "egl-headless,gl=on", "-device", "virtio-vga-gl"]
-        cmd += ["-vnc", f"unix:{work}/vnc.sock"]
-    else:
-        cmd += ["-display", "none", "-vga", "virtio"]
-    cmd.extend(extra)
-    return cmd
-
-
-class Qmp:
-    """Minimal QMP client: one connection per call batch."""
-
-    def __init__(self, sock):
-        self.sock = Path(sock)
-
-    def run(self, *commands):
-        """Send QMP commands; return replies. Raises DriverError on error."""
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-            s.settimeout(15)
-            try:
-                s.connect(str(self.sock))
-            except OSError as exc:
-                raise DriverError(f"QMP connect failed: {exc}") from exc
-            stream = s.makefile("rwb", buffering=0)
-
-            def reply():
-                while True:
-                    line = stream.readline()
-                    if not line:
-                        raise DriverError("QMP connection closed")
-                    msg = json.loads(line)
-                    if "return" in msg or "error" in msg:
-                        return msg
-
-            # The greeting is {"QMP": ...}: it has no "return" key, so it is
-            # read as a line. reply() waited for one and timed out on every
-            # call (measured with a real QEMU, 2026-11-25).
-            if not stream.readline():
-                raise DriverError("QMP connection closed before the greeting")
-            stream.write(b'{"execute": "qmp_capabilities"}\n')
-            reply()
-            out = []
-            for cmd in commands:
-                stream.write(json.dumps(cmd).encode() + b"\n")
-                result = reply()
-                if "error" in result:
-                    raise DriverError(f"QMP {cmd['execute']}: {result['error']}")
-                out.append(result)
-            return out
-
-    def screendump(self, ppm_path, png=True):
-        """Save the guest screen; return the path written.
-
-        PNG first (QEMU 7.1 or newer): QEMU 10.2 shears a PPM whose width is
-        not divisible by 4 (pixman stride bug), and a PNG skips the convert
-        step. The PNG lands next to `ppm_path` with a .png suffix; an older
-        QEMU that refuses the format gets the PPM. `png=False` forces PPM
-        (the recorder feeds ffmpeg PPM frames).
-
-        A GL scanout (--virgl) has no surface for QMP: the VNC socket next to
-        the QMP socket gives the same frame, as PPM."""
-        ppm_path = Path(ppm_path)
-        if png:
-            png_path = ppm_path.with_suffix(".png")
-            try:
-                self.run(
-                    {"execute": "screendump", "arguments": {"filename": str(png_path), "format": "png"}}
-                )
-                return png_path
-            except DriverError as exc:
-                if "no surface" not in str(exc):
-                    print(f"screendump: png refused ({exc}); using ppm", file=sys.stderr)
-        try:
-            self.run(
-                {"execute": "screendump", "arguments": {"filename": str(ppm_path), "format": "ppm"}}
-            )
-        except DriverError as exc:
-            vnc = self.sock.with_name("vnc.sock")
-            if "no surface" not in str(exc) or not vnc.exists():
-                raise
-            vnc_screendump(vnc, ppm_path)
-        return ppm_path
-
-    def send_keys(self, *keys):
-        """Press QMP keys one at a time (OCR fallback path, no AT-SPI)."""
-        for key in keys:
-            self.run(
-                {
-                    "execute": "send-key",
-                    "arguments": {
-                        "keys": [{"type": "qcode", "data": key}],
-                        "hold-time": 50,
-                    },
-                }
-            )
-            time.sleep(0.4)
-
-    def type_line(self, text):
-        """Type one line of ASCII (QMP qcodes, shift where needed) and press Return."""
-        for ch in text:
-            if ch in QCODES:
-                qcodes = QCODES[ch]
-            elif ch.isascii() and (ch.islower() or ch.isdigit()):
-                qcodes = (ch,)
-            elif ch.isascii() and ch.isupper():
-                qcodes = ("shift", ch.lower())
-            else:
-                raise DriverError(f"no QMP key for {ch!r}")
-            self.run(
-                {
-                    "execute": "send-key",
-                    "arguments": {
-                        "keys": [{"type": "qcode", "data": q} for q in qcodes],
-                        "hold-time": 30,
-                    },
-                }
-            )
-            time.sleep(0.08)
-        self.send_keys("ret")
-
-
-# QMP qcodes of the ASCII characters that are not a plain lowercase letter or digit.
-QCODES = {
-    " ": ("spc",),
-    "/": ("slash",),
-    ".": ("dot",),
-    "-": ("minus",),
-    "_": ("shift", "minus"),
-    "=": ("equal",),
-    ";": ("semicolon",),
-    "|": ("shift", "backslash"),
-    ">": ("shift", "dot"),
-    "&": ("shift", "7"),
-    "*": ("shift", "8"),
-    ":": ("shift", "semicolon"),
-}
-
-
-def _recv_exact(sock, size):
-    data = bytearray()
-    while len(data) < size:
-        chunk = sock.recv(size - len(data))
-        if not chunk:
-            raise DriverError("VNC: the server closed the connection")
-        data += chunk
-    return bytes(data)
+# Tests load this file by path, with only the siblings they list in sys.modules.
+sys.path.append(str(Path(__file__).resolve().parent))
+import visual_receipt
 
 
 # QEMU's own GL display (egl-headless + virglrenderer on the host) can break
@@ -477,62 +357,6 @@ def guest_picture(args, png_path):
     return Path(png_path)
 
 
-def vnc_screendump(sock_path, ppm_path, timeout=30):
-    """One full frame from QEMU's VNC server (RFB 3.8, no auth, raw) as PPM."""
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-        s.settimeout(timeout)
-        s.connect(str(sock_path))
-        if not _recv_exact(s, 12).startswith(b"RFB 003."):
-            raise DriverError("VNC: no RFB server")
-        s.sendall(b"RFB 003.008\n")
-        types = _recv_exact(s, _recv_exact(s, 1)[0])
-        if 1 not in types:
-            raise DriverError(f"VNC: no 'None' security type in {list(types)}")
-        s.sendall(b"\x01")
-        if _recv_exact(s, 4) != b"\0\0\0\0":
-            raise DriverError("VNC: security handshake failed")
-        s.sendall(b"\x01")  # ClientInit: shared
-        init = _recv_exact(s, 24)
-        width, height = int.from_bytes(init[0:2], "big"), int.from_bytes(init[2:4], "big")
-        _recv_exact(s, int.from_bytes(init[20:24], "big"))  # desktop name
-        # 32 bpp, depth 24, little endian, true colour, 8 bits each: B G R X.
-        pixel = bytes([32, 24, 0, 1, 0, 255, 0, 255, 0, 255, 16, 8, 0, 0, 0, 0])
-        s.sendall(b"\x00\0\0\0" + pixel)
-        s.sendall(b"\x02\0\x00\x01" + (0).to_bytes(4, "big", signed=True))  # raw only
-        s.sendall(b"\x03\x00" + b"\0\0\0\0" + width.to_bytes(2, "big") + height.to_bytes(2, "big"))
-        frame = bytearray(width * height * 4)
-        while True:
-            kind = _recv_exact(s, 1)[0]
-            if kind == 2:  # Bell
-                continue
-            if kind == 3:  # ServerCutText
-                head = _recv_exact(s, 7)
-                _recv_exact(s, int.from_bytes(head[3:7], "big"))
-                continue
-            if kind != 0:
-                raise DriverError(f"VNC: unexpected message type {kind}")
-            count = int.from_bytes(_recv_exact(s, 3)[1:3], "big")
-            for _ in range(count):
-                rect = _recv_exact(s, 12)
-                x, y, w, h = (int.from_bytes(rect[i : i + 2], "big") for i in (0, 2, 4, 6))
-                if int.from_bytes(rect[8:12], "big", signed=True) != 0:
-                    raise DriverError("VNC: the server sent an encoding other than raw")
-                data = _recv_exact(s, w * h * 4)
-                for row in range(h):
-                    if y + row >= height:
-                        break
-                    start = ((y + row) * width + x) * 4
-                    end = start + min(w, width - x) * 4
-                    frame[start:end] = data[row * w * 4 : row * w * 4 + (end - start)]
-            break
-    rgb = bytearray(width * height * 3)
-    rgb[0::3] = frame[2::4]
-    rgb[1::3] = frame[1::4]
-    rgb[2::3] = frame[0::4]
-    Path(ppm_path).write_bytes(b"P6\n%d %d\n255\n" % (width, height) + bytes(rgb))
-
-
-RECORD_QMP = "qmp-record.sock"
 # The video size: the live sessions run at 1280x800, the firmware and the
 # kernel console at less; smaller frames are scaled up and padded.
 RECORD_SIZE = (1280, 800)
@@ -759,7 +583,13 @@ def emergency_status(qmp, shots, boot):
     return True
 
 
-def ssh_access_args(public_key):
+# The arm64 lane runs under TCG. arm64-boot-probe.sh allows the same 2400 s
+# for a login prompt there.
+ARM64_SSH_TIMEOUT = 2400
+ARM64_STAMP_TIMEOUT = 1800
+
+
+def ssh_access_args(public_key, arch="amd64"):
     """QEMU arguments that give the harness SSH access, with no change to the medium.
 
     The medium ships no key and its images ship sshd disabled, so the first
@@ -790,6 +620,10 @@ def ssh_access_args(public_key):
         "AuthorizedKeysCommand /usr/bin/cat /etc/ssh/installer-e2e_authorized_keys\n"
         "f+ /etc/ssh/sshd_config.d/03-installer-e2e.conf 0600 root root - AuthorizedKeysCommandUser root\n"
     )
+    if arch == "arm64":
+        # The serial port of `virt` is ttyAMA0; the harness writes the guest
+        # journal to ttyS0.
+        tmpfiles += "L+ /dev/ttyS0 - - - - /dev/ttyAMA0\n"
     # Debian and Ubuntu name the unit ssh.service; a missing unit is no error.
     dropin = "[Unit]\nWants=sshd.service ssh.service\n"
     out = []
@@ -806,22 +640,6 @@ def ssh_access_args(public_key):
     return out
 
 
-def ssh_base(ssh_port, key_path, user="liveuser"):
-    """Base SSH argv to the guest (BatchMode: never prompt in CI)."""
-    return [
-        "ssh",
-        "-p",
-        str(ssh_port),
-        "-i",
-        str(key_path),
-        "-o",
-        "StrictHostKeyChecking=no",
-        "-o",
-        "BatchMode=yes",
-        "-o",
-        "ConnectTimeout=10",
-        f"{user}@127.0.0.1",
-    ]
 
 
 def ssh_result(ssh_port, key_path, *remote, user="liveuser", timeout=120, stdin=None):
@@ -1004,8 +822,10 @@ SWITCH_DIAGNOSTICS = (
 )
 
 
-def watched_bootc_switch(root, target, budget=SWITCH_BUDGET, poll=SWITCH_POLL, clock=time.monotonic, sleep=time.sleep):
-    """Run `bootc switch TARGET` in the guest as a unit and follow it.
+def watched_bootc_switch(
+    root, target, budget=SWITCH_BUDGET, poll=SWITCH_POLL, clock=time.monotonic, sleep=time.sleep, transport="",
+):
+    """Run `bootc switch [--transport TRANSPORT] TARGET` in the guest as a unit and follow it.
 
     root(command, timeout) runs a command as root over SSH and returns (rc,
     output); it returns (1, "no answer") when SSH times out. Returns a dict:
@@ -1017,6 +837,9 @@ def watched_bootc_switch(root, target, budget=SWITCH_BUDGET, poll=SWITCH_POLL, c
     # The reference goes inside a quoted shell word: allow no quote in it.
     if not re.fullmatch(r"[\w./:@+-]+", target):
         raise DriverError(f"not an image reference: {target!r}")
+    if transport and not re.fullmatch(r"[\w-]+", transport):
+        raise DriverError(f"not a transport: {transport!r}")
+    switch_args = f"--transport {transport} {target}" if transport else target
     start = (
         f"rm -f {SWITCH_RC} {SWITCH_LOG}; ({SERIAL_JOURNAL}) 2>&1; "
         f"systemd-run --unit={SWITCH_UNIT} --quiet --setenv=RUST_LOG=info --setenv=NO_COLOR=1 "
@@ -1026,7 +849,7 @@ def watched_bootc_switch(root, target, budget=SWITCH_BUDGET, poll=SWITCH_POLL, c
         # the stdout of bootc ("Queued for next boot: ..."), so the file
         # never read as a bare number and the harness waited the whole
         # budget after a switch that had succeeded (tunaOS#5406).
-        f"/bin/sh -c 'if bootc switch {target}; then echo 0 > {SWITCH_RC}; else echo 1 > {SWITCH_RC}; fi'"
+        f"/bin/sh -c 'if bootc switch {switch_args}; then echo 0 > {SWITCH_RC}; else echo 1 > {SWITCH_RC}; fi'"
         " 2>&1"
     )
     result = {"rc": None, "output": "", "samples": []}
@@ -1065,6 +888,31 @@ def root_shell(args):
     return root
 
 
+def reboot_to(root, unlock, record, want):
+    """Restart the guest, wait for the new boot and check that it started WANT; raises DriverError."""
+    _, before = root("cat /proc/sys/kernel/random/boot_id")
+    root("systemctl reboot", timeout=30)
+    deadline = time.monotonic() + 600
+    while time.monotonic() < deadline:
+        time.sleep(10)
+        unlock()
+        code, now = root("cat /proc/sys/kernel/random/boot_id", timeout=30)
+        if code == 0 and now.strip() and now != before:
+            break
+    else:
+        raise DriverError("the VM did not come back after the reboot")
+    now_status = root("bootc status --format=json")[1]
+    got = bootc_digest(now_status)
+    # The candidate is the digest of an image index; imageDigest is
+    # the manifest of this architecture. The booted reference names
+    # the index (run 45669552583).
+    booted = (json.loads(now_status).get("status") or {}).get("booted") or {}
+    ref = ((booted.get("image") or {}).get("image") or {}).get("image", "")
+    record.setdefault("booted", []).append({"digest": got, "image": ref})
+    if got != want and not ref.endswith("@" + want):
+        raise DriverError(f"booted {got} ({ref}), expected {want}")
+
+
 def switch_and_roll_back(args, root, status_json, baseline, record, unlock, after_boot):
     """`bootc switch` to args.candidate, restart, `bootc rollback`, restart (stage 7, seed-switch-rollback).
 
@@ -1079,29 +927,6 @@ def switch_and_roll_back(args, root, status_json, baseline, record, unlock, afte
     target = f"{repo}@{args.candidate}"
     record["candidate"] = target
 
-    def reboot_to(want):
-        _, before = root("cat /proc/sys/kernel/random/boot_id")
-        root("systemctl reboot", timeout=30)
-        deadline = time.monotonic() + 600
-        while time.monotonic() < deadline:
-            time.sleep(10)
-            unlock()
-            code, now = root("cat /proc/sys/kernel/random/boot_id", timeout=30)
-            if code == 0 and now.strip() and now != before:
-                break
-        else:
-            raise DriverError("the VM did not come back after the reboot")
-        now_status = root("bootc status --format=json")[1]
-        got = bootc_digest(now_status)
-        # The candidate is the digest of an image index; imageDigest is
-        # the manifest of this architecture. The booted reference names
-        # the index (run 45669552583).
-        booted = (json.loads(now_status).get("status") or {}).get("booted") or {}
-        ref = ((booted.get("image") or {}).get("image") or {}).get("image", "")
-        record.setdefault("booted", []).append({"digest": got, "image": ref})
-        if got != want and not ref.endswith("@" + want):
-            raise DriverError(f"booted {got} ({ref}), expected {want}")
-
     switch = watched_bootc_switch(root, target)
     record["switch-samples"] = switch["samples"]
     record["switch-output"] = switch["output"][-3000:]
@@ -1113,12 +938,12 @@ def switch_and_roll_back(args, root, status_json, baseline, record, unlock, afte
         raise DriverError(f"bootc switch did not end in {SWITCH_BUDGET} s; last sample: {switch['samples'][-1:] or 'none'}")
     if switch["rc"] != 0:
         raise DriverError(f"bootc switch failed: {switch['output'][-1500:]}")
-    reboot_to(args.candidate)
+    reboot_to(root, unlock, record, args.candidate)
     after_boot("switch", "candidate")
     rc, log = root("bootc rollback 2>&1", timeout=300)
     if rc != 0:
         raise DriverError(f"bootc rollback failed: {log[-1500:]}")
-    reboot_to(baseline)
+    reboot_to(root, unlock, record, baseline)
     after_boot("switch-rollback", "baseline")
 
 
@@ -1158,8 +983,9 @@ def run_cell(args):
             frontend = "ocr-fallback" if args.no_atspi else "atspi"
             display = "virgl" if args.virgl else "vga"
             secure_boot = "on" if getattr(args, "secure_boot", False) else "off"
+            firmware = "AAVMF" if getattr(args, "arch", "amd64") == "arm64" else "OVMF"
             print(
-                f"boot {boot}: qemu OVMF swtpm={'on' if args.tpm else 'off'} {net} input={frontend} "
+                f"boot {boot}: qemu {firmware} swtpm={'on' if args.tpm else 'off'} {net} input={frontend} "
                 f"display={display} secure-boot={secure_boot}"
             )
             migrate = getattr(args, "btrfs_migrate", False)
@@ -1175,6 +1001,7 @@ def run_cell(args):
                     print("  probe seed-migrate: io.tunaos.Install.Migrate moves the live root to the target disk")
                     print("  probe seed-reboot: the target disk starts without the medium and keeps the live file")
                     print("  probe seed-switch-rollback: bootc switch and bootc rollback keep the live file")
+                    print("  probe seed-upgrade-rollback: bootc upgrade and bootc rollback keep the live file")
             print(f"  screenshots: {shots}/{boot}-*.png")
             if args.record_fps:
                 print(
@@ -1234,6 +1061,7 @@ def run_boot(args, boot, shots, evidence):
     vm = None
     # Opt-in: an args namespace built by hand (the tests) has no such field.
     record_fps = getattr(args, "record_fps", 0)
+    arch = getattr(args, "arch", "amd64")
     seed_records = []
     try:
         if args.tpm:
@@ -1256,10 +1084,12 @@ def run_boot(args, boot, shots, evidence):
                 virgl=args.virgl,
                 disk_cache=getattr(args, "disk_cache", None),
                 kvm=args.kvm,
-                extra=ssh_access_args(Path(f"{args.ssh_key}.pub").read_text()),
+                extra=ssh_access_args(Path(f"{args.ssh_key}.pub").read_text(), arch),
+                arch=arch,
                 ovmf_vars=vars_copy,
                 serial=log,
                 record=bool(record_fps),
+                events=visual_receipt.wanted(getattr(args, "cell", None)),
                 secure_boot=getattr(args, "secure_boot", False),
             )
             # QEMU's own messages (its GL display among them) go on to the
@@ -1311,7 +1141,8 @@ def run_boot(args, boot, shots, evidence):
                 print(f"boot screenshot: {exc}", file=sys.stderr)
 
         try:
-            wait_ssh(args.ssh_port, args.ssh_key, vm=vm, progress=boot_progress)
+            slow = {"timeout": ARM64_SSH_TIMEOUT} if arch == "arm64" else {}
+            wait_ssh(args.ssh_port, args.ssh_key, vm=vm, progress=boot_progress, **slow)
         except DriverError:
             # Root can answer where the live account does not. No answer at all
             # adds no record: the live-boot failure already says so.
@@ -1505,6 +1336,31 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
             return
         type_passphrase()
 
+    # The greeter restart of the visual receipt has its own fallback: a key
+    # that it types must still be there for stage 7.
+    receipt_tpm = []
+
+    def receipt_unlock():
+        """unlock() for that restart; True when a TPM lane asked for the passphrase."""
+        if not args.tpm:
+            type_passphrase()
+            return False
+        if not receipt_tpm:
+            keys = getattr(args, "recovery_key_candidates", None) or [getattr(args, "recovery_key", None)]
+            receipt_tpm.append(TpmFallback(keys, time.monotonic()))
+        if receipt_tpm[0].step(qmp, shots / f"{boot}-unlock-probe.ppm", time.monotonic()):
+            shot(f"unlock-receipt-recovery-key-{receipt_tpm[0].typed}")
+        return receipt_tpm[0].asked
+
+    def receipt_typed():
+        """Changes when either unlock path types: no splash frame after that."""
+        return typed_at[0], receipt_tpm[0].typed if receipt_tpm else 0
+
+    def splash_grab(number):
+        ppm = shots / f"{boot}-6-visual-splash-{number:03d}.ppm"
+        qmp.screendump(ppm)
+        return to_png(ppm, ppm.with_suffix(".png"))
+
     # sshd answers before the session starts: wait for the stamp.
     deadline = time.monotonic() + getattr(args, "stamp_timeout", STAMP_TIMEOUT)
     while True:
@@ -1563,6 +1419,7 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
     # What the live session knows about language and keyboard (tunaOS#5064):
     # recorded before and after the pages, never a verdict.
     live_record["locale-at-start"] = locale_state(args, "liveuser")
+    live_record["flatpak"] = flatpak_state(args)
     if RUN_META["cell"].endswith(":niri"):
         live_record["windows"] = niri_windows(args)
     stage_results.append(live_record)
@@ -1591,6 +1448,9 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
             if record["status"] == "pass":
                 record = seed_switch_rollback_record(args, migrated, shot, disk_unlock)
                 stage_results.append(record)
+                if record["status"] == "pass":
+                    record = seed_upgrade_rollback_record(args, migrated, shot, disk_unlock)
+                    stage_results.append(record)
         # finish() makes a `todo` record a code of its own, as in stage 7.
         return finish(evidence, boot, stage_results, a11y=a11y, code=1 if record["status"] == "fail" else 0)
     # Stages 2-4: installer pages, install, unlock. AT-SPI matchers by
@@ -1645,10 +1505,17 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
         stage_results.append(result)
     else:
         done, log, login = drive_initial_setup(args, shot, lambda *k: qmp.send_keys(*k))
+        greeter_cards = None
         if done and login:
             # elementary: the greeter shows the new account after "Finish Setup".
             time.sleep(20)
-            shot("5-greeter")
+            if is_pantheon_cell(args.cell):
+                # A greeter that still paints reads 0 cards: take the picture
+                # again until it settles, and do not judge one that stays blank.
+                png, unpainted = settled_shot(shot, "5-greeter")
+                greeter_cards = [check_pantheon_greeter(args, png, "5-greeter", blank=unpainted)]
+            else:
+                png = shot("5-greeter")
             try:
                 qmp.send_keys(*E2E_PASSWORD, "ret")
             except DriverError as exc:
@@ -1662,16 +1529,15 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
         seated = user_session(sessions)
         result = {
             "id": "first-boot-setup",
-            "status": "fail" if dark else ("pass" if done and seated else "unverified"),
             "steps": log,
             "note": EL10_REBOOT_TODO if args.filesystem == "xfs" else "",
             "guest": f"{proof}\n{sessions}",
         }
+        _apply_stage5_outcome(result, done and seated, dark, "5-session: the screen is blank", greeter_cards)
         result = apply_el10_cmdline_check(args, result)
         if first_boot:
             result["first-boot-diagnostics"] = first_boot
         if dark:
-            result["error"] = "5-session: the screen is blank"
             result["blank-diagnosis"] = desktop_diagnosis(args)
         if not seated:
             result["login-diagnostics"] = login_diagnostics(args)
@@ -1701,7 +1567,9 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
     unlock_verdict(stage_results, key_opens, getattr(args, "recovery_key_source", None))
     # The desktop of a user is up when a session of class `user` is on a seat.
     # A greeter alone is the first-boot setup or a login that nobody drove.
-    desktop = user_session(system)
+    # The user's session stays listed when a greeter takes the display (#6047).
+    covered = login_screen(system)
+    desktop = user_session(system) and not covered
     flavor = args.cell.split(":")[-1]
     shell_missing = []
     if desktop and flavor in SHELL_PROCESSES:
@@ -1730,6 +1598,9 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
     if dark:
         result["error"] = "6-desktop-status: the screen is blank"
         result["blank-diagnosis"] = desktop_diagnosis(args)
+    elif covered:
+        result["error"] = "the login screen is on the display: a greeter session started after the session of the user"
+        result["login-diagnostics"] = login_diagnostics(args)
     elif not desktop:
         result["error"] = "no session of the user on a seat: the screen is a greeter or the login failed"
     elif shell_missing:
@@ -1738,9 +1609,13 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
     elif picture_evidence:
         result.update(picture_evidence)
         if not picture_ok:
-            result["error"] = "the picture is no desktop: " + (
-                "no clock in the top bar" if picture_evidence.get("top-bar-clock") is False else "the dock shows no launchers"
-            )
+            if picture_evidence.get("cosmic-panel-on-screen") is False:
+                why = "the COSMIC panel is not on the screen"
+            elif picture_evidence.get("top-bar-clock") is False:
+                why = "no clock in the top bar"
+            else:
+                why = "the dock shows no launchers"
+            result["error"] = f"the picture is no desktop: {why}"
             result["shell-diagnostics"] = root(SHELL_DIAGNOSTICS, timeout=90)[1]
     stage_results.append(result)
     # Stage 7 passes only on a real desktop of stage 6.
@@ -1752,6 +1627,20 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
         settled_shot(shot, "6-screen-reader")
     if desktop and flavor in COSMIC_FLAVORS:
         add_language_page(result, cosmic_language_page(shot, qmp, root))
+    # Last: the language walk needs cosmic-initial-setup still running.
+    if desktop:
+        result["first-run-windows"] = first_run_picture(flavor, shot, qmp, root)
+    # After first_run_picture: a first-run window would cover the wallpaper.
+    if desktop and visual_receipt.wanted(args.cell):
+        result["visual-receipt"] = visual_receipt.record(
+            args.cell, boot, root, shot, medium=args.medium, booted=digest,
+            baseline=args.baseline, evidence=evidence, unlock=receipt_unlock,
+            greeter_wait=lambda: wait_for_greeter(args, timeout=SWITCH_GREETER_TIMEOUT),
+            watch=visual_receipt.BootWatch(Path(args.work) / EVENTS_QMP, splash_grab, receipt_typed),
+        )
+        # Kept here too: a receipt that could not be written must not lose it.
+        if receipt_tpm and receipt_tpm[0].asked:
+            result["visual-receipt"]["disk-passphrase-asked"] = True
     # Stage 7: bootc switch plus rollback (Utah phase rules).
     if not args.candidate:
         stage_results.append(
@@ -1762,156 +1651,72 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
     stage_results.append(record)
 
     def picture(name, system):
-        if greeter_shot(args, shot, f"7-{name}", record)[1]:
+        png, dark = greeter_shot(args, shot, f"7-{name}", record)
+        if dark:
             raise DriverError(f"7-{name}: the screen of the {system} is blank")
+        if is_pantheon_cell(args.cell):
+            record.setdefault("greeter-cards", []).append(
+                check_pantheon_greeter(args, png, f"7-{name}")
+            )
 
     try:
         switch_and_roll_back(args, root, out, digest, record, unlock, picture)
         if desktop:
             record["status"] = "pass"
+        elif result["user-session"]:
+            record["error"] = f"stage 6 saw no desktop: {result['error']}"
         else:
             # The switch and the rollback booted, but stage 6 saw no desktop:
             # a picture of a greeter proves no desktop (like a black screen).
             record["error"] = "stage 6 found no user session; the picture is a login screen"
+        _apply_stage7_card_checks(record, desktop)
+        if record["status"] == "fail" and any(not c["ok"] for c in record.get("greeter-cards", [])):
+            return finish(evidence, boot, stage_results, a11y=a11y, code=1)
     except (DriverError, KeyError, ValueError) as exc:
-        record["error"] = str(exc)
+        card_errors = [c["error"] for c in record.get("greeter-cards", []) if not c["ok"]]
+        record["error"] = "; ".join([*card_errors, str(exc)])
         shot("7-failed")
+        switched_boot_diagnostics(args, root, record)
         return finish(evidence, boot, stage_results, a11y=a11y, code=1)
     return finish(evidence, boot, stage_results, a11y=a11y, code=0)
 
 
-# The account the first-boot setup makes (and the login the harness drives).
-E2E_USER, E2E_PASSWORD = "tester", "tunae2epassword25"
-
-
-# Runs a command as a user, from root over SSH. freedesktop-sdk builds
-# util-linux with -Dbuild-runuser=disabled, so the BuildStream images
-# (ohio:tuna) have no runuser: stage 5's AT-SPI dump got "runuser: command not
-# found" and the first-boot app was never driven (run 48678087627). setpriv
-# comes from the same util-linux on those images.
-AS_USER = (
-    'as_user() { u_="$1"; shift; if command -v runuser >/dev/null 2>&1; '
-    'then runuser -u "$u_" -- "$@"; else setpriv --reuid="$u_" --regid="$(id -g "$u_")" '
-    '--init-groups --reset-env -- "$@"; fi; }; '
-)
-
-# Why the first login did not start a session (gurnard:pantheon run 46112524928:
-# the greeter showed "Tester" and stayed after the password). Printed over SSH to
-# the installed system: sessions, the account and the TYPE of its password hash
-# (the first four characters, never the hash), the home directory, the display
-# manager and PAM journal, the greeter logs, SELinux denials and the session
-# error log of the user.
-LOGIN_DIAGNOSTICS = (
-    "echo '--- sessions'; loginctl list-sessions --no-legend 2>&1; "
-    f"echo '--- account'; getent passwd {E2E_USER} 2>&1; "
-    f"getent shadow {E2E_USER} 2>&1 | cut -d: -f2 | cut -c1-4; "
-    f"ls -ld /var/home/{E2E_USER} /home/{E2E_USER} 2>&1; "
-    "echo '--- display manager'; "
-    "journalctl -b --no-pager -o short-monotonic -u lightdm -u gdm -u sddm 2>&1 | tail -n 60; "
-    "echo '--- greeter logs'; ls /var/log/lightdm 2>&1; "
-    "tail -n 40 /var/log/lightdm/lightdm.log /var/log/lightdm/seat0-greeter.log "
-    "/var/log/lightdm/x-0-greeter.log /var/log/lightdm/seat0-greeter-session.log 2>&1; "
-    # lightdm rotates its logs to *.old when it restarts. After a failed login
-    # systemd restarts lightdm.service, so the log of the failed session is the
-    # .old one (bonito:xfce run 47052226564 had only the new greeter's log).
-    "tail -n 80 /var/log/lightdm/lightdm.log.old /var/log/lightdm/seat0-greeter.log.old "
-    "/var/log/lightdm/x-0.log.old 2>&1; "
-    # A hostname change after X started breaks the X authority of the session
-    # (bonito:xfce run 47052226564: bonito became ip-10-0-2-15.ec2.internal).
-    "echo '--- hostname'; hostnamectl 2>&1 | head -n 4; "
-    "journalctl -b --no-pager -o short-monotonic 2>&1 | grep -iE 'hostname|hostnamed' | tail -n 20; "
-    # accounts-daemon logs the adduser and useradd it runs (flounder-sid run
-    # 47052226564: "Failed to run adduser: Child process exited with code 71").
-    "echo '--- accounts-daemon'; "
-    "journalctl -b --no-pager -o short-monotonic -u accounts-daemon 2>&1 | tail -n 40; "
-    "echo '--- auth'; "
-    "journalctl -b --no-pager -o short-monotonic 2>&1 | grep -iE 'pam_|unix_chkpwd|accounts-daemon|lightdm.*(auth|login|session)|authentication' | tail -n 40; "
-    "echo '--- selinux'; getenforce 2>&1; ausearch -m avc,user_avc -ts boot 2>&1 | tail -n 20; "
-    f"echo '--- session errors'; tail -n 40 /var/home/{E2E_USER}/.xsession-errors "
-    f"/home/{E2E_USER}/.xsession-errors 2>&1; "
-    "echo '--- keyboard'; localectl status 2>&1; "
-    # Which session did lightdm start, and from which configuration (gurnard:pantheon
-    # run 46118111450: the user session ended at once with no DISPLAY).
-    "echo '--- lightdm session choice'; "
-    "grep -nE 'Greeter requests|Starting session|Session pid=[0-9]+: (Started|Running)|Failed to find session|Wayland|wayland|Seat seat0: (Starting|Switching)' "
-    "/var/log/lightdm/lightdm.log 2>&1 | tail -n 40; "
-    "echo '--- lightdm config'; cat /etc/lightdm/lightdm.conf /etc/lightdm/lightdm.conf.d/*.conf "
-    "/usr/share/lightdm/lightdm.conf.d/*.conf 2>&1 | grep -v '^#' | grep -v '^$' | head -n 60; "
-    "lightdm --show-config 2>&1 | head -n 60; "
-    "echo '--- session files'; ls -l /usr/share/xsessions /usr/share/wayland-sessions /etc/X11/Xsession /usr/etc/X11 2>&1; "
-    "grep -H -E '^(Type|Exec|TryExec)=' /usr/share/xsessions/*.desktop /usr/share/wayland-sessions/*.desktop 2>&1; "
-    "echo '--- user session defaults'; cat /var/lib/AccountsService/users/tester 2>&1; "
-    f"cat /var/home/{E2E_USER}/.dmrc 2>&1; ls -ld /var/home /home 2>&1; "
-    "echo '--- x server'; tail -n 25 /var/log/lightdm/x-0.log 2>&1; true"
+# What stage 7 reads from the switched or rolled-back boot when it fails: the
+# deployment, the failed units and the boot and display-manager journal. Run
+# 51796566060 (yellowfin:gnome) failed "no greeter appeared after 307 s" with
+# nothing but the error text to say why. Each section is bounded on its own, so
+# a long journal cannot push the deployment and failed units out of the record.
+SWITCH_GUEST_DIAGNOSTICS = (
+    "echo '--- bootc status'; bootc status --format=json 2>&1 | head -c 4000; "
+    "echo; echo '--- failed units'; systemctl --failed --no-legend 2>&1 | head -c 2000; "
+    "echo '--- boot journal'; journalctl -b --no-pager -p warning -n 60 2>&1 | tail -c 3000; "
+    "echo '--- display manager journal'; "
+    "journalctl -b --no-pager -n 60 -u gdm -u sddm -u lightdm -u greetd -u cosmic-greeter 2>&1 "
+    "| tail -c 3000"
 )
 
 
-# Does the account exist? getent exits 0 for yes and 2 for no.
-ACCOUNT_PROBE = f"timeout 20 getent passwd {E2E_USER}"
-
-# The short form of LOGIN_DIAGNOSTICS for an annotation: (label, command) in the
-# order of use, because failed_lane_log.py shows only the start. The password
-# line is the first four characters of the field, never the hash.
-LOGIN_SUMMARY_FACTS = (
-    ("seat0", "timeout 20 loginctl list-sessions --no-legend | grep -w seat0"),
-    ("account", ACCOUNT_PROBE),
-    ("password type", f"timeout 20 getent shadow {E2E_USER} | cut -d: -f2 | cut -c1-4"),
-    ("home", f"timeout 20 ls -ld /home/{E2E_USER} /var/home/{E2E_USER} 2>&1"),
-    ("nsswitch", "timeout 20 grep '^passwd' /etc/nsswitch.conf 2>&1"),
-    ("account file", f"timeout 20 grep -ls '^{E2E_USER}:' /etc/passwd /var/lib/extrausers/passwd"),
-    (
-        "AccountsService",
-        (
-            "timeout 20 busctl call org.freedesktop.Accounts /org/freedesktop/Accounts "
-            "org.freedesktop.Accounts ListCachedUsers 2>&1"
-        ),
-    ),
-    ("gdm config", "timeout 20 grep -E '^[[:space:]]*(AutomaticLogin|InitialSetup)' /etc/gdm3/custom.conf 2>&1"),
-)
-# Printed last: the longest part. The root logins of this harness write pam_
-# lines of sshd and systemd-user that would fill the tail, and so do the audit
-# copies of each PAM step (run 51566245507).
-LOGIN_SUMMARY_JOURNAL = (
-    "journal, newest first",
-    (
-        "timeout 20 journalctl -b --no-pager -o short-monotonic 2>&1 | grep -E 'gdm|pam_' "
-        "| grep -vE 'sshd|systemd-user.*user root| audit(\\[[0-9]+\\])?: ' | tail -n 8 | tac | cut -c1-200"
-    ),
-)
-LOGIN_SUMMARY = "".join(
-    f"out=$({command}); echo \"{label}: ${{out:-none}}\"; "
-    for label, command in (*LOGIN_SUMMARY_FACTS, LOGIN_SUMMARY_JOURNAL)
-)
+def switched_boot_diagnostics(args, root, record):
+    """Attach the state of a failed stage 7 boot to RECORD when SSH answers; never raises."""
+    try:
+        if root("true", timeout=30)[0] != 0:
+            record["guest"] = "no answer: ssh does not answer on the switched boot"
+            return
+        record["blank-diagnosis"] = desktop_diagnosis(args)
+        record["login-diagnostics"] = login_diagnostics(args)
+        record["guest"] = root(SWITCH_GUEST_DIAGNOSTICS, timeout=90)[1]
+    except (subprocess.TimeoutExpired, subprocess.SubprocessError, OSError) as exc:
+        record.setdefault("guest", f"no answer: {exc}")
 
 
-# The facts of a btrfs seed medium (tunaOS#4908), one "@@ NAME" line before
-# each. It only looks: seed_migrate_record migrates. medium-seed-zram runs
-# in the initrd, so its unit can be gone after switch-root; the journal has it.
-SEED_PROBE = (
-    'r() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo -n "$@"; fi; }; '
-    "echo '@@ seed-dev'; cat /run/medium-seed-dev 2>/dev/null; "
-    "echo '@@ seed-zram'; cat /run/medium-seed-zram 2>/dev/null; "
-    "echo '@@ findmnt'; for m in /var /sysroot; do "
-    'findmnt -n -o TARGET,SOURCE,FSTYPE,OPTIONS -T "$m" 2>&1; done; '
-    "echo '@@ btrfs-show'; r btrfs filesystem show 2>&1; "
-    "echo '@@ units'; systemctl show --no-pager -p Id,LoadState,ActiveState,SubState,Result,ConditionResult "
-    "medium-seed-zram.service medium-live-root.service medium-migrate.socket 2>&1; "
-    "echo '@@ journal'; r journalctl -b --no-pager -u medium-seed-zram -u medium-live-root 2>&1 | tail -30; "
-    "echo '@@ check'; r /usr/libexec/medium-migrate-btrfs --check 2>&1; rc=$?; "
-    "echo '@@ check-exit'; echo $rc"
-)
 
 
-def seed_facts(output):
-    """{name: text} of the sections that SEED_PROBE printed."""
-    facts, name = {}, None
-    for line in output.splitlines():
-        if line.startswith("@@ "):
-            name = line[3:].strip()
-            facts[name] = []
-        elif name is not None:
-            facts[name].append(line)
-    return {name: "\n".join(lines).strip() for name, lines in facts.items()}
+
+
+
+
+
+
 
 
 def seed_sprout_record(args):
@@ -1953,79 +1758,12 @@ def add_seed_record(args, stage_results):
         stage_results.append(seed_sprout_record(args))
 
 
-# The migration of --btrfs-migrate (tunaOS#4908). The guest script stops the
-# call at MIGRATE_LIMIT; the SSH limit is for a guest that no longer answers.
-MIGRATE_PROBE = Path(__file__).with_name("migrate_probe.sh").read_text()
-MIGRATE_LIMIT = 1800
-MIGRATE_SSH_LIMIT = MIGRATE_LIMIT + 300
-MIGRATE_DIAGNOSTICS = (
-    "echo '@@ journal'; sudo -n journalctl -b --no-pager -u medium-migrate.service 2>&1 | tail -n 50; "
-    "echo '@@ kernel'; sudo -n journalctl -b -k --no-pager 2>&1 | grep -i btrfs | tail -n 50; true"
-)
 
 
-def migrate_replies(text):
-    """(replies of Run, the other lines) of what the Varlink client printed."""
-    replies, other = [], []
-    for line in text.splitlines():
-        # varlinkctl --more puts a record separator (0x1e) before each reply.
-        line = line.strip("\x1e \t")
-        try:
-            reply = json.loads(line)
-        except ValueError:
-            reply = None
-        if isinstance(reply, dict) and set(reply) == {"step", "progress"}:
-            replies.append(reply)
-        elif line:
-            other.append(line)
-    return replies, "\n".join(other)
 
 
-def stats_devices(text):
-    """The device names in the output of `btrfs device stats PATH`.
-
-    That command opens only PATH. `btrfs filesystem show PATH` opens every btrfs
-    mount and stops at one that another file system covers: "not a btrfs
-    filesystem: /usr" hid a good root in run 51502784899. A missing device has
-    no path, and its name is devid:N."""
-    return re.findall(r"^\[(.*)\]\.write_io_errs\s", text, re.MULTILINE)
 
 
-def migrate_problems(facts, replies, output, sprout):
-    """The checks of the migration that failed, in words; [] when it worked."""
-    if "problem" in facts:
-        return [f"no migration started: {facts['problem']}"]
-    problems = []
-    status = facts.get("run-exit")
-    if status in ("124", "137"):
-        problems.append(f"Run did not end in {MIGRATE_LIMIT} s")
-    elif status != "0":
-        problems.append(f"Run exited {status or 'with no status'}: {output[-500:] or 'no message'}")
-    last = replies[-1] if replies else None
-    if last != {"step": "done", "progress": 100}:
-        problems.append(f"the last reply is not step done at 100: {last}")
-    devices = stats_devices(facts.get("devices-after", ""))
-    if len(devices) != 1 or devices[0] not in facts.get("mapper", "").split():
-        problems.append(
-            f"the live root must have exactly one device, the target mapper; it has: {', '.join(devices) or 'none'}"
-        )
-    if f"/dev/zram{sprout.get('seed-zram')}" in devices:
-        problems.append("the zram device is still in the live root")
-    if sprout.get("seed-dev") in devices:
-        problems.append("the seed is still in the live root")
-    for name, what in (("sha", "the marker file has another sha256"), ("boot-id", "the boot_id changed")):
-        before, after = facts.get(f"{name}-before"), facts.get(f"{name}-after")
-        if not before or before != after:
-            problems.append(f"{what}: {before or 'none'} before, {after or 'none'} after")
-    if facts.get("write-exit") != "0":
-        problems.append("a new file below /var cannot be written and synced")
-    # The guest runs the finish step only after a Run that worked.
-    if status == "0" and facts.get("finish-exit") != "0":
-        problems.append(
-            f"medium-migrate-finish exited {facts.get('finish-exit') or 'with no status'}: "
-            f"{facts.get('finish', '')[-500:] or 'no message'}"
-        )
-    return problems
 
 
 def seed_migrate_record(args, sprout):
@@ -2069,57 +1807,8 @@ def seed_migrate_record(args, sprout):
     return record
 
 
-# The last word of the reboot probe: an answer without it was cut short.
-REBOOT_PROBE_END = "complete"
-REBOOT_PROBE_ATTEMPTS = 5
-REBOOT_PROBE_PAUSE = 10
-# Seconds. One attempt is longer than the sum of the limits inside the probe.
-REBOOT_PROBE_ATTEMPT_LIMIT = 200
-REBOOT_PROBE_LIMIT = 480
 
 
-def reboot_probe(marker):
-    """The command that reads the migrated system after its restart, as "@@ NAME" sections.
-
-    It only looks. "btrfs-show", "btrfs-exit" and the sections after "sha" are
-    not judged: they say why a judged one is wrong. No section may be named id, status or error, which
-    are keys of the record."""
-    return (
-        f"m={shlex.quote(marker)}; "
-        't() { timeout -k 2 "$@" 2>&1; }; '
-        # An ls without -Z, or a path that is absent, takes the second form.
-        'l() { timeout -k 2 5 ls -ldZ -- "$1" 2>/dev/null || t 5 ls -ld -- "$1"; }; '
-        "echo '@@ cmdline'; cat /proc/cmdline; "
-        "echo '@@ boot-id'; cat /proc/sys/kernel/random/boot_id; "
-        "echo '@@ root-fstype'; t 5 findmnt -n -o FSTYPE /sysroot; "
-        "stats=$(t 20 btrfs device stats /sysroot); rc=$?; "
-        "echo '@@ devices'; echo \"$stats\"; "
-        "echo '@@ devices-exit'; echo $rc; "
-        "show=$(t 20 btrfs filesystem show --raw /sysroot); rc=$?; "
-        "echo '@@ btrfs-show'; echo \"$show\"; "
-        "echo '@@ btrfs-exit'; echo $rc; "
-        "echo '@@ chain'; for d in $(echo \"$stats\" | sed -n 's/^\\[\\(.*\\)\\]\\.write_io_errs .*/\\1/p'); do "
-        't 10 lsblk -nrspo NAME,TYPE,FSTYPE,UUID "$d"; done; '
-        'out=$(t 20 sha256sum -- "$m"); rc=$?; sum=; [ $rc != 0 ] || { sum=${out%% *}; out=; }; '
-        "echo '@@ sha'; echo \"$sum\"; "
-        "echo '@@ marker-exit'; echo $rc; "
-        "echo '@@ marker-error'; echo \"$out\"; "
-        # A copy in another directory: the live /var was not the installed one.
-        "echo '@@ marker-found'; t 20 find /sysroot/ostree/deploy -maxdepth 6 -name \"${m##*/}\" -print | head -n 5; "
-        "echo '@@ user'; t 5 id; "
-        "echo '@@ path'; echo \"$PATH\"; "
-        "echo '@@ selinux'; if command -v getenforce >/dev/null; then t 5 getenforce; else echo 'no getenforce'; fi; "
-        "echo '@@ mounts'; for p in /sysroot /var /var/tmp; do "
-        't 5 findmnt -n -o TARGET,SOURCE,FSTYPE,OPTIONS -T "$p"; done; '
-        "echo '@@ files'; l \"$m\"; l /var/tmp; for f in /var/tmp/medium-migrate-marker.*; do "
-        '[ ! -e "$f" ] || [ "$f" = "$m" ] || l "$f"; done; '
-        "echo '@@ system-state'; t 5 systemctl is-system-running; "
-        # Journal lines start with "[" in this format; the errors of
-        # journalctl itself do not, and stay in.
-        "echo '@@ journal'; t 10 journalctl -b --no-pager -o short-monotonic "
-        "| grep -iE 'btrfs|avc:|^[^[ ]' | tail -n 20 | cut -c1-300; "
-        f"echo '@@ end'; echo {REBOOT_PROBE_END}"
-    )
 
 
 def read_reboot_facts(args, marker):
@@ -2151,76 +1840,12 @@ def read_reboot_facts(args, marker):
         time.sleep(REBOOT_PROBE_PAUSE)
 
 
-def last_section(facts):
-    return next(reversed(facts), "none")
 
 
-def short_hash(value):
-    return (value or "none")[:12]
 
 
-def reboot_summary(facts, probe, migrated):
-    """The short facts of a failed restart, most useful first: failed_lane_log.py shows only the start."""
-    if not probe:
-        return "probe: not run"
-
-    def said(name, limit=200):
-        return "; ".join(facts.get(name, "").split("\n"))[:limit] or "none"
-
-    devices = stats_devices(facts.get("devices", ""))
-    devices_exit = facts.get("devices-exit") or "not read"
-    return "\n".join((
-        f"probe: {probe['attempts']} attempts, SSH status {probe['ssh-status']}, last section {last_section(facts)}",
-        f"devices: {', '.join(devices)[:200] or 'none'}; exit {devices_exit}"
-        + ("" if devices_exit == "0" else f": {said('devices')}"),
-        f"chain: {said('chain', 300)}",
-        (
-            f"marker: exit {facts.get('marker-exit') or 'not read'}: {said('marker-error')}; "
-            f"sha256 {short_hash(migrated.get('sha-before'))} live, {short_hash(facts.get('sha'))} now"
-        ),
-        f"marker found at: {said('marker-found', 300)}",
-        f"live mounts: {'; '.join(migrated.get('live-mounts', '').split(chr(10)))[:300] or 'none'}",
-        f"SELinux: {said('selinux')}",
-        f"mounts now: {said('mounts', 400)}",
-        f"btrfs filesystem show: exit {facts.get('btrfs-exit') or 'not read'}",
-    ))
 
 
-def seed_reboot_problems(facts, migrated):
-    """The checks of the restart that failed, in words; [] when it worked."""
-    problems = []
-    cmdline = facts.get("cmdline", "").split()
-    if not cmdline:
-        problems.append("the kernel command line was not read")
-    elif "tunaos.live" in cmdline:
-        problems.append("this is still the live system: tunaos.live is on the kernel command line")
-    if facts.get("root-fstype") != "btrfs":
-        problems.append(f"/sysroot is {facts.get('root-fstype') or 'not read'}, not btrfs")
-    stats = facts.get("devices", "")
-    devices = stats_devices(stats)
-    if len(devices) != 1 or facts.get("devices-exit") != "0":
-        problem = f"the root must have exactly one device; it has: {', '.join(devices) or 'none'}"
-        if facts.get("devices-exit") != "0":
-            errors = "; ".join(line for line in stats.splitlines() if not line.startswith("["))
-            problem += f" (btrfs exit {facts.get('devices-exit') or 'not read'}: {errors[:200] or 'no message'})"
-        problems.append(problem)
-    # The seed left with the medium: were it still a device, it would have no path.
-    if any(device.startswith("devid:") for device in devices) or "missing" in stats:
-        problems.append("btrfs says that a device of the root is missing")
-    if any(device.startswith("/dev/zram") for device in devices):
-        problems.append("a zram device is still in the root")
-    chain = [line.split() for line in facts.get("chain", "").splitlines() if line.strip()]
-    luks = migrated.get("luks-uuid")
-    if not (luks and chain and "crypt" in chain[0] and any(c[-2:] == ["crypto_LUKS", luks] for c in chain)):
-        problems.append(f"the root is not on the LUKS volume {luks or '(no UUID read)'} of the migration")
-    if not facts.get("boot-id") or facts["boot-id"] == migrated.get("boot-id-before"):
-        problems.append(f"the boot_id does not show a restart: {facts.get('boot-id') or 'none'}")
-    if not facts.get("sha") or facts["sha"] != migrated.get("sha-before"):
-        problems.append(
-            f"the file written live has another sha256: {short_hash(migrated.get('sha-before'))} live, "
-            f"{short_hash(facts.get('sha'))} now"
-        )
-    return problems
 
 
 class MigrateUnlock:
@@ -2252,7 +1877,6 @@ class MigrateUnlock:
         return asked
 
 
-TPM_ASKED = "the system asked for the disk passphrase: the TPM did not unlock the disk"
 
 
 def tpm_facts(args, asked, booted):
@@ -2320,23 +1944,17 @@ def seed_reboot_record(args, boot, migrated, qmp, shot, restart_from_disk, unloc
     return record
 
 
-def seed_switch_rollback_record(args, migrated, shot, unlock):
-    """The `seed-switch-rollback` record: `bootc switch` and `bootc rollback` on the migrated disk.
+def migrated_boot_check(args, migrated, shot, unlock, record, asked):
+    """after_boot(name, system) for the records on the migrated disk.
 
-    It runs after a passed seed-reboot. Each restart must start the right
-    digest, keep the file that was written live and, on a TPM lane, show no
-    passphrase prompt. A failure is a failed record, never an exception. It
-    proves `bootc switch`, not `bootc upgrade`."""
-    record = {"id": "seed-switch-rollback", "status": "fail"}
-    if not getattr(args, "candidate", None):
-        return {**record, "status": "todo", "note": "no --candidate digest given"}
-    start, asked, root = time.monotonic(), False, root_shell(args)
+    A restart must show no passphrase prompt on a TPM lane and keep the sha256
+    of the file written live. ASKED is a one-item list that holds whether a
+    prompt was seen. The check raises DriverError."""
 
     def after_boot(name, system):
-        nonlocal asked
         shot(f"seed-{name}")
-        asked = unlock.boot_asked()
-        if asked:
+        asked[0] = unlock.boot_asked()
+        if asked[0]:
             raise DriverError(f"{system}: {TPM_ASKED}")
         facts, probe = read_reboot_facts(args, migrated.get("marker", ""))
         if not probe["complete"]:
@@ -2352,45 +1970,176 @@ def seed_switch_rollback_record(args, migrated, shot, unlock):
                 f"{short_hash(sha)} now; {facts.get('marker-error') or 'no message'}"
             )
 
+    return after_boot
+
+
+def run_migrated_record(args, record, shot, unlock, asked, failed_shot, steps, boots=2):
+    """Run STEPS(root, status_json, baseline) and finish RECORD as pass or fail; never raises.
+
+    BOOTS is the number of restarts that a pass shows."""
+    start, root = time.monotonic(), root_shell(args)
     try:
         rc, status = root("bootc status --format=json")
         if rc != 0:
             raise DriverError(f"bootc status failed: {status[-500:]}")
         record["baseline"] = bootc_digest(status)
-        switch_and_roll_back(args, root, status, record["baseline"], record, unlock, after_boot)
+        steps(root, status, record["baseline"])
         record["status"] = "pass"
     # LookupError, TypeError and AttributeError: a `bootc status` of another shape.
     except (
         DriverError, LookupError, TypeError, AttributeError, ValueError, subprocess.SubprocessError, OSError,
     ) as exc:
         record["error"] = str(exc)
-        if not asked and unlock.boot_asked():
-            asked = True
+        if not asked[0] and unlock.boot_asked():
+            asked[0] = True
             record["error"] += f"; {TPM_ASKED}"
-        shot("seed-switch-failed")
+        shot(failed_shot)
     if unlock.tpm:
-        record.update(tpm_facts(args, asked, len(record.get("booted", [])) == 2))
+        record.update(tpm_facts(args, asked[0], len(record.get("booted", [])) == boots))
     record["elapsed-seconds"] = round(time.monotonic() - start, 1)
     return record
+
+
+def seed_switch_rollback_record(args, migrated, shot, unlock):
+    """The `seed-switch-rollback` record: `bootc switch` and `bootc rollback` on the migrated disk.
+
+    It runs after a passed seed-reboot. Each restart must start the right
+    digest, keep the file that was written live and, on a TPM lane, show no
+    passphrase prompt. A failure is a failed record, never an exception. It
+    proves `bootc switch`, not `bootc upgrade` (see seed_upgrade_rollback_record)."""
+    record = {"id": "seed-switch-rollback", "status": "fail"}
+    if not getattr(args, "candidate", None):
+        return {**record, "status": "todo", "note": "no --candidate digest given"}
+    asked = [False]
+    after_boot = migrated_boot_check(args, migrated, shot, unlock, record, asked)
+
+    def steps(root, status, baseline):
+        switch_and_roll_back(args, root, status, baseline, record, unlock, after_boot)
+
+    return run_migrated_record(args, record, shot, unlock, asked, "seed-switch-failed", steps)
+
+
+# The reference of the upgrade check lives in the guest, so nothing is
+# published or retagged on GHCR: an OCI layout the check fills with the
+# baseline first and with the candidate later. The baseline is the booted
+# deployment, the medium's own unpublished build (image-installer.yml), so it
+# comes from the guest's storage and never from GHCR (failure-catalog row 303).
+UPGRADE_REF_DIR = "/var/tmp/e2e-upgrade-ref"
+UPGRADE_REF = f"{UPGRADE_REF_DIR}:ref"
+UPGRADE_BASELINE_IMAGE = "localhost/e2e-upgrade-baseline"
+
+
+def upgrade_and_roll_back(args, root, status_json, baseline, record, unlock, after_boot):
+    """`bootc upgrade` after the reference changed, restart, `bootc rollback`, restart (seed-upgrade-rollback).
+
+    The system first follows a local OCI reference that holds the baseline
+    image, exported from the booted deployment with `bootc image copy-to-storage`
+    (BASELINE is its digest; GHCR does not hold that build). The reference then
+    gets the candidate image, so `bootc upgrade` (not `bootc switch`) has new
+    content to pull. The arguments are those of switch_and_roll_back. Any
+    failure raises."""
+    image = json.loads(status_json)["spec"]["image"]["image"]
+    repo = image.split("@")[0]
+    if ":" in repo.rsplit("/", 1)[-1]:
+        repo = repo.rsplit(":", 1)[0]
+    if not re.fullmatch(r"[\w./:-]+", repo) or not re.fullmatch(r"sha256:[0-9a-f]{64}", args.candidate):
+        raise DriverError(f"not an image reference: {repo!r} {args.candidate!r}")
+    record["candidate"] = f"{repo}@{args.candidate}"
+
+    def layout_digest(name, output):
+        got = output.strip().splitlines()[-1] if output.strip() else ""
+        if not re.fullmatch(r"sha256:[0-9a-f]{64}", got):
+            raise DriverError(f"the layout holds no digest after the {name} fill: {output[-1500:]}")
+        record[f"reference-{name}"] = got
+        return got
+
+    def fill_baseline():
+        # UPGRADE_REF_DIR is a constant, so the rm -rf has no variable part.
+        rc, out = root(
+            f"rm -rf {UPGRADE_REF_DIR} && bootc image copy-to-storage --target {UPGRADE_BASELINE_IMAGE} 2>&1",
+            timeout=1800,
+        )
+        record["baseline-export-output"] = out[-3000:]
+        if rc != 0:
+            raise DriverError(f"bootc image copy-to-storage failed: {out[-1500:]}")
+        rc, out = root(
+            f"skopeo copy containers-storage:{UPGRADE_BASELINE_IMAGE} oci:{UPGRADE_REF} 2>&1 "
+            f"&& skopeo inspect --format '{{{{.Digest}}}}' oci:{UPGRADE_REF}",
+            timeout=1800,
+        )
+        record["baseline-copy-output"] = out[-3000:]
+        # The storage copy is a second full image on the disk: drop it, pass or fail.
+        _, gone = root(f"podman rmi {UPGRADE_BASELINE_IMAGE} 2>&1", timeout=300)
+        record["baseline-remove-output"] = gone[-1000:]
+        if rc != 0:
+            raise DriverError(f"skopeo copy of the baseline to the local reference failed: {out[-1500:]}")
+        return layout_digest("baseline", out)
+
+    def fill_candidate(digest):
+        rc, out = root(
+            f"rm -rf {UPGRADE_REF_DIR} && skopeo copy docker://{repo}@{digest} oci:{UPGRADE_REF} 2>&1 "
+            f"&& skopeo inspect --format '{{{{.Digest}}}}' oci:{UPGRADE_REF}",
+            timeout=1800,
+        )
+        record["candidate-copy-output"] = out[-3000:]
+        if rc != 0:
+            raise DriverError(f"the local reference could not be filled with the candidate: {out[-1500:]}")
+        return layout_digest("candidate", out)
+
+    # bootc reports the digest of the manifest it pulled from the layout.
+    before = fill_baseline()
+    switch = watched_bootc_switch(root, UPGRADE_REF, transport="oci")
+    record["switch-output"] = switch["output"][-3000:]
+    if switch["rc"] is None:
+        raise DriverError(f"bootc switch to the local reference did not end in {SWITCH_BUDGET} s")
+    if switch["rc"] != 0:
+        raise DriverError(f"bootc switch to the local reference failed: {switch['output'][-1500:]}")
+    reboot_to(root, unlock, record, before)
+    after_boot("upgrade-follow", "local reference")
+    after = fill_candidate(args.candidate)
+    if after == before:
+        raise DriverError(f"the candidate and the baseline are the same image: {after}")
+    rc, log = root("bootc upgrade 2>&1", timeout=SWITCH_BUDGET)
+    record["upgrade-output"] = log[-3000:]
+    if rc != 0:
+        raise DriverError(f"bootc upgrade failed: {log[-1500:]}")
+    reboot_to(root, unlock, record, after)
+    after_boot("upgrade", "upgraded")
+    rc, log = root("bootc rollback 2>&1", timeout=300)
+    if rc != 0:
+        raise DriverError(f"bootc rollback failed: {log[-1500:]}")
+    reboot_to(root, unlock, record, before)
+    after_boot("upgrade-rollback", "rolled back")
+
+
+def seed_upgrade_rollback_record(args, migrated, shot, unlock):
+    """The `seed-upgrade-rollback` record: `bootc upgrade` and `bootc rollback` on the migrated disk.
+
+    It runs after a passed seed-switch-rollback. The checks of each restart are
+    those of that record: the right digest, the live file with its sha256 and,
+    on a TPM lane, no passphrase prompt. A failure is a failed record, never an
+    exception."""
+    record = {"id": "seed-upgrade-rollback", "status": "fail"}
+    if not getattr(args, "candidate", None):
+        return {**record, "status": "todo", "note": "no --candidate digest given"}
+    asked = [False]
+    after_boot = migrated_boot_check(args, migrated, shot, unlock, record, asked)
+
+    def steps(root, status, baseline):
+        upgrade_and_roll_back(args, root, status, baseline, record, unlock, after_boot)
+
+    return run_migrated_record(args, record, shot, unlock, asked, "seed-upgrade-failed", steps, boots=3)
 
 
 def login_diagnostics(args):
     """The installed system's login state as text; never raises."""
     try:
         _, out = ssh_run(args.ssh_port, args.ssh_key, LOGIN_DIAGNOSTICS, user="root", timeout=90)
-    except (subprocess.TimeoutExpired, OSError) as exc:
+    except (subprocess.TimeoutExpired, subprocess.SubprocessError, OSError) as exc:
         return f"no answer: {exc}"
     return out
 
 
-def picture_words(png):
-    """The OCR words of a picture, at most 200 characters; never raises."""
-    if png is None:
-        return "no picture"
-    try:
-        return ocr_fallback.page_text(ocr_fallback.words(png))[:200] or "none"
-    except (OSError, subprocess.SubprocessError, ValueError) as exc:
-        return f"not read: {exc}"[:200]
 
 
 def login_summary(args, pictures):
@@ -2403,7 +2152,7 @@ def login_summary(args, pictures):
         _, out = ssh_run(
             args.ssh_port, args.ssh_key, LOGIN_SUMMARY, user="root", timeout=20 * LOGIN_SUMMARY.count("timeout 20 ") + 30
         )
-    except (subprocess.TimeoutExpired, OSError) as exc:
+    except (subprocess.TimeoutExpired, subprocess.SubprocessError, OSError) as exc:
         out = f"no answer: {type(exc).__name__}"
     read = []
     if ocr_fallback.ocr_available():
@@ -2416,38 +2165,13 @@ def account_state(args):
     """Whether the installed system finds the test account, as words; never raises."""
     try:
         rc, _ = ssh_run(args.ssh_port, args.ssh_key, ACCOUNT_PROBE, user="root", timeout=30)
-    except (subprocess.TimeoutExpired, OSError):
+    except (subprocess.TimeoutExpired, subprocess.SubprocessError, OSError):
         rc = None
     verdict = {0: "exists", 2: "does not exist"}.get(rc, "could not be checked")
     return f"the account {E2E_USER} {verdict}"
 
 
-# The processes that make a desktop of its environment, by flavor. A session of
-# the user with only the compositor is wallpaper (gurnard:pantheon run
-# 46122173243: gala and a lone '+', no wingpanel, no dock). Matched against the
-# full command lines of the user's processes.
-# brussels:xfce run 46211400923 passed stage 6 with GNOME Shell on the screen
-# (tester's installed session was GNOME's, the tour dialog showing): an XFCE
-# cell needs the XFCE panel.
-# sailfin:cosmic run 47052226564 passed stage 6 with only the wallpaper on the
-# screen (usb-6-desktop-status.png): no top panel, no dock. cosmic-panel draws
-# both (yellowfin:cosmic of the same run: "Workspaces", "Applications", the
-# clock and the dock).
-SHELL_PROCESSES = {
-    "pantheon": ("io.elementary.wingpanel", "io.elementary.dock"),
-    "xfce": ("xfce4-panel",),
-    "xfce-nvidia": ("xfce4-panel",),
-    "cosmic": ("cosmic-panel",),
-    "cosmic-hwe": ("cosmic-panel",),
-    "cosmic-nvidia": ("cosmic-panel",),
-}
 
-# A login over SSH may get no logind session, and then no XDG_RUNTIME_DIR:
-# tromso:kde's sshd registers none (run 48680910185: `loginctl` listed only
-# the autologin session, "$XDG_RUNTIME_DIR not defined"), so the stamp lookup
-# read /tuna-installer-ready and stage 1 failed with the installer running.
-# Every command that reads the user's runtime dir starts with this.
-RUNTIME_DIR = 'export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"; '
 
 # What stage 1 reads from a live system whose frontend wrote no readiness stamp.
 LIVE_BOOT_DIAGNOSTICS = (
@@ -2484,123 +2208,13 @@ LIVE_BOOT_DIAGNOSTICS = (
 )
 
 
-# What the user's session says when its shell did not start.
-SHELL_DIAGNOSTICS = (
-    AS_USER +
-    f"echo '--- processes'; ps -u {E2E_USER} -o pid=,args= 2>&1 | cut -c1-140; "
-    f"echo '--- user journal'; journalctl _UID=$(id -u {E2E_USER}) -b --no-pager -o short-monotonic 2>&1 | tail -n 80; "
-    f"echo '--- failed user units'; as_user {E2E_USER} env XDG_RUNTIME_DIR=/run/user/$(id -u {E2E_USER}) "
-    "systemctl --user --no-pager --failed 2>&1; "
-    f"echo '--- session errors'; tail -n 40 /var/home/{E2E_USER}/.xsession-errors 2>&1; "
-    # A Rust shell component that panics exits 101 and its session restarts it,
-    # so the tail above holds only the restarts: wolffish:cosmic's cosmic-panel
-    # (run 47905867282) left no panic text in it. Search the whole boot's user
-    # journal for the panic, and list core dumps for the components that abort.
-    f"echo '--- rust panics'; journalctl _UID=$(id -u {E2E_USER}) -b --no-pager -o short-monotonic 2>&1 "
-    "| grep -B2 -A20 -E 'panicked|RUST_BACKTRACE' | head -n 150; "
-    "echo '--- core dumps'; if command -v coredumpctl >/dev/null 2>&1; then "
-    "coredumpctl list --no-pager --no-legend 2>&1 | tail -n 10; "
-    "coredumpctl info --no-pager 2>&1 | head -n 60; "
-    "else echo 'no coredumpctl'; fi; true"
-)
-
-
-# What the PICTURE of a Pantheon desktop holds (gurnard:pantheon run 46122173243:
-# wallpaper and a lone '+', every shell process running). The top bar shows the
-# clock of wingpanel-indicator-datetime; the dock shows its launchers as coloured
-# icons on a translucent grey panel. The dock is the GTK4 io.elementary.dock: its
-# AT-SPI tree names no launcher (run 46167189245: one node, "!", beside five icons
-# on the screen), so the launchers are counted in the pixels.
-MIN_DOCK_LAUNCHERS = 3
-DOCK_BAND_TOP = 0.89  # the dock sits in the bottom 11% of the screen
-
-
-def _panel(r, g, b):
-    return max(r, g, b) >= 110 and max(r, g, b) - min(r, g, b) <= 30
-
-
-def _icon(r, g, b):
-    return max(r, g, b) >= 120 and max(r, g, b) - min(r, g, b) >= 70
-
-
-def _runs(flags, gap, width):
-    """(start, end) of runs of True in flags, bridging gaps shorter than `gap`
-    and keeping runs at least `width` wide."""
-    runs, start, last, idle = [], None, 0, 0
-    for i, flag in enumerate([*flags, *([False] * (gap + 1))]):
-        if flag:
-            start = i if start is None else start
-            last, idle = i, 0
-        elif start is not None:
-            idle += 1
-            if idle >= gap:
-                if last - start + 1 >= width:
-                    runs.append((start, last))
-                start = None
-    return runs
-
-
-def dock_icon_count(png):
-    """Launcher icons on the dock panel of the screenshot: coloured blobs inside
-    the widest grey band of the bottom strip. 0 when there is no dock, None when
-    there is no ffmpeg to read the pixels."""
-    if not shutil.which("ffmpeg"):
-        return None
-    try:
-        header = Path(png).read_bytes()[16:24]
-        width, height = int.from_bytes(header[:4], "big"), int.from_bytes(header[4:], "big")
-        top = int(height * DOCK_BAND_TOP)
-        band = height - top
-        raw = subprocess.run(
-            ["ffmpeg", "-loglevel", "error", "-i", str(png), "-vf", f"crop={width}:{band}:0:{top},format=rgb24",
-             "-f", "rawvideo", "-"],
-            check=True, capture_output=True, timeout=60,
-        ).stdout
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
-        return None
-    if len(raw) != width * band * 3:
-        return None
-    pixels = [raw[i:i + 3] for i in range(0, len(raw), 3)]
-    columns = [pixels[x::width] for x in range(width)]
-    grey = [sum(_panel(*c) for c in col) >= 4 for col in columns]
-    panels = _runs(grey, 20, 1)
-    if not panels:
-        return 0
-    left, right = max(panels, key=lambda r: r[1] - r[0])
-    coloured = [sum(_icon(*c) for c in columns[x]) >= 6 for x in range(left, right + 1)]
-    return len(_runs(coloured, 6, 10))
-
-
-def top_bar_clock(png):
-    """True when the top strip of the screenshot reads a clock, False when it
-    does not, None when there is no OCR or no ffmpeg to say."""
-    import ocr_fallback
-
-    if not ocr_fallback.ocr_available() or not shutil.which("ffmpeg"):
-        return None
-    # The whole strip first. marlin:pantheon (installer run 47546954639, both
-    # boots): over that wallpaper's stars the whole strip read as noise, though
-    # the picture shows "Sat, Dec 5 17:59". Then the centred clock alone,
-    # inverted to dark on light: it reads the time there, and still nothing on
-    # the wallpaper-and-'+' picture of run 46122173243.
-    reads = (("topbar", "crop=iw:40:0:0,scale=iw*3:-1,format=gray"),
-             ("topbar-centre", "crop=iw*0.4:30:iw*0.3:0,scale=iw*3:-1,format=gray,negate"))
-    for suffix, crop in reads:
-        strip = Path(png).with_name(Path(png).stem + f"-{suffix}.png")
-        try:
-            subprocess.run(
-                ["ffmpeg", "-y", "-loglevel", "error", "-i", str(png), "-vf", crop, str(strip)],
-                check=True, timeout=60,
-            )
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
-            return None
-        if re.search(r"\b\d{1,2}[:.]\d{2}\b", ocr_fallback.ocr_text(strip, psm="7")):
-            return True
-    return False
 
 
 def picture_verdict(flavor, png):
     """(ok, evidence) for the desktop shell of the flavor as the picture shows it."""
+    if flavor in COSMIC_FLAVORS:
+        panel = cosmic_panel(png)
+        return panel is not False, {"cosmic-panel-on-screen": panel}
     if flavor != "pantheon":
         return True, {}
     clock = top_bar_clock(png) if png else None
@@ -2609,245 +2223,47 @@ def picture_verdict(flavor, png):
     return clock is not False and (icons is None or icons >= MIN_DOCK_LAUNCHERS), evidence
 
 
-def missing_shell(flavor, processes):
-    """The shell processes of the flavor that are not in the process list."""
-    return [name for name in SHELL_PROCESSES.get(flavor, ()) if name not in processes]
 
 
-# The "Select a language" page of cosmic-initial-setup on the installed system
-# (tunaOS#4517: skipjack:cosmic, iso-builder run 43167831576, had an empty list
-# and a disabled Next). The app starts for a normal user too, unless one of the
-# done markers exists. The build gate (verify-locales.sh) counts locales in the
-# image; only this reads the page.
-COSMIC_FLAVORS = ("cosmic", "cosmic-hwe", "cosmic-nvidia")
-# The app always adds the current LANG as a row, so one row proves no list.
-MIN_LANGUAGE_ROWS = 3
-# The pages before it are accessibility and, with a Wi-Fi device, Wi-Fi.
-LANGUAGE_PAGE_PRESSES = 4
-LANGUAGE_PAGE_LOOKS = 12
-# The left edge at mid height: no panel, no dock and no setup window is there.
-POINTER_REST = (0, SCREEN_H // 2)
-# `locale -a` prints alias names in Latin-1, which ssh_run cannot decode: only
-# ASCII goes through.
-LANGUAGE_PROBE = (
-    f"home=$(getent passwd {E2E_USER} | cut -d: -f6); "
-    "names=$(timeout 20 locale -a 2>/dev/null); rc=$?; "
-    "echo '@@ locale-a'; printf '%s\\n' \"$names\" | LC_ALL=C tr -cd '\\n\\040-\\176'; "
-    "echo '@@ locale-a-exit'; echo \"$rc\"; "
-    "echo '@@ localectl-locales'; timeout 20 localectl list-locales --no-pager 2>/dev/null | grep -c .; "
-    "echo '@@ localectl-status'; timeout 20 localectl status 2>&1; "
-    "echo '@@ done-markers'; for name in cosmic gnome; do "
-    '[ -e "$home/.config/$name-initial-setup-done" ] && echo "$name-initial-setup-done"; done; '
-    f"echo '@@ process'; pgrep -u {E2E_USER} -af cosmic-initial-setup; "
-    "echo '@@ journal'; timeout 20 journalctl -b --no-pager -o short-monotonic 2>&1 "
-    "| grep -F cosmic-initial-setup | tail -n 40; true"
-)
 
 
-def language_verdict(guest, page):
-    """The `language-page` record from the LANGUAGE_PROBE text and the OCR facts.
-
-    `page` is an ocr_fallback.language_page result, with `error` when the walk
-    did not reach the page. A base without locales fails first: rows that OCR
-    saw there are no list of languages."""
-    facts = seed_facts(guest)
-    names = [n.lower().replace(".utf-8", ".utf8") for n in facts.get("locale-a", "").split()]
-    utf8 = [n for n in names if ".utf8" in n]
-    answered = bool(names) and facts.get("locale-a-exit") == "0"
-    count = facts.get("localectl-locales", "")
-    record = {
-        "utf8-locales": len(utf8) if answered else None,
-        "localectl-locales": int(count) if count.isdigit() else None,
-        "lang": evidence_checks.system_locale(facts.get("localectl-status")),
-        "done-markers": facts.get("done-markers", "").split(),
-        "process": facts.get("process", ""),
-        "journal": facts.get("journal", ""),
-        **page,
-    }
-    rows = page.get("rows")
-    if answered and not any(n != "c.utf8" for n in utf8):
-        status, reason = "fail", "locale -a lists no UTF-8 locale other than C.utf8"
-    elif page.get("title") and rows is not None:
-        status = "pass" if rows >= MIN_LANGUAGE_ROWS else "fail"
-        reason = f"the page lists {rows} rows, {MIN_LANGUAGE_ROWS} or more prove a list"
-    elif page.get("title"):
-        status, reason = "unverified", "the page shows, but OCR found no button row below the list"
-    elif "process" not in facts:
-        status, reason = "unverified", page.get("error") or "the guest gave no answer to the probe"
-    elif record["process"]:
-        status, reason = "unverified", page.get("error") or "the walk did not reach the page"
-    elif record["done-markers"]:
-        status, reason = "unverified", f"the app does not run: {', '.join(record['done-markers'])} exists"
-    else:
-        status, reason = "unverified", "cosmic-initial-setup does not run"
-    return {"status": status, "reason": reason, **record}
 
 
-def same_page(text, other):
-    """True when two OCR reads are of one page; the clock and noise may differ."""
-    return difflib.SequenceMatcher(None, text, other, autojunk=False).ratio() >= 0.8
 
 
-def walk_to_language_page(shot, qmp):
-    """Press forward until the language page shows, and read it; never past it.
-
-    Run 51401423203 lost the button after one press, on the Wi-Fi page: accent_button
-    may not know the shade of a button below the pointer. So the pointer leaves the
-    button after a press. A button that stays lost is pressed where it was last, on a
-    readable page that showed twice in a row without one."""
-    if not ocr_fallback.ocr_available():
-        return {"title": False, "error": "no OCR on this host"}
-
-    def look(name):
-        png = shot(name)
-        if png is None:
-            return "", None, {"title": False}
-        found = ocr_fallback.words(png)
-        button = ocr_fallback.accent_button(ocr_fallback.raw_rgb(png), SCREEN_W, SCREEN_H)
-        return ocr_fallback.page_text(found), button, ocr_fallback.language_page(found, button)
-
-    presses = remembered = 0
-    last_button = lost_text = None
-    for step in range(LANGUAGE_PAGE_LOOKS):
-        text, button, page = look(f"6-setup-{step:02d}")
-        # A page that names a language may be the one whose title OCR missed:
-        # a press there would leave it.
-        may_press = not page["title"] and "language" not in text
-        target = button if may_press else None
-        if button is not None:
-            last_button, lost_text = button, None
-        elif not may_press or not ocr_fallback.readable(text):
-            lost_text = None
-        elif lost_text is not None and same_page(text, lost_text):
-            target = last_button
-        else:
-            lost_text = text
-        if presses == LANGUAGE_PAGE_PRESSES:
-            target = None
-        from_memory = target is not None and button is None
-        print(
-            f"language walk: look {step} button {button} remembered-press {from_memory} page {text[:80]!r}",
-            file=sys.stderr,
-        )
-        if page["title"] or (button is not None and may_press and target is None):
-            break
-        if target is not None:
-            presses += 1
-            remembered += from_memory
-            lost_text = None
-            qmp.run(*click_at(*target, SCREEN_W, SCREEN_H))
-            # A toolkit may handle the click and a move in one batch, with the
-            # last pointer position: the button must see the release first.
-            time.sleep(1)
-            qmp.run(abs_move(*POINTER_REST, SCREEN_W, SCREEN_H))
-        time.sleep(5)
-    counts = {"presses": presses, "remembered-presses": remembered}
-    if not page["title"]:
-        error = f"the language page did not show after {presses} presses; last page: {text[:200] or 'no text'}"
-        return {"title": False, **counts, "error": error}
-    # The list may still load, so a short one is read again.
-    for _ in range(3):
-        _, _, again = look("6-language-page")
-        if again["title"] and (again["rows"] or 0) >= (page["rows"] or 0):
-            page = again
-        if (page["rows"] or 0) >= MIN_LANGUAGE_ROWS:
-            break
-        time.sleep(5)
-    return {**page, **counts}
 
 
-def cosmic_language_page(shot, qmp, root):
-    """The `language-page` record of a COSMIC session; never raises."""
-    guest, page = "", {"title": False}
+
+
+
+
+
+
+def first_run_picture(flavor, shot, qmp, root):
+    """Close the first-run windows and take `6-desktop`; never raises.
+
+    The picture is for people (scripts/desktop_screenshots.py): the record
+    this returns is a note and changes no stage status."""
     try:
-        _, guest = root(LANGUAGE_PROBE)
-        if seed_facts(guest).get("process"):
-            page = walk_to_language_page(shot, qmp)
-    except (DriverError, OSError, subprocess.SubprocessError, ValueError, IndexError) as exc:
-        page = {"title": False, "error": f"{type(exc).__name__}: {exc}"[:300]}
-    return language_verdict(guest, page)
+        _, out = root(f"pkill -e -u {E2E_USER} -f '{FIRST_RUN_PROCESSES}' 2>&1", timeout=60)
+        if flavor.split("-")[0] in ESCAPE_DESKTOPS:
+            qmp.send_keys("esc")
+        time.sleep(5)
+        _, dark = settled_shot(shot, "6-desktop")
+        note = out.strip() or "no first-run process"
+        return {"note": f"{note}; 6-desktop is blank" if dark else note}
+    except Exception as exc:  # noqa: BLE001 - nothing here may touch the verdict
+        return {"note": f"{type(exc).__name__}: {exc}"[:300]}
 
 
-def add_language_page(result, language):
-    """Put the record in the stage 6 result. Only a `fail` changes the stage."""
-    result["language-page"] = language
-    if language["status"] == "fail":
-        result["status"] = "fail"
-        error = f"the COSMIC language page: {language['reason']}"
-        result["error"] = f"{result['error']}; {error}" if result.get("error") else error
 
 
-MAC_PROBE = (
-    "echo SELINUX=$(getenforce 2>/dev/null || echo absent); "
-    "echo APPARMOR=$(cat /sys/module/apparmor/parameters/enabled 2>/dev/null || echo absent); "
-    "echo APPARMOR_PROFILES=$(cat /sys/kernel/security/apparmor/profiles 2>/dev/null | wc -l); "
-    "echo APPARMOR_ENFORCING=$(grep ' (enforce)$' /sys/kernel/security/apparmor/profiles 2>/dev/null | wc -l); "
-    "echo LSM=$(cat /sys/kernel/security/lsm 2>/dev/null || echo unknown)"
-)
 
 
-def mac_state(probe):
-    """The mandatory access control of the installed system, from MAC_PROBE.
-
-    Returns `{"module": "selinux"|"apparmor"|"none", "mode": ...}` plus the
-    kernel's LSM list. SELinux counts by its mode (`Enforcing`, `Permissive`,
-    `Disabled`). AppArmor requires an enforcing profile to count as enforcing;
-    complain-only policies do not supply mandatory access control."""
-    fields = {}
-    for line in probe.splitlines():
-        key, sep, value = line.strip().partition("=")
-        if sep:
-            fields[key] = value.strip()
-    state = {"module": "none", "mode": "none", "lsm": fields.get("LSM", "unknown")}
-    selinux = fields.get("SELINUX", "absent")
-    if selinux in ("Enforcing", "Permissive", "Disabled"):
-        state.update(module="selinux", mode=selinux)
-    elif fields.get("APPARMOR", "absent").startswith("Y"):
-        profiles = fields.get("APPARMOR_PROFILES", "0")
-        enforcing_profiles = fields.get("APPARMOR_ENFORCING", "0")
-        loaded = profiles.isdigit() and int(profiles) > 0
-        enforcing = enforcing_profiles.isdigit() and int(enforcing_profiles) > 0
-        if enforcing:
-            state.update(module="apparmor", mode="Enforcing")
-        elif not loaded:
-            state.update(module="apparmor", mode="Permissive")
-        # Loaded complain-only profiles leave the default none/none unchanged.
-    return state
 
 
-def user_session(sessions):
-    """True when loginctl lists a session of the test user on a seat.
-
-    `loginctl list-sessions --no-legend` rows read `SESSION UID USER SEAT ...`.
-    A greeter session belongs to the display manager's own user (lightdm,
-    gdm, sddm) and never counts: a login screen is no desktop."""
-    for line in sessions.splitlines():
-        fields = line.split()
-        if len(fields) >= 4 and fields[2] == E2E_USER and fields[3].startswith("seat"):
-            return True
-    return False
 
 
-# Language and keyboard as the guest holds them: the files the install copies
-# (systemd-firstboot --copy-locale/--copy-keymap), what localed reports, and the
-# environment of the app that shows the pages (gnome-setup on the live medium,
-# the first-boot app on the installed system). tunaOS#5064.
-LOCALE_STATE = (
-    "echo '--- cmdline'; tr ' ' '\\n' </proc/cmdline | grep -E '^locale\\.|^vconsole\\.|^rd\\.vconsole\\.'; "
-    "for f in /etc/locale.conf /etc/vconsole.conf "
-    "/etc/gnome-initial-setup/vendor.conf /usr/share/gnome-initial-setup/vendor.conf; do "
-    'echo "--- $f"; cat "$f" 2>&1; done; '
-    "echo '--- initramfs keymap (tunaOS#5090: the disk unlock prompt reads it there)'; "
-    "for i in /usr/lib/modules/*/initramfs.img /boot/initramfs-* /boot/initrd.img-*; do "
-    "[ -f \"$i\" ] || continue; echo \"$i\"; "
-    "(lsinitrd \"$i\" 2>/dev/null || lsinitramfs \"$i\" 2>/dev/null) | grep -i -E 'vconsole|keymaps|/kbd' | head -20; done; "
-    "echo '--- localectl'; localectl status 2>&1; "
-    "echo '--- app environment'; "
-    "for p in $(pgrep -f '^(/[^ ]*/)?(gnome-setup|gnome-initial-setup|io\\.elementary\\.initial-setup)( |$)'); do "
-    "ps -o pid=,user=,args= -p $p | cut -c1-120; "
-    "tr '\\0' '\\n' </proc/$p/environ 2>/dev/null | grep -E '^(LANG|LANGUAGE|LC_[A-Z]+)='; done; "
-    "echo '--- session manager'; systemctl --user show-environment 2>&1 | grep -E '^(LANG|LC_[A-Z]+)='; true"
-)
 
 
 def locale_state(args, user):
@@ -2859,59 +2275,22 @@ def locale_state(args, user):
     return out
 
 
-# The stamp of a sandboxed frontend is not in $XDG_RUNTIME_DIR of the host:
-# flatpak binds $XDG_RUNTIME_DIR of the sandbox to .flatpak/APP/xdg-run, and an
-# older one to app/APP (installer-smoke.yml and e2e-installer-gui-checks.sh
-# read the same three places). bonito:kde run 45601458778 failed stage 1 for it.
-STAMP_LOOKUP = (
-    RUNTIME_DIR +
-    "sh -c 'cat $XDG_RUNTIME_DIR/tuna-installer-ready "
-    "$XDG_RUNTIME_DIR/.flatpak/*/xdg-run/tuna-installer-ready "
-    "$XDG_RUNTIME_DIR/app/*/tuna-installer-ready 2>/dev/null | grep .'"
-)
-# Qt and libcosmic build the accessibility tree only when the session says an
-# assistive client runs.
-ENABLE_A11Y = (
-    RUNTIME_DIR +
-    "DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus busctl --user set-property "
-    "org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b true"
-)
-
-INSTALLED_PROBE = "cat /proc/cmdline; findmnt -no SOURCE /sysroot || findmnt -no SOURCE /"
-
-# Stage 6 tries the recovery key on the installed LUKS volume. cryptsetup
-# open tries LUKS2 tokens before the key file, and the systemd-tpm2 token
-# opens the volume on the booted PCRs, so a token check would read "the key
-# opens the disk" whatever the key is. --disable-external-tokens stops the
-# plugin tokens (systemd-tpm2) but not cryptsetup's built-in token types
-# (luks2-keyring), so --token-type names a type no volume has: only the
-# keyslots are tried, as in fishermand's finalize check (fisherman#544).
-RECOVERY_KEY_CHECK = (
-    "cryptsetup open --test-passphrase --disable-external-tokens "
-    "--token-type=fisherman-keyslots-only --key-file=- "
-    "$(lsblk -nrpo NAME,FSTYPE | awk '$2==\"crypto_LUKS\"{print $1; exit}')"
-)
 
 
-def recovery_key_opens_the_disk(args):
-    """True, False, or None when no key was read: does a key read from the screen open the disk?
+def flatpak_state(args):
+    """The live session's rpak and Flatpak facts as text; never raises."""
+    try:
+        rc, out = ssh_run(args.ssh_port, args.ssh_key, FLATPAK_STATE, timeout=60)
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        return f"no answer: {exc}"
+    # The script ends with `true`: another status is from ssh itself.
+    return out if rc == 0 else f"no answer: ssh exit {rc}\n{out}"
 
-    OCR can leave a few letters in doubt (t, f and l at 11 pixels), so it
-    hands over every reading and the disk says which one is the key. Never
-    logged: a key goes over stdin, and only the exit status comes back."""
-    candidates = getattr(args, "recovery_key_candidates", None) or (
-        [args.recovery_key] if getattr(args, "recovery_key", None) else []
-    )
-    if not candidates:
-        return None
-    for candidate in candidates:
-        proc = subprocess.run(
-            [*ssh_base(args.ssh_port, args.ssh_key, "root"), RECOVERY_KEY_CHECK],
-            input=candidate, capture_output=True, text=True, timeout=120, check=False,
-        )
-        if proc.returncode == 0:
-            return True
-    return False
+
+
+
+
+
 
 
 def apply_el10_cmdline_check(args, result):
@@ -2949,42 +2328,10 @@ def apply_el10_cmdline_check(args, result):
     return result
 
 
-def live_kernel_args(cmdline):
-    """The live-only arguments in a /proc/cmdline line.
-
-    A soft reboot keeps the whole kernel command line (tunaOS#4909). The
-    installed system must boot without the live entry's `tunaos.live`, or its
-    live-only units run again. Prefix matches cover the installer variants'
-    `utah.live=`/`rd.live.*` arguments and the live root= of a CD boot.
-
-    `rd.luks.uuid=` is not in this list: the installed entry needs it to
-    open the encrypted root (hooks/post_finish.py).
-    """
-    live = []
-    for arg in cmdline.split():
-        if arg.startswith(("tunaos.live", "utah.live", "rd.live.", "root=live:")):
-            live.append(arg)
-    return live
 
 
-def is_installed_system(probe_output):
-    """True when the probe output is from the installed disk, not the live medium.
-
-    The live boot has `tunaos.live` on the kernel command line. The target is
-    the only virtio disk (/dev/vd*) or its LUKS mapping; the medium is a
-    CD-ROM or a USB disk.
-    """
-    lines = probe_output.strip().splitlines()
-    if len(lines) < 2 or "tunaos.live" in lines[0].split():
-        return False
-    return lines[-1].startswith(("/dev/vd", "/dev/mapper/", "/dev/dm-"))
 
 
-# A disk that the TPM does not unlock asks for its passphrase on every boot
-# (bonito:xfce run 45836677572 stopped at "Please enter passphrase for disk
-# root"). The harness reads the boot screen and types the passphrase that the
-# install page took.
-DISK_PROMPT_WORDS = ("passphrase", "unlock disk")
 
 
 def disk_prompt_on_screen(qmp, ppm):
@@ -3006,21 +2353,6 @@ def type_disk_passphrase(qmp, ppm):
     return True
 
 
-# A TPM cell whose installed boot asks for the passphrase: the TPM did not
-# unlock the disk. marlin:kde run 46703632252 waited 15 minutes at that prompt
-# with the recovery key read on stage 4, and stage 5 recorded only "did not
-# boot". The harness now types the recovery key there, as a user does, so the
-# run goes on and the installed system says why the TPM failed. The TPM
-# verdict is a fail all the same.
-TPM_GRACE = 120
-# What the installed system says about the TPM unlock (systemd-cryptsetup in
-# the initrd, the kernel command line, the enrolled tokens).
-TPM_DIAGNOSTICS = (
-    "cat /proc/cmdline; ls -l /dev/tpm0 /dev/tpmrm0; "
-    "journalctl -b -o short-monotonic --no-pager | "
-    "grep -iE 'cryptsetup|tpm|tss|luks|token' | tail -n 80; "
-    "systemd-cryptenroll $(lsblk -nrpo NAME,FSTYPE | awk '$2==\"crypto_LUKS\"{print $1; exit}')"
-)
 
 
 class TpmFallback:
@@ -3061,21 +2393,6 @@ class TpmFallback:
             )
 
 
-# What an installed boot that stops in the dracut emergency shell must say. The
-# installed kernel command line has no console, so the shell's output goes to
-# the serial port (serial-<boot>-installed.log) by redirecting the shell itself.
-EMERGENCY_COMMANDS = (
-    "exec >/dev/ttyS0 2>&1",
-    "echo emergency-capture-begin",
-    "cat /proc/cmdline",
-    "tail -n 120 /run/initramfs/rdsosreport.txt",
-    "ls -l /dev/disk/by-uuid /dev/mapper",
-    "blkid",
-    "ls /usr/lib/x86_64-linux-gnu/cryptsetup /usr/lib/cryptsetup",
-    "ls /dev/tpm0 /dev/tpmrm0",
-    "journalctl -b --no-pager -p warning | tail -n 80",
-    "echo emergency-capture-end",
-)
 
 
 def capture_emergency_shell(qmp, shot):
@@ -3120,217 +2437,20 @@ def log_snapshot(driver):
         print(f"atspi: {line}", file=sys.stderr)
 
 
-APP_FALLBACKS = ("setup", "installer")
-# "Install Now" is the choice on the try-or-install page of gnome-setup: the
-# walk of run 45599811536 passed the language and keyboard pages and then
-# found no button it knew there ("Try Albacore", "Install Now", "Back").
-WALK_NAMES = (
-    "Next",
-    "Continue",
-    "Install Now",
-    "Install",
-    "Install to Disk",
-    "Accept",
-    "Agree",
-    "Start",
-)
 
 
-def resolve_app(dump, app, attempts=30, pause=5.0):
-    """The app substring that has an AT-SPI tree: the stamp's id, then fallbacks."""
-    candidates = [app, app.rsplit(".", 1)[-1], *APP_FALLBACKS]
-    for _ in range(attempts):
-        for candidate in candidates:
-            if dump(candidate):
-                return candidate
-        time.sleep(pause)
-    raise_from = ", ".join(repr(c) for c in candidates)
-    print(f"atspi: no application tree for any of {raise_from}", file=sys.stderr)
-    return app
 
 
-def installer_windows(dump, app, tries=5, pause=2.0):
-    """The windows of the installer with their states, before any page; never raises.
-
-    A window that maps late has no "active" state yet, so the read repeats
-    until one window has it. The children of the application are its windows
-    in each toolkit; their role names differ.
-    """
-    windows = []
-    for attempt in range(tries):
-        if attempt:
-            time.sleep(pause)
-        try:
-            nodes = dump(app)
-        except DriverError as exc:
-            # The walk that follows meets the same silent guest and reports it.
-            print(f"installer windows: {exc}", file=sys.stderr)
-            break
-        found = [
-            {"name": n.get("name", ""), "role": n["role"], "states": n["states"]}
-            for n in nodes if n["path"].count(".") == 1
-        ]
-        windows = found or windows
-        if any("active" in w["states"] for w in found):
-            break
-    return windows
 
 
-def walk_to_disk(driver, app, shot, max_pages=12, timeout=PAGE_TIMEOUT, act=None, need_account=False):
-    """Click the primary action of each page until the disk page shows.
-
-    With act given, empty sensitive entries get the e2e account first:
-    Snapper GNOME shows the user page here (tunaOS#5661) and its Next stays
-    off until the entries hold values. Pages without entries walk as before.
-
-    need_account: the disk page is an error until a username and a password
-    were typed. gnome-setup skips a page name that it does not know, and the
-    walk then passed with no account made (run 51308820651).
-    """
-    from atspi_match import Page, is_sensitive, is_showing
-
-    deadline = time.monotonic() + timeout
-    clicks = 0
-    filled = {}
-    typed = set()
-    while time.monotonic() < deadline:
-        page = driver.poll(app)
-        if page is Page.FAILURE:
-            raise DriverError(f"installer failed before the disk page: {driver.last_nodes!r}")
-        if page is Page.DISK:
-            missing = [
-                what for what, value in (("username", E2E_USER), ("password", E2E_PASSWORD)) if value not in typed
-            ]
-            if need_account and missing:
-                raise DriverError(
-                    f"the installer reached the disk page and the walk typed no {' and no '.join(missing)}: "
-                    "no usable user page was shown, so the install makes no account (tunaOS#5661)"
-                )
-            return clicks
-        if page is Page.WAIT and not driver.last_nodes:
-            time.sleep(driver.poll_interval)
-            continue
-        if act is not None:
-            wrote = False
-            for entry in [n for n in driver.last_nodes if is_showing(n)]:
-                if entry.get("role") not in ENTRY_ROLES or not is_sensitive(entry) or entry.get("text"):
-                    continue
-                value = setup_entry_value(entry, "")
-                if value is None:
-                    continue
-                key = (entry.get("path"), entry.get("name"))
-                if filled.get(key, 0) >= 1:
-                    continue
-                filled[key] = 1
-                if act(app, "settext", entry, value):
-                    typed.add(value)
-                wrote = True
-            if wrote:
-                time.sleep(2)
-                continue
-        if clicks >= max_pages:
-            break
-        try:
-            node = driver.click_primary(app, names=WALK_NAMES)
-        except DriverError:
-            time.sleep(driver.poll_interval)
-            continue
-        clicks += 1
-        # The click lands where AT-SPI says the node is; the log line and the
-        # screenshot show whether that is where the button is on the screen.
-        print(
-            f"walk: click {clicks} on {node.get('role')} {node.get('name')!r} at {node.get('ext')}",
-            file=sys.stderr,
-        )
-        shot(f"2-page-{clicks:02d}")
-        time.sleep(3)
-    raise DriverError(
-        f"no disk page after {clicks} clicks; last page: "
-        f"{[n.get('name') for n in driver.last_nodes if n.get('name')][:40]!r}"
-    )
 
 
-def photograph_progress(page, shot):
-    """One picture of the install page when a walk ends on it.
-
-    The page shows only while the copy runs and the stage 3 wait after the
-    walk looks for the next page, so no other picture of a run has it
-    (bonito:kde run 45836370728). A walk that ends on the key page or the
-    done page (a fast copy) has no progress page to take."""
-    from atspi_match import Page
-
-    if page is Page.PROGRESS:
-        shot("3-progress")
 
 
-# The buttons of the disk pages of gnome-setup at the pinned commit
-# (src/page/installer/disk/*.rs, *.blp), the most final one first. A
-# mnemonic underscore is not in the accessible name.
-INSTALL_NAMES = (
-    "Erase and Install",
-    "Install",
-    "Start Installation",
-    "Use Entire Disk",
-    "Next",
-    "Continue",
-)
-ROW_ROLES = ("list item", "table row", "row")
 
 
-def walk_install(driver, app, shot, act, keys, max_steps=20, timeout=PAGE_TIMEOUT):
-    """From the disk page to the running install: choose the disk, confirm.
-
-    Each step presses the first known button; with none, it presses the
-    first disk row. The VM has one disk the installer accepts, the target.
-    """
-    from atspi_match import TARGET_RE, Page, text_of
-
-    deadline = time.monotonic() + timeout
-    steps = 0
-    while time.monotonic() < deadline:
-        page = driver.poll(app)
-        if page is Page.FAILURE:
-            raise DriverError(f"installer failed before the install: {driver.last_nodes!r}")
-        if page in (Page.PROGRESS, Page.RECOVERY_KEY, Page.COMPLETE):
-            photograph_progress(page, shot)
-            return steps
-        if steps >= max_steps:
-            break
-        node = None
-        try:
-            node = driver.click_primary(app, names=INSTALL_NAMES)
-        except DriverError:
-            rows = [
-                n
-                for n in driver.last_nodes
-                if n.get("role") in ROW_ROLES
-                and TARGET_RE.search(text_of(n))
-                and {"showing", "sensitive"} <= set(n.get("states", []))
-            ]
-            if rows:
-                # A GTK list row has no accessible action (run 45611066032):
-                # it takes the keyboard focus and Return.
-                node = rows[0]
-                focused = "focused" in node.get("states", []) or act(app, "focus", node)
-                keys("ret" if focused else "tab")
-        if node is None:
-            time.sleep(driver.poll_interval)
-            continue
-        steps += 1
-        print(f"install: step {steps} on {node.get('role')} {node.get('name')!r}", file=sys.stderr)
-        shot(f"3-step-{steps:02d}")
-        time.sleep(3)
-    raise DriverError(
-        f"the install did not start after {steps} steps; last page: "
-        f"{[n.get('name') for n in driver.last_nodes if n.get('name')][:40]!r}"
-    )
 
 
-# A desktop has gradients and anti-aliased text: hundreds of colors. A kernel
-# console is text in one or two colors on black. Fewer colors than this is no desktop.
-DESKTOP_MIN_COLORS = 16
-# A screen where this share of the pixels is one color has nothing on it but a line or two.
-BLANK_SHARE = 0.995
 
 
 def settled_shot(shot, name, tries=6, pause=20):
@@ -3351,228 +2471,24 @@ def settled_shot(shot, name, tries=6, pause=20):
     return png, True
 
 
-# What a Snapper system says about its first boot: is snapd still seeding, did
-# the units of the desktop start, does the account have its home, what did GDM,
-# the greeter and the confined session log. Short facts come first:
-# failed_lane_log.py shows only the start of this section in an annotation, so
-# seat0 and GDM stand ahead of snapd's lists. In run 51566245507 each greeter
-# session ended within a second and `-u gdm` did not hold why: the greeter
-# section is the whole journal of the first one. Each command has its own
-# limit, because snapd answers slowly while it seeds. Other images print
-# nothing.
-SNAPPER_UNITS = "gdm display-manager snapd snapd.seeded snapper-connect snapper-defaults"
-SNAPPER_DIAG = (
-    "if [ -d /usr/share/snapper ]; then echo '--- snapper'; "
-    f"echo '== active: {SNAPPER_UNITS}'; timeout 20 systemctl is-active {SNAPPER_UNITS} 2>&1 | paste -sd' '; "
-    "echo '== failed'; timeout 20 systemctl --failed --no-legend --no-pager 2>&1; "
-    f"echo '== account'; timeout 20 getent passwd {E2E_USER} 2>&1; "
-    f"timeout 20 ls -ld /home /home/{E2E_USER} /var/home/{E2E_USER} 2>&1; "
-    "echo '== seat0'; timeout 20 loginctl list-sessions --no-legend 2>&1 | grep -w seat0; "
-    "echo '== gdm'; timeout 20 journalctl -b --no-pager -o short-monotonic -u gdm -u gdm3 2>&1 | "
-    "grep -v 'Child process' | tail -n 6 | cut -c1-160; "
-    "echo '== greeter'; timeout 20 journalctl -b --no-pager -o short-monotonic 2>&1 | "
-    "grep -vE 'apparmor=\"(STATUS|ALLOWED)\"|snap\\.pipewire| (SYSCALL|PROCTITLE|AUDIT1[01][0-9]{2}) |type=1[13][0-9]{2} ' | "
-    "awk '/session opened for user gdm-greeter/{f=1} f{print} f && /session closed for user gdm-greeter/{c=1} "
-    "c && ++n>5{exit}' | tail -n 40 | cut -c1-220; "
-    "echo '== jobs'; timeout 20 systemctl list-jobs --no-pager 2>&1 | head -n 40; "
-    # Does the profile series overlap the greeter, and does a later boot repeat it?
-    "echo '== profile series'; timeout 20 systemctl show -p Id -p ActiveEnterTimestamp snapper-connect gdm 2>&1; "
-    "p=$(timeout 20 snap changes 2>&1 | grep 'Regenerate security profiles'); "
-    "echo \"count: $(printf '%s' \"$p\" | grep -c .)\"; printf '%s\\n' \"$p\" | sed -n '1p;$p'; "
-    "echo '== snap changes'; timeout 20 snap changes 2>&1 | tail -n 15; "
-    "echo '== snap list'; timeout 20 snap list 2>&1; "
-    "echo '== session'; timeout 20 journalctl -b --no-pager -o short-monotonic 2>&1 | "
-    "grep -E 'ubuntu-desktop-session|gnome-content-launch|snap-confine|apparmor=\"DENIED\"|"
-    "Session never registered' | grep -v 'apparmor=\"STATUS\"' | tail -n 60 | cut -c1-240; fi; "
-)
-# The Snapper commands may take 20 s each, on top of the 120 s for the rest.
-DESKTOP_DIAG_TIMEOUT = 120 + 20 * SNAPPER_DIAG.count("timeout 20 ")
 
 
-# What the guest says about its display when the picture is blank: the
-# DRM devices, the seat of each session, the kernel DRM lines, then what the
-# compositor and the shell of the user session logged. Unit start and stop
-# lines are left out: in albacore:kde run 46087879404 they filled the record
-# and pushed the kwin_wayland lines out of it.
-DESKTOP_DIAG = (
-    # First: desktop_diagnosis keeps only the start of the text.
-    SNAPPER_DIAG +
-    AS_USER +
-    "echo '--- cmdline'; cat /proc/cmdline; echo '--- dri'; ls -l /dev/dri; "
-    "echo '--- sessions'; loginctl list-sessions --no-legend | while read -r s _; do "
-    "loginctl show-session \"$s\" -p Name -p Type -p Class -p State -p VTNr -p Seat; done; "
-    "echo '--- kernel'; journalctl -b -k --no-pager -o short-monotonic | "
-    "grep -iE 'drm|virtio.?gpu|bochs|segfault' | head -30; "
-    "echo '--- desktop'; journalctl -b --no-pager -o short-monotonic | "
-    "grep -E 'kwin_wayland|plasmashell|kwin_|ksplash|startplasma|gnome-shell|cosmic-comp|niri' | "
-    "grep -vE 'systemd\\[[0-9]+\\]: (Start|Stopp|Finish|Reach)' | head -150; "
-    # What the compositor of the seat's user session says about its outputs:
-    # in albacore:kde run 46100963160 the session started after the login
-    # screen's kwin had gone and the screen stayed black all the same.
-    "u=$(loginctl list-sessions --no-legend | awk '$4==\"seat0\" && $3!=\"plasmalogin\" {print $3; exit}'); "
-    "if [ -n \"$u\" ]; then id=$(id -u \"$u\"); "
-    "run() { as_user \"$u\" env XDG_RUNTIME_DIR=/run/user/$id "
-    "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$id/bus WAYLAND_DISPLAY=wayland-0 \"$@\" 2>&1; }; "
-    "echo '--- kscreen'; command -v kscreen-doctor >/dev/null && run kscreen-doctor -o | head -40; "
-    "echo '--- kwin'; run busctl --user call org.kde.KWin /KWin org.kde.KWin supportInformation | "
-    "sed 's/\\\\n/\\n/g' | grep -iE -A2 'output|compositing|openglis|renderer|backend|screen' | head -80; "
-    "echo '--- user config'; ls -la \"$(getent passwd \"$u\" | cut -d: -f6)/.config\" 2>/dev/null | "
-    "grep -iE 'kwin|kscreen|powerdevil|DankMaterialShell|dms'; "
-    # niri's shell is DMS, a user unit: a grey screen with a pointer and no
-    # bar is niri without DMS (bonito:niri run 46312029758).
-    "echo '--- user shell'; run systemctl --user --no-pager status dms.service | head -15; "
-    "journalctl -b --no-pager -o short-monotonic _UID=$id | "
-    "grep -iE 'dms|quickshell|DankMaterialShell|qml' | tail -40; fi"
-)
 
 
 def desktop_diagnosis(args):
     try:
         _, out = ssh_run(args.ssh_port, args.ssh_key, DESKTOP_DIAG, user="root", timeout=DESKTOP_DIAG_TIMEOUT)
-    except subprocess.TimeoutExpired:
+    except (subprocess.TimeoutExpired, subprocess.SubprocessError, OSError):
         return "no answer"
     return out[:20000]
 
 
-def blank(png):
-    """True when the screenshot shows no desktop: one color, or only console text.
-
-    Run 46008379629 (bonito:niri, hosted) passed stage 1 on a picture of one
-    kernel console line on black ("tun: Universal TUN/TAP device driver"):
-    the old check wanted every pixel the same. Now the picture is blank when
-    one color covers 99.5% of it (a line or two of text), or when it has fewer
-    than 16 distinct colors (a whole screen of console text)."""
-    try:
-        rgb = ocr_fallback.raw_rgb(png)
-    except (OSError, subprocess.SubprocessError):
-        return False
-    pixels = len(rgb) // 3
-    if pixels == 0:
-        return False
-    colors = collections.Counter(zip(rgb[0::3], rgb[1::3], rgb[2::3]))
-    return len(colors) < DESKTOP_MIN_COLORS or colors.most_common(1)[0][1] >= BLANK_SHARE * pixels
 
 
-# The sections of daemon_state, each with its own cap, in the order they are
-# kept. The fishermand journal comes LAST and has the largest cap: it names
-# the reason of a failed install. As the first part of one capture cut to its
-# last 9000 characters, it was lost to Qt's AT-SPI warnings
-# ("AtSpiAdaptor::applicationInterface does not implement
-# GetApplicationBusAddress", one line every few seconds) and the KDE cells
-# recorded internal_error with no reason (run 46703632252).
-QT_ATSPI_NOISE = "GetApplicationBusAddress"
-# Journal lines that only record the harness itself. PID1 at debug level
-# (live_kargs=systemd.log_level=debug) logs every varlink message it serves,
-# and each sudo of this capture logs a PAM session and its audit records: a
-# 40-line journal tail held nothing else (runs 48206376855, 48214067693,
-# #5593). The journal section drops them before the tail.
-JOURNAL_NOISE = r"systemd\[1\]: varlink|audit\[[0-9]+\]: AUDIT11[0-9][0-9]|sudo\[[0-9]+\]: "
-# The kernel's word on the disks: I/O errors, partition rescans, device-mapper
-# and LUKS, loop devices, file systems. A repart that wrote a table the kernel
-# never saw left nothing else behind (#5593).
-DISK_KMSG = "I/O error|blk_update|Buffer I/O|vda|device-mapper|dm-[0-9]|crypt|loop|BLKPG|EXT4|FAT-fs|xfs|btrfs"
-DAEMON_SECTIONS = (
-    (
-        # Whether the guest was starved while it did not answer: pressure
-        # stall information, memory, hung tasks.
-        "load",
-        (
-            "uptime; cat /proc/pressure/cpu /proc/pressure/io /proc/pressure/memory 2>&1; free -m; "
-            "sudo dmesg | grep -iE 'blocked for more than|hung_task|out of memory|oom-kill' | tail -10"
-        ),
-        1500,
-    ),
-    (
-        "security",
-        (
-            "getenforce; ls -dZ / /usr /etc /var /usr/lib64 /usr/lib64/libaudit.so.1; "
-            "sudo dmesg | grep -E 'avc: +denied' | tail -25"
-        ),
-        2500,
-    ),
-    (
-        # The finish step of gnome-setup is a unit; it waits for its job.
-        "jobs",
-        (
-            "sudo systemctl --no-pager list-jobs; "
-            "sudo systemctl --no-pager status 'medium-install-post@*' 2>&1 | head -30"
-        ),
-        2000,
-    ),
-    (
-        "journal",
-        (
-            "sudo journalctl -b --no-pager -n 3000 -o short-monotonic "
-            f"| grep -v {QT_ATSPI_NOISE} | grep -vE '{JOURNAL_NOISE}' | tail -40"
-        ),
-        4000,
-    ),
-    ("disks", "lsblk -o NAME,SIZE,TYPE,FSTYPE,PARTLABEL,MOUNTPOINTS", 1500),
-    ("kernel", f"sudo dmesg | grep -iE '{DISK_KMSG}' | tail -40", 4000),
-    (
-        # The frontend: does it run, did it crash, what did it say.
-        "frontend",
-        (
-            "pgrep -af 'tuna-installer|gnome-setup' | cut -c1-200; "
-            "coredumpctl --no-pager list 2>&1 | tail -5; "
-            "journalctl --user -b --no-pager 2>&1 | "
-            "grep -iE 'niri|medium-live|tuna-installer|org.tunaos|gnome-setup|panic|wgpu|vulkan|EGL' "
-            f"| grep -v '#[0-9]' | grep -v {QT_ATSPI_NOISE} | tail -40"
-        ),
-        4000,
-    ),
-    (
-        # The frontend's own install log ("writing the install log to ..."):
-        # the steps and the error it got from fishermand.
-        "install-log",
-        (
-            "f=$(ls -t $HOME/.var/app/org.tunaos.Installer*/data/tuna-os/*/install-*.log "
-            "2>/dev/null | head -1); "
-            '[ -n "$f" ] && { echo "$f"; tail -c 3000 "$f"; }'
-        ),
-        3200,
-    ),
-    (
-        "fishermand",
-        (
-            "sudo journalctl -b --no-pager -u fishermand -u polkit -t medium-fishermand 2>&1 "
-            f"| grep -v {QT_ATSPI_NOISE} | tail -100; systemctl is-active fishermand.service"
-        ),
-        # fishermand logs a failed systemd-repart's last 60 stderr lines, one
-        # record each (tuna-os/installer#547), before its "install failed".
-        14000,
-    ),
-)
-SECTION_MARK = "@@installer-e2e-section "
 
 
-def daemon_state_command():
-    """One shell command for all DAEMON_SECTIONS, each after its marker line."""
-    return " ".join(f"echo '{SECTION_MARK}{name}'; {{ {cmd}; }} 2>&1;" for name, cmd, _ in DAEMON_SECTIONS)
 
 
-def cap_sections(out):
-    """Cut each section of a daemon_state capture to its own cap, in order."""
-    caps = {name: cap for name, _, cap in DAEMON_SECTIONS}
-    parts, name, lines = [], None, []
-
-    def flush():
-        if name is None and not "".join(lines).strip():
-            return
-        text = "".join(lines)
-        cap = caps.get(name, 1000)
-        if len(text) > cap:
-            text = "[...]\n" + text[-cap:]
-        parts.append(f"--- {name or 'output'}\n{text}")
-
-    for line in out.splitlines(keepends=True):
-        if line.startswith(SECTION_MARK):
-            flush()
-            name, lines = line[len(SECTION_MARK):].strip(), []
-        else:
-            lines.append(line)
-    flush()
-    return "".join(p if p.endswith("\n") else p + "\n" for p in parts)
 
 
 def daemon_state(args):
@@ -3584,7 +2500,6 @@ def daemon_state(args):
     return cap_sections(out)
 
 
-LIVE_MARKER = "/var/tmp/installer-e2e-live-marker"
 
 
 def marker_first(args):
@@ -3593,194 +2508,38 @@ def marker_first(args):
         ssh_run(args.ssh_port, args.ssh_key, f"test -f {LIVE_MARKER} || echo live > {LIVE_MARKER}")
 
 
-NATIVE_APP_PREFIX = "org.tunaos.Installer"
-NATIVE_NAMES = ("Install now", "Erase and Install", "Install", "Get started", "Next", "Continue")
-ENTRY_ROLES = ("text", "entry", "password text")
 
 
-def installer_made_account(app, cell):
-    """True when the install made the account, so stage 5 logs in as it.
-
-    Native frontends (org.tunaos.Installer*) always do. Snapper GNOME does
-    too (pages-snapper.conf with the user page, tunaOS#5661), even though its
-    app id is org.gnome.Setup: without this the harness would drive a
-    first-boot wizard that never runs (the account exists) and record
-    unverified.
-    """
-    return app.startswith(NATIVE_APP_PREFIX) or cell.startswith("snapper:")
 
 
 # Values for the account page and the passphrase page. The VM is thrown away;
 # the same password lets stage 5 and stage 6 log in.
 
 
-def entry_value(node):
-    """What the walk types into an entry, by its accessible name; None to leave it."""
-    name = (node.get("name") or "").lower()
-    if "password" in name or "passphrase" in name or node.get("role") == "password text":
-        return E2E_PASSWORD
-    if "user" in name and "name" in name:
-        return E2E_USER
-    return None
 
 
-def key_press(driver, app, keys, name, role, tries=10):
-    """Tab to the node and press Space. False when it never has the focus."""
-    for _ in range(tries):
-        node = qualify(driver.dump(app), name, role=role)
-        if node is None:
-            return False
-        if "focused" in node.get("states", []):
-            keys("spc")
-            return True
-        keys("tab")
-        time.sleep(0.5)
-    return False
 
 
-# The check box of the recovery key page: gnome-setup, then the native frontends.
-RECOVERY_ACK_NAMES = ("I backed up my recovery key", "I have saved my recovery key")
-RECOVERY_DONE_NAMES = ("Done", "Next", "Continue")
 
 
-def acknowledge_recovery_key(driver, app, keys, timeout=20, settle=5):
-    """Tick the recovery key box and wait until Done is ready (tunaOS#5998).
-
-    Returns the last states of the box and of the button (None when the tree
-    has no such node) and the number of ticks. "ready" is True when the box is
-    checked and the button is sensitive. A second tick is sent only when the
-    tree still says "unchecked" `settle` seconds after the last one: a tick
-    that is only slow to show must not be undone.
-    """
-    seen = {"ready": False, "ticks": 0, "box": None, "done": None}
-    deadline = time.monotonic() + timeout
-    ticked_at = None
-    while True:
-        nodes = driver.dump(app)
-        driver.last_nodes = nodes
-        box = next(
-            (n for name in RECOVERY_ACK_NAMES
-             if (n := qualify(nodes, name, role="check box", sensitive=False))), None)
-        done = next(
-            (n for name in RECOVERY_DONE_NAMES for role in PRESS_ROLES for sensitive in (True, False)
-             if (n := qualify(nodes, name, role=role, sensitive=sensitive))), None)
-        seen["box"] = sorted(box.get("states", [])) if box else None
-        seen["done"] = sorted(done.get("states", [])) if done else None
-        checked = "checked" in (seen["box"] or [])
-        if checked and "sensitive" in (seen["done"] or []):
-            seen["ready"] = True
-            return seen
-        now = time.monotonic()
-        if now >= deadline:
-            return seen
-        if box and not checked and (ticked_at is None or now - ticked_at >= settle):
-            # A GTK check box has no accessible action on EL10 (run
-            # 45651057509): it takes Space.
-            try:
-                driver.click_named(app, box["name"], role="check box")
-                sent = True
-            except DriverError:
-                sent = key_press(driver, app, keys, box["name"], "check box")
-            if sent:
-                seen["ticks"] += 1
-                ticked_at = time.monotonic()
-        time.sleep(1)
 
 
-# The first-boot account app: gnome-initial-setup (GNOME), or
-# io.elementary.initial-setup, which io.elementary.greeter runs as the
-# greeter user on its X11 display when the system has no user (Pantheon).
-# "initial-setup" names both on the AT-SPI desktop.
-GIS = "initial-setup"
-GIS_PROCESS = r"(^|/)(gnome-initial-setup|io\.elementary\.initial-setup)( |$)"
-# "Start Setup" is the Welcome page of gnome-initial-setup 49 (Fedora 43, Tuna
-# Desktop): bonito:tuna run 45996411588 stopped there, six "no button" steps.
-GIS_NAMES = ("Start Setup", "Next", "Continue", "Accept", "Skip", "Set Up Later", "Done", "Select")
-# The button that ends the setup: GNOME starts the session itself; elementary
-# goes back to the greeter, where the new account logs in.
-GIS_LAST = {"Start Using": False, "Finish Setup": True}
 
 
-def session_app_command(args, process, verb, *words):
-    """SSH command that runs the guest script in the session of the process.
-
-    The bus and display come from the environment of the process: the greeter
-    session of LightDM has no fixed bus path."""
-    tail = " ".join(shlex.quote(w) for w in (verb, *words))
-    return [
-        *ssh_base(args.ssh_port, args.ssh_key, "root"),
-        f"{AS_USER}p=$(pgrep -o -f {shlex.quote(process)}); [ -n \"$p\" ] || exit 9; "
-        'u=$(ps -o user:64= -p "$p" | tr -d " "); d=/run/user/$(id -u "$u"); '
-        "e=$(tr '\\0' '\\n' < /proc/$p/environ | "
-        "grep -E '^(DBUS_SESSION_BUS_ADDRESS|AT_SPI_BUS_ADDRESS|DISPLAY|XAUTHORITY|WAYLAND_DISPLAY|XDG_RUNTIME_DIR)='); "
-        'as_user "$u" env XDG_RUNTIME_DIR=$d DBUS_SESSION_BUS_ADDRESS=unix:path=$d/bus $e '
-        f"$(cat {GUEST_PYTHON_ENV} 2>/dev/null) python3 - {tail}",
-    ]
 
 
-def initial_setup_command(args, verb, *words):
-    """SSH command that runs the guest script in the session of the first-boot app."""
-    return session_app_command(args, GIS_PROCESS, verb, GIS, *words)
 
 
-# Ubuntu's gnome-initial-setup (grouper) keeps Next off on its Time Zone page
-# until a city is chosen: no geolocation without Location Services, no network
-# location (grouper:tuna run 46226872513: "Please search for a nearby city",
-# 25 "no button" steps). A person types a city and takes the first match.
-E2E_CITY = "Berlin"
-CITY_RE = re.compile(r"\bcit(y|ies)\b")
-# What takes the first match of the city entry's list, in turn: the list
-# opens under the entry on typing, so Down+Return; Return alone when the
-# first match is already highlighted; Tab+Return for a popover that took the
-# focus.
-CITY_KEYS = (("down", "ret"), ("ret",), ("tab", "ret"))
 
 
-def setup_entry_value(node, label):
-    """What stage 5 types into an entry: by its name, else by the label before it."""
-    name = (node.get("name") or label or "").lower()
-    if "full name" in name:
-        return "Tester"
-    # elementary's initial setup keeps "Finish Setup" off until the device
-    # name is set (gurnard:pantheon run 46109887836).
-    if "device name" in name:
-        return "e2e-host"
-    if CITY_RE.search(name):
-        return E2E_CITY
-    return entry_value({**node, "name": name})
 
 
-def setup_row(nodes):
-    """The list row to select when "Select" is off: English first, else the first row."""
-    rows = [n for n in nodes if n.get("role") == "list item"]
-    return next((n for n in rows if (n.get("name") or "").startswith("English")), rows[0] if rows else None)
 
 
-# Dumps in a row that fail before the first page was read: the first-boot app
-# is not on the AT-SPI desktop (no python gi, no process, no bus), and ten more
-# minutes will not change that.
-DUMP_ERROR_LIMIT = 24
 
 
-def dump_failure(proc, exc):
-    """Why a dump of the first-boot app gave no tree: exit code, stderr tail."""
-    if proc is None or isinstance(exc, subprocess.TimeoutExpired):
-        return f"{type(exc).__name__}: no answer in 60 s"
-    err = (proc.stderr or "").strip().splitlines()
-    tail = err[-1][:200] if err else ""
-    return f"rc={proc.returncode} {tail or type(exc).__name__}".strip()
 
 
-# What names the first-boot app on a system whose dump failed: the processes
-# of the app and the AT-SPI bus, the python the guest script uses, and the
-# environment file the image names for it.
-FIRST_BOOT_DIAGNOSTICS = (
-    "echo '--- processes'; ps -eo pid,user:20,args | grep -i -E 'initial-setup|at-spi|a11y|gdm' | grep -v grep | cut -c1-220; "
-    "echo '--- guest python env'; cat /usr/share/medium-live/guest-python.env 2>&1; "
-    "echo '--- Atspi typelib'; env $(cat /usr/share/medium-live/guest-python.env 2>/dev/null) python3 -c "
-    "'import gi; gi.require_version(\"Atspi\", \"2.0\"); from gi.repository import Atspi; print(\"loads\")' 2>&1 | tail -3; "
-    "echo '--- sessions'; loginctl list-sessions --no-legend"
-)
 
 
 def first_boot_diagnostics(args):
@@ -3796,7 +2555,7 @@ def drive_initial_setup(args, shot, keys, max_steps=25, timeout=600):
 
     Returns (done, log, login): login is True when the app ends at the
     greeter and the new account must log in."""
-    from atspi_match import PRESS_ROLES, is_sensitive, is_showing
+    from atspi_match import is_sensitive, is_showing
 
     def guest(verb, *words):
         with GUEST_DUMP_SOURCE.open() as script:
@@ -3908,117 +2667,6 @@ def drive_initial_setup(args, shot, keys, max_steps=25, timeout=600):
     return False, log, False
 
 
-def walk_native(driver, app, shot, act, keys, record, max_steps=60, timeout=PAGE_TIMEOUT, a11y=None):
-    """From the first page of a native frontend to the running install.
-
-    Each step fills the entries of the page, presses the forward button, or
-    chooses the first disk. `record(nodes)` gets the tree of the disk page:
-    stage 2 is that page with the target disk on it. On the first page it
-    ticks the "Screen reader" check box when there is one (XFCE,
-    installer#491) and records it in `a11y`.
-    """
-    from atspi_match import PRESS_ROLES, TARGET_RE, Page, is_sensitive, is_showing, text_of
-
-    deadline = time.monotonic() + timeout
-    steps, filled, tried = 0, {}, {}
-    while time.monotonic() < deadline and steps < max_steps:
-        page = driver.poll(app)
-        nodes = [n for n in driver.last_nodes if is_showing(n)]
-        if page is Page.FAILURE:
-            raise DriverError(f"installer failed: {[n.get('name') for n in nodes if n.get('name')][:40]!r}")
-        if page in (Page.PROGRESS, Page.RECOVERY_KEY, Page.COMPLETE):
-            photograph_progress(page, shot)
-            return steps
-        if page is Page.DISK:
-            record(nodes)
-        if a11y is not None and steps == 0 and "pressed" not in a11y:
-            box = screen_reader_box(nodes)
-            if box is not None:
-                # Already ticked (the live session had it on): leave it.
-                if "checked" not in box.get("states", []):
-                    act(app, "focus", box)
-                    keys("spc")
-                time.sleep(1)
-                driver.poll(app)
-                after = screen_reader_box([n for n in driver.last_nodes if is_showing(n)])
-                ticked = after is not None and "checked" in after.get("states", [])
-                a11y.update({"pressed": True, "status": "pressed", "live-checked": ticked})
-                shot("2-native-a11y")
-                continue
-        wrote = False
-        forward = {name.lower() for name in NATIVE_NAMES}
-        ready = any(
-            n.get("role") in PRESS_ROLES
-            and (n.get("name") or "").strip().lower() in forward
-            and is_sensitive(n)
-            for n in nodes
-        )
-        for node in nodes:
-            value = entry_value(node) if node.get("role") in ENTRY_ROLES else None
-            # Qt puts the text of a password entry in its name (run 45647965089).
-            if value in (None, node.get("name")) or not is_sensitive(node) or node.get("text"):
-                continue
-            # The text is read again on the next turn: an entry that stays
-            # empty gets the keyboard.
-            key = (node.get("path"), node.get("name"))
-            filled[key] = filled.get(key, 0) + 1
-            if filled[key] == 1:
-                act(app, "settext", node, value)
-                wrote = True
-            elif filled[key] <= 3 and not ready:
-                # A password entry can read as empty when it is not: the
-                # keyboard is for a page that does not let the user go on.
-                act(app, "focus", node)
-                keys(*value)
-        if wrote:
-            # Read the page again: the forward button follows the entries.
-            continue
-        radios = [
-            n
-            for n in nodes
-            if n.get("role") in ("radio button", "list item") and TARGET_RE.search(text_of(n))
-        ]
-        if page is Page.DISK and not radios:
-            radios = disk_radio_by_label(nodes)
-        chosen = any("checked" in n.get("states", []) for n in radios)
-        if page is Page.DISK and radios and not chosen:
-            # The press action first, then the keyboard: Qt sends no toggled()
-            # signal for an accessible action, and the model reads that signal.
-            turn = tried[page] = tried.get(page, 0) + 1
-            if turn % 2:
-                driver.press(app, radios[0])
-            else:
-                act(app, "focus", radios[0])
-                keys("spc")
-            node = radios[0]
-        else:
-            node = next(
-                (
-                    n
-                    for name in NATIVE_NAMES
-                    for n in nodes
-                    if n.get("role") in PRESS_ROLES
-                    and (n.get("name") or "").strip().lower() == name.lower()
-                    and is_sensitive(n)
-                ),
-                None,
-            )
-            if node is not None:
-                driver.press(app, node)
-        if node is None:
-            time.sleep(driver.poll_interval)
-            continue
-        steps += 1
-        if a11y is not None and "pressed" not in a11y:
-            # The first page had no screen reader control: "not run".
-            a11y["pressed"] = False
-        print(f"native: step {steps} on {node.get('role')} {node.get('name')!r}", file=sys.stderr)
-        shot(f"2-native-{steps:02d}")
-        time.sleep(3)
-    raise DriverError(
-        f"the install did not start after {steps} steps; last page: "
-        f"{[n.get('name') for n in driver.last_nodes if n.get('name')][:60]!r}"
-    )
 
 
 # The guest can stop answering SSH for a while: during the copy step of the
@@ -4315,213 +2963,23 @@ def middle_stages_atspi(args, shot, qmp, stage_results, app, a11y=None):
     return 0
 
 
-# The first page has a screen reader control: COSMIC a "Turn on" button
-# (tuna-os/installer#481, OCR walk), XFCE a "Screen reader" check box
-# (installer#491, AT-SPI walk). The choice reaches the installed system through
-# ConfigureTarget (tuna-os/fisherman#539): /etc/tunaos/accessibility.conf, and
-# an autostart script that sets the GSettings key at the first login. The
-# script runs after the login, so the read waits up to about 60 s.
-#
-# The read takes DCONF_PROFILE from the user manager: COSMIC's start-cosmic
-# exports DCONF_PROFILE=cosmic (user-db:cosmic first) and imports it there, so
-# the script's write lands in ~/.config/dconf/cosmic. A gsettings without it
-# reads ~/.config/dconf/user and gets the default false (run 45826150571).
-# cosmic-initial-setup turns the at-spi status on by itself, so the key alone
-# does not prove the carry: the script's done marker must be there too
-# (${XDG_STATE_HOME:-$HOME/.local/state}/tunaos/first-login-accessibility.done,
-# fisherman#539 accessibilityScript; the session sets no XDG_STATE_HOME).
-A11Y_READ = (
-    AS_USER +
-    # $env splits into the two assignments on purpose.
-    f"uid=$(id -u {E2E_USER}); home=$(getent passwd {E2E_USER} | cut -d: -f6); "
-    'env="env DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus XDG_RUNTIME_DIR=/run/user/$uid"; '
-    "v=; p=; for _ in $(seq 1 12); do "
-    f"p=$(as_user {E2E_USER} $env systemctl --user show-environment 2>/dev/null "
-    "| sed -n 's/^DCONF_PROFILE=//p'); "
-    f"v=$(as_user {E2E_USER} $env ${{p:+DCONF_PROFILE=$p}} gsettings get "
-    "org.gnome.desktop.a11y.applications screen-reader-enabled 2>&1); "
-    '[ "$v" = true ] && break; sleep 5; done; echo "gsettings=$v"; echo "dconf-profile=$p"; '
-    'if [ -e "$home/.local/state/tunaos/first-login-accessibility.done" ]; '
-    'then echo "first-login-done=yes"; else echo "first-login-done=no"; fi; '
-    f'echo "atspi=$(as_user {E2E_USER} $env busctl --user get-property '
-    'org.a11y.Bus /org/a11y/bus org.a11y.Status ScreenReaderEnabled 2>&1)"; '
-    # The image ships the reader (#5127), and the session started it.
-    'if command -v orca >/dev/null 2>&1; then echo "orca-installed=yes"; '
-    'else echo "orca-installed=no"; fi; '
-    'if pgrep -u "$uid" -x orca >/dev/null 2>&1; then echo "orca-running=yes"; '
-    'else echo "orca-running=no"; fi; '
-    "cat /etc/tunaos/accessibility.conf 2>&1"
-)
 
 
-def a11y_result(output):
-    """Read A11Y_READ's output: pass only when the key, the script's done
-    marker and the record are all on."""
-    lines = [ln.strip() for ln in output.splitlines()]
-
-    def field(name):
-        return next((ln.split("=", 1)[1] for ln in lines if ln.startswith(name + "=")), "")
-
-    key = field("gsettings")
-    done = field("first-login-done") == "yes"
-    conf = "ScreenReader=yes" in lines
-    installed = field("orca-installed") == "yes"
-    return {
-        "status": "pass" if key == "true" and done and conf and installed else "fail",
-        "orca-installed": installed,
-        "orca-running": field("orca-running") == "yes",
-        "gsettings": key,
-        "dconf-profile": field("dconf-profile"),
-        "first-login-done": done,
-        "accessibility-conf": conf,
-        "guest": output[-800:],
-    }
 
 
-def screen_reader_box(nodes):
-    """The unticked or ticked "Screen reader" check box of a page, or None."""
-    return next(
-        (
-            n
-            for n in nodes
-            if n.get("role") == "check box"
-            and (n.get("name") or "").strip().lower() == "screen reader"
-        ),
-        None,
-    )
 
 
-def press_screen_reader(found, qmp, a11y, shot):
-    """Press "Turn on" of the screen reader row when the page shows it.
-
-    COSMIC keeps the row in a panel behind one "Accessibility" button
-    (owner review of the first page): a page that shows that button and no
-    "Turn on" gets the button pressed first. Records a11y["pressed"]; a page
-    without either leaves the result "not run". Returns the picture taken
-    after the press, or None.
-    """
-    at = ocr_fallback.label_at(found, "Turn", "on")
-    if at is None:
-        opener = ocr_fallback.label_at(found, "Accessibility")
-        if opener is not None:
-            qmp.run(*click_at(opener[1] + 20, opener[0], SCREEN_W, SCREEN_H))
-            time.sleep(2)
-            png = shot()
-            at = ocr_fallback.label_at(ocr_fallback.words(png), "Turn", "on") if png is not None else None
-    if at is None:
-        a11y["pressed"] = False
-        return None
-    qmp.run(*click_at(at[1] + 20, at[0], SCREEN_W, SCREEN_H))
-    time.sleep(3)
-    png = shot()
-    after = ocr_fallback.page_text(ocr_fallback.words(png)) if png is not None else ""
-    a11y.update({"pressed": True, "status": "pressed", "live-button-off": "turn off" in after})
-    return png
 
 
-def disk_radio_by_label(nodes):
-    """The radio of the target disk when its name is the model, not the path.
-
-    fisherman#537 names a virtio disk "Virtual disk"; the KDE radio takes that
-    name and "/dev/vda • 64 GiB • VirtIO" is a label of its own, so no radio
-    matched TARGET_RE (bonito:kde run 45742289429). Take the radio whose tree
-    path shares the longest prefix with the label that names the target, and
-    only when exactly one radio is that close. A Kirigami FormRadioDelegate
-    holds an unnamed RadioButton indicator under the delegate radio, so both
-    tie (bonito:kde run 45756690146): a radio inside another tied radio is
-    part of the same row and drops out."""
-    from atspi_match import TARGET_RE, text_of
-
-    labels = [n for n in nodes if n.get("role") not in ("radio button", "list item") and TARGET_RE.search(text_of(n))]
-    radios = [n for n in nodes if n.get("role") == "radio button"]
-    if not labels or not radios:
-        return []
-    if len(radios) == 1:
-        return radios
-
-    def common(a, b):
-        a, b = str(a or ""), str(b or "")
-        n = 0
-        for x, y in zip(a.split("."), b.split(".")):
-            if x != y:
-                break
-            n += 1
-        return n
-
-    best = [(max(common(r.get("path"), l.get("path")) for l in labels), i) for i, r in enumerate(radios)]
-    top = max(b for b, _ in best)
-    near = [radios[i] for b, i in best if b == top]
-
-    def inside(r, o):
-        rp, op = str(r.get("path") or ""), str(o.get("path") or "")
-        return r is not o and op != "" and rp.startswith(op + ".")
-
-    near = [r for r in near if not any(inside(r, o) for o in near)]
-    return near if len(near) == 1 else []
 
 
-# The guest probe of stage 5: is GDM up, the accounts it lists, the names of
-# the running processes (to find the greeter), and the LightDM configuration in
-# the order LightDM reads it (the last value of a key wins).
-GREETER_PROBE = (
-    "systemctl is-active gdm.service; getent passwd; echo '--- processes'; ps -eo comm=; "
-    "echo '--- lightdm.conf'; cat /usr/share/lightdm/lightdm.conf.d/*.conf "
-    "/etc/xdg/lightdm/lightdm.conf.d/*.conf /etc/lightdm/lightdm.conf.d/*.conf "
-    "/etc/lightdm/lightdm.conf 2>/dev/null; true"
-)
-
-# LightDM's sections that set the greeter of seat0.
-LIGHTDM_SEAT_SECTIONS = ("Seat:*", "Seat:seat0", "SeatDefaults")
 
 
-def lightdm_hides_users(conf):
-    """True when LightDM's configuration (GREETER_PROBE text) sets greeter-hide-users=true.
-
-    Debian ships /usr/share/lightdm/lightdm.conf.d/01_debian.conf with
-    greeter-hide-users=true. lightdm-gtk-greeter then opens on an empty user
-    name entry above the password entry: on flounder:xfce and
-    flounder-sid:xfce (run 47052226564, usb-5-login.png) the password went into
-    it and lightdm.log read "Greeter start authentication for
-    tunae2epassword25". Fedora's configuration does not set the key and the
-    greeter opens on a user list with the password entry focused (bonito:xfce,
-    same run, usb-5-greeter.png).
-    """
-    section, hide = "", False
-    for line in conf.splitlines():
-        line = line.strip()
-        if line.startswith("[") and line.endswith("]"):
-            section = line[1:-1].strip()
-            continue
-        key, sep, value = line.partition("=")
-        if sep and section in LIGHTDM_SEAT_SECTIONS and key.strip() == "greeter-hide-users":
-            hide = value.strip().lower() in ("true", "1", "yes")
-    return hide
 
 
-def greeter_asks_user_name(probe):
-    """True when the running greeter opens on a user name entry: GREETER_PROBE text.
-
-    The evidence is the guest's own state, not a list of greeter names:
-    - gtkgreet has no user list at all. On yellowfin:xfce (run 46775854481,
-      usb-5-greeter.png) it showed "Username:" and took the password as the
-      user name (tunaOS#5280).
-    - Any LightDM greeter hides the user list when LightDM's configuration
-      sets greeter-hide-users=true (lightdm_hides_users).
-    `ps -eo comm=` cuts names to 15 characters (lightdm-gtk-greeter reads
-    lightdm-gtk-gre), so only the LightDM daemon is matched, not its greeter.
-    """
-    _, _, rest = probe.partition("--- processes")
-    processes, _, conf = rest.partition("--- lightdm.conf")
-    names = {line.strip() for line in processes.splitlines()}
-    if "gtkgreet" in names:
-        return True
-    return "lightdm" in names and lightdm_hides_users(conf)
 
 
-def process_names(probe):
-    """The names of the running processes in GREETER_PROBE text."""
-    _, _, rest = probe.partition("--- processes")
-    return {line.strip() for line in rest.partition("--- lightdm.conf")[0].splitlines()}
+
 
 
 # How often, and how many times, stage 5 asks for regreet while the screen is blank.
@@ -4576,94 +3034,18 @@ def log_in_at_greeter(args, shot, qmp, png, stale):
         print(f"login: {exc}", file=sys.stderr)
 
 
-# The middle of the screen, where the DMS greeter draws its card and its user
-# list: (left, top, width, height). On a busy wallpaper a read of the whole
-# screen is noise: albacore:niri and bonito-rawhide:niri (run 47052226564,
-# usb-5-greeter.png) read "4 © Cy Ls ..." and no "Select user...", and the
-# contrast read (FORM_FILTER) read no more. A read of this part finds it on
-# all four greeter pictures of both cells (tunaOS#5380).
-GREETER_CARD = (SCREEN_W // 4, SCREEN_H * 3 // 8, SCREEN_W // 2, SCREEN_H // 2)
 
 
-def greeter_word(png, match):
-    """The first OCR word of the picture for which match(words, i) is true, or None.
-
-    A read of the whole screen first, then of GREETER_CARD.
-    """
-    for region in (None, GREETER_CARD):
-        found = ocr_fallback.words(png) if region is None else ocr_fallback.words(png, region=region)
-        hit = match(found)
-        if hit is not None:
-            return hit
-    return None
 
 
-def pick_greeter_user(shot, qmp, png):
-    """Choose the installed account on a greeter that opens on "Select user..." (DMS, niri).
-
-    The DMS greeter of bonito:niri shows a user drop-down and no password
-    entry until a user is chosen (karnataka pod, usb-5-greeter.png of medium
-    run 45828155977). Other greeters take the password as they are.
-    """
-    if png is None or not ocr_fallback.ocr_available():
-        return
-    at = greeter_word(png, lambda found: ocr_fallback.label_at(found, "Select", "user..."))
-    if at is None:
-        return
-    qmp.run(*click_at(at[1] + 40, at[0], SCREEN_W, SCREEN_H))
-    time.sleep(3)
-    menu = shot("5-greeter-users")
-    if menu is None:
-        return
-    user = greeter_word(menu, lambda found: next((w for w in found if w[0] == E2E_USER), None))
-    if user is None:
-        return
-    qmp.run(*click_at(user[1] + user[3] // 2, user[2] + user[4] // 2, SCREEN_W, SCREEN_H))
-    time.sleep(3)
-    shot("5-greeter-user")
 
 
-# How long stage 5 waits for the greeter of a Snapper cell.
-GREETER_TIMEOUT = 900
-# How long stage 7 waits for the greeter of any cell, after each of its reboots.
-SWITCH_GREETER_TIMEOUT = 300
-# How often both stages ask.
-GREETER_POLL = 10
-# From the greeter's session record to a painted greeter.
-GREETER_PAINT = 20
-# How long a first-boot wizard may hold seat0 before a login greeter replaces it.
-WIZARD_GRACE = 60
-DISPLAY_MANAGER_USERS = ("gdm", "sddm", "lightdm")
-# GDM runs the first-boot wizard as this user, in a session of class `greeter`.
-WIZARD_USER = "gnome-initial-setup"
 
 
-def seat0_users(listing):
-    """The users of the sessions on seat0, from `loginctl list-sessions --no-legend`."""
-    rows = [line.split() for line in listing.splitlines()]
-    return [fields[2] for fields in rows if len(fields) >= 4 and fields[3] == "seat0"]
 
 
-def wizard_on_seat(listing):
-    """True when a first-boot wizard holds seat0 and no other session is there."""
-    users = seat0_users(listing)
-    return bool(users) and all(user.startswith(WIZARD_USER) for user in users)
 
 
-def greeter_on_seat(listing):
-    """True when a `loginctl list-sessions --no-legend` row is a greeter on seat0.
-
-    Rows: SESSION UID USER SEAT LEADER CLASS TTY ... A greeter has the class
-    `greeter` or belongs to the display manager (gdm, gdm-greeter, sddm,
-    lightdm).
-    """
-    for line in listing.splitlines():
-        fields = line.split()
-        if len(fields) < 4 or fields[3] != "seat0":
-            continue
-        if "greeter" in fields[5:6] or fields[2].startswith(DISPLAY_MANAGER_USERS):
-            return True
-    return False
 
 
 def wait_for_greeter(args, timeout=GREETER_TIMEOUT):
@@ -4715,6 +3097,97 @@ def wait_for_greeter(args, timeout=GREETER_TIMEOUT):
         time.sleep(GREETER_POLL)
 
 
+def check_pantheon_greeter(args, png, name, blank=False):
+    """Count Pantheon greeter user cards in PNG and capture guest user-list evidence.
+
+    Runs at stage 5 and stage 7 on pantheon cells (tunaOS#5977). Never raises;
+    sets ok=False with status='unverified' when cards cannot be read, or when
+    BLANK says the picture never settled, and status='fail' when 0 cards show
+    for human accounts or cards exceed accounts.
+    """
+    evidence, probe_error = {}, None
+    try:
+        _, out = ssh_run(args.ssh_port, args.ssh_key, PANTHEON_GREETER_PROBE, user="root", timeout=90)
+        evidence = seed_facts(out)
+    except (subprocess.TimeoutExpired, subprocess.SubprocessError, OSError) as exc:
+        probe_error = f"{type(exc).__name__}: {exc}"
+    have_passwd = bool(evidence.get("passwd", "").strip())
+    accounts = human_accounts(evidence.get("passwd", ""))
+    cards = None if blank else pantheon_greeter_card_count(png, accounts or None)
+    limit = len(accounts) if have_passwd else 1
+    status, error = "pass", ""
+    if blank:
+        status = "unverified"
+        error = f"{name}: greeter user card not read (the picture stayed blank)"
+    elif cards is None:
+        status = "unverified"
+        error = f"{name}: greeter user card not read (OCR unavailable or failed)"
+    elif cards == 0:
+        if have_passwd and accounts:
+            status = "fail"
+            error = f"{name}: greeter shows 0 user cards for {len(accounts)} human account(s)"
+        elif have_passwd:
+            status = "unverified"
+            error = f"{name}: greeter user card not read (0 cards; no human accounts in passwd)"
+        else:
+            status = "unverified"
+            error = f"{name}: greeter user card not read (0 cards; passwd unavailable)"
+    elif cards > limit:
+        status = "fail"
+        if have_passwd:
+            error = f"{name}: greeter shows {cards} user cards for {len(accounts)} human account(s)"
+        else:
+            error = f"{name}: greeter shows {cards} user cards for {E2E_USER} (passwd unavailable)"
+    record = {
+        "picture": name,
+        "cards": cards,
+        "human-accounts": len(accounts) if have_passwd else None,
+        "accounts": [user for user, _ in accounts],
+        "ok": status == "pass",
+        "status": status,
+        "evidence": evidence,
+    }
+    if probe_error:
+        record["probe-error"] = probe_error
+    if error:
+        record["error"] = error
+    return record
+
+
+def _apply_stage5_outcome(result, base_pass, dark, blank_error, greeter_cards):
+    """Set stage 5 status, error and greeter-cards from blank and card checks.
+
+    GREETER_CARDS is a list of check_pantheon_greeter records (as at stage 7)
+    or None on a cell that has no card check."""
+    checks = greeter_cards or []
+    if greeter_cards is not None:
+        result["greeter-cards"] = checks
+    card_errors = [c["error"] for c in checks if not c["ok"]]
+    if dark or any(c["status"] == "fail" for c in checks):
+        result["status"] = "fail"
+    elif any(c["status"] == "unverified" for c in checks) or not base_pass:
+        result["status"] = "unverified"
+    else:
+        result["status"] = "pass"
+    if dark or card_errors:
+        result["error"] = "; ".join([*([blank_error] if dark else []), *card_errors])
+
+
+def _apply_stage7_card_checks(record, desktop):
+    """Apply Pantheon greeter card results to stage 7 RECORD after switch_and_roll_back."""
+    card_checks = record.get("greeter-cards", [])
+    card_errors = [c["error"] for c in card_checks if not c["ok"]]
+    if not card_errors:
+        return
+    if any(c.get("status") == "fail" for c in card_checks):
+        record["status"] = "fail"
+    elif desktop:
+        record["status"] = "unverified"
+    record["error"] = "; ".join(
+        [*([record["error"]] if not desktop and record.get("error") else []), *card_errors]
+    )
+
+
 def greeter_shot(args, shot, name, record):
     """The settled_shot of a login screen after a reboot of stage 7: (png, blank).
 
@@ -4740,9 +3213,9 @@ def installer_account_login(args, shot, qmp, proof):
         "guest": proof,
     }
     # Run 50945174477 (snapper:gnome) had a blank screen after the login on
-    # both lanes. The suspected cause is a password typed before the greeter
-    # existed. That is unproven, and so is the login itself, until an
-    # image-installer run passes this stage (tunaOS#5661).
+    # both lanes: the install had made no account. A password typed before the
+    # greeter exists is a separate risk, so Snapper waits for the greeter. The
+    # login passed on both lanes in run 52116840296 (tunaOS#5661).
     slow_first_boot = args.cell.startswith("snapper:")
     if slow_first_boot:
         wait = result["greeter-wait"] = wait_for_greeter(args)
@@ -4777,8 +3250,15 @@ def installer_account_login(args, shot, qmp, proof):
     if stale:
         ssh_run(args.ssh_port, args.ssh_key, "loginctl terminate-session " + " ".join(stale), user="root")
         time.sleep(20)
-    png = settled_shot(shot, "5-greeter")[0] if slow_first_boot else shot("5-greeter")
+    pantheon = is_pantheon_cell(args.cell)
+    if slow_first_boot or pantheon:
+        png, unpainted = settled_shot(shot, "5-greeter")
+    else:
+        png, unpainted = shot("5-greeter"), False
     pictures = {"5-greeter": png}
+    greeter_cards = [check_pantheon_greeter(args, png, "5-greeter", blank=unpainted)] if pantheon else None
+    if greeter_cards is not None:
+        result["greeter-cards"] = greeter_cards
     log_in_at_greeter(args, shot, qmp, png, stale)
     time.sleep(60)
     png, dark = settled_shot(shot, "5-login")
@@ -4786,107 +3266,36 @@ def installer_account_login(args, shot, qmp, proof):
         args.ssh_port, args.ssh_key, "loginctl list-sessions --no-legend; id tester", user="root"
     )
     seated = user_session(sessions)
-    result["status"] = "pass" if seated and not dark else ("fail" if dark else "unverified")
+    _apply_stage5_outcome(
+        result,
+        seated,
+        dark,
+        f"{Path(png).name if png else '5-login'}: the screen is blank after the login",
+        greeter_cards,
+    )
     result["guest"] = f"{proof}\n{sessions}"
     if dark:
-        result["error"] = f"{Path(png).name if png else '5-login'}: the screen is blank after the login"
         result["blank-diagnosis"] = desktop_diagnosis(args)
     if not seated:
         if slow_first_boot:
             holder = ", ".join(seat0_users(sessions)) or "nobody"
             unseated = f"no session of {E2E_USER} after the login: seat0 has {holder}; {account_state(args)}"
-            result["error"] = f"{result['error']}; {unseated}" if dark else unseated
+            result["error"] = f"{result['error']}; {unseated}" if result.get("error") else unseated
             result["login-summary"] = login_summary(args, {**pictures, "5-login": png})
         result["login-diagnostics"] = login_diagnostics(args)
     return result
 
 
-def other_seat_sessions(listing):
-    """Ids of the sessions on seat0 that belong to neither the installed user nor the display manager.
-
-    `loginctl list-sessions --no-legend` rows: SESSION UID USER SEAT ... A
-    Brussels install autologins the image's own "XFCE User" (run 46065150653,
-    usb-5-login.png) next to the account the installer made.
-    """
-    out = []
-    for line in listing.splitlines():
-        fields = line.split()
-        if len(fields) > 5 and fields[3] == "seat0" and fields[5] == "user" and fields[2] != E2E_USER:
-            out.append(fields[0])
-    return out
 
 
-def gdm_user_rank(passwd):
-    """Position of the test user among the accounts GDM lists, by uid.
-
-    `getent passwd` text after the `systemctl is-active` line. GDM lists the
-    people (uid 1000 and up, with a login shell) and puts the one that logged
-    in last first, which on a first boot is nobody: the order is the uid's.
-    """
-    people = []
-    for line in passwd.splitlines():
-        fields = line.split(":")
-        if len(fields) < 7 or not fields[2].isdigit():
-            continue
-        uid = int(fields[2])
-        if 1000 <= uid < 60000 and not fields[6].endswith(("nologin", "false")):
-            people.append((uid, fields[0]))
-    names = [name for _, name in sorted(people)]
-    return names.index(E2E_USER) if E2E_USER in names else 0
 
 
-def pick_gdm_user(shot, qmp, rank):
-    """Select the RANK-th row of GDM's user list with the keys, then show the password entry."""
-    for _ in range(rank):
-        qmp.send_keys("down")
-    qmp.send_keys("ret")
-    time.sleep(3)
-    shot("5-greeter-user")
 
 
-def greeter_lists_users(png):
-    """True when the screen is a GDM user list ("Not listed?" under the rows).
-
-    brussels:xfce no-TPM CD lane (run 46229607390, cdrom-5-login.png): nobody
-    was logged in, the list held "XFCE User" and "tester", and the driver typed
-    the password into the first row.
-    """
-    if png is None or not ocr_fallback.ocr_available():
-        return False
-    return ocr_fallback.label_at(ocr_fallback.words(png), "Not", "listed?") is not None
 
 
-def pick_listed_user(shot, qmp, png):
-    """Click the installed account in a greeter that lists several users (GDM), by its OCR word.
-
-    Without OCR the second row is chosen with the keys (the image's account is first).
-    """
-    if png is not None and ocr_fallback.ocr_available():
-        at = next((w for w in ocr_fallback.words(png) if w[0] == E2E_USER), None)
-        if at is not None:
-            qmp.run(*click_at(at[1] + at[3] // 2, at[2] + at[4] // 2, SCREEN_W, SCREEN_H))
-            time.sleep(3)
-            shot("5-greeter-user")
-            return
-    qmp.send_keys("down", "ret")
-    time.sleep(3)
-    shot("5-greeter-user")
 
 
-def tpm_row(found):
-    """The center of the "TPM" choice when the encryption page is in passphrase mode, or None.
-
-    The niri frontend opens its encryption page on "Passphrase" with the
-    entries showing ("Enter passphrase"), even with a TPM (karnataka pod,
-    medium run 45828155977). The rows are "Passphrase", "TPM" and
-    "TPM + passphrase": the TPM row is the "TPM" word with no "+" beside it.
-    """
-    if "enter passphrase" not in ocr_fallback.page_text(found):
-        return None
-    for word in found:
-        if word[0] == "TPM" and not any(o[0] == "+" and abs(o[2] - word[2]) <= 8 for o in found):
-            return word[1] + word[3] // 2, word[2] + word[4] // 2
-    return None
 
 
 def walk_ocr(shot, qmp, disk_page, max_steps=40, timeout=PAGE_TIMEOUT, tpm=False, a11y=None):
@@ -4928,6 +3337,11 @@ def walk_ocr(shot, qmp, disk_page, max_steps=40, timeout=PAGE_TIMEOUT, tpm=False
             # OCR read "/dev/vda" as "/devi/vda" (run 45652764616) and as
             # "/devivda" (niri full screen, run 46308610826).
             row = next((w for w in found if re.search(r"/dev\w?/?vda", w[0])), None)
+            # COSMIC writes the path small and grey on a translucent window:
+            # OCR read "/dev/vda · 64 GiB · VirtIO" as "ae 64 gib virtlo" (run
+            # 51954301733). Only the 64 GiB target is on the virtio bus.
+            if row is None and re.search(r"\b64 gib\b", text):
+                row = next((w for w in found if re.fullmatch(r"virt[il1|]o", w[0].lower())), None)
             disk_page["text"] = text[:600]
             if row is not None:
                 disk_page["target"] = True
@@ -5158,23 +3572,8 @@ def middle_stages_ocr(args, shot, qmp, stage_results, app, a11y=None):
     return 0
 
 
-# How long the recovery-key page may take to draw the accent button after the
-# box is ticked. wolffish:cosmic (image-installer run 48612894514) still drew
-# the box empty and no Done button 2 s after the click, so the harness never
-# clicked Done; the next screenshot showed both.
-ACCENT_BUTTON_WAIT = 20.0
 
 
-def wait_for_accent_button(shot, wait=ACCENT_BUTTON_WAIT, step=2.0, sleep=time.sleep):
-    """Screenshot the ticked page until its accent button shows, or `wait` runs out."""
-    waited = 0.0
-    while True:
-        sleep(step)
-        waited += step
-        png = shot("4-ticked")
-        button = png and ocr_fallback.accent_button(ocr_fallback.raw_rgb(png), SCREEN_W, SCREEN_H)
-        if button or waited >= wait:
-            return button
 
 
 def guest_boot_id(args):
@@ -5186,28 +3585,8 @@ def guest_boot_id(args):
     return out.strip() if rc == 0 and out.strip() else None
 
 
-# The live user's clipboard, read on the compositor's own socket (wl-paste
-# uses the data-control protocol, so no window needs the focus).
-def clipboard_read(wl_paste):
-    """The guest command that prints the clipboard with `wl_paste`."""
-    return (
-        "export XDG_RUNTIME_DIR=/run/user/$(id -u); "
-        "WAYLAND_DISPLAY=$(basename \"$(ls -d $XDG_RUNTIME_DIR/wayland-[0-9] 2>/dev/null | head -1)\"); "
-        f"export WAYLAND_DISPLAY; timeout 10 {shlex.quote(wl_paste)} --no-newline 2>/dev/null"
-    )
 
 
-# A live image without wl-clipboard (bonito:cosmic, run 46200071843) gets the
-# runner's wl-paste for the run. It needs only libc and libwayland-client; the
-# copy is used only when ldd finds every library and it runs, else removed.
-GUEST_WL_PASTE = "/tmp/e2e-wl-paste"
-GUEST_WL_PASTE_FIND = f"command -v wl-paste || {{ [ -x {GUEST_WL_PASTE} ] && echo {GUEST_WL_PASTE}; }}"
-GUEST_WL_PASTE_INSTALL = (
-    f"cat > {GUEST_WL_PASTE} && chmod 755 {GUEST_WL_PASTE} "
-    f"&& ! ldd {GUEST_WL_PASTE} 2>&1 | grep -q 'not found' "
-    f"&& {GUEST_WL_PASTE} --version >/dev/null 2>&1 "
-    f"|| {{ rm -f {GUEST_WL_PASTE}; exit 1; }}"
-)
 
 
 def guest_wl_paste(args):
@@ -5247,47 +3626,8 @@ def clipboard_key(args):
     return key if rc == 0 and RECOVERY_KEY_RE.fullmatch(key) else None
 
 
-def ocr_install_ended(page, text):
-    """True when the header step or the body text says the copy is over.
-
-    The progress log itself says "add a recovery key" on a TPM install
-    (wolffish:niri run 49798521546), so body text does not count while the
-    header still names the progress page.
-    """
-    if page.startswith(("recovery", "handoff", "done", "finished")):
-        return True
-    if page.startswith("installing"):
-        return False
-    return any(end in text for end in ("recovery key", " is installed", "restart now"))
 
 
-def unlock_verdict(stage_results, key_opens, source):
-    """Stage 4 passes only when the recovery key also opens the disk without the TPM.
-
-    DESKTOP-STANDARD C.4. Stage 6 runs `cryptsetup open --test-passphrase`
-    with the key on the installed system and the result lands here. A key
-    that OCR read and that does not open the disk is "unverified": OCR can
-    read one letter wrong. A key from the AT-SPI tree that does not open the
-    disk is a fail."""
-    record = next((r for r in stage_results if r.get("id") == "unlock"), None)
-    if record is None:
-        return
-    record["recovery-key-opens-the-disk"] = key_opens
-    record["recovery-key-source"] = source
-    if record.get("status") != "pass":
-        return
-    if key_opens is None:
-        record["status"] = "unverified"
-        # A key read on stage 4 is not tried when the run stops before stage 6
-        # (marlin:kde run 46703632252 said "not read" for a key it had read).
-        record["note"] = (
-            "the run stopped before stage 6, so nobody tried the key without the TPM"
-            if record.get("recovery-key-present")
-            else "the key was not read, so nobody tried it without the TPM"
-        )
-    elif not key_opens:
-        record["status"] = "unverified" if source == "ocr" else "fail"
-        record["note"] = "the recovery key did not open the disk"
 
 
 def finish(evidence, boot, stage_results, code, a11y=None):
@@ -5339,6 +3679,12 @@ def main(argv=None):
     parser.add_argument("--work", default="e2e-out")
     parser.add_argument("--filesystem", choices=("xfs", "btrfs", "ext4"), default="btrfs")
     parser.add_argument("--boot", choices=("cdrom", "usb", "both"), default="both")
+    parser.add_argument(
+        "--arch",
+        choices=("amd64", "arm64"),
+        default="amd64",
+        help="guest architecture: arm64 boots qemu-system-aarch64 (virt, AAVMF)",
+    )
     parser.add_argument("--ssh-port", type=int, default=2222)
     parser.add_argument("--ssh-key", default="id_ed25519")
     parser.add_argument("--ovmf-code", default=None, help="OVMF code image (default: by --secure-boot)")
@@ -5350,7 +3696,7 @@ def main(argv=None):
         help="boot OVMF with the Microsoft keys enrolled, and fail unless the guest reads SecureBoot=1",
     )
     parser.add_argument("--target-size", default="64G", help="size of the install target disk")
-    parser.add_argument("--candidate", default="", help="digest for the bootc switch stage")
+    parser.add_argument("--candidate", default="", help="digest for the bootc switch stage and the seed-upgrade-rollback record")
     parser.add_argument("--baseline", default="", help="expected booted digest before the switch")
     parser.add_argument("--tpm", dest="tpm", action="store_true", default=True)
     parser.add_argument("--no-tpm", dest="tpm", action="store_false")
@@ -5367,9 +3713,9 @@ def main(argv=None):
     parser.add_argument(
         "--stamp-timeout",
         type=int,
-        default=STAMP_TIMEOUT,
+        default=None,
         help="seconds after SSH answers to wait for the frontend's readiness stamp "
-        "(a cell's installer_medium live_ready_timeout)",
+        f"(a cell's installer_medium live_ready_timeout; default {STAMP_TIMEOUT}, arm64 {ARM64_STAMP_TIMEOUT})",
     )
     parser.add_argument(
         "--btrfs-seed",
@@ -5382,7 +3728,7 @@ def main(argv=None):
         action="store_true",
         default=False,
         help="after the live boot, move the live system to the target disk with "
-        "io.tunaos.Install.Migrate, start that disk without the medium, switch to --candidate, roll back and stop there: "
+        "io.tunaos.Install.Migrate, start that disk without the medium, switch to --candidate, roll back, upgrade to --candidate, roll back and stop there: "
         "no installer stage runs (GRUB cells only, implies --btrfs-seed)",
     )
     parser.add_argument("--virgl", dest="virgl", action="store_true", default=False)
@@ -5403,11 +3749,16 @@ def main(argv=None):
         return 0
     if args.secure_boot and args.virgl:
         parser.error(SECURE_BOOT_NEEDS_NO_VIRGL)
+    arm64 = args.arch == "arm64"
+    if arm64 and (args.secure_boot or args.virgl):
+        parser.error(ARM64_HAS_NO_SECURE_BOOT_OR_VIRGL)
+    if args.stamp_timeout is None:
+        args.stamp_timeout = ARM64_STAMP_TIMEOUT if arm64 else STAMP_TIMEOUT
     if args.btrfs_migrate:
         if args.filesystem != "btrfs":
             parser.error(f"--btrfs-migrate needs a btrfs cell, not --filesystem {args.filesystem}")
         args.btrfs_seed = True
-    code, variables = OVMF_FILES[args.secure_boot]
+    code, variables = AAVMF_FILES if arm64 else OVMF_FILES[args.secure_boot]
     args.ovmf_code = args.ovmf_code or code
     args.ovmf_vars = args.ovmf_vars or variables
     if args.dry_run:

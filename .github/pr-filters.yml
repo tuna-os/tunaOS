@@ -81,6 +81,11 @@ filters:
     - 'requirements-config.txt'
     - 'requirements-package-authoring.txt'
     - 'requirements-branding.txt'
+    - 'requirements-pytest.txt'
+    - 'requirements-test.txt'
+    - 'requirements-vncdotool.txt'
+    - 'requirements-vncdotool-build.txt'
+    - 'requirements-yaml.txt'
     - 'image-versions.yaml'
     - 'registry-map.yaml'
     - 'renovate.json'
@@ -103,6 +108,10 @@ filters:
     - 'docs/iso-builder-config.schema.json'
     - 'docs/iso-builder.flavors.json'
     - 'docs/iso-builder-flavors.schema.json'
+    # Failure entries and the catalog pointer are validated by
+    # tests/test_failure_catalog_layout.py (front matter, symptom-in-body,
+    # unique legacy_row, no committed index, no table rows in the pointer).
+    - 'docs/ci-troubleshooting/**'
   gnome-setup:
     - 'installer-medium/frontends/gnome-setup/**'
     - 'installer-medium/frontends/gnome/build.sh'

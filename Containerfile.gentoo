@@ -829,3 +829,7 @@ FROM desktop AS tuna
 # the Gentoo main tree (#923), so an alias would only move their failure from
 # "no target" to "no package".
 FROM desktop AS xfce
+
+# pantheon is the overlay stack of #5436. guppy:pantheon is held from promotion
+# (promotion_hold in tunaos.toml; docs/PANTHEON-BASES.md).
+FROM desktop AS pantheon

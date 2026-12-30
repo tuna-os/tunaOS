@@ -305,7 +305,22 @@ build_upstream() {
 	git init -q "$src"
 	git -C "$src" fetch -q --depth 1 "$REPO" "$COMMIT"
 	git -C "$src" checkout -q FETCH_HEAD
-	if ! (cd "$src" && sudo -u "$USER" sh -c "$BUILD") 2>&1 | tee "$EV/snapcraft-${name}.log"; then
+	# Neon's CDN in place of its origin server, which timed out in all three
+	# tries (run 51915668646). Same repository: identical InRelease bytes.
+	[ ! -f "$src/snap/snapcraft.yaml" ] ||
+		sed -i 's|//origin\.archive\.neon\.kde\.org/|//archive.neon.kde.org/|g' "$src/snap/snapcraft.yaml"
+	# Three tries: a recipe's apt source can time out for a while (run
+	# 51872247692: "failed to run apt update"; origin.archive.neon.kde.org).
+	local try ok=""
+	for try in 1 2 3; do
+		if (cd "$src" && sudo -u "$USER" sh -c "$BUILD") 2>&1 | tee -a "$EV/snapcraft-${name}.log"; then
+			ok=1
+			break
+		fi
+		echo "upstream snap ${name}: try ${try} failed" | tee -a "$EV/facts.txt"
+		sleep 60
+	done
+	if [ -z "$ok" ]; then
 		echo "::error::upstream snap ${name} failed to build" >&2
 		exit 1
 	fi
@@ -552,7 +567,22 @@ seed_overlay() {
 	brand_generate
 	sudo install -m 0644 "$BRAND/os-release.env" "$BRAND/kdeglobals" "$o/usr/share/snapper/"
 	gadget_connections | sudo tee "$o/usr/share/snapper/connections.txt" >/dev/null
-	echo "gadget connections: $(wc -l <"$o/usr/share/snapper/connections.txt")" | tee -a "$EV/facts.txt"
+	# The in-house session snaps' plugs that snapd does not auto-connect
+	# (issue #5608): a strict session without its seat never starts.
+	# LOCAL_SNAPS holds this desktop's only, so no other desktop's lines
+	# land in its connections list.
+	local snap_name plug_name
+	for snap_name in "${LOCAL_SNAPS[@]}"; do
+		for plug_name in login-session-control hardware-observe; do
+			echo "${snap_name}:${plug_name} :${plug_name}" | sudo tee -a "$o/usr/share/snapper/connections.txt" >/dev/null
+		done
+		# Strictly confined sessions read /run/systemd/sessions/* via libseat
+		# (sd_session_is_active); login-session-control covers D-Bus only (#5608).
+		if [ "$snap_name" = "xfce-desktop-session" ]; then
+			echo "${snap_name}:login-session-observe :login-session-observe" | sudo tee -a "$o/usr/share/snapper/connections.txt" >/dev/null
+		fi
+	done
+	echo "connections: $(wc -l <"$o/usr/share/snapper/connections.txt")" | tee -a "$EV/facts.txt"
 	sudo cp "$o/usr/share/snapper/connections.txt" "$EV/connections.txt"
 	# The gadget's `defaults: system:` (experimental.user-daemons and
 	# friends). Core applies them while seeding; without them classic seeding
@@ -776,6 +806,32 @@ sys.exit(0 if "return" in r else str(r))
 PY
 }
 
+# No denials: the issue (#5608) switches a session snap to strict only when its
+# gate passes with none. snapper-report prints the DENIED lines of the session
+# snap's profiles in "--- apparmor session denials", a devmode snap runs in
+# complain mode and logs ALLOWED, so only a strict one can fail here. A report
+# without the section is a failure too, not a pass.
+session_denials_gate() {
+	# boot() runs in its own process (build-snapper.yml), so set LOCAL_SNAPS here.
+	desktop_specs
+	[ ${#LOCAL_SNAPS[@]} -gt 0 ] || return 0
+	local denials=0
+	"$HERE/check-session-denials" "$EV/last-report.txt" "${LOCAL_SNAPS[0]}" \
+		"$EV/session-denials.txt" || denials=$?
+	case "$denials" in
+	0) echo "session denials: none" | tee -a "$EV/facts.txt" ;;
+	2)
+		echo "::error::boot gate: AppArmor denied the ${DESKTOP} session snap ($(wc -l <"$EV/session-denials.txt") lines, see session-denials.txt)" >&2
+		cut -c1-300 "$EV/session-denials.txt" >&2
+		exit 1
+		;;
+	*)
+		echo "::error::boot gate: cannot read the 'apparmor session denials' section of the last report" >&2
+		exit 1
+		;;
+	esac
+}
+
 boot() {
 	log "boot under QEMU+OVMF for up to ${BOOT_MINUTES} min"
 	local accel=(-accel tcg -cpu max)
@@ -833,6 +889,7 @@ boot() {
 		echo "::error::boot gate: the ${DESKTOP} session did not start in ${BOOT_MINUTES} min" >&2
 		exit 1
 	fi
+	session_denials_gate
 	echo "boot gate passed: ${DESKTOP} session up"
 }
 
@@ -915,16 +972,35 @@ expect_generation() {
 # Install one app from the store and open it in the session of the gate account
 # (#6005). This is a report: the store and the app are not ours,
 # so a failure is a warning and does not stop the build.
+#
+# It records what a dead app needs for a diagnosis: the sockets in the runtime
+# directory and in those of the snaps, the Wayland messages of the app, and
+# the AppArmor and seccomp denials and all other messages about it in the
+# journal. Run 51158370060 had only the first directory and AppArmor, and its
+# log did not show why the app had no display.
 STORE_APP=gnome-calculator
 store_app_report() {
 	log "lifecycle: open a store app ($STORE_APP)"
 	sshg "sudo timeout 600 snap install $STORE_APP 2>&1 | tail -3; snap connections $STORE_APP
 		export XDG_RUNTIME_DIR=/run/user/\$(id -u)
 		export DBUS_SESSION_BUS_ADDRESS=unix:path=\$XDG_RUNTIME_DIR/bus
-		ls -l \$XDG_RUNTIME_DIR/wayland-*
+		echo '--- sockets'
+		ls -la \$XDG_RUNTIME_DIR | grep -i wayland
+		sudo find \$XDG_RUNTIME_DIR/snap.* -maxdepth 1 -type s -ls
 		for s in \$XDG_RUNTIME_DIR/wayland-[0-9]; do [ -S \$s ] && export WAYLAND_DISPLAY=\${s##*/} && break; done
-		timeout 45 snap run $STORE_APP; echo store-app-exit=\$?
-		sudo journalctl -b -k -o cat --no-pager | grep DENIED | grep snap.$STORE_APP | tail -10" \
+		echo \"--- app, WAYLAND_DISPLAY=\${WAYLAND_DISPLAY:-unset}\"
+		since=\$(date '+%F %T')
+		WAYLAND_DEBUG=1 timeout 45 snap run $STORE_APP >/tmp/store-app.out 2>&1; echo store-app-exit=\$?
+		echo '--- Wayland messages, first 40 and last 40'
+		grep -E '^ *\[ *[0-9.]+\]' /tmp/store-app.out >/tmp/store-app.wayland
+		head -40 /tmp/store-app.wayland; echo ...; tail -40 /tmp/store-app.wayland
+		echo '--- other output'
+		grep -vE '^ *\[ *[0-9.]+\]' /tmp/store-app.out | tail -40
+		echo '--- AppArmor and seccomp denials'
+		sudo journalctl --since \"\$since\" -o cat --no-pager | grep -E 'DENIED|type=1326|SECCOMP' | grep -F snap.$STORE_APP | tail -40
+		echo '--- snapd and session messages'
+		sudo journalctl --since \"\$since\" -o short-monotonic --no-pager | grep -E 'snapd|$STORE_APP|snapper-link-wayland|[Ww]ayland' | grep -vE 'DENIED|type=1326|SECCOMP' | tail -40
+		sudo journalctl -b -o short-monotonic --no-pager | grep -F snapper-link-wayland: | tail -5" \
 		2>&1 | tee -a "$EV/lifecycle.log" "$EV/store-app.log" || true
 	# timeout stops an app that is still open after 45 seconds with 124.
 	if grep -q '^store-app-exit=124$' "$EV/store-app.log"; then

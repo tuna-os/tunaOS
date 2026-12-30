@@ -20,6 +20,7 @@ with failed=issue,boot.bls.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import shutil
@@ -28,6 +29,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts/branding/verify-sibling-branding.sh"
+FASTFETCH_STUB = ROOT / "tests/fixtures/fastfetch-stub.py"
+SPEC = importlib.util.spec_from_file_location(
+    "sibling_branding_renderer_5759", ROOT / "scripts/branding/render-sibling-branding.py"
+)
+renderer = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(renderer)
 
 
 def _fixture(tmp_path: Path) -> tuple[Path, Path]:
@@ -73,16 +80,16 @@ def _fixture(tmp_path: Path) -> tuple[Path, Path]:
     (root / "usr/lib/os-release").write_text(osr)
     (root / "etc/os-release").symlink_to("../usr/lib/os-release")
     (root / "proc/sys/kernel/hostname").write_text("ohio\n")
-    (root / "etc/xdg/fastfetch/config.jsonc").write_text("{}\n")
+    (root / "etc/xdg/fastfetch/config.jsonc").write_text(
+        renderer.fastfetch_config("ohio", "TunaOS", "GNOME OS", "35,72,144", {})
+    )
     (root / "usr/share/plymouth/plymouthd.defaults").write_text("[Daemon]\nTheme=bgrt\n")
     (root / "usr/share/plymouth/themes/bgrt/bgrt.plymouth").write_text("[Plymouth Theme]\n")
     (root / "usr/share/icons/hicolor/scalable/apps/tunaos.svg").write_text("<svg/>\n")
     (root / "usr/share/pixmaps/tunaos.svg").write_text("<svg/>\n")
 
     fastfetch = stubs / "fastfetch"
-    fastfetch.write_text(
-        "#!/bin/sh\necho 'system    Ohio  ·  part of TunaOS, built on GNOME OS'\n"
-    )
+    shutil.copyfile(FASTFETCH_STUB, fastfetch)
     fastfetch.chmod(0o755)
     return root, stubs
 

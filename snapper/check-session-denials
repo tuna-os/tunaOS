@@ -1,0 +1,10 @@
+#!/bin/sh
+# usage: check-session-denials REPORT SESSION OUT
+# The boot gate's denial check (snapper/ci.sh boot, #5608). Writes to OUT the
+# session snap's denials from the report's "apparmor session denials" section.
+# Exit 0: none. 1: no such section, or the filter did not run. 2: denials.
+# The section is filtered again: the kernel also writes audit lines of other
+# snaps to the serial console, between any two lines of the report.
+section="$(awk '/^--- apparmor session denials/{f=1;found=1;next} /^--- /{f=0} f{print} END{exit !found}' "$1")" || exit 1
+printf '%s\n' "$section" | "$(dirname "$0")/rootfs/usr/libexec/snapper-session-denials" "$2" >"$3" || exit 1
+[ ! -s "$3" ] || exit 2

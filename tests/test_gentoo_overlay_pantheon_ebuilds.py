@@ -5,7 +5,7 @@ switchboard, eight panel indicators, quick settings, the polkit agent, the
 session layer (settings-daemon, session-settings, default-settings,
 notifications, dock, applications-menu), and the login, theme and basic-app
 layer (greeter, initial-setup, bluetooth-daemon, icons, stylesheet,
-wallpapers, terminal, files). Each ebuild compiles the upstream
+wallpapers, terminal, files), and the Switchboard settings plugs. Each ebuild compiles the upstream
 elementary release tarball, and its Manifest pins BLAKE2B, SHA256 and SHA512.
 """
 
@@ -51,6 +51,17 @@ EBUILDS = {
     "pantheon-base/wallpapers": [("wallpapers", "8.0.0")],
     "pantheon-base/terminal": [("terminal", "8.1.0")],
     "pantheon-base/files": [("files", "7.3.3")],
+    "x11-misc/switchboard-plug-bluetooth": [("switchboard-plug-bluetooth", "8.0.2")],
+    "x11-misc/switchboard-plug-datetime": [("switchboard-plug-datetime", "8.1.0")],
+    "x11-misc/switchboard-plug-desktop": [("switchboard-plug-desktop", "8.3.0")],
+    "x11-misc/switchboard-plug-display": [("switchboard-plug-display", "8.0.3")],
+    "x11-misc/switchboard-plug-keyboard": [("switchboard-plug-keyboard", "8.1.1")],
+    "x11-misc/switchboard-plug-locale": [("switchboard-plug-locale", "8.0.4")],
+    "x11-misc/switchboard-plug-mouse-touchpad": [("switchboard-plug-mouse-touchpad", "8.1.0")],
+    "x11-misc/switchboard-plug-network": [("switchboard-plug-network", "8.2.0")],
+    "x11-misc/switchboard-plug-power": [("switchboard-plug-power", "8.1.0")],
+    "x11-misc/switchboard-plug-sound": [("switchboard-plug-sound", "8.0.3")],
+    "x11-misc/switchboard-plug-user-accounts": [("switchboard-plug-user-accounts", "8.0.1")],
 }
 CASES = [(d, n, v) for d, vs in sorted(EBUILDS.items()) for n, v in vs]
 SOURCE_REPO = {
@@ -83,7 +94,20 @@ SOURCE_REPO = {
     "wallpapers": "wallpapers",
     "terminal": "terminal",
     "files": "files",
+    "switchboard-plug-bluetooth": "settings-bluetooth",
+    "switchboard-plug-datetime": "settings-datetime",
+    "switchboard-plug-desktop": "settings-desktop",
+    "switchboard-plug-display": "settings-display",
+    "switchboard-plug-keyboard": "settings-keyboard",
+    "switchboard-plug-locale": "settings-locale",
+    "switchboard-plug-mouse-touchpad": "settings-mouse-touchpad",
+    "switchboard-plug-network": "settings-network",
+    "switchboard-plug-power": "settings-power",
+    "switchboard-plug-sound": "settings-sound",
+    "switchboard-plug-user-accounts": "settings-useraccounts",
 }
+# Extra distfiles beside the release tarball, by package.
+EXTRA_DISTFILES = {"x11-misc/wingpanel": ["wingpanel-vapi-8bc5eeb8.tar.gz"]}
 
 
 @pytest.mark.parametrize(("pkgdir", "name", "version"), CASES)
@@ -100,7 +124,7 @@ def test_ebuild_has_a_manifest_pinning_all_required_hashes(
     assert [ln for ln in lines if pattern.fullmatch(ln)], lines
     assert len([ln for ln in lines if ln.startswith("DIST ")]) == len(
         EBUILDS[pkgdir]
-    )
+    ) + len(EXTRA_DISTFILES.get(pkgdir, []))
 
 
 @pytest.mark.parametrize(("pkgdir", "name", "version"), CASES)
@@ -112,7 +136,7 @@ def test_ebuild_builds_from_the_upstream_elementary_tarball(
     match = re.search(
         r'^SRC_URI="https://github\.com/elementary/([^/]+)/archive/(?:refs/tags/)?([^\s"]+) -> ([^"]+)"$',
         text,
-        re.M,
+        re.MULTILINE,
     )
     assert match
     repo, archive, distfile = match.groups()
@@ -128,7 +152,7 @@ def test_ebuild_builds_from_the_upstream_elementary_tarball(
 def test_switchboard_build_needs_sassc() -> None:
     # data/styles/meson.build calls find_program('sassc') unconditionally.
     text = (OVERLAY / "x11-misc/switchboard/switchboard-8.0.3.ebuild").read_text()
-    bdepend = re.search(r'BDEPEND="(.*?)"', text, re.S)
+    bdepend = re.search(r'BDEPEND="(.*?)"', text, re.DOTALL)
     assert bdepend and "dev-lang/sassc" in bdepend.group(1)
 
 
@@ -166,6 +190,17 @@ ARCHIVE_TOP_DIR = {
     "wallpapers-8.0.0": "${P}",
     "terminal-8.1.0": "${P}",
     "files-7.3.3": "${P}",
+    "switchboard-plug-bluetooth-8.0.2": "settings-bluetooth-8.0.2",
+    "switchboard-plug-datetime-8.1.0": "settings-datetime-8.1.0",
+    "switchboard-plug-desktop-8.3.0": "settings-desktop-8.3.0",
+    "switchboard-plug-display-8.0.3": "settings-display-8.0.3",
+    "switchboard-plug-keyboard-8.1.1": "settings-keyboard-8.1.1",
+    "switchboard-plug-locale-8.0.4": "settings-locale-8.0.4",
+    "switchboard-plug-mouse-touchpad-8.1.0": "settings-mouse-touchpad-8.1.0",
+    "switchboard-plug-network-8.2.0": "settings-network-8.2.0",
+    "switchboard-plug-power-8.1.0": "settings-power-8.1.0",
+    "switchboard-plug-sound-8.0.3": "settings-sound-8.0.3",
+    "switchboard-plug-user-accounts-8.0.1": "settings-useraccounts-8.0.1",
 }
 
 
@@ -198,6 +233,8 @@ def test_switchboard_updates_the_icon_and_desktop_caches() -> None:
         ("pantheon-base/greeter", "hex-colors.patch"),
         ("pantheon-base/greeter", "mutter-50.patch"),
         ("pantheon-base/greeter", "wayland-session.patch"),
+        ("x11-misc/wingpanel", "mutter-50.patch"),
+        ("x11-misc/wingpanel-indicator-ayatana", "wingpanel-8.patch"),
     ],
 )
 def test_patch_is_applied_and_pinned_in_the_manifest(pkgdir: str, patch_name: str) -> None:
@@ -221,6 +258,29 @@ def test_settings_daemon_does_not_build_against_packagekit() -> None:
     # UbuntuDrivers.vala is the other PackageKit user; upstream enables it.
     ebuild = (pkg / "settings-daemon-8.5.0.ebuild").read_text()
     assert "-Dubuntu_drivers=false" in ebuild
+
+
+def test_quick_settings_keeps_no_packagekit_calls() -> None:
+    # Without packagekit-glib2 valac has no Pk namespace, so dropping the meson
+    # dependency alone leaves EndSessionDialog.vala unable to compile.
+    pkg = OVERLAY / "x11-misc/wingpanel-quick-settings"
+    patch = (pkg / "files/drop-packagekit-dependency.patch").read_text()
+    assert "+++ b/src/Widgets/EndSessionDialog.vala" in patch
+    lines = patch.split("+++ b/src/Widgets/EndSessionDialog.vala")[1].split("\ndiff ")[0]
+    removed = [line[1:] for line in lines.splitlines() if line.startswith("-")]
+    added = [line[1:] for line in lines.splitlines() if line.startswith("+")]
+    # Every use in release 1.4.0.
+    for symbol in (
+        "Pk.OfflineAction",
+        "Pk.offline_get_prepared_ids",
+        "Pk.offline_trigger",
+        "Pk.offline_get_action",
+        "Pk.offline_cancel",
+    ):
+        assert any(symbol in line for line in removed), symbol
+    assert not [line for line in added if "Pk." in line or "offline" in line]
+    # Shutdown must still work without the update check.
+    assert any("shutdown ();" in line for line in added)
 
 
 def test_session_settings_needs_no_removed_autostart_files() -> None:
@@ -299,6 +359,143 @@ def test_dependencies_use_atoms_that_gentoo_can_resolve(
     assert set(slot0) <= {"<dev-libs/granite-7:0"}
 
 
+def test_wingpanel_builds_against_the_mutter_that_gentoo_ships() -> None:
+    # Release 8.0.4 stops at libmutter-16 (mutter 48). guppy has mutter 50, so
+    # configure failed with "No supported mutter library found!" (probe run
+    # 51712880820) and 12 packages that need wingpanel were dropped.
+    pkg = OVERLAY / "x11-misc/wingpanel"
+    patch = (pkg / "files/mutter-50.patch").read_text()
+    for library in ("libmutter-17", "libmutter-18", "mutter-clutter-18"):
+        assert re.search(rf"(?m)^\+.*dependency\('{library}'", patch), library
+    ebuild = (pkg / "wingpanel-8.0.4.ebuild").read_text()
+    # The release has no vapi for these, so it comes from a pinned upstream
+    # commit that replaces the release's vapi/ directory.
+    commit = re.search(r'(?m)^VAPI_COMMIT="(8bc5eeb8[0-9a-f]{32})"$', ebuild)
+    assert commit
+    assert "archive/${VAPI_COMMIT}.tar.gz -> ${PN}-vapi-8bc5eeb8.tar.gz" in ebuild
+    assert re.search(
+        r'cp -a "\$\{WORKDIR\}/wingpanel-\$\{VAPI_COMMIT\}/vapi" "\$\{S\}/vapi"', ebuild
+    )
+    assert re.search(
+        r"(?m)^DIST wingpanel-vapi-8bc5eeb8\.tar\.gz \d+ BLAKE2B [0-9a-f]{128} "
+        r"SHA256 [0-9a-f]{64} SHA512 [0-9a-f]{128}$",
+        (pkg / "Manifest").read_text(),
+    )
+    depend = _depend("x11-misc/wingpanel", "wingpanel", "DEPEND").split()
+    assert "<x11-wm/mutter-51" in depend
+
+
+@pytest.mark.parametrize(
+    ("name", "atom"),
+    [
+        ("wingpanel-indicator-datetime", "gui-libs/libhandy:1[vala]"),
+        ("wingpanel-indicator-notifications", "gui-libs/libhandy:1[vala]"),
+        ("wingpanel-indicator-session", "gui-libs/libhandy:1[vala]"),
+        ("wingpanel-quick-settings", "gui-libs/libhandy:1[vala]"),
+        ("wingpanel-quick-settings", "dev-libs/libportal[vala]"),
+        ("switchboard", ">=gui-libs/libadwaita-1.4:1[vala]"),
+        ("pantheon-agent-polkit", "gui-libs/libadwaita:1[vala]"),
+        ("pantheon-agent-polkit", "app-crypt/gcr:4[vala]"),
+        ("gala", "gui-libs/libhandy:1[vala]"),
+        ("switchboard-plug-desktop", "media-libs/gexiv2:0[vala]"),
+        ("switchboard-plug-desktop", "gui-libs/libadwaita:1[vala]"),
+    ],
+)
+def test_vapi_from_a_default_on_use_flag_is_required(name: str, atom: str) -> None:
+    # Neither Vala nor the project ships these vapi files.
+    pkgdir = next(d for d, n, _ in CASES if n == name)
+    assert atom in _depend(pkgdir, name, "DEPEND").split()
+
+
+# What each release's meson files require and the probe could not see: it
+# builds the set in one transaction, where another package can supply these,
+# and it never configured the packages that were dropped with wingpanel.
+@pytest.mark.parametrize(
+    ("name", "variable", "atom"),
+    [
+        # wingpanel-interface/meson.build: dependency('gala', '>= 8.3.0')
+        ("wingpanel", "DEPEND", ">=x11-wm/gala-8.3.0"),
+        # protocol/meson.build: dependency('wayland-scanner')
+        ("wingpanel", "BDEPEND", "dev-util/wayland-scanner"),
+        # daemon/meson.build; Granite.Box in daemon/ is new in 7.7.0
+        ("gala", "DEPEND", ">=dev-libs/granite-7.7.0:7"),
+        ("gala", "DEPEND", "dev-libs/json-glib"),
+        # protocol/meson.build: dependency('wayland-server')
+        ("gala", "DEPEND", "dev-libs/wayland"),
+        ("pantheon-agent-polkit", "DEPEND", ">=dev-libs/granite-7.7.0:7"),
+        ("wingpanel-indicator-network", "DEPEND", "sys-auth/polkit"),
+        # find_program('g-ir-compiler')
+        ("granite", "BDEPEND", "dev-libs/gobject-introspection"),
+        ("pantheon-wayland", "BDEPEND", "dev-libs/gobject-introspection"),
+        # po/meson.build: i18n.gettext()
+        ("granite", "BDEPEND", "sys-devel/gettext"),
+    ],
+)
+def test_ebuild_declares_what_meson_requires(name: str, variable: str, atom: str) -> None:
+    for pkgdir, _, version in (case for case in CASES if case[1] == name):
+        text = (OVERLAY / pkgdir / f"{name}-{version}.ebuild").read_text()
+        match = re.search(rf'(?m)^{variable}="(.*?)"', text, re.DOTALL)
+        assert match and atom in match.group(1).split(), f"{name}-{version}: {atom}"
+
+
+def test_ayatana_indicator_is_ported_to_wingpanel_8() -> None:
+    # Release 2.0.3 ran cmake_src_configure without cmake_src_prepare (probe run
+    # 51834605161), and also asks for wingpanel-2.0 and Canonical's
+    # libindicator, which neither the overlay nor ::gentoo provides.
+    pkg = OVERLAY / "x11-misc/wingpanel-indicator-ayatana"
+    ebuild = (pkg / "wingpanel-indicator-ayatana-2.0.3.ebuild").read_text()
+    assert re.search(r"(?m)^inherit [^\n]*\bmeson\b", ebuild)
+    assert "cmake" not in ebuild
+    patch = (pkg / "files/wingpanel-8.patch").read_text()
+    added = [line[1:] for line in patch.splitlines() if line.startswith("+")]
+    code = "\n".join(added)
+    for dependency in ("wingpanel", "ayatana-indicator3-0.4"):
+        assert f"dependency('{dependency}')" in code
+    # Wingpanel 8 removed these.
+    assert "Wingpanel.Widgets.Button" not in code
+    assert "display_name:" not in code
+    assert "libindicator/" not in code
+
+
+def _ayatana_patched_lines() -> str:
+    patch = OVERLAY / "x11-misc/wingpanel-indicator-ayatana/files/wingpanel-8.patch"
+    lines = patch.read_text().splitlines()
+    return "\n".join(line[1:] for line in lines if line.startswith("+"))
+
+
+def test_ayatana_menu_items_keep_their_icons() -> None:
+    # GTK 3's ModelButton hides its icon when text is also set (measured under
+    # Xvfb, GTK 3.24.52), so the icon and caption must be the button's own child.
+    code = _ayatana_patched_lines()
+    assert not re.search(r"\.(icon|text)\s*=", code)
+    assert "new Gtk.Image.from_pixbuf (image.pixbuf)" in code
+    assert "model_button.get_child ().destroy ();" in code
+    # An item inserted while the popover is open only gets show() on the button.
+    assert "box.show_all ();" in code
+    assert "caption.label = " in code
+
+
+def test_ayatana_submenu_items_follow_label_and_state_changes() -> None:
+    code = _ayatana_patched_lines()
+    assert "sub_button.set_caption (" in code
+
+
+def test_ayatana_back_button_is_styled_as_a_menu_item() -> None:
+    # Wingpanel.Widgets.Button was flat; a plain Gtk.Button draws a frame.
+    code = _ayatana_patched_lines()
+    assert "back_style.add_class (Gtk.STYLE_CLASS_MENUITEM);" in code
+    assert "back_style.remove_class (Gtk.STYLE_CLASS_BUTTON);" in code
+
+
+def test_session_indicator_uses_the_accountsservice_vapi_it_ships() -> None:
+    # Release 2.3.1 has vapi/accountsservice.vapi and passes --vapidir for it.
+    depend = _depend(
+        "x11-misc/wingpanel-indicator-session", "wingpanel-indicator-session", "DEPEND"
+    ).split()
+    assert "sys-apps/accountsservice" in depend
+    assert "sys-apps/accountsservice[vala]" not in depend
+
+
 PROBE = OVERLAY.parent / "scripts/probe-gentoo-overlay.sh"
 # (overlay package, ::gentoo dependency) whose vapi exists only with USE=vala,
 # a flag that is off by default. Neither Vala nor the project ships that vapi.
@@ -307,6 +504,10 @@ VALA_USE_DEPENDENCIES = [
     ("x11-misc/wingpanel-indicator-datetime", "dev-libs/libical"),
     ("x11-misc/wingpanel-indicator-datetime", "gnome-extra/evolution-data-server"),
     ("x11-misc/wingpanel-quick-settings", "sys-apps/accountsservice"),
+    ("x11-misc/switchboard-plug-datetime", "dev-libs/libical"),
+    ("x11-misc/switchboard-plug-keyboard", "app-i18n/ibus"),
+    ("x11-misc/switchboard-plug-locale", "app-i18n/ibus"),
+    ("x11-misc/switchboard-plug-network", "net-misc/networkmanager"),
 ]
 
 
@@ -327,3 +528,71 @@ def test_vala_bindings_are_required_and_the_probe_enables_them(
         )
     }
     assert "vala" in flags.get(dependency, [])
+
+
+PLUGS = sorted(n for _, n, _ in CASES if n.startswith("switchboard-plug-"))
+
+
+@pytest.mark.parametrize("name", PLUGS)
+def test_plug_builds_against_the_overlay_settings_host(name: str) -> None:
+    # Every plug's meson.build asks for dependency('switchboard-3').
+    assert "x11-misc/switchboard" in _depend(f"x11-misc/{name}", name, "DEPEND").split()
+
+
+@pytest.mark.parametrize(
+    ("name", "atom"),
+    [
+        # A plug aborts Switchboard when it reads a GSettings schema that is
+        # not installed, so the package that ships the schema is a dependency.
+        ("switchboard-plug-bluetooth", "x11-misc/wingpanel-indicator-bluetooth"),
+        ("switchboard-plug-datetime", "x11-misc/wingpanel-indicator-datetime"),
+        ("switchboard-plug-desktop", "x11-wm/gala"),
+        ("switchboard-plug-desktop", "pantheon-base/dock"),
+        ("switchboard-plug-desktop", "pantheon-base/settings-daemon"),
+        ("switchboard-plug-desktop", "x11-misc/wingpanel"),
+        ("switchboard-plug-datetime", "gnome-base/gsettings-desktop-schemas"),
+        ("switchboard-plug-desktop", "gnome-base/gsettings-desktop-schemas"),
+        ("switchboard-plug-keyboard", "gnome-base/gsettings-desktop-schemas"),
+        ("switchboard-plug-locale", "gnome-base/gsettings-desktop-schemas"),
+        ("switchboard-plug-mouse-touchpad", "gnome-base/gsettings-desktop-schemas"),
+        ("switchboard-plug-network", "gnome-base/gsettings-desktop-schemas"),
+        ("switchboard-plug-power", "gnome-base/gsettings-desktop-schemas"),
+        ("switchboard-plug-sound", "gnome-base/gsettings-desktop-schemas"),
+        ("switchboard-plug-display", "x11-wm/gala"),
+        ("switchboard-plug-display", "gnome-base/gnome-settings-daemon"),
+        ("switchboard-plug-keyboard", "pantheon-base/settings-daemon"),
+        ("switchboard-plug-mouse-touchpad", "x11-wm/gala"),
+        ("switchboard-plug-power", "x11-misc/wingpanel-indicator-power"),
+        ("switchboard-plug-power", "pantheon-base/settings-daemon"),
+        ("switchboard-plug-sound", "gnome-base/gnome-settings-daemon"),
+    ],
+)
+def test_plug_pulls_in_the_schemas_it_reads(name: str, atom: str) -> None:
+    assert atom in _depend(f"x11-misc/{name}", name, "RDEPEND").split()
+
+
+@pytest.mark.parametrize(
+    ("name", "atom"),
+    [
+        # A build does not notice a missing program or D-Bus service: the
+        # button that needs it fails, or the section stays empty.
+        # nm-connection-editor: VPN and advanced connection settings
+        ("switchboard-plug-network", "gnome-extra/nm-applet"),
+        # gkbd-keyboard-display: the keyboard map button
+        ("switchboard-plug-keyboard", "gnome-base/libgnomekbd"),
+        # net.hadess.PowerProfiles: the Power Mode choices
+        ("switchboard-plug-power", "sys-power/power-profiles-daemon"),
+        # org.freedesktop.thumbnails.Thumbnailer1: without it a wallpaper with
+        # no cached thumbnail shows as a blank card
+        ("switchboard-plug-desktop", "xfce-base/tumbler"),
+    ],
+)
+def test_plug_pulls_in_the_programs_it_uses(name: str, atom: str) -> None:
+    assert atom in _depend(f"x11-misc/{name}", name, "RDEPEND").split()
+
+
+@pytest.mark.parametrize("name", ["keyboard", "locale", "sound"])
+def test_plug_with_a_gschema_compiles_it(name: str) -> None:
+    pkg = f"switchboard-plug-{name}"
+    text = next((OVERLAY / "x11-misc" / pkg).glob("*.ebuild")).read_text()
+    assert "pkg_postinst" in text and "gnome2_schemas_update" in text

@@ -161,8 +161,9 @@ removes the `.tekton/` PipelineRuns.
 One PipelineRun is back since 2026-12-22: `.tekton/actions-security.yaml` runs
 `lockfile` and `zizmor` on the cluster for this repository's own pull requests
 (check `Pipelines as Code CI / tunaos-actions-security`). It is not a required
-context. The two GitHub jobs still run for forks, in the merge queue and on
-`main`.
+context. The `lockfile` job still runs for forks, in the merge queue and on
+`main`. The `zizmor` job runs on every pull request as well, because it is
+required.
 
 ## Checks that run in the merge queue
 
@@ -178,19 +179,21 @@ names a job that the workflow does not have.
 | `lint.yml` | `Lint` | yes |
 | `test.yml` | `Unit Tests` | yes |
 | `gnome-setup-series.yml` | `gnome-setup series builds` | yes |
-| `ratchet.yml` | `Ratchet` | to add |
+| `ratchet.yml` | `Ratchet` | yes |
 | `actions-security.yml` | `lockfile` | to add |
-| `actions-security.yml` | `zizmor` | to add |
+| `actions-security.yml` | `zizmor` | yes |
 
-`Required` is the ruleset as read on 2026-12-22. A test cannot read the
+`Required` is the ruleset as read on 2026-12-30. A test cannot read the
 ruleset, so update this column with each change to it.
 
 `Ratchet`, `lockfile` and `zizmor` have no path filter, and report on every
 pull request and every queue entry. On this repository's own pull requests
-`lockfile` and `zizmor` report Skipped, which passes, because the cluster runs
-them there; the queue runs them for real. To add them, a ruleset administrator opens
-Settings, Rules, Rulesets, `main` (10437561), Require status checks to pass, and
-adds the three contexts with GitHub Actions (integration 15368) as the source.
+`lockfile` reports Skipped, which passes, because the cluster runs it there;
+the queue runs it for real. `zizmor` runs on GitHub for every pull request, so
+that the required check is a real result. To add `lockfile`, a ruleset
+administrator opens Settings, Rules, Rulesets, `main` (10437561), Require
+status checks to pass, and adds it with GitHub Actions (integration 15368) as
+the source.
 
 Two limits of `Ratchet` to know before that change:
 

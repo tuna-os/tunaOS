@@ -168,8 +168,9 @@ them.
 
 ## Code Coverage
 
-The `Test suite (pytest)` job writes `coverage-python.xml` and sends it to Codecov with
-the `python` flag. It also keeps the XML as a workflow artifact for 30 days.
+The two pytest shard jobs write `coverage-python-1.xml` and
+`coverage-python-2.xml`. Both go to Codecov with the `python` flag, and Codecov
+merges them. Each XML file is also a workflow artifact for 30 days.
 Codecov applies the project and patch targets in
 [`codecov.yml`](../codecov.yml) to pull requests and pushes to `main`. GitHub
 OIDC authenticates each upload. The workflow does not use a long-lived token.

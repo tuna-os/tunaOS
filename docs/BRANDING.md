@@ -83,7 +83,7 @@ project, so a fork edits `tunaos.toml` and nothing else:
 | where | value | from |
 |---|---|---|
 | installer `recipe.json` `imgref`, `local_imgref` | `<registry>/<namespace>/<project id>:latest` | `[build.publish]` or the repository owner, `[project] id` |
-| installer `images.json` (the image list) | one leaf: the variant name and the `recipe.json` `imgref` | the same ref; `checks/verify-installer-catalog.sh` rejects another registry or namespace |
+| installer `images.json` (the image list) | one leaf: the variant name, the `recipe.json` `imgref`, and `filesystem` (`xfs` on EL10, `btrfs` or declared/measured `ext4` elsewhere) | the same ref and filesystem rule (`installer_medium.py` / `evidence/images.json`); `checks/verify-installer-catalog.sh` rejects another registry/namespace, a missing or invalid `filesystem`, a non-`xfs` EL10 leaf, or an `xfs` non-EL leaf |
 | OCI labels `url`, `documentation`, artifacthub keyword; final-image `title` | `website`, `<docs_url>/intro`, project id; `<name> <image> (<flavor>)` | `[project]` |
 | SBOM `Organization` and namespace | `name`, `<website>/spdxdocs` | `[project]` |
 | release notes title, project name, docs URL, signing identity | `name`, `docs_url`, the repository | `[project]`, `github.repository` |
@@ -118,6 +118,7 @@ the session to use it, and that something differs per desktop.
 | desktop | mechanism | state |
 |---|---|---|
 | GNOME | dconf profiles and compiled `local`/`gdm` databases; canonical wordmark and wallpaper byte checks | configuration contract; rendered qualification separate |
+| GNOME Settings > About | `90-image-info.sh` puts the variant mark at the logo paths compiled into `gnome-control-center`, which ignores os-release `LOGO` on the RPM bases | unproven in a rendered frame |
 | Tuna | the same GDM wordmark setter; packaged GNOME Shell CSS plus a variant-accent resource overlay scoped to `org.gnome.Shell@gdm.service`. `marlin:tuna` shows the Tuna login screen instead, without that overlay (tunaOS#6176) | configuration contract; rendered qualification separate |
 | KDE | `LookAndFeelPackage=org.tunaos.desktop` in `kdeglobals` | done |
 | niri | the DMS shell sets the wallpaper at the first login | done |
@@ -566,6 +567,17 @@ unbranded.
   systemd-homed.
 - `verify-desktop-wallpaper.sh` asserts configuration. No gate renders the
   COSMIC, XFCE or Pantheon desktop or greeter.
+- cosmic-greeter before the first login (tunaOS#5978) is **unproven**. The
+  `*-5-greeter.png` frames of `wolffish:cosmic`, `grouper:cosmic`,
+  `marlin:cosmic` (run 51796566060), `albacore:cosmic` (run 51954301733) and
+  `bonito:cosmic` (run 52013534369) were opened: wolffish is grey, the others
+  show COSMIC's upstream artwork. Stage 5 boots the published `:cosmic` image
+  that the ISO embeds (`installer-medium/resolve-cell-image.sh <cell>`, not
+  `:cosmic-testing` or `comparison.json`'s `baseline`), which was built before
+  #6037 (wolffish 2026-12-15, albacore 2026-12-22T10:45Z), so the frames show
+  the old image. The wolffish candidate does ship the seed script and unit
+  drop-in. A first-greeter frame of an image built after #6037 is still needed
+  (failure-catalog row 305).
 - Initial Setup's language page shows a logo picked by the os-release `ID`.
   Fedora bases show the Fedora logo, Debian bases the Debian swirl, and Ubuntu
   bases the Ubuntu logo. Nothing replaces it yet.

@@ -80,6 +80,7 @@ STUB
 #!/usr/bin/env bash
 STATE="${GDM_GATE_STATE:?}"
 echo "ssh $*" >>"${STATE}/calls"
+if [[ -f "${STATE}/evidence-fails" && "$*" == *greeter-evidence* ]]; then exit 255; fi
 while [[ $# -gt 0 ]]; do
   case "$1" in
   *@*) shift; break ;;
@@ -100,12 +101,17 @@ fi
 cmd="$1"; shift
 case "$cmd" in
 list-sessions)
+  echo "c1 977 gdm-greeter seat0 800 greeter tty1 no"
   if [[ "$session_up" == 1 ]]; then
     echo "41 1000 tuna-ci-login seat0 9999 user tty1 no"
   fi
   ;;
 show-session)
   id="$1"; shift
+  if [[ "$id" == c1 ]]; then
+    printf 'Class=greeter\nName=gdm-greeter\nUser=977\nState=active\n'
+    exit 0
+  fi
   value_only=0
   if [[ "$*" == *--value* ]]; then value_only=1; fi
   locked=no
@@ -143,6 +149,12 @@ session-status)
 *) echo "unexpected loginctl call: $cmd $*" >&2; exit 1 ;;
 esac
 exit 0
+STUB
+  # The greeter's processes; each test writes its own table.
+  : >"${STATE}/ps"
+  cat >"${FAKEBIN}/ps" <<'STUB'
+#!/usr/bin/env bash
+cat "${GDM_GATE_STATE:?}/ps"
 STUB
   cat >"${FAKEBIN}/id" <<'STUB'
 #!/usr/bin/env bash
@@ -194,7 +206,7 @@ echo "stub journal"
 STUB
   chmod +x "${FAKEBIN}/sleep" "${FAKEBIN}/corral" "${FAKEBIN}/ssh" \
     "${FAKEBIN}/loginctl" "${FAKEBIN}/systemctl" "${FAKEBIN}/journalctl" \
-    "${FAKEBIN}/id" "${FAKEBIN}/runuser" "${FAKEBIN}/busctl"
+    "${FAKEBIN}/id" "${FAKEBIN}/ps" "${FAKEBIN}/runuser" "${FAKEBIN}/busctl"
   export PATH="${FAKEBIN}:${PATH}"
 }
 
@@ -302,4 +314,55 @@ STUB
   [ "$status" -eq 0 ]
   grep -Fq 'TUNAOS_GDM_LOCK_OK user=tuna-ci-login session=41' <<<"$output"
   grep -Fq 'TUNAOS_GDM_UNLOCK_OK user=tuna-ci-login session=41' <<<"$output"
+}
+
+@test "the greeter evidence names the Tuna greeter before any key is sent" {
+  cat >"${STATE}/ps" <<'PS'
+gdm-greeter 900 /usr/bin/tuna-compositor --greeter
+gdm-greeter 901 /usr/libexec/tuna-greeter
+PS
+  run_gate
+  [ "$status" -eq 0 ]
+  grep -Fqx 'TUNAOS_GDM_GREETER=tuna' <<<"$output"
+  grep -Fqx 'TUNAOS_GDM_GREETER=tuna' "${OUT}/gdm-greeter-processes.txt"
+  grep -Fq 'Class=greeter' "${OUT}/gdm-greeter-processes.txt"
+  grep -Fq 'tuna-compositor --greeter' "${OUT}/gdm-greeter-processes.txt"
+  grep -Fq 'tuna-session(41)' "${OUT}/gdm-greeter-processes.txt"
+  # Collected before the first key reaches the greeter.
+  [ "$(grep -n -m1 'bash -s -- greeter-evidence' "${STATE}/calls" | cut -d: -f1)" -lt \
+    "$(grep -n -m1 '^key ' "${STATE}/calls" | cut -d: -f1)" ]
+}
+
+@test "a gnome-shell greeter is reported as gnome-shell" {
+  cat >"${STATE}/ps" <<'PS'
+gdm-greeter 900 /usr/bin/gnome-shell --mode=gdm
+tuna-ci-login 950 /usr/bin/tuna-compositor --greeter
+PS
+  run_gate
+  [ "$status" -eq 0 ]
+  grep -Fqx 'TUNAOS_GDM_GREETER=gnome-shell' <<<"$output"
+}
+
+@test "processes in another user's session do not name the greeter" {
+  cat >"${STATE}/ps" <<'PS'
+tuna-ci-login 950 /usr/bin/gnome-shell
+tuna-ci-login 951 /usr/bin/tuna-compositor --greeter
+gdm-greeter 901 /usr/libexec/gnome-shell-calendar-server
+PS
+  run_gate
+  [ "$status" -eq 0 ]
+  grep -Fqx 'TUNAOS_GDM_GREETER=unknown' <<<"$output"
+}
+
+@test "a failed greeter collection is unknown and does not fail the gate" {
+  touch "${STATE}/evidence-fails"
+  run_gate
+  [ "$status" -eq 0 ]
+  grep -Fqx 'TUNAOS_GDM_GREETER=unknown' <<<"$output"
+  grep -Fq 'TUNAOS_GDM_UNLOCK_OK' <<<"$output"
+}
+
+@test "the boot gate artifact uploads the greeter evidence" {
+  grep -Eq '^ +verify-out/gdm-greeter-processes\.txt$' \
+    "${REPO_ROOT}/.github/workflows/reusable-build-image.yml"
 }

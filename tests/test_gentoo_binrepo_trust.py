@@ -62,6 +62,7 @@ case "$*" in
   *'binrepos[0].priority'*) printf '%s\\n' "${TUNAOS_BINREPO_PRIORITY:-10}" ;;
   *'binrepos[0].verify_signature'*) printf '%s\\n' "${TUNAOS_VERIFY_SIGNATURE:-true}" ;;
   *'emerge_accept_keywords'*) exit 0 ;;
+  *'emerge_package_use'*) exit 0 ;;
   *) printf '%s\\n' 0 ;;
 esac
 """,

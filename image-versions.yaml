@@ -62,17 +62,35 @@ images:
     tag: gnome50-el10-x86_64
     digest: sha256:b279ab7c95e48fdc14ad083169fd79cd87b04a5d2aba90d3a8ba1580f7de944d
 
+  # An unmodified, signed copy of negativo17's nvidia-driver-selinux for EL10
+  # (`/repository`, one noarch RPM and its source), from tunaos-packages
+  # copy-nvidia-driver-selinux.yml. The EL10 nvidia overlay reads it only when
+  # negativo17.org does not answer (tunaOS#6060).
+  - name: nvidia-driver-selinux-el10
+    image: ghcr.io/tuna-os/tunaos-packages
+    tag: nvidia-driver-selinux-el10
+    digest: sha256:43741bc0dc1dc610d0370310b827f13f9195e82ad6f25c084218c4dc34b7e860
+
+  # The same for Fedora 44 (`nvidia-driver-selinux-*.fc44.noarch.rpm`), read by
+  # the Bonito nvidia overlay (tunaos-packages#1593, PR #1594). Same condition:
+  # only when negativo17.org does not answer (tunaOS#6060). An EL10 HWE overlay
+  # is handed it too but does not use it (see 20-nvidia.sh).
+  - name: nvidia-driver-selinux-fc44
+    image: ghcr.io/tuna-os/tunaos-packages
+    tag: nvidia-driver-selinux-fc44
+    digest: sha256:db0c89b14be95cc4cfa9b9b84abd762e2c39aed5f7b209860249012230fed769
+
   # wolffish's boot stack and desktop packages (Wolfi apk repository) from
   # tuna-os/tunaos-packages wolfi/: melange-built in GitHub Actions, pushed as an
   # OCI image (`/repository`, with its public key tunaos-wolfi.rsa.pub) by
-  # wolfi-publish.yml run 48862860068, which published wolfi-recipes run
-  # 48845617748 (tunaos-packages 6e1ce4b: kwin built with X11/Xwayland support,
-  # #1233) and cosign-signed the digest. Containerfile.wolfi mounts it; the digest
-  # is what makes its key trusted (tunaOS#5346). x86_64 only.
+  # wolfi-publish.yml run 51934676640 (tunaos-packages a2156a74: the own
+  # linux-firmware package, tunaos-packages#1589), which cosign-signed the digest.
+  # Containerfile.wolfi mounts it; the digest is what makes its key trusted
+  # (tunaOS#5346). x86_64 only.
   - name: wolfi-packages
     image: ghcr.io/tuna-os/tunaos-packages
     tag: wolfi-x86_64
-    digest: sha256:9656c73720391bd6c83d9b01a4828ee45a6eb91b484b15d9b445700de0c4865e
+    digest: sha256:36e5f173dc82f6e097cd2dd944e82f2e9f7f82736a9e77a71f999f28e3fffee8
 
 # Package ceilings carried until their upstream regressions are fixed.
 packages:
@@ -235,13 +253,26 @@ downloads:
   #   `enforcing=0`.
   #   Not seen on tunaOS media yet: iso-e2e.yml run 51577475139 (albacore
   #   gnome, kde, cosmic, niri, xfce; this pin) booted all five live sessions
-  #   Permissive with an unlabeled_t root. Why is unproven (tunaOS#6107).
+  #   Permissive with an unlabeled_t root. Measured cause (run 52000369419,
+  #   same five flavors): the runner's mksquashfs 4.6.1 aborts with `malloc():
+  #   corrupted top size` on the selinux-pseudo file, so no labels are applied
+  #   (tunaOS#6107, #6167).
   # - tacklebox#608: the live generator and live root also work in an initrd
   #   without dracut-lib.sh.
   # No tunaOS recipe here selects the paths of #580 (DDI), #587 (delta) or
   # #589 (composefs VFS store), and #577 changes the pure and browser builders
   # only.
-  tacklebox: "d5324fb8908b28a51788c0c8043a835f10ef0e45"
+  #
+  # 2f57899 is tacklebox main after #628. At d5324fb the offline payload check
+  # copied to a Docker-format destination, which refuses zstd layers, so the
+  # yellowfin:kde arm64 ISO failed (run 51783878595, tunaOS#6175):
+  # - tacklebox#625: the check copies to a `dir:` destination, which keeps the
+  #   OCI manifest. It now writes a scratch copy of each payload to disk.
+  # - tacklebox#628: a build without --verbose logs the squash script's SELinux
+  #   labelling lines, which tunaOS#6107 needs. Labelling itself is unchanged.
+  # The other code changes in between are in the Go OCI unpacker
+  # (#616, #621, #622) and `tacklebox remove` (#623).
+  tacklebox: "2f57899d6fd5923c494fe7597fcd8dae53b32f57"
   # 4b307e7 is the merge of tacklebox PR #428: tacklebox reads each
   # environment image's /usr/lib/bootc/kargs.d itself (bootc v1.17.1 rules),
   # puts the recipe's `kargs` after them, and copies

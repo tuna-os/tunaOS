@@ -33,11 +33,20 @@ ROLES = {
     "UTAH_PACKAGES_IMAGE_REF": "utah-packages",
     "GNOME50_EL10_PACKAGES_IMAGE_REF": "gnome50-el10-packages",
 }
+# Build argument -> resolver role, where the variant or ENABLE_HWE picks the
+# role: bonito and the HWE overlays are handed the Fedora 44 copy, EL10 the el10
+# one (the same choice as AKMODS_NVIDIA_IMAGE_REF). 20-nvidia.sh uses the fc44
+# copy on a Fedora base only.
+NVIDIA_DRIVER_SELINUX_ROLES = {
+    "el10": "nvidia-driver-selinux-el10",
+    "fc44": "nvidia-driver-selinux-fc44",
+}
 OVERRIDES = {
     "COMMON_IMAGE": "common",
     "BREW_IMAGE": "brew",
     "UTAH_PACKAGES_IMAGE": "utah-packages",
     "GNOME50_EL10_PACKAGES_IMAGE": "gnome50-el10-packages",
+    "NVIDIA_DRIVER_SELINUX_IMAGE": "nvidia-driver-selinux-el10",
 }
 
 
@@ -58,38 +67,84 @@ def test_the_build_engine_keeps_no_copy_of_the_resolver():
     text = INNER.read_text(encoding="utf-8")
     for role in ROLES.values():
         assert f"resolve_image_ref {role})" in text, role
+    for role in NVIDIA_DRIVER_SELINUX_ROLES.values():
+        assert f"resolve_image_ref {role})" in text, role
     for variable in OVERRIDES:
         assert f"${{{variable}:-" not in text, f"{variable} default belongs in resolve-image.sh"
     assert ".digest' image-versions.yaml" not in text
     assert "AKMODS_ORG" not in text
 
 
-@pytest.mark.parametrize("variable,role", sorted(OVERRIDES.items()))
+# Both nvidia-driver-selinux roles read NVIDIA_DRIVER_SELINUX_IMAGE.
+OVERRIDE_CASES = sorted(OVERRIDES.items()) + [
+    ("NVIDIA_DRIVER_SELINUX_IMAGE", "nvidia-driver-selinux-fc44")
+]
+
+
+@pytest.mark.parametrize("variable,role", OVERRIDE_CASES)
 def test_a_registry_port_survives_tag_stripping(variable, role):
     for image in ("localhost:5000/mirror/x", "localhost:5000/mirror/x:latest"):
         ref = resolve(role, **{variable: image})
         assert ref.startswith("localhost:5000/mirror/x@sha256:"), ref
 
 
-@pytest.mark.parametrize("variable,role", sorted(OVERRIDES.items()))
+@pytest.mark.parametrize("variable,role", OVERRIDE_CASES)
 def test_a_tag_on_the_override_gives_way_to_the_pin(variable, role):
     ref = resolve(role, **{variable: "mirror.example/x:latest"})
     assert ref.startswith("mirror.example/x@sha256:"), ref
+
+
+@pytest.mark.parametrize("role", sorted(NVIDIA_DRIVER_SELINUX_ROLES.values()))
+@pytest.mark.parametrize("mutation", ["no-digest", "empty-digest", "tag-as-digest", "no-entry"])
+def test_an_unpinned_nvidia_driver_selinux_copy_stops_the_resolver(tmp_path, role, mutation):
+    """The copy is mounted into a build that trusts only its digest: a pin with
+    no sha256 digest must stop the resolver, not print `image@`."""
+    context = tmp_path / "context"
+    shutil.copytree(ROOT / "scripts", context / "scripts", symlinks=True)
+    text = (ROOT / "image-versions.yaml").read_text(encoding="utf-8")
+    # The entry is the `- name: <role>` block, up to the next blank line.
+    start = text.index(f"  - name: {role}\n")
+    end = text.index("\n\n", start)
+    entry = text[start:end]
+    digest_line = next(line for line in entry.splitlines() if line.strip().startswith("digest:"))
+    changed = {
+        "no-digest": entry.replace(digest_line + "\n", "").replace(digest_line, ""),
+        "empty-digest": entry.replace(digest_line, "    digest: ''"),
+        "tag-as-digest": entry.replace(digest_line, f"    digest: {role}"),
+        "no-entry": "",
+    }[mutation]
+    assert mutation == "no-entry" or changed != entry
+    (context / "image-versions.yaml").write_text(
+        text[:start] + changed + text[end:], encoding="utf-8"
+    )
+    for name in ("registry-map.yaml", "tunaos.toml"):
+        shutil.copy2(ROOT / name, context / name)
+    out = subprocess.run(
+        ["bash", "scripts/resolve-image.sh", "yellowfin", role],
+        check=False,
+        capture_output=True,
+        text=True,
+        cwd=context,
+    )
+    assert out.returncode != 0
+    assert out.stdout.strip() == ""
+    assert role in out.stderr
 
 
 # (variant, Containerfile, resolver role for AKMODS_NVIDIA_IMAGE_REF). Only
 # Containerfile.overlay reads the akmods image; the variant picks the stream
 # (tunaOS#4697).
 @pytest.mark.parametrize(
-    "variant,containerfile,akmods_role",
+    "variant,containerfile,enable_hwe,akmods_role,selinux_role",
     [
-        ("yellowfin", "Containerfile.el10", None),
-        ("yellowfin", "Containerfile.overlay", "akmods-nvidia-open-centos-10"),
-        ("bonito", "Containerfile.overlay", "akmods-nvidia-open-coreos-stable-44"),
+        ("yellowfin", "Containerfile.el10", "0", None, "nvidia-driver-selinux-el10"),
+        ("yellowfin", "Containerfile.overlay", "0", "akmods-nvidia-open-centos-10", "nvidia-driver-selinux-el10"),
+        ("yellowfin", "Containerfile.overlay", "1", "akmods-nvidia-open-coreos-stable-44", "nvidia-driver-selinux-fc44"),
+        ("bonito", "Containerfile.overlay", "0", "akmods-nvidia-open-coreos-stable-44", "nvidia-driver-selinux-fc44"),
     ],
 )
 def test_every_pinned_build_argument_is_the_resolvers_output(
-    tmp_path, variant, containerfile, akmods_role
+    tmp_path, variant, containerfile, enable_hwe, akmods_role, selinux_role
 ):
     """Run the real engine against a copy of the tracked sources, with a stub
     podman that records its arguments, and compare the build arguments."""
@@ -141,7 +196,7 @@ esac
         "PLATFORM": "linux/amd64",
         "DESKTOP_FLAVOR": "gnome",
         "TUNAOS_IMAGE_FLAVOR": "gnome",
-        "ENABLE_HWE": "0",
+        "ENABLE_HWE": enable_hwe,
         "ENABLE_NVIDIA": "0",
         "ENABLE_ASAHI": "0",
         "ENABLE_SSHD": "0",
@@ -168,6 +223,7 @@ esac
     resolver_env = {"COMMON_IMAGE": env["COMMON_IMAGE"]}
     for build_arg, role in ROLES.items():
         assert args[build_arg] == resolve(role, cwd=context, **resolver_env), build_arg
+    assert args["NVIDIA_DRIVER_SELINUX_IMAGE_REF"] == resolve(selinux_role, cwd=context)
     assert args["COMMON_IMAGE_REF"].startswith("localhost:5000/mirror/common@sha256:")
     if akmods_role is None:
         assert "AKMODS_NVIDIA_IMAGE_REF" not in args
