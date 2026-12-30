@@ -162,7 +162,28 @@ A rebuild publishes an image, so the owner approves it.
 
 ## Wolffish image evidence
 
-`wolffish:tuna` is set to start the Tuna login screen under GDM (tunaOS#6260). That screen is unproven: no boot of an image with this change has been run. The `wolffish:tuna` row below is from run 49616752054, which had GNOME Shell's greeter.
+`wolffish:tuna` starts the Tuna login screen under GDM (tunaOS#6260).
+
+`wolffish:tuna` boot gate, run 52765765566 (2026-12-30, Build Wolffish on `main`, commit `55dd91a6f`). This is not the seven-stage installer test. The `wolffish:tuna` row below is from the older run 49616752054, which had GNOME Shell's greeter.
+
+- **Proven:** the Gate and Promote jobs passed for the amd64 image. The gate booted `ghcr.io/tuna-os/wolffish@sha256:1aed4656c1fc06c573b5aa69466a3d9b7e68ee35f1ab9a86526f05d094df868a` with a CI test layer on top.
+- **Proven:** GDM draws the Tuna greeter on that amd64 image. `gdm-greeter-processes.txt` says `TUNAOS_GDM_GREETER=tuna`. It lists session c2 (`Class=greeter User=gdm-greeter State=active`, `gnome-session --session gnome-login`) and two processes of that user: `/usr/bin/tuna-compositor --greeter` and `/usr/bin/tuna-greeter`.
+- **Proven:** login, lock and unlock passed. The artifact has `gdm-logged-in.png` and `gdm-unlocked.png`, and `scripts/gdm-login-gate.sh` takes the second only after the session reports it is unlocked. It has no login, lock or unlock failure picture. `gdm-locked.png` shows only "Display output is not active.", so it is not evidence of the lock by itself.
+- **Not run:** this gate on arm64.
+
+`gdm-greeter.png` shows the clock `Wed 14:32`, network and power icons, the user `tuna-ci-login`, "Not listed?", the Wolffish logo and an accessibility button. `gdm-attempt-1.png` shows the password field for that user. `gdm-logged-in.png` shows the desktop overview. `gdm-unlocked.png` shows the wallpaper with an empty band at the top, with no clock or icons in it. An agent opened these pictures. No person has. They are in the run artifact `boot-gate-wolffish-tuna`, which GitHub keeps for 7 days.
+
+Other Tuna bases with a published `tuna-desktop` that ships all four of `/usr/bin/tuna-greeter`, `/usr/bin/tuna-x11-frames`, `tuna-greeter.service` and `gnome-login.session.conf`. The package indexes and their file lists were read from GHCR on 2026-12-30. A published package is not a working login screen.
+
+| Base | Published package with the four files | Index on GHCR | Tuna login screen |
+|---|---|---|---|
+| `marlin:tuna` (Arch) | `1.0.0beta.4-1`, x86_64 and aarch64 | `tunaos-repo/pacman-arch-x86_64` `sha256:00cd9ecc2a3ae96e1bbe64852d723c40d470ec3e613b3f3cdccdc924a6a90d55`, `pacman-arch-aarch64` `sha256:81864b367d97f92fa13679b7592742bdc9dd9c5cefe184799a0c7ca6e3da3ac2` | Proven on amd64 (boot gate run 51820131911 above). |
+| `hummingbird:tuna` | `1.0.0~beta.4-1.bfin1`, x86_64 | `tunaos-packages:hummingbird-x86_64` `sha256:2b17863ab1fbbe6eb9b6556d146afe09a320642fd065f6211d73e79621a49a76` | Unproven. The image does not install this package. |
+| `hummingbird:tuna` | `1.0.0~beta.4-1.bfin1`, aarch64 | `tunaos-packages:hummingbird-aarch64` `sha256:feea1d1578d2e1cbac29437f9e5c8855fb241b151553fdccf6f28cc1f95b83c1`, and the mirror `tunaos-repo/hummingbird-20251124-aarch64` `sha256:e56a9455a8c6e57d9bf34ad73b56afc70e6e6dce89c6c9fdc7aca7f171a882c9` | Not run. `hummingbird:tuna` is amd64 only. |
+
+`[desktops.tuna.packages.hummingbird]` in `tunaos.toml` pins `tuna-desktop-1.0.0~beta.3-1.bfin1` from the mirror, and the x86_64 mirror stops at beta.3. This change does not move that base.
+
+The other bases do not have such a package in the indexes that `tunaos.toml` names (Fedora, EL10, ELN, Rawhide, openSUSE, Ubuntu, Debian and Gentoo amd64). The newest version there is beta.3, or beta.2 in some aarch64 RPM indexes. The beta.3 packages for EL10, Fedora, ELN, Rawhide, openSUSE (all x86_64), the five DEB indexes and Gentoo amd64 ship none of the four files. `tunaos.toml` pins beta.3 for these bases.
 
 Device firmware is one `linux-firmware` package from the tunaOS recipe in the pinned `wolfi-packages` repository (#5349, #6314); the base stage checks its layout at build time. Wolffish on physical hardware, and so this firmware, is unproven.
 
