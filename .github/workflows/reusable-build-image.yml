@@ -416,7 +416,8 @@ jobs:
           rc=0
           sudo --preserve-env=BUILDAH_CACHE_FLAGS,SKIP_RECHUNK,PUBLIC_IMAGE_NAME,IMAGE_REGISTRY,SOURCE_REVISION,CI_DNF_CACHEDIR \
             timeout --kill-after=60s "${BUILD_BOUND_MINUTES}m" \
-            "$just" build "${IMAGE_VARIANT}" "${FLAVOR}" "${PLATFORM}" 1 "${DEFAULT_TAG}" "${CHAIN_BASE_IMAGE}" || rc=$?
+            "$just" build "${IMAGE_VARIANT}" "${FLAVOR}" "${PLATFORM}" 1 "${DEFAULT_TAG}" "${CHAIN_BASE_IMAGE}" \
+            2>&1 | tee "${RUNNER_TEMP}/build-image.log" || rc=$?
           echo "BUILD_SECONDS=$(( $(date +%s) - build_start ))" >> "$GITHUB_ENV"
           if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
             echo "::error title=Build hit its wall-clock bound::${IMAGE_VARIANT}:${DEFAULT_TAG} (${PLATFORM}) was still running after ${BUILD_BOUND_MINUTES} minutes and was killed. This is a clock, not a stall detector: the last line of build output above says whether it was wedged or merely slow."
@@ -863,6 +864,26 @@ jobs:
           path: |
             /tmp/outputs/digests/*.txt
             /tmp/outputs/digests/*.ref
+
+      # #2518: a failed build stopped before any post-build report, so say why
+      # at the end of the job log and in one annotation. Keep this step last.
+      - name: Explain the failed image build
+        if: failure() && steps.build-image.outcome == 'failure'
+        shell: bash
+        run: |
+          log="${RUNNER_TEMP}/build-image.log"
+          [ -f "$log" ] || { echo "no build log at ${log}"; exit 0; }
+          # `set -x` trace lines start with "+" and quote error text that never ran.
+          clean() { grep -av '^+' "$log" | tr -d '\r' | cut -c1-300 || true; }
+          errors=$(clean | grep -aE '^Error|ERROR|error:|Problem:|nothing provides|conflicting requests|dracut\[E\]|FAILED' | tail -n 20 | tail -c 2000 || true)
+          last=$(clean | tail -n 25 | tail -c 2000)
+          excerpt=$(printf -- '--- error lines ---\n%s\n--- last lines ---\n%s' "$errors" "$last")
+          printf '%s\n' "$excerpt"
+          excerpt=${excerpt//'%'/%25}
+          excerpt=${excerpt//$'\r'/%0D}
+          excerpt=${excerpt//$'\n'/%0A}
+          echo "::error title=Image build failed::${excerpt}"
+
   manifest:
     name: Manifest
     # RFC 016 decision 3: see build_push. Same expression in every job that
