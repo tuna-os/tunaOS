@@ -5,7 +5,6 @@ tree. post_finish.py is the real one. A VM run must still prove the boot.
 """
 
 import os
-import shutil
 import subprocess
 from pathlib import Path
 
