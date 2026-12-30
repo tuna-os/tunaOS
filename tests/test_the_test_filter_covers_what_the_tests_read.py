@@ -18,19 +18,16 @@ re-runs the suite. A test that cannot run on a change to the thing it tests is
 the same class of dead gate as a karg on the wrong install path (tunaOS#2472)
 -- present, passing, and measuring nothing.
 
-Deliberately NOT required here, with reasons, because coverage comes from
-elsewhere:
+Deliberately NOT required here, with reasons:
 
-  README.md, ROADMAP.md, AGENTS.md   Prose. The `ste` workflow (Simplified
-  CLAUDE.md                          Technical English) runs without a path
-                                     filter, so an edit is still gated -- by a
-                                     different check.
+  README.md, ROADMAP.md, AGENTS.md   Prose. An edit to these files does not
+  CLAUDE.md                          re-run the whole suite.
 
   docs/**                            Prose and generated content. The two docs
                                      files the suite reads more than once are
                                      MATRIX-STATUS.md, which the `regenerate`
                                      check owns end to end, and LUKS-TPM.md,
-                                     which is prose under `ste`. Adding
+                                     which is prose. Adding
                                      docs/** would run the whole suite on
                                      every typo fix for no coverage the repo
                                      does not already have. docs/CI_SPEC.md is
@@ -64,7 +61,7 @@ _spec.loader.exec_module(CONTRACT)
 MIN_REFS = 2
 
 GATED_ELSEWHERE = {
-    # Prose, gated by the `ste` workflow, which has no path filter.
+    # Prose -- see the module docstring.
     "README.md", "ROADMAP.md", "AGENTS.md", "CLAUDE.md",
     # Prose and generated content -- see the module docstring. CI_SPEC.md is
     # listed in the filter separately and is not excluded here.
@@ -73,11 +70,10 @@ GATED_ELSEWHERE = {
 
 
 def _filter_paths() -> list[str]:
-    # The filter lives in .github/pr-filters.yml, read after the clone by the
-    # cluster check (.tekton/unit-tests.yaml), not on a trigger: `Unit Tests`
-    # is a required check, and a trigger filter would leave it missing on
-    # every PR outside it (tunaOS#1167). tests/test_ci_contract.py pins the
-    # pipeline that reads it.
+    # The filter lives in .github/pr-filters.yml, read by pr.yml's `changes`
+    # job, not on a trigger: `Unit Tests` is a required check, and a trigger
+    # filter would leave it missing on every PR outside it (tunaOS#1167).
+    # tests/test_ci_contract.py pins the job that reads it.
     return CONTRACT.pr_check_filter("test")
 
 
@@ -155,8 +151,7 @@ def test_a_path_the_suite_reads_also_triggers_the_suite(name: str):
         f"match it, so a pull request changing only {name!r} runs no Unit "
         f"Tests and still shows every applicable check green.\n"
         f"Add it to the filter, or -- if a different workflow gates it "
-        f"without a path filter, as `ste` does for prose -- add it to "
-        f"GATED_ELSEWHERE with that reason."
+        f"without a path filter -- add it to GATED_ELSEWHERE with that reason."
     )
 
 

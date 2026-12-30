@@ -40,9 +40,10 @@ Each checkpoint in the JSON summary also carries an `outcome`, a stable
 |---|---|---|
 | `passed` | every assertion that applies ran and held | `checks-held` |
 | `failed` | an assertion ran and did not hold | `frame-missing`, `frame-stale`, `frame-blank`, `keyword-missing`, `forbidden-text`, `region-keyword-missing`, `artwork-mismatch`, `artwork-asset-missing`, `artwork-asset-unreadable` |
-| `blocked` | the frame exists but could not be judged: OCR produced no text, or a region could not be judged | `ocr-empty`, `region-ocr-unavailable`, `region-ocr-empty`, `pillow-unavailable`, `artwork-renderer-unavailable`, `variant-unknown`, `frame-unreadable` |
+| `blocked` | the frame exists but could not be judged: OCR produced no text, or a region could not be judged; or an earlier attempt of a `--retry` is unknown | `ocr-empty`, `region-ocr-unavailable`, `region-ocr-empty`, `pillow-unavailable`, `artwork-renderer-unavailable`, `variant-unknown`, `frame-unreadable`, `earlier-attempts-unknown` |
 | `not-run` | an assertion was skipped because tesseract or ImageMagick is missing | `ocr-unavailable`, `render-unmeasured` |
 | `unsupported` | blank or unreadable frame of a `needs_virgl` desktop on a host without virgl | `no-virgl` |
+| `flaky` | passed, `unsupported` or `not-run` on a `--retry`, after an earlier attempt showed forbidden text | `passed-after-forbidden-text`, `forbidden-text-in-earlier-attempt` |
 
 ### Regions and artwork identity
 
@@ -73,12 +74,15 @@ controls, is `tests/fixtures/install-checkpoints-v1/regions/`, which
 
 A required checkpoint never looks like a pass:
 
-- `failed` and `blocked` are always enforced failures.
+- `failed`, `blocked` and `flaky` are always enforced failures. The top-level
+  `outcome` is then not `passed`. An optional `flaky` checkpoint is reported
+  only.
 - A forbid-only checkpoint can hold its CLEAN assertion on an empty
   transcript. It then gets a `required checkpoint judged` failure.
 - A required `not-run` with no other failure exits 77, not 0.
 - `unsupported` keeps the existing no-virgl policy: the script reports it but
-  does not enforce it.
+  does not enforce it. A `--retry` with an earlier failure text or an unknown
+  history is not `unsupported` (see below).
 
 The installer's own pages are **not** asserted here. That is
 `scripts/installer-walkthrough.py` against `tests/installer-screens.yaml`,
@@ -86,6 +90,59 @@ which drives the frontend with `sendkey` and OCRs each page as it steps
 through. If the walkthrough ran in the same evidence directory, this summary
 includes its `walkthrough-<desktop>.json`. Thus one artifact reports the whole
 pipeline.
+
+## Retries and the first failure
+
+`iso-e2e.sh` captures again while a live session settles. It logs the verdict of
+each run and passes `--retry` on every run after the first. With `--retry`, the
+script reads the previous summary at its `--json` path. The new summary has an
+`attempts` list: for each earlier attempt, the `id`, `outcome`, `reason`,
+`detail`, `matched`, `forbidden`, `frames` and `kept_frames` of each checkpoint
+that did not pass.
+
+- A checkpoint that is now `passed`, `unsupported` or `not-run`, but had
+  `failed`/`forbidden-text` before, is `flaky`. Its `detail` names the current
+  verdict, the attempt and the text.
+- An earlier `keyword-missing`, `frame-blank`, `frame-missing` or `ocr-empty`
+  followed by a pass is normal settling, for example the KDE splash. It stays
+  `passed`, and `attempts` keeps the history.
+- A previous summary that is missing or not valid gives an attempt entry with
+  the reason `previous-summary-missing` or `previous-summary-invalid`. A required
+  checkpoint cannot be `passed`, `unsupported` or `not-run` after that: it is
+  `blocked`, `earlier-attempts-unknown`, on this and every later retry.
+- Without `--retry`, the script ignores any old file and `attempts` is empty.
+- Each run removes the old summary before it judges. A run that crashes leaves
+  no summary, so the next retry does not read an incomplete history.
+
+The next capture overwrites a frame. So a `failed` or `blocked` checkpoint
+copies its frames and OCR text to `attempt-<N>-<name>`, and lists them in
+`kept_frames`. It makes one copy for each distinct checkpoint, reason and
+forbidden text.
+
+`first_failure` considers the required checkpoints that did not pass. It is the
+earliest row with forbidden text, else the earliest row. `attempt` in it counts
+from 1. The visual journey's own first failure takes precedence.
+
+## Evidence classes
+
+The summary has `evidence_class` and `image_digest` (null when absent). Set them
+with `--evidence-class` (or `TUNAOS_EVIDENCE_CLASS`) and `--image-digest`.
+
+| Class | Meaning |
+|---|---|
+| `unclassified` | the default; nothing was declared |
+| `fixture` | composed or synthetic frames |
+| `modified-canary` | a changed build, for example a dev ISO |
+| `published-image` | a published image; needs `--image-digest sha256:<64 hex>` |
+| `installed-media` | exact installed media; needs `--image-digest sha256:<64 hex>` |
+
+`unclassified`, `fixture` and `modified-canary` are never proof of a shipped
+system. The caller declares the class. It is not authenticated.
+
+An unknown class, a bad digest or a missing required digest stops the run with
+`Bail out!` and exit 78. With `--visual-journey`, the class is always
+`modified-canary`, and a different declared class is refused.
+`luks-e2e.yml` builds a dev ISO, so it declares `modified-canary`.
 
 ## Contract version
 
@@ -120,6 +177,56 @@ MEASURED/DERIVED provenance stays in YAML comments. The checked shape does not
 include it. The positive and negative corpus is
 `tests/fixtures/install-checkpoints-v1/`.
 `tests/test_install_checkpoints_corpus.py` runs it.
+
+## Receipt binding
+
+Each run adds a `binding` object to the JSON summary:
+
+| Field | Value |
+|---|---|
+| `source` | commit of the checkout |
+| `harness_sha256`, `contract_sha256`, `iso_e2e_sha256`, `config_sha256` | sha256 of the checkpoint script, the contract, `scripts/iso-e2e.sh` and `tunaos.toml` |
+| `run_id`, `attempt` | `GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT` |
+| `media_sha256` | `TUNAOS_E2E_MEDIA_SHA256`, which `iso-e2e.sh` computes once from the ISO it boots. The visual journey receipt records the same digest |
+| `frame_sha256` | sha256 of each judged frame, by file name |
+| `boot`, `session`, `cleanup` | `not-run`, unless the visual journey supplies the boot ID and the two outcomes |
+
+A value that is not known is `null`. No value changes an outcome. A media digest
+that is not 64 lowercase hex digits is refused with exit 78. Nothing
+authenticates these digests, and a normal run never qualifies a published image.
+
+## Redaction and the upload allowlist
+
+`install-checkpoints.py` writes `[redacted]` in place of:
+
+- the values of `TUNAOS_E2E_INSTALL_PASSWORD` and `TUNAOS_E2E_LUKS_PASS`, if
+  they have 6 characters or more. `iso-e2e.sh` sets both. Case is ignored.
+- private key blocks. A block with no `END` line is redacted to the end of its
+  text.
+
+This covers the `.ocr.txt` transcripts, their `attempt-<N>` copies, the JSON
+summary, the visual journey receipt and the TAP output. The assertions read the
+unredacted text. A redacted transcript is not reused as a cache: a retry reads
+the frame again. The default test password is also the default test user name,
+so that name shows as `[redacted]`.
+
+`install-checkpoints.py <dir> --redact-logs` rewrites `serial.log`,
+`live-serial.log`, `installed-serial.log`, `luks-evidence.log` and the
+`visual-journey.*/*.log` files in the same way. All other bytes stay. It skips
+absent files and symlinks, and removes a file that it cannot rewrite.
+`luks-e2e.yml` runs it before the evidence bundle and the upload.
+
+Pixels are not redacted: this is an accepted limit. Screenshots, crops, contact
+sheets and timelapses rely on the secret-entry capture guard of the visual
+journey, masked password fields and test-only credentials. A secret that OCR
+reads wrongly, or with other spacing, stays in the text.
+
+`tests/luks-evidence-upload-allowlist.yaml` lists the paths that the `Upload
+LUKS evidence` step of `luks-e2e.yml` can upload.
+`tests/test_luks_evidence_upload.py` fails when the step names another path, or
+one that can pick up a disk image, an ISO, firmware or TPM state, a key or a
+whole output directory. The one directory is the bundle from
+`scripts/evidence-bundle.sh`. The test covers only that workflow step.
 
 ## Running it
 
@@ -260,9 +367,9 @@ About panel, early application exit, or missing final paint is reported, never
 replaced with a mock screenshot.
 
 Host dependencies add Pillow, `rsvg-convert`, and `skopeo` to the existing
-OCR/ImageMagick/PyYAML tools. The fixed GNOME greeter/About region boxes are
-conservative layout assertions, **not a claim of captured calibration**: retain
-real positive/negative frames for the chosen layout before declaring the
+OCR/ImageMagick/PyYAML tools. The GNOME greeter and About mark regions follow
+GNOME 50 at 1280x800 (see the receipt section below). That is layout
+calibration, **not proof of an image**: retain a passing run before declaring the
 published-image acceptance criteria satisfied. The existing
 `test_install_checkpoints_regions.py` corpus covers artwork/region negatives;
 its additional journey tests cover operation ordering, missing evidence,
@@ -272,6 +379,87 @@ these through its existing affected-path `tests/` pytest job. Those source
 tests do not establish published-image runtime acceptance; the VM leg remains
 separately dispatchable.
 
+
+## Visual receipt of the image-installer lane (#4103)
+
+`image-installer.yml` runs `scripts/installer-e2e/visual_receipt.py` for
+`yellowfin:gnome` only, after stage 6 found a desktop. It reuses the
+`visual-wallpaper`, `visual-about` and `visual-greeter` checkpoints and their
+region checks. It writes `<boot>-visual-receipt.json` into the evidence artifact.
+
+The class of this receipt is `modified-canary`. The same run builds the medium,
+and the harness injects SSH access. It is not proof of a shipped image.
+
+The receipt binds the medium, the booted and baseline digests, the boot ID and
+the hashes of the harness, contract, config, assets and judged frames.
+
+| Assertion | Status in this lane |
+|---|---|
+| wallpaper, About | captured and judged |
+| cleanup | the About window stopped |
+| image binding | same boot, expected digest, all bindings present |
+| greeter | captured after a restart, before any login; bound to its own boot ID and digest |
+| splash | `not-run`: no capture yet |
+
+The greeter comes last. The harness restarts the installed system, answers the
+disk prompt if there is one, and takes the frame when seat0 has a greeter. It
+types no login, changes no setting and ends no session. A seat with a session and
+no greeter is `not-run`. A seat that gets no greeter in time, or that a
+first-boot wizard holds, is `blocked`. A wrong mark, a frame without the
+account's name or another digest is `failed`. Stage 7 starts from this new boot,
+so a guest that does not come back also fails stage 7.
+
+This restart keeps its own recovery-key state, so stage 7 can still type the key.
+On a TPM lane, a passphrase prompt here is recorded as `disk-passphrase-asked`
+and printed as a warning. It changes no verdict.
+
+Each surface gets captures for up to 120 seconds. Failure text on the screen is
+`failed` at once. A surface that never paints, or an empty OCR transcript, is
+`blocked`, not `failed`. All frames stay in the evidence, and the receipt keeps
+the first unsuccessful result.
+
+The receipt outcome is `passed` only when every assertion passed. Thus it
+cannot pass yet. It records no stage verdict and sets no exit code. A `failed`
+or `blocked` assertion prints a warning. No receipt means that nothing was
+proven.
+
+### Mark regions
+
+| Region | Box at 1280x800 | Source |
+|---|---|---|
+| greeter lettermark | the SVG's native size, centred, 44 px above the bottom, on `#222226` | the frames of run 52655278304, where the canonical asset matches at distance 0 |
+| About mark | 128x128 at (698, 166), on `#fafafb` | GNOME 50 and GTK 4.22 source, and the About layout of run 52655278304; no real frame with the right mark yet |
+
+The About mark, the greeter and the splash are **unproven** until a later run
+shows otherwise.
+
+GNOME 50 Settings shows `PRETTY_NAME` as the OS name. Ours is the variant name
+alone (`Yellowfin`), so About shows no version and the `os-version` region
+fails. It stays required. Whether the image should show a version there is
+undecided. See
+[the failure record](ci-troubleshooting/failures/4103-gnome-about-bluefin-logo.md).
+
+### Run 52575176467
+
+This was the first VM run of the receipt: `yellowfin:gnome` amd64, CD-ROM and
+USB lanes, booted digest `sha256:c8c4dd466f5d…`, class `modified-canary`. Both
+lanes had the same results. No image is qualified.
+
+| Assertion | Outcome | What the frames show |
+|---|---|---|
+| wallpaper | `passed` | the yellowfin wallpaper |
+| About: product name | `passed` | "Yellowfin" |
+| About: OS version | `failed` | "Operating System: Yellowfin"; no "10" on the visible page |
+| About: mark | `failed` | the Bluefin wordmark, not the yellowfin mark |
+| cleanup, image binding | `passed` | |
+| splash, greeter | `not-run` | that harness had no capture |
+
+Both About failures come from what the image shows, so the assertions stay as
+they were. At that time no real frame had calibrated the About mark or greeter
+regions. Run 52655278304 had the same About result, and its greeter failed on a
+crop that cut the mark (see above). Stage 7
+failed in `bootc switch`; see
+[the failure record](ci-troubleshooting/failures/2026-12-29-yellowfin-gnome-switch-fsetxattr-einval.md).
 
 ## Adding a desktop — the calibration procedure
 

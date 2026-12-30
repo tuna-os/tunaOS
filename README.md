@@ -46,7 +46,7 @@ What we try to make the same on every base:
 - **Encryption by default**: The installer sets up TPM2 unlock and a recovery key. Without a TPM, it asks for a passphrase. Where the base has SELinux, the installed system enforces it.
 - **A consistent first boot and updates**: The same first-boot setup, `bootc switch` and `bootc rollback`.
 - **Homebrew**: Baked into the image — all your CLI apps and fonts are a `brew` command away
-- **Flathub by Default**: Full Flathub access out of the box — get any Flatpak available on the net
+- **Flathub and FlatPark by Default**: Both Flathub and FlatPark configured out of the box, with `rpak` as the preferred Flatpak CLI (not on Icefish, which has no `rpak`)
 - **HWE and NVIDIA Options**: Hardware Enablement kernels and NVIDIA drivers + CUDA as image tags
 
 What is not the same, and not finished: the kernel, the package set and the release cadence follow the base. Only a few cells have run the whole installer end to end. [What we can prove](docs/WHAT-WE-CAN-PROVE.md) names them.
@@ -68,13 +68,13 @@ What is not the same, and not finished: the kernel, the package set and the rele
 | 🐡 **Flounder** | Debian 13 (Trixie) | `ghcr.io/tuna-os/flounder` | KDE, Tuna, XFCE | x86_64 |
 | ☢️ **Flounder Sid** | Debian Sid (Unstable) | `ghcr.io/tuna-os/flounder:*-sid` | GNOME, KDE, Tuna, XFCE | x86_64 |
 | ⛵ **Sailfin** | openSUSE Tumbleweed | `ghcr.io/tuna-os/sailfin` | GNOME, KDE, COSMIC, Niri, Tuna, XFCE | x86_64 |
-| 🌈 **Guppy** | Gentoo Linux | `ghcr.io/tuna-os/guppy` | GNOME, KDE, Tuna, XFCE | x86_64 |
+| 🌈 **Guppy** | Gentoo Linux | `ghcr.io/tuna-os/guppy` | GNOME, KDE, Pantheon, Tuna, XFCE | x86_64 |
 | <img src="https://tunaos.org/img/buildstream/tromso/tromso-logo.svg" width="28" alt="" /> **Tromsø** | freedesktop-sdk (BuildStream), built in [tuna-os/tromso](https://github.com/tuna-os/tromso) | `ghcr.io/tuna-os/tromso` | KDE | x86_64 |
 | <img src="https://tunaos.org/img/buildstream/brussels/brussels-logo.svg" width="28" alt="" /> **Brussels** | freedesktop-sdk (BuildStream), built in [tuna-os/brussels](https://github.com/tuna-os/brussels) | `ghcr.io/tuna-os/brussels` (alias: `ghcr.io/tuna-os/xfce-linux`) | XFCE | x86_64 |
 | <img src="https://raw.githubusercontent.com/tuna-os/ohio/testing/files/tuna/branding/ohio-boot-logo.png" width="28" alt="" /> **Ohio** | GNOME OS (BuildStream, from Dakota), built in [tuna-os/ohio](https://github.com/tuna-os/ohio) | `ghcr.io/tuna-os/ohio` | Tuna | x86_64 |
 | <img src="https://tunaos.org/img/buildstream/athens/athens-logo.svg" width="28" alt="" /> **Athens** | GNOME OS runtime (BuildStream), built in [tuna-os/athens](https://github.com/tuna-os/athens) | Not published: local-only `oci/athens.bst` | Pantheon | None (no image) |
 | <img src="https://tunaos.org/img/icefish/icefish-logo.svg" width="28" alt="" /> **Icefish** | NixOS (Nix flake, composefs bootc; experimental), built in this repository from [`icefish/`](icefish/) | `ghcr.io/tuna-os/icefish` | GNOME, KDE, COSMIC, Niri, XFCE, Pantheon, Tuna | x86_64 |
-| <img src="https://tunaos.org/img/snapper/snapper-logo.svg" width="28" alt="" /> **Snapper** | Ubuntu Core Desktop snaps (snapd, composefs bootc; experimental), built in this repository from [`snapper/`](snapper/) | `ghcr.io/tuna-os/snapper` | GNOME, KDE, XFCE, COSMIC, Niri, Tuna, Pantheon | x86_64 |
+| **Snapper** | Ubuntu Core Desktop snaps (snapd, composefs bootc; experimental), built in this repository from [`snapper/`](snapper/) | `ghcr.io/tuna-os/snapper` | GNOME, KDE, XFCE, COSMIC, Niri, Tuna, Pantheon | x86_64 |
 
 GNOME on the EL10 variants comes from the tunaOS GNOME 50 package tier.
 GitHub Actions builds this tier without COPR. The tier supports only x86_64
@@ -89,7 +89,9 @@ image builds today. The architecture is absent, not thinner. See
 [docs/HUMMINGBIRD.md](docs/HUMMINGBIRD.md).
 
 Tags are `<desktop>[-hardware]` — e.g. `yellowfin:gnome-hwe`,
-`albacore:kde-nvidia`. Full tag reference: [docs/IMAGE-TAGS.md](docs/IMAGE-TAGS.md).
+`albacore:kde-nvidia`. A bare tag is the stable ring: it gets an image after
+a soak of some days. Add `-testing` (`yellowfin:gnome-testing`) to get each
+image on the day it passes CI. Full tag reference: [docs/IMAGE-TAGS.md](docs/IMAGE-TAGS.md).
 Hardware requirements and ARM laptop status: [docs/HARDWARE.md](docs/HARDWARE.md).
 
 > [!NOTE]
@@ -104,13 +106,15 @@ On 2026-11-29, these cells had a run with all seven stages on USB and CD: `albac
 What we have not proven:
 
 - Every cell that the list above does not name has no complete run.
-- Brussels reaches stage 6 with a TPM. Stage 7 needs two image digests and has one. Tromsø has no run. Athens has no image.
-- Ubuntu Core Desktop has a CI build and a boot gate. A dispatch publishes the gated image as a signed OCI artifact. The installer does not install it. No test has run its first-boot wizard, `snap refresh` or rollback.
+- Tromsø passes all seven stages with a TPM (run 51093343123). Brussels passed them in an earlier run (50446897017), but the later run 52637888595 failed live boot on USB and CD (#6449). Tromsø does not meet the security module gate: stage 6 recorded SELinux `Disabled` in run 52193493155 (#5126). The Tromsø screen reader gate is unproven: the KDE installer has no screen reader control (run 52559969686, #5127). Athens has no image.
+- The Ubuntu Core Desktop disk image is retired since 2026-12-22 and gets no more updates. [Snapper](docs/UBUNTU-CORE-DESKTOP.md) replaces it, as a new installation. The Ubuntu images are Snapper, Grouper (26.04 LTS) and Stingray (the current interim release).
 - The nightly installer run tests every cell of the website grid (`matrix.py --grid`) and never publishes. `main` still builds `fishermand` from the old `tuna-os/fisherman` pin.
 
 ## Live build matrix
 
-The configured matrix now has 162 image cells. Fifteen of them are Tuna Desktop (formerly Roost) cells for amd64: `marlin:tuna`, `yellowfin:tuna`, `albacore:tuna`, `skipjack:tuna`, `wahoo:tuna`, `bonito:tuna`, `bonito:tuna-rawhide`, `hummingbird:tuna`, `grouper:tuna`, `stingray:tuna`, `guppy:tuna`, `flounder:tuna`, `flounder:tuna-sid`, `sailfin:tuna` and `wolffish:tuna`. The `tuna_rollout` record in `tunaos.toml` gives each other variant its reason to stay unsupported. The `guppy:gnome` cell is back (2026-10-07, #2450). Tuna Desktop adds no ISO or LUKS cells.
+The configured matrix now has 164 image cells. Fifteen of them are Tuna Desktop (formerly Roost) cells for amd64: `marlin:tuna`, `yellowfin:tuna`, `albacore:tuna`, `skipjack:tuna`, `wahoo:tuna`, `bonito:tuna`, `bonito:tuna-rawhide`, `hummingbird:tuna`, `grouper:tuna`, `stingray:tuna`, `guppy:tuna`, `flounder:tuna`, `flounder:tuna-sid`, `sailfin:tuna` and `wolffish:tuna`. The `tuna_rollout` record in `tunaos.toml` gives each other variant its reason to stay unsupported. The `guppy:gnome` cell is back (2026-10-07, #2450). Tuna Desktop adds no ISO or LUKS cells.
+
+Builds of the five `wahoo` cells are enabled again since 2026-12-24, after a hold of one day ([#6064](https://github.com/tuna-os/tunaOS/issues/6064)). This does not prove a new image. `wahoo` stays experimental, with no working H.264/H.265 decoder.
 
 Six cells are `stingray` (`base`, `gnome`, `kde`, `cosmic`, `xfce`, `tuna`), the dispatch-only variant for Ubuntu interim releases. The former `marlin:roost` tags get no more updates; existing installs must follow the [explicit switch and recovery procedure](experiences/tuna/README.md#switch-an-existing-roost-install). The status snapshot below is from before those additions and does not prove image publication or a successful boot.
 
@@ -147,13 +151,7 @@ _Each cell reports the newest conclusive main-branch run that asserted it, so a 
 | <img width="28" alt="" src="https://raw.githubusercontent.com/tuna-os/ohio/testing/files/tuna/branding/ohio-boot-logo.png" /> | `ghcr.io/tuna-os/ohio` | [ohio](https://github.com/tuna-os/ohio) | Tuna | Alpha · GHCR OCI reference | [✅ 2026-12-05](https://github.com/tuna-os/ohio/actions/runs/47564132536) on `testing` |
 | <img width="28" alt="" src="https://tunaos.org/img/buildstream/athens/athens-logo.svg" /> | `oci/athens.bst` (local-only) | [athens](https://github.com/tuna-os/athens) | Pantheon | Experimental · local-only; no public image | — (graph checks only; no image build) |
 | <img width="28" alt="" src="https://tunaos.org/img/icefish/icefish-logo.svg" /> | `ghcr.io/tuna-os/icefish` | [icefish](https://github.com/tuna-os/icefish) | GNOME, KDE, COSMIC, Niri, XFCE | Experimental · GHCR OCI reference, one tag per desktop; no ISO, no automatic rollback | ⬜ not fetched |
-| <img width="28" alt="" src="https://tunaos.org/img/snapper/snapper-logo.svg" /> | `ghcr.io/tuna-os/snapper` | [snapper](snapper/) | GNOME, KDE, XFCE, COSMIC, Niri, Tuna, Pantheon | Experimental · GHCR OCI reference, one tag per desktop; downstream snapd patch; no ISO | [✅ 2026-12-03](https://github.com/tuna-os/tunaOS/actions/runs/47019556878) |
-
-**Disk-image variants.** These raw disk images come from other projects. TunaOS lists them and reports the latest conclusive build of the project on its release branch. They are not OCI images, the TunaOS installer does not install them, and they stay outside the cell counts.
-
-| Variant | Release | Project | Desktop | Availability | Latest build |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| `ubuntu-core-desktop` | `gnome-latest`, `kde-latest` | [canonical/ubuntu-core-desktop](https://github.com/canonical/ubuntu-core-desktop) | GNOME, KDE | Developer preview · upstream disk image; TunaOS CI builds and boot-gates it on dispatch and publishes the gated image as a signed OCI artifact; the installer does not install it | GNOME [✅ 2026-12-02](https://github.com/canonical/ubuntu-core-desktop/actions/runs/46815244687) · KDE [✅ 2026-12-02](https://github.com/canonical/ubuntu-core-desktop/actions/runs/46815248331) |
+|  | `ghcr.io/tuna-os/snapper` | [snapper](snapper/) | GNOME, KDE, XFCE, COSMIC, Niri, Tuna, Pantheon | Experimental · GHCR OCI reference, one tag per desktop; downstream snapd patch; no ISO | [✅ 2026-12-03](https://github.com/tuna-os/tunaOS/actions/runs/47019556878) |
 
 **Built 139/147 · composite green 120/147 (94% built)** — The remainder has **2 failures** and **6 never reached** (stale: 5); no job asserted the latter. We show the two values separately. A cell with no job has no test, but it can still work.
 
@@ -172,9 +170,9 @@ Skipped cells and cells with no test do not count as green. The full per-axis bo
 
 ## Get started
 
-- **Install from an ISO:** [📦 tunaos.org/download](https://tunaos.org/download)
-- **Install from Windows (no USB drive needed):** [🪟 wootc installer](https://github.com/tuna-os/wootc) (download from [releases](https://github.com/tuna-os/wootc/releases) / read the [Migration Guide](MIGRATION.md#from-windows-wootc))
-- **Build your own ISO in the browser:** [🛠️ tunaos.org/iso-builder](https://tunaos.org/iso-builder)
+- **Make a USB installer:** [Escape Hatch](https://github.com/tuna-os/escape-hatch#download), the desktop app for Windows, macOS and Linux
+- **Build an ISO in your browser:** [🛠️ iso.tunaos.org](https://iso.tunaos.org) ([guide](https://tunaos.org/docs/iso-builder))
+- **Move from Windows (no USB drive needed):** [Escape Hatch](https://github.com/tuna-os/escape-hatch#download), "Move this computer to TunaOS"
 - **Switch an existing bootc system:**
 
   ```bash
@@ -214,6 +212,10 @@ guidelines, and an architecture overview.
 
 Related communities: [Universal Blue Discord](https://discord.gg/WEu6BdFEtp) ·
 [AlmaLinux Atomic SIG](https://chat.almalinux.org/almalinux/channels/sigatomic)
+
+## Sponsors
+
+[AWS](https://aws.amazon.com/blogs/opensource/aws-promotional-credits-open-source-projects/) supports TunaOS builds with cloud credits through its Open Source Credits Program.
 
 ## Documentation
 

@@ -33,16 +33,28 @@ SIMULATED = (
 EXCLUDED = {
     "build-snapper.yml": "the pull_request job is read-only (gate build and QEMU boot, multi-gigabyte); the push/sign job never runs on pull_request",
     "actions-security.yml": "read-only lockfile and zizmor checks; no secret or write path",
+    "arm64-boot-probe.yml": "read-only install and boot of published arm64 images (multi-gigabyte, emulated); the GHCR login uses GITHUB_TOKEN to pull, and nothing is pushed",
+    "aurora-trial-families.yml": "read-only arm64 image builds (multi-gigabyte) with no secret, login or push; the token is the same for every persona",
+    "aurora-trial.yml": "read-only arm64 image builds (multi-gigabyte) with no secret, login or push; the token is the same for every persona",
     "build-icefish.yml": "builds multi-gigabyte NixOS images and boots them under KVM; Push and Sign are guarded off on pull_request",
+    "build-toolchain.yml": "builds the bootc toolchain tarballs without publishing; the login and push steps are guarded off on pull_request and checkout does not persist credentials",
     "check-download-checksums.yml": "read-only download verification; no secret or write path",
+    "coverage-upload.yml": "uploads one coverage report to Codecov and runs no repository code; a fork gets no OIDC token, and the static fork-safety test covers that",
     "corral-boot-gate.yml": "boots two multi-gigabyte published images under KVM",
+    "guppy-pantheon-image-probe.yml": "multi-hour uncached guppy:pantheon image build; read-only token, no secret, never publishes",
+    "guppy-pantheon-overlay-probe.yml": "multi-hour Portage build in the Gentoo stage3; read-only token, no secret, never publishes",
+    "hybrid-third-party.yml": "multi-hour medium build and QEMU boots; same-repository head only, read-only token, never publishes",
     "image-installer.yml": "label-gated multi-hour QEMU run under KVM; same-repository head only, never publishes",
     "installer-fisherman-pins.yml": "read-only cross-repository check; no secret or write path",
     "iso-e2e.yml": "builds or boots a live ISO under privileged KVM",
+    "publish-proof.yml": "read-only proof against a registry inside the job; needs Docker, no secret or write path",
+    "pr.yml": "entry workflow: one read-only changes job, then calls lint.yml, test.yml and gnome-setup-series.yml (classified here on their own)",
+    "gnome-setup-series.yml": "read-only Rust build of the gnome-setup patch series in a container; no secret or write path",
+    "lint.yml": "read-only lint lane; no secret or write path",
+    "test.yml": "read-only test lane; OIDC is covered by the static fork-safety test",
     "nvidia-sync.yml": "the pull_request job is a read-only `nvidia-sync.py --check`; the write sync job never runs on pull_request",
     "live-iso-bootc.yml": "builds a multi-gigabyte live ISO",
     "ratchet.yml": "read-only count-ratchet check of .ratchet.toml; no secret or write path",
-    "ste.yml": "read-only reusable prose workflow; no secret or write path",
     "tuna-pr-images.yml": "builds eleven multi-gigabyte images through the reusable build workflow",
     "validate-renovate.yaml": "read-only configuration validation; no secret or write path",
 }
@@ -113,8 +125,8 @@ LOCAL_CALLS = ("$/.github/workflows/", "./.github/workflows/")
 
 def pull_request_workflows() -> list[str]:
     """Workflows that run on pull_request, directly or called by an entry
-    workflow named pr.yml (there is none since the required checks moved to
-    the tuna-os cluster, .tekton/). Calls from other PR workflows
+    workflow named pr.yml (lint.yml, test.yml, gnome-setup-series.yml).
+    Calls from other PR workflows
     (tuna-pr-images.yml -> reusable-build-image.yml) are reviewed with their
     caller, as before."""
     documents = {

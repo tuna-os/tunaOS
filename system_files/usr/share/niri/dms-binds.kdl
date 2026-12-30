@@ -1,0 +1,26 @@
+    // Keys of Dux Modular Shell (DMS), the shell of every TunaOS niri image.
+    // niri-system-config.sh puts these lines in /etc/niri/config.kdl in place of
+    // niri's default keys for alacritty, fuzzel, swaylock, wpctl, playerctl and
+    // brightnessctl, which the DMS images do not all have. DMS draws its own
+    // on-screen display for volume and brightness.
+    Mod+T hotkey-overlay-title="Open a Terminal" { spawn "@TERMINAL@"; }
+    Mod+Return hotkey-overlay-title=null { spawn "@TERMINAL@"; }
+    Mod+Space hotkey-overlay-title="Open the App Launcher" { spawn "dms" "ipc" "call" "spotlight" "toggle"; }
+    Mod+D hotkey-overlay-title=null { spawn "dms" "ipc" "call" "spotlight" "toggle"; }
+    Mod+N hotkey-overlay-title="Open Notifications" { spawn "dms" "ipc" "call" "notifications" "toggle"; }
+    Mod+Shift+N hotkey-overlay-title="Open the Notepad" { spawn "dms" "ipc" "call" "notepad" "toggle"; }
+    Mod+Y hotkey-overlay-title="Choose a Wallpaper" { spawn "dms" "ipc" "call" "dankdash" "wallpaper"; }
+    Super+Alt+L hotkey-overlay-title="Lock the Screen" { spawn "dms" "ipc" "call" "lock" "lock"; }
+
+    XF86AudioRaiseVolume allow-when-locked=true { spawn "dms" "ipc" "call" "audio" "increment" "5"; }
+    XF86AudioLowerVolume allow-when-locked=true { spawn "dms" "ipc" "call" "audio" "decrement" "5"; }
+    XF86AudioMute        allow-when-locked=true { spawn "dms" "ipc" "call" "audio" "mute"; }
+    XF86AudioMicMute     allow-when-locked=true { spawn "dms" "ipc" "call" "mic" "mute"; }
+
+    XF86AudioPlay        allow-when-locked=true { spawn "dms" "ipc" "call" "mpris" "playPause"; }
+    XF86AudioStop        allow-when-locked=true { spawn "dms" "ipc" "call" "mpris" "stop"; }
+    XF86AudioPrev        allow-when-locked=true { spawn "dms" "ipc" "call" "mpris" "previous"; }
+    XF86AudioNext        allow-when-locked=true { spawn "dms" "ipc" "call" "mpris" "next"; }
+
+    XF86MonBrightnessUp   allow-when-locked=true { spawn "dms" "ipc" "call" "brightness" "increment" "10" ""; }
+    XF86MonBrightnessDown allow-when-locked=true { spawn "dms" "ipc" "call" "brightness" "decrement" "10" ""; }

@@ -17,8 +17,6 @@ import stat
 import subprocess
 from pathlib import Path
 
-import pytest
-
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / ".github/scripts/install-cosign.sh"
 ASSETS = {
@@ -30,9 +28,13 @@ ASSETS = {
 
 
 def _run(tmp_path, bad_sum=False, fails=2):
-    asset = ASSETS.get(platform.machine().lower())
-    if asset is None:
-        pytest.skip(f"unsupported arch {platform.machine()}")
+    # Fail, not skip, on an unknown arch: the fake release must be named the
+    # asset install-cosign.sh will request, and CI runs only x86_64/aarch64.
+    # A skip here pushed the Ratchet python-skips count to 43 over a budget
+    # of 42 (main, 2026-12-18); skipping hides an untested platform.
+    machine = platform.machine().lower()
+    assert machine in ASSETS, f"install-cosign.sh has no asset for arch {machine!r}"
+    asset = ASSETS[machine]
     body = b"#!/bin/sh\necho cosign fake\n"
     digest = "0" * 64 if bad_sum else hashlib.sha256(body).hexdigest()
     rel = tmp_path / "rel" / "v9"
@@ -72,7 +74,7 @@ def test_checksum_mismatch_fails_closed(tmp_path):
 
 
 # Call sites of the retry-less sigstore/cosign-installer action, per file.
-# .github/workflows/ is off limits to hive-lite, so these 9 are still open
+# .github/workflows/ is off limits to hive-lite, so these 8 are still open
 # (#5812). A maintainer PR replaces each with
 # `run: .github/scripts/install-cosign.sh v3.1.6` and deletes its entry here.
 # The test is a ratchet, not an xfail: a new call site fails it, and so does a
@@ -82,10 +84,8 @@ KNOWN_RETRYLESS_CALL_SITES = {
     ".github/workflows/build-icefish.yml": 1,
     ".github/workflows/build-snapper.yml": 1,
     ".github/workflows/image-installer.yml": 1,
-    ".github/workflows/publish-iso-groups.yml": 1,
     ".github/workflows/reusable-build-artifacts.yml": 1,
     ".github/workflows/reusable-build-image.yml": 2,
-    ".github/workflows/ubuntu-core-desktop-publish.yml": 1,
 }
 
 

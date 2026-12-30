@@ -12,7 +12,7 @@ of their sections. Unknown fields are errors; they do not enable features.
 | `build`, `variants`, `iso_groups`, `sibling_images`, `tuna_rollout` | `scripts/lib/tunaos_config.py:matrix` → `.github/build-config.yml` | Build selection and reporting; not proof of publication or boot qualification |
 | `build.publish` | `scripts/publish-destination.sh` (CLI); `scripts/lib/publish-destination.sh` (library sourced by `scripts/build-image-inner.sh` and `scripts/published-image-ref.sh`); `.github/workflows/build-variant.yml` | Registry/namespace selection; credentials and permissions remain separate |
 | Variant `base_image` | `scripts/get-base-image.sh` | Base image used by the build; Renovate edits the TOML pin |
-| `defaults.soak_days`, variant `soak_days` | `scripts/lib/tunaos_config.py:matrix` (resolved per variant) → `.github/build-config.yml` → `scripts/promote-stable.py` | RFC 018 `:testing` soak in days before `promote-stable.yml` may move the bare tag; phase 2 only reports |
+| `defaults.soak_days`, variant `soak_days` | `scripts/lib/tunaos_config.py:matrix` (resolved per variant) → `.github/build-config.yml` → `scripts/promote-stable.py` | RFC 018 `:testing` soak in days before `promote-stable.yml` moves the bare tag |
 | Variant/flavor IDs and stages | `scripts/resolve-flavor.sh`, `.github/workflows/build-variant.yml` | Existing Containerfile routing and workflow stages; adding a name does not implement a new route |
 | `package_groups`, `desktops` | `scripts/lib/tunaos_packages.py:desktop_outputs` → `manifests/desktops/*.yaml` → `build_scripts/desktop/install-desktop.sh` | Desktop packages, repositories, greeter and named operations during image construction |
 | `flavor_metadata` | `scripts/config.py generate-builder-flavors` → `docs/iso-builder.flavors.json` | Exact desktop/edition labels, not inferred from suffixes |
@@ -44,6 +44,11 @@ Repository records have different shapes:
 - cachyos: `name`, `url`.
 - RPM families and zypper: `name`, `baseurl`, optional positive `priority`
   and boolean `unsigned`. Only the local mounts from reviewed OCI images can use unsigned sources.
+  With a `packages` list, the repository is a companion: after the desktop
+  installs, only those packages come from it, and its repo file does not ship.
+  It must be a `https://repo.tunaos.org/` URL. Optional `arch` (`x86_64` or
+  `aarch64`) and, for RPM families, `release` (`44`, `rawhide`) name the images
+  that the index serves. The others go without the packages.
   This is not a remote trust bypass.
 - apt PPA: `repo` in `ppa:owner/archive` form and `condition="ubuntu"`.
 - RPM-family COPR: `repo` in `owner/project` form, `packages`, optional `options`.

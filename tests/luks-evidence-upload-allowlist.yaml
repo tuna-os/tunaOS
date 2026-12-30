@@ -1,0 +1,31 @@
+# What the "Upload LUKS evidence" step of .github/workflows/luks-e2e.yml may
+# upload: each entry is one path pattern of that step, with the reason it is
+# there. tests/test_luks_evidence_upload.py fails when the step names a path
+# that is not here, or one that could pick up a disk image, an ISO, firmware or
+# TPM state, a key or a whole output directory.
+#
+# This limits which files leave the runner. It does not say what is inside them.
+paths:
+  luks-out/serial.log: serial log of the install VM
+  luks-out/live-serial.log: serial log of the live session
+  luks-out/installed-serial.log: serial log of the installed system
+  luks-out/luks-evidence.log: the harness's PASS and FAIL markers
+  luks-out/*.png: screenshots and the crops judged from them
+  luks-out/timelapse/timelapse.webm: install timelapse
+  luks-out/timelapse/timelapse-poster.webp: timelapse poster frame
+  luks-out/timelapse/frame-count.txt: number of timelapse frames
+  luks-out/install-checkpoints-*.json: checkpoint summary
+  luks-out/install-checkpoints-*.png: contact sheet
+  luks-out/*.ocr.txt: OCR transcripts
+  luks-out/visual-journey.*/*.json: visual journey receipt and summary
+  luks-out/visual-journey.*/*.png: visual journey screenshots
+  luks-out/visual-journey.*/*.ppm: visual journey raw captures
+  luks-out/visual-journey.*/*.ocr.txt: visual journey transcripts
+  luks-out/visual-journey.*/*.log: visual journey logs
+
+# The only directory the step may upload.
+directories:
+  evidence/${{ matrix.variant }}/${{ matrix.flavor }}/amd64/: >-
+    the bundle scripts/evidence-bundle.sh assembles. It copies a fixed list of
+    reports and logs by name, plus top-level *.png and *.webm, and writes
+    metadata.json and install-result.json. It never copies the run directory.

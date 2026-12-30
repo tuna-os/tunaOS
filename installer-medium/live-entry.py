@@ -8,6 +8,7 @@ Dakota's medium.py. Both writers are pure text transforms, tested in
 tests/test_installer_medium_live_entry.py.
 """
 
+import re
 import sys
 from pathlib import Path
 
@@ -90,6 +91,35 @@ def loader_conf(current, entry_id, timeout="5"):
     return "\n".join(out) + "\n"
 
 
+def ventoy_config(entry_text, env_block=""):
+    """The plain GRUB config that Ventoy's GRUB2 mode loads off the ESP.
+
+    Ventoy starts its own GRUB, not the distro's, so this has no blscfg and
+    takes the kernel and initrd copies that add-live-entry.sh put on the ESP
+    (tunaOS#5908). GRUB variables in the options are expanded from env_block
+    (a grubenv), and dropped when it does not have them.
+    """
+    env = dict(
+        line.split("=", 1) for line in env_block.splitlines() if "=" in line and not line.startswith("#")
+    )
+    fields = dict(line.split(" ", 1) for line in entry_text.splitlines() if " " in line)
+    options = re.sub(
+        r"\$\{?(\w+)\}?", lambda match: env.get(match[1], ""), fields.get("options", "")
+    ).split()
+    if not any(arg.startswith("root=") for arg in options):
+        raise ValueError("the live entry has no root= for the Ventoy config")
+    title = fields.get("title", LIVE_TITLE).replace('"', "").replace("$", "")
+    return (
+        "# tunaOS installer medium, Ventoy GRUB2 mode (add-live-entry.sh).\n"
+        "set default=0\n"
+        "set timeout=3\n"
+        f'menuentry "{title}" {{\n'
+        f"\tlinux /EFI/tunaos-live/vmlinuz {' '.join(options)}\n"
+        "\tinitrd /EFI/tunaos-live/initramfs.img\n"
+        "}\n"
+    )
+
+
 def entry_paths(entry_text):
     """(kernel, [initrds]) paths from a linux/initrd entry."""
     kernel, initrds = None, []
@@ -111,6 +141,9 @@ def main(argv):
         result = grubenv(text, sys.argv[4])
     elif command == "loader-conf":
         result = loader_conf(text, sys.argv[4], sys.argv[5] if len(sys.argv) > 5 else "5")
+    elif command == "ventoy-config":
+        env = Path(argv[4]) if len(argv) > 4 else None
+        result = ventoy_config(text, env.read_text() if env and env.is_file() else "")
     else:
         raise SystemExit(f"live-entry.py: unknown command {command}")
     Path(out_path).write_text(result)
@@ -118,5 +151,5 @@ def main(argv):
 
 if __name__ == "__main__":
     if len(sys.argv) < 4:
-        raise SystemExit("usage: live-entry.py {live-entry|grubenv|loader-conf} IN OUT [ARGS...]")
+        raise SystemExit("usage: live-entry.py {live-entry|grubenv|loader-conf|ventoy-config} IN OUT [ARGS...]")
     main(sys.argv)

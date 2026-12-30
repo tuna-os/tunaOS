@@ -1,0 +1,6 @@
+{
+  "description": "REPO_ORGANIZATION overrides only the configured namespace",
+  "env": {
+    "REPO_ORGANIZATION": "staging"
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "description": "IMAGE_REGISTRY=host/owner gives both fields",
+  "env": {
+    "IMAGE_REGISTRY": "registry.example.com/staging"
+  }
+}

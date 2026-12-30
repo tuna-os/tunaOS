@@ -1,0 +1,4 @@
+{
+  "description": "A missing project value is refused, not filled with a TunaOS value.",
+  "command": "validate"
+}

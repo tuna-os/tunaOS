@@ -4,6 +4,12 @@
 > `docs/images/` — regenerated whenever the screenshot workflows
 > commit fresh captures. Edit the script, not this file.
 
+## Desktops
+
+The desktop pictures are not in git. The
+[`screenshots` release](https://github.com/tuna-os/tunaOS/releases/tag/screenshots)
+lists them with their dates.
+
 ## Installer flows (walkthrough captures, weekly)
 
 ### cosmic flow
@@ -173,4 +179,4 @@
 ![smoke-kde_08](images/installer/smoke-kde_08.png)
 
 ---
-_Last regenerated: 2026-09-10T14:48:52Z_
+_Last regenerated: 2026-12-22T17:09:14Z_

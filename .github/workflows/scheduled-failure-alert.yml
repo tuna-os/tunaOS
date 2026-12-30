@@ -13,14 +13,15 @@
 # or executes repository code; every value read from the event is passed
 # through `env:`, never interpolated into the script.
 #
-# daily-verify.yml is not listed: it already files one issue per
-# variant:flavor itself.
+# daily-verify.yml is not listed: it has no schedule. Its checks run in the
+# Desktop Contract Sweep (#5856), which is listed.
 name: Scheduled failure alert
 
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers] no checkout or artifacts, job only reads run metadata of scheduled runs and files issues
     workflows:
       - "Adoption metrics snapshot"
+      - "arm64 boot probe"
       - "Asahi hardware smoke (Tier 2 rental)"
       - "Bootc Lifecycle"
       - "Build Albacore"
@@ -38,8 +39,10 @@ on:
       - "Build Skipjack"
       - "Build Stingray [experimental]"
       - "Build Wahoo [experimental]"
+      - "Build Wolffish [experimental]"
       - "Build Yellowfin"
       - "Catalog Facts"
+      - "Bump base images"
       - "Check base image pins"
       - "Check download checksums"
       - "CI reaper"
@@ -50,6 +53,7 @@ on:
       - "Generate Release"
       - "GHCR Partial-Pull Compatibility Canary"
       - "Graduation Check"
+      - "Hybrid medium third-party tools"
       - "Image installer"
       - "Installer fisherman pins"
       - "Installer Walkthrough Screenshots"
@@ -57,12 +61,14 @@ on:
       - "Live Overlay Artifacts"
       - "LUKS E2E"
       - "Matrix Status"
+      - "negativo17 outage proof"
       - "Package Parity"
       - "Post-Build LUKS E2E"
       - "Promote Stable"
       - "R2 dependency report"
       - "Randomized Tests"
       - "Re-run startup failures"
+      - "Renovate PR age"
       - "Scorecard supply-chain security"
       - "Snapshot upstreams"
       - "Update README build status"

@@ -44,6 +44,9 @@ ujust enroll-secure-boot-key   # if available on your image
 sudo mokutil --import /etc/pki/akmods/certs/akmods-ublue.der
 ```
 
+The build pins this certificate by commit and SHA-256
+(`build_scripts/overlay/overrides/nvidia/10-kernel-swap.sh`).
+
 Reboot, and in the blue MOK Manager screen choose *Enroll MOK* →
 *Continue* and enter the password (`universalblue` for the Universal
 Blue key). This is a one-time step per machine.

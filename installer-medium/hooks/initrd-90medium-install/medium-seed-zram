@@ -6,22 +6,31 @@
 # live system and its composefs/ostree setup can write. Runs after the root
 # mounts and before bootc-root-setup.service / ostree-prepare-root.service.
 #
-# Env (for tests): SEED_MOUNT (default /sysroot), SEED_ZRAM_SIZE (default 2G).
+# medium-migrate-btrfs reads the two files this writes in /run: the seed's
+# device, and the zram number. The second one also turns the tmpfs overlay off
+# (medium-live-root.service), so it is written last, when the sprout is ready.
+#
+# Env (for tests): SEED_MOUNT (default /sysroot), SEED_ZRAM_SIZE (default 2G),
+# SEED_CMDLINE, SEED_RUN and SEED_SYS (/proc/cmdline, /run, /sys).
 set -eu
 
 mnt="${SEED_MOUNT:-/sysroot}"
 size="${SEED_ZRAM_SIZE:-2G}"
+rundir="${SEED_RUN:-/run}"
+sys="${SEED_SYS:-/sys}"
 
-grep -qw tunaos.live /proc/cmdline 2>/dev/null || exit 0
+grep -qw tunaos.live "${SEED_CMDLINE:-/proc/cmdline}" 2>/dev/null || exit 0
 [ "$(findmnt -n -o FSTYPE "$mnt" 2>/dev/null)" = btrfs ] || exit 0
 # Only a seed needs the sprout. A plain btrfs root is writable already.
 src="$(findmnt -n -o SOURCE "$mnt" | sed 's/\[.*//')"
 btrfs inspect-internal dump-super "$src" 2>/dev/null | grep -q 'SEEDING' || exit 0
 
 modprobe zram
-id="$(cat /sys/class/zram-control/hot_add)"
-echo "$size" >"/sys/block/zram${id}/disksize"
+id="$(cat "$sys/class/zram-control/hot_add")"
+echo "$size" >"$sys/block/zram${id}/disksize"
+# Now, not later: with the sprout added, the mount names zram as its source.
+echo "$src" >"$rundir/medium-seed-dev"
 btrfs device add -f "/dev/zram${id}" "$mnt"
 mount -o remount,rw "$mnt"
-echo "$id" >/run/medium-seed-zram
+echo "$id" >"$rundir/medium-seed-zram"
 echo "medium-seed-zram: /dev/zram${id} added to the seed at ${mnt}"

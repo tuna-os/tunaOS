@@ -37,12 +37,74 @@ before the first R2 call (`tests/test_r2_optional_for_forks.py`).
    test time. Reject expired, absent or skipped evidence. Reject mismatches.
 4. **Shared contracts.** [#3475](https://github.com/tuna-os/tunaOS/issues/3475)
    tracks schema owners and common valid/invalid fixtures for brand settings,
-   packages, image identity and installer inputs. Reuse current contracts.
+   packages, image identity and installer inputs. The
+   [contract inventory](FORK-CONTRACTS.md) names the owner, version, consumers
+   and gaps of each boundary. Reuse current contracts.
    Put frontend changes in their own repositories and test the same fixture
    version there. Keep differences in backend capabilities explicit.
-   Fixture families so far: `tests/fixtures/portable-add-plan-v1/` (package
-   plans) and `tests/fixtures/qualification-evidence-v1/` (installer evidence
-   reuse receipts). Each has a README that names its schema and test.
+   Fixture families so far, each with its version in the directory name:
+   - `tests/fixtures/portable-add-plan-v1/`: package plans. Validator:
+     `scripts/lib/portable_add.py`. Test:
+     `tests/test_portable_add_conformance.py`.
+   - `tests/fixtures/qualification-evidence-v1/`: installer evidence reuse
+     receipts. Validator: `scripts/qualification-evidence.py verify-reuse`.
+     Test: `tests/test_qualification_evidence_conformance.py`.
+   - `tests/fixtures/qualification-report-v1/`: public qualification reports.
+     Validator: `scripts/qualification-evidence.py report`. Test:
+     `tests/test_qualification_report_conformance.py`.
+   - `tests/fixtures/fork-config-v1/`: brand settings in the primary
+     `tunaos.toml`. Validator: `scripts/lib/tunaos_config.py`. Test:
+     `tests/test_fork_config_conformance.py`.
+   - `tests/fixtures/install-checkpoints-v1/`: screen checkpoints of an
+     install. Validator: `scripts/install-checkpoints.py`. Tests:
+     `tests/test_install_checkpoints_corpus.py` and
+     `tests/test_install_checkpoints_regions.py`.
+   - `tests/fixtures/publish-destination-v1/`: image publish destinations.
+     Validator: `scripts/lib/tunaos_config.py`; resolver:
+     `scripts/lib/publish-destination.sh`. Test:
+     `tests/test_publish_destination_conformance.py`.
+   - `tests/fixtures/installed-package-receipt-v1/`: installed package
+     receipts. Validator: `scripts/qualify-image-packages.py`
+     (`verify_modified_receipt`). Test:
+     `tests/test_installed_package_receipt_conformance.py`. It covers the
+     single-required-package receipt that the qualifier reads, not every
+     receipt the producer can write.
+   - `tests/fixtures/package-catalog-v2/`: package catalog tables. Validator:
+     `scripts/lib/package_catalogs.py`. Test:
+     `tests/test_package_catalog_conformance.py`. It does not cover signed
+     metadata, observation binding or freshness against the clock.
+   - `tests/fixtures/package-index-receipt-v1/`: package index receipts.
+     Validator: `scripts/lib/package_authoring.py` (`load_index`). Test:
+     `tests/test_package_index_receipt_conformance.py`. It covers the receipt
+     binding only, not repository signatures or an install transaction.
+   - `tests/fixtures/package-base-observation-v1/`: package base observations.
+     Validator: `scripts/lib/package_catalogs.py` (`bind_observation`). Test:
+     `tests/test_package_base_observation_conformance.py`. It checks reviewed
+     pins only. It does not pull an image, authenticate the observation or check
+     repository signatures. A pass is not build, boot or install evidence.
+   - `tests/fixtures/package-target-observation-v2/`: package target
+     observations. Validator: `scripts/lib/package_catalogs.py`
+     (`bind_target_configuration`). Test:
+     `tests/test_package_target_observation_conformance.py`. It checks reviewed
+     pins against a synthetic checkout only. A pass is not build, boot or
+     install evidence.
+
+   A change of meaning needs a new schema version and a new corpus directory.
+   A frontend links the fixture version that it tests. A pass on these fixtures
+   is not build, boot or install evidence.
+
+   Each installer frontend declares its shared contract version and its backend
+   operations in tuna-os/installer. See
+   [tuna-os/installer#684](https://github.com/tuna-os/installer/issues/684) and its PRs
+   [#686](https://github.com/tuna-os/installer/pull/686),
+   [#688](https://github.com/tuna-os/installer/pull/688),
+   [#689](https://github.com/tuna-os/installer/pull/689) and
+   [#690](https://github.com/tuna-os/installer/pull/690). The contracts version
+   was 2.6.1 at that time. The test there is `tests/unit/test_frontend_contracts.py`,
+   in the check `Unit Tests (no display)`. The audit in that issue read four of the
+   corpora above. It found that none of the four applies to those frontends today,
+   because no code there reads those formats. `qualification-report-v1` is newer and
+   was not part of the audit. A pass of that check is not install evidence.
 5. **Fast tests and useful failures.**
    [#3476](https://github.com/tuna-os/tunaOS/issues/3476) tracks how to reuse verified images and invalidate results.
    It also defines bounded reports for the first failure. Separate

@@ -15,6 +15,10 @@ Description=Live medium: tmpfs overlay over the medium root
 DefaultDependencies=no
 ConditionKernelCommandLine=tunaos.live
 ConditionPathExists=/etc/initrd-release
+# A btrfs seed root is writable through its zram sprout (medium-seed-zram.service,
+# which runs first). An overlay on top would keep the live writes in tmpfs, and
+# the migrate step would not carry them to the target (tunaOS#4908).
+ConditionPathExists=!/run/medium-seed-zram
 Requires=sysroot.mount
 After=sysroot.mount
 Before=ostree-prepare-root.service bootc-root-setup.service initrd-root-fs.target

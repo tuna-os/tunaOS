@@ -68,10 +68,26 @@ INERT_IN_THIS_JOB = {"IS_FEDORA"}
 # allowlist path used by a different script.
 NOT_VARIANT_FLAGS = {"TUNAOS_VERIFY_ROOT", "TUNAOS_WISHLIST_ALLOWLIST"}
 
+# The locale check (tunaOS#4517) runs only at build time, when this script is in
+# the build context. The job does not mount it, so the block that picks its mode
+# cannot run there and its flags are not read.
+# test_the_job_does_not_mount_the_build_only_script holds that premise.
+BUILD_ONLY_SCRIPT = "verify-locales.sh"
+
+
+def _without_build_only_blocks(text: str) -> str:
+    """Drop each top-level `if` guarded by the presence of BUILD_ONLY_SCRIPT."""
+    return re.sub(
+        rf"^if [^\n]*-x [^\n]*{re.escape(BUILD_ONLY_SCRIPT)} \]\]; then\n.*?^fi\n",
+        "",
+        text,
+        flags=re.S | re.M,
+    )
+
 
 def _flags_the_script_reads() -> set[str]:
     """IS_* variables the contract branches on, read from the script itself."""
-    text = CONTRACT.read_text(encoding="utf-8")
+    text = _without_build_only_blocks(CONTRACT.read_text(encoding="utf-8"))
     # Matches ${IS_ELN:-false} and "${IS_HUMMINGBIRD:-false}" alike.
     return {
         name
@@ -81,16 +97,18 @@ def _flags_the_script_reads() -> set[str]:
 
 
 def _desktop_contract_step() -> str:
-    """The run: body of the step that executes verify-desktop-experience.sh."""
+    """The script the Desktop contract step runs, after checking it calls it."""
     doc = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     for job in doc["jobs"].values():
         for step in job.get("steps") or []:
-            body = step.get("run") or ""
-            if "verify-desktop-experience.sh" in body:
-                return body
+            if step.get("id") == "desktop" and step.get("run"):
+                run = step["run"].strip()
+                assert run == "scripts/verify-desktop-contract.sh", run
+                return (WORKFLOW.parent.parent.parent / run).read_text(
+                    encoding="utf-8")
     raise AssertionError(
-        "no step in reusable-build-image.yml runs "
-        "verify-desktop-experience.sh - this test's premise moved"
+        "no step with id desktop in reusable-build-image.yml - "
+        "this test's premise moved"
     )
 
 
@@ -102,6 +120,10 @@ def test_the_script_actually_branches_on_variant_flags():
     assert "IS_ELN" in flags and "IS_HUMMINGBIRD" in flags, (
         f"expected the two known variant flags among {sorted(flags)}"
     )
+
+
+def test_the_job_does_not_mount_the_build_only_script():
+    assert BUILD_ONLY_SCRIPT not in _desktop_contract_step()
 
 
 @pytest.mark.parametrize("flag", sorted(_flags_the_script_reads()))

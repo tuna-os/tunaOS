@@ -492,11 +492,22 @@ def resolved_plan():
     return report, data
 
 
-def run_returning(returncode, stdout='', stderr='', commands=None):
+def image_metadata(title='TunaOS flounder (kde)', **fields):
+    return {'Os': 'linux', 'Architecture': 'amd64',
+            'Labels': {'org.opencontainers.image.title': title}, **fields}
+
+
+def run_returning(returncode, stdout='', stderr='', commands=None, inspect=None):
+    """Answer the metadata check with `inspect` (default: a match), then the simulation."""
+    if inspect is None:
+        inspect = (0, json.dumps([image_metadata()]), '')
+
     def run(command, **kwargs):
         if commands is not None:
             commands.append(command)
         assert kwargs == {'text': True, 'capture_output': True}
+        if command[:3] == ['podman', 'image', 'inspect']:
+            return subprocess.CompletedProcess(command, *inspect)
         return subprocess.CompletedProcess(command, returncode, stdout, stderr)
     return run
 
@@ -512,7 +523,8 @@ def test_transaction_consumes_plan_and_only_simulates():
     assert result['index_availability'] == 'present'
     assert result['installed_image'] == {'status': 'not-run'}
     assert 'not authenticated' in result['image_binding']
-    [command] = commands
+    [inspect, command] = commands
+    assert inspect == ['podman', 'image', 'inspect', IMAGE]
     assert command[:6] == ['podman', 'run', '--rm', '--pull=never', '--entrypoint', 'sh']
     assert command[6] == IMAGE and command[-1] == 'htop'
     script = command[8]
@@ -591,6 +603,67 @@ def test_missing_container_runtime_is_a_reported_transaction_error():
         portable_add.verify_transaction(report, data, TARGET, IMAGE, no_podman)
     assert raised.value.report['transaction']['status'] == 'error'
     assert 'podman' in raised.value.report['transaction']['detail']
+
+
+SOLVABLE = 'Inst htop (3.4.1-5 Debian:13/stable [amd64])\n'
+
+
+@pytest.mark.parametrize('metadata', [
+    image_metadata('Harbor Desktop Project flounder (kde)'),
+    {'Os': 'linux', 'Architecture': 'amd64', 'Config': {'Labels': image_metadata()['Labels']}},
+], ids=['fork-project-name-with-spaces', 'labels-only-in-config'])
+def test_transaction_accepts_an_image_that_matches_the_target(metadata):
+    report, data = synthetic_resolved_report()
+    run = run_returning(0, SOLVABLE, inspect=(0, json.dumps([metadata]), ''))
+    result = portable_add.verify_transaction(report, data, TARGET, IMAGE, run)
+    assert result['transaction']['status'] == 'solvable'
+
+
+def test_transaction_does_not_compare_the_microarchitecture():
+    report, _ = synthetic_resolved_report()
+    target = report['targets'][0]['target'] = TARGET + '/v2'
+    result = portable_add.verify_transaction(
+        report, json.dumps(report).encode(), target, IMAGE, run_returning(0, SOLVABLE))
+    assert result['transaction']['status'] == 'solvable'
+
+
+@pytest.mark.parametrize('metadata,observed', [
+    (image_metadata('TunaOS notflounder (kde)'), "'TunaOS notflounder (kde)'"),
+    (image_metadata('TunaOS flounder (base)'), "'TunaOS flounder (base)'"),
+    (image_metadata(Architecture='arm64'), 'linux/arm64'),
+    (image_metadata(Os=None), 'None/amd64'),
+    (image_metadata(Architecture=None), 'linux/None'),
+    (image_metadata(Labels=None), 'title None'),
+])
+def test_transaction_rejects_a_mismatched_image_before_the_simulation(metadata, observed):
+    report, data = synthetic_resolved_report()
+    commands = []
+    run = run_returning(0, SOLVABLE, commands=commands, inspect=(0, json.dumps([metadata]), ''))
+    with pytest.raises(portable_add.PortableAddError, match='image does not match target') as raised:
+        portable_add.verify_transaction(report, data, TARGET, IMAGE, run)
+    assert observed in str(raised.value)
+    assert 'linux/amd64' in str(raised.value) and 'flounder (kde)' in str(raised.value)
+    assert commands == [['podman', 'image', 'inspect', IMAGE]]
+
+
+@pytest.mark.parametrize('inspect,detail', [
+    ((125, '[]', 'Error: no such image\n'), 'no such image'),
+    ((0, 'not json', ''), 'JSON'),
+    ((0, '{}', ''), 'JSON'),
+    ((0, '[]', ''), 'JSON'),
+    ((0, '[null]', ''), 'JSON'),
+    ((0, json.dumps([image_metadata(), image_metadata()]), ''), 'JSON'),
+])
+def test_unusable_image_metadata_is_a_reported_transaction_error(inspect, detail):
+    report, data = synthetic_resolved_report()
+    commands = []
+    run = run_returning(0, SOLVABLE, commands=commands, inspect=inspect)
+    with pytest.raises(portable_add.PortableAddError) as raised:
+        portable_add.verify_transaction(report, data, TARGET, IMAGE, run)
+    assert 'does not match' not in str(raised.value)
+    assert raised.value.report['transaction']['status'] == 'error'
+    assert detail in raised.value.report['transaction']['detail']
+    assert commands == [['podman', 'image', 'inspect', IMAGE]]
 
 
 def test_an_ambiguous_name_is_present_in_the_index_not_absent(monkeypatch):

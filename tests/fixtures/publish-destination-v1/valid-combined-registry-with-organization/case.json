@@ -1,0 +1,7 @@
+{
+  "description": "REPO_ORGANIZATION has precedence over the owner part of IMAGE_REGISTRY",
+  "env": {
+    "IMAGE_REGISTRY": "registry.example.com/staging",
+    "REPO_ORGANIZATION": "release"
+  }
+}

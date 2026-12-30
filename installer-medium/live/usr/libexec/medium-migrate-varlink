@@ -1,0 +1,304 @@
+#!/usr/bin/python3
+"""io.tunaos.Install.Migrate: the no-reboot btrfs install step (tunaOS#4908).
+
+systemd-sysinstall has no migrate step, so this small Varlink service puts one
+next to it. It runs medium-migrate-btrfs, which holds every check and every
+btrfs command, and turns its "step:" lines into progress replies.
+
+The migration belongs to the service, not to a connection: it goes on when the
+frontend leaves. It starts once in a boot. A failure needs a reboot of the
+medium, which the seed keeps unchanged.
+
+Env (for tests): MIGRATE_SCRIPT, MIGRATE_RUN, MIGRATE_POLL (seconds).
+"""
+
+import json
+import os
+import re
+import socket
+import struct
+import subprocess
+import threading
+
+IFACE = "io.tunaos.Install.Migrate"
+SCRIPT = os.environ.get("MIGRATE_SCRIPT", "/usr/libexec/medium-migrate-btrfs")
+RUN_DIR = os.environ.get("MIGRATE_RUN", "/run")
+POLL = float(os.environ.get("MIGRATE_POLL", "1"))
+MAX_MESSAGE = 65536
+STEPS = ("add_target", "remove_sprout", "copy")
+
+SERVICE_IDL = """# The Varlink service interface
+interface org.varlink.service
+
+method GetInfo() -> (vendor: string, product: string, version: string, url: string, interfaces: []string)
+method GetInterfaceDescription(interface: string) -> (description: string)
+
+error InterfaceNotFound(interface: string)
+error MethodNotFound(method: string)
+error MethodNotImplemented(method: string)
+error InvalidParameter(parameter: string)
+error PermissionDenied()
+error ExpectedMore()
+"""
+
+IDL = f"""# Move the running live system from the btrfs medium to an unlocked target
+interface {IFACE}
+
+type Step (add_target, remove_sprout, copy, done)
+
+# Whether this live session can migrate. Needs no authorization.
+method Check() -> (supported: bool, reason: ?string)
+
+# Move the live root to target, a free partition or an unlocked volume. Its
+# content is lost. With "more", each change of step or progress (percent) is a
+# reply; the last reply has step done. The migration goes on when the caller
+# disconnects.
+method Run(target: string) -> (step: Step, progress: int)
+
+error NotSupported(reason: string)
+error InvalidTarget(target: string, reason: string)
+# The migration of this boot runs, ended or failed.
+error AlreadyStarted(step: Step, progress: int, failed: bool)
+error Failed(step: Step, message: string)
+"""
+DESCRIPTIONS = {IFACE: IDL, "org.varlink.service": SERVICE_IDL}
+
+
+class VarlinkError(Exception):
+    def __init__(self, name, **parameters):
+        super().__init__(name)
+        self.name = name if "." in name else f"{IFACE}.{name}"
+        self.parameters = parameters
+
+
+def output(*cmd):
+    """The stdout of a command, or "" when it fails: progress is best effort."""
+    r = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    return r.stdout if r.returncode == 0 else ""
+
+
+def check(*target):
+    """(exit status, message) of `medium-migrate-btrfs --check`."""
+    r = subprocess.run([SCRIPT, "--check", *target], capture_output=True, text=True, check=False)
+    return r.returncode, r.stderr.strip().removeprefix("ERROR: ") or "the check failed"
+
+
+def seed_bytes():
+    """Bytes allocated on the seed: what the copy step moves. 0 is unknown."""
+    try:
+        with open(os.path.join(RUN_DIR, "medium-seed-dev"), encoding="utf-8") as f:
+            seed = f.read().strip()
+    except OSError:
+        return 0
+    m = re.search(r"^dev_item\.bytes_used\s+(\d+)", output("btrfs", "inspect-internal", "dump-super", seed), re.MULTILINE)
+    return int(m[1]) if m else 0
+
+
+def target_bytes(target):
+    """Bytes allocated on the target so far."""
+    for used, path in re.findall(r"\bused\s+(\d+)\s+path\s+(\S+)", output("btrfs", "filesystem", "show", "--raw", "/var")):
+        if os.path.realpath(path) == os.path.realpath(target):
+            return int(used)
+    return 0
+
+
+class Migration:
+    """The one migration of this boot, and the condition its watchers wait on."""
+
+    def __init__(self):
+        self.changed = threading.Condition()
+        self.started = False
+        self.step = STEPS[0]
+        self.progress = 0
+        self.error = None
+        # Every change, so that a slow watcher misses none. At most one entry
+        # for each step and percent.
+        self.events = [(self.step, self.progress)]
+
+    def update(self, step=None, progress=0, error=None):
+        with self.changed:
+            self.step = step or self.step
+            self.progress = max(self.progress, progress)
+            self.error = error
+            if self.events[-1] != (self.step, self.progress):
+                self.events.append((self.step, self.progress))
+            self.changed.notify_all()
+
+    def start(self, target):
+        """Claim the boot's one migration; the caller has checked the target."""
+        with self.changed:
+            self.refuse_if_started()
+            self.started = True
+        threading.Thread(target=self.work, args=(target,)).start()
+
+    def refuse_if_started(self):
+        if self.started:
+            raise VarlinkError(
+                "AlreadyStarted", step=self.step, progress=self.progress, failed=self.error is not None
+            )
+
+    def work(self, target):
+        try:
+            self.migrate(target)
+        except Exception as exc:  # noqa: BLE001 - a watcher must always get its last reply
+            self.update(error=str(exc))
+
+    def migrate(self, target):
+        total = seed_bytes()
+        # stderr joins stdout: one pipe cannot fill up while the other is read.
+        with subprocess.Popen(
+            [SCRIPT, target], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace"
+        ) as proc:
+            copied = threading.Event()
+            poller = threading.Thread(target=self.poll, args=(target, total, copied))
+            poller.start()
+            last = ""
+            for line in proc.stdout:
+                print(line, end="", flush=True)  # the journal
+                last = line.strip() or last
+                step = line.strip().removeprefix("step: ")
+                if line.startswith("step: ") and step in STEPS:
+                    self.update(step=step)
+            rc = proc.wait()
+            copied.set()
+            poller.join()
+        if rc:
+            self.update(error=last.removeprefix("ERROR: ") or f"exit status {rc}")
+        else:
+            self.update(step="done", progress=100)
+
+    def poll(self, target, total, copied):
+        while total and not copied.wait(POLL):
+            if self.step == "copy":
+                # Allocation runs ahead of the data, so 100 waits for the end.
+                self.update(progress=min(99, target_bytes(target) * 100 // total))
+
+    def watch(self):
+        """Yield (step, progress) at each change; the last one is step done."""
+        sent = 0
+        while True:
+            with self.changed:
+                self.changed.wait_for(lambda n=sent: len(self.events) > n or self.error is not None)
+                if len(self.events) == sent:
+                    raise VarlinkError("Failed", step=self.step, message=self.error)
+                event = self.events[sent]
+            sent += 1
+            yield event
+            if event[0] == "done":
+                return
+
+
+def authorize(conn):
+    """Ask polkit about the process on the other end of the socket."""
+    pid, uid, _ = struct.unpack("3i", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+    if uid == 0:
+        return
+    try:
+        with open(f"/proc/{pid}/stat", encoding="utf-8", errors="replace") as f:
+            # Field 22, counted after the ")" that ends the free-form name.
+            start = f.read().rpartition(")")[2].split()[19]
+        subprocess.run(
+            ["pkcheck", "--action-id", f"{IFACE}.Run", "--process", f"{pid},{start},{uid}",
+             "--allow-user-interaction"],
+            check=True, stdout=subprocess.DEVNULL,
+        )
+    except (OSError, IndexError, subprocess.CalledProcessError) as exc:
+        raise VarlinkError("org.varlink.service.PermissionDenied") from exc
+
+
+def call(migration, conn, method, parameters):
+    """Yield the reply parameters of one call."""
+    if method == "org.varlink.service.GetInfo":
+        yield {
+            "vendor": "TunaOS",
+            "product": "medium-migrate",
+            "version": "1",
+            "url": "https://github.com/tuna-os/tunaOS",
+            "interfaces": sorted(DESCRIPTIONS),
+        }
+    elif method == "org.varlink.service.GetInterfaceDescription":
+        name = parameters.get("interface")
+        if not isinstance(name, str):
+            raise VarlinkError("org.varlink.service.InvalidParameter", parameter="interface")
+        if name not in DESCRIPTIONS:
+            raise VarlinkError("org.varlink.service.InterfaceNotFound", interface=name)
+        yield {"description": DESCRIPTIONS[name]}
+    elif method == f"{IFACE}.Check":
+        rc, reason = check()
+        yield {"supported": rc == 0, "reason": reason if rc else None}
+    elif method == f"{IFACE}.Run":
+        target = parameters.get("target")
+        if not isinstance(target, str) or not target or "\0" in target:
+            raise VarlinkError("org.varlink.service.InvalidParameter", parameter="target")
+        authorize(conn)
+        with migration.changed:
+            migration.refuse_if_started()
+        rc, reason = check(target)
+        if rc == 3:
+            raise VarlinkError("InvalidTarget", target=target, reason=reason)
+        if rc:
+            raise VarlinkError("NotSupported", reason=reason)
+        migration.start(target)
+        for step, progress in migration.watch():
+            yield {"step": step, "progress": progress}
+    elif method.rpartition(".")[0] in DESCRIPTIONS:
+        raise VarlinkError("org.varlink.service.MethodNotFound", method=method)
+    else:
+        raise VarlinkError("org.varlink.service.InterfaceNotFound", interface=method.rpartition(".")[0])
+
+
+def answer(migration, conn, request):
+    """Send the replies of one request."""
+    more, oneway = request.get("more") is True, request.get("oneway") is True
+
+    def send(message):
+        if not oneway:
+            conn.sendall(json.dumps(message).encode() + b"\0")
+
+    try:
+        parameters = request.get("parameters") or {}
+        if not isinstance(parameters, dict):
+            raise VarlinkError("org.varlink.service.InvalidParameter", parameter="parameters")
+        # Only Run streams, and only its reply with step done is the last one.
+        for reply in call(migration, conn, request["method"], parameters):
+            if reply.get("step", "done") == "done":
+                send({"parameters": reply})
+            elif more:
+                send({"parameters": reply, "continues": True})
+    except VarlinkError as exc:
+        send({"error": exc.name, "parameters": exc.parameters})
+
+
+def serve(migration, conn):
+    with conn:
+        buf = b""
+        try:
+            while True:
+                head, sep, rest = buf.partition(b"\0")
+                if sep:
+                    buf = rest
+                    request = json.loads(head)
+                    if not isinstance(request, dict) or not isinstance(request.get("method"), str):
+                        return
+                    answer(migration, conn, request)
+                    continue
+                chunk = conn.recv(4096)
+                if not chunk or len(buf) > MAX_MESSAGE:
+                    return
+                buf += chunk
+        except (OSError, ValueError):
+            return  # the peer left, or it does not speak Varlink
+
+
+def main():
+    if os.environ.get("LISTEN_FDS") != "1":
+        raise SystemExit("medium-migrate-varlink: start medium-migrate.socket; it passes the one socket")
+    migration = Migration()
+    with socket.socket(fileno=3) as listener:
+        while True:
+            conn, _ = listener.accept()
+            threading.Thread(target=serve, args=(migration, conn), daemon=True).start()
+
+
+if __name__ == "__main__":
+    main()

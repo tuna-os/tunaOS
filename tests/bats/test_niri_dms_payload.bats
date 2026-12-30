@@ -125,24 +125,22 @@ _code() { grep -v '^[[:space:]]*#' "$1"; }
   local os n i repo pkgs
   for os in fedora el10; do
     n="$($YQ_BIN -r ".packages.${os}.copr | length" "$manifest")"
-    local danklinux=0 dmsgit=0
+    # A COPR can have more than one entry (a transaction each).
+    local danklinux="" dmsgit=""
     for ((i = 0; i < n; i++)); do
       repo="$($YQ_BIN -r ".packages.${os}.copr[$i].repo" "$manifest")"
       pkgs="$($YQ_BIN -r ".packages.${os}.copr[$i].packages[]?" "$manifest")"
-      [[ "$repo" == avengemedia/danklinux ]] && danklinux=1
-      [[ "$repo" == avengemedia/dms-git ]] && dmsgit=1
-      if [[ "$repo" == avengemedia/danklinux ]]; then
-        grep -qx 'dms-greeter' <<<"$pkgs"
-        grep -qx 'quickshell-git' <<<"$pkgs"
-        ! grep -qxE 'dms(-cli)?' <<<"$pkgs"
-      elif [[ "$repo" == avengemedia/dms-git ]]; then
-        grep -qx 'dms' <<<"$pkgs"
-        grep -qx 'dms-cli' <<<"$pkgs"
-        ! grep -qxE 'dms-greeter|quickshell(-git)?' <<<"$pkgs"
-      fi
+      [[ "$repo" == avengemedia/danklinux ]] && danklinux+="$pkgs"$'\n'
+      [[ "$repo" == avengemedia/dms-git ]] && dmsgit+="$pkgs"$'\n'
     done
-    [ "$danklinux" -eq 1 ]
-    [ "$dmsgit" -eq 1 ]
+    grep -qx 'dms-greeter' <<<"$danklinux"
+    grep -qx 'quickshell-git' <<<"$danklinux"
+    run grep -xE 'dms(-cli)?' <<<"$danklinux"
+    [ "$status" -eq 1 ]
+    grep -qx 'dms' <<<"$dmsgit"
+    grep -qx 'dms-cli' <<<"$dmsgit"
+    run grep -xE 'dms-greeter|quickshell(-git)?' <<<"$dmsgit"
+    [ "$status" -eq 1 ]
   done
 }
 

@@ -66,7 +66,8 @@ def run_enable(tmp_path, units, network_files):
     """Run tunaos_enable_network_manager with its paths pointed at a fake tree."""
     units_dir, lib, etc = fake_tree(tmp_path, units, network_files)
     body = "\n".join(
-        (function("tunaos_networkd_wired_profile"), function("tunaos_enable_network_manager"))
+        function(name)
+        for name in ("tunaos_networkd_wired_profile", "tunaos_first_boot_disable", "tunaos_enable_network_manager")
     )
     body = (
         body.replace("/usr/lib/systemd/system/", f"{units_dir}/")
@@ -82,7 +83,7 @@ def run_enable(tmp_path, units, network_files):
         "tunaos_enable_network_manager\n"
     )
     # The unit directory is a variable in the function (tunaOS#5408).
-    env = dict(os.environ, TUNAOS_SYSTEMD_SYSTEM_DIR=str(units_dir))
+    env = dict(os.environ, TUNAOS_SYSTEMD_SYSTEM_DIR=str(units_dir), TUNAOS_SYSTEMD_PRESET_DIR=str(tmp_path / "presets"))
     subprocess.run(["/bin/bash", "-c", script], check=True, capture_output=True, text=True, env=env)
     return lib, enabled.read_text().split("\n") if enabled.exists() else []
 

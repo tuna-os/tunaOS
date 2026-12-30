@@ -3,7 +3,7 @@
 > Status: **draft** — for maintainer review before submission.
 > Tracking issue: [#1333](https://github.com/tuna-os/tunaOS/issues/1333) (DistroWatch listing submission).
 > Target: DistroWatch "Waiting in the Wings" / new-project listing (distrowatch.com).
-> Prepared: 2026-08-12. Suggested submission window: Fedora 45 release week (~Oct 20+) so the listing reflects the freshest ISO set.
+> Prepared: 2026-08-12. Suggested submission window: Fedora 45 release week (~Oct 20+) so the listing reflects the freshest images.
 
 ## Project description (~200 words, submission-ready)
 
@@ -18,10 +18,9 @@ Variants cover the desktop spectrum on a common base: GNOME with backports
 onto Enterprise Linux lifecycles (AlmaLinux 10 and CentOS Stream 10),
 KDE Plasma 6, the Rust-built COSMIC, the scrollable-tiling Niri compositor,
 XFCE 4.20, plus Ubuntu-, Debian-, Gentoo-, Arch-, and Fedora-based flavors.
-Published container images are multi-arch (x86_64 and aarch64). Downloadable
-ISOs are x86_64 today — the artifact matrix that builds them is still
-amd64-only (#1378), so an aarch64 listing would promise a download that does
-not exist. Apple Silicon (M1/M2) work is in progress instead of shipped: the
+Published container images are multi-arch (x86_64 and aarch64). There is
+no ISO download: users write a USB installer with the Escape Hatch app, or
+build an ISO in the browser at iso.tunaos.org, from those images. Apple Silicon (M1/M2) work is in progress instead of shipped: the
 build config marks the Asahi flavor "EXPERIMENTAL: kernel + glue only; boot
 payloads pending #777", and the macOS installer app has not yet been proven on
 real hardware.
@@ -43,13 +42,13 @@ verified boot reports, and an active community on Matrix.
 | **Name** | TunaOS |
 | **Homepage** | https://tunaos.org |
 | **Source** | https://github.com/tuna-os/tunaOS |
-| **Download** | https://tunaos.org/download (x86_64 ISOs) |
+| **Download** | https://tunaos.org/download (Escape Hatch app and browser ISO builder; no prebuilt ISO) |
 | **Image registry** | https://github.com/orgs/tuna-os/packages (GHCR) |
 | **Status** | Active (daily rolling builds; weekly/quarterly-LTS stability tiers) |
 | **Origin** | USA / global maintainer community |
 | **Desktop environments** | GNOME, KDE Plasma, COSMIC, Niri, XFCE, Pantheon |
 | **Package management** | bootc image-based (rpm-ostree-style), atomic |
-| **Architectures** | Images: x86_64, aarch64. ISOs: x86_64 (aarch64 ISO builds tracked in #1378) |
+| **Architectures** | Images: x86_64, aarch64 |
 | **License** | Apache-2.0 |
 | **First release** | 2026 |
 | **Based on** | AlmaLinux 10, CentOS Stream 10, Fedora, Ubuntu, Debian, Gentoo, Arch |

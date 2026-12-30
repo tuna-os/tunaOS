@@ -35,7 +35,8 @@ on:
 
 concurrency:
   group: build-archlinuxarm-base-${{ github.ref }}
-  cancel-in-progress: true
+  # A scheduled run waits; it does not cancel a push or dispatch build.
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
 permissions:
   contents: read
@@ -102,7 +103,9 @@ jobs:
           sudo podman run --rm archlinuxarm:build bash -c \
             'pacman -Q base >/dev/null && [ "$(uname -m)" = aarch64 ] && pacman -Sp --noconfirm linux-aarch64 >/dev/null'
 
+      # A run on another branch builds and smoke-tests, and pushes nothing (#4838).
       - name: Push to GHCR
+        if: github.event.repository.default_branch == github.ref_name
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_ACTOR: ${{ github.actor }}

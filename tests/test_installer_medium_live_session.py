@@ -7,6 +7,8 @@ from the image and must refuse an image where it finds none.
 
 import importlib.machinery
 import importlib.util
+import shlex
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -137,7 +139,7 @@ def test_pid_1_relabels_the_root_without_walking_into_usr_and_var():
     root = ROOT / "installer-medium/live/usr/lib"
     unit = (root / "systemd/system/medium-live-relabel-scope.service").read_text()
     assert "ExecStart=-/bin/mount --bind /sysroot/usr /sysroot/usr" in unit
-    assert "ExecStart=-/bin/mount --bind /sysroot/var /sysroot/var" in unit
+    assert "/bin/mount --bind /sysroot/var /sysroot/var" in unit
     assert "After=ostree-prepare-root.service bootc-root-setup.service" in unit
     assert "Before=initrd-root-fs.target" in unit
     assert "ConditionKernelCommandLine=tunaos.live" in unit and "ConditionPathExists=/etc/initrd-release" in unit
@@ -147,6 +149,31 @@ def test_pid_1_relabels_the_root_without_walking_into_usr_and_var():
     assert "medium-live-relabel-scope.service" in (root / "dracut/dracut.conf.d/60-medium-live.conf").read_text()
     # The relabel list the walk starts from is the reason: "/" and "/etc".
     assert 'printf "/\\n/etc\\n"' in (root / "systemd/system/medium-live-root.service").read_text()
+
+
+@pytest.mark.parametrize("seed", [False, True])
+def test_a_btrfs_seed_boot_keeps_var_free_for_the_stateroot(tmp_path, seed):
+    """bonito:gnome run 51502784899 (tunaOS#4908): /sysroot/var was bound on itself, so /var was a
+    mount before ostree's var.mount started, and the live session wrote to
+    /ostree/deploy/default/deploy/<checksum>.0/var. The migrated disk mounts
+    /ostree/deploy/default/var, and the files written live were not there."""
+    unit = (ROOT / "installer-medium/live/usr/lib/systemd/system/medium-live-relabel-scope.service").read_text()
+    sprout = tmp_path / "medium-seed-zram"
+    if seed:
+        sprout.write_text("1\n")
+    (tmp_path / "mount").write_text(f'#!/bin/sh\necho "$*" >>{tmp_path}/calls\n')
+    (tmp_path / "mount").chmod(0o755)
+    for line in unit.splitlines():
+        if line.startswith("ExecStart=-") and "mount" in line:
+            line = line.replace("/run/medium-seed-zram", str(sprout)).replace("/bin/mount", str(tmp_path / "mount"))
+            subprocess.run(shlex.split(line.removeprefix("ExecStart=-")), check=False)
+    calls = (tmp_path / "calls").read_text().splitlines()
+    assert "--bind /sysroot/usr /sysroot/usr" in calls
+    # On every other medium PID 1 relabels "/", and must not walk into /var.
+    assert ("--bind /sysroot/var /sysroot/var" in calls) is not seed
+    # The seed boot writes no relabel list: the unit that does is skipped.
+    root_unit = (ROOT / "installer-medium/live/usr/lib/systemd/system/medium-live-root.service").read_text()
+    assert "ConditionPathExists=!/run/medium-seed-zram" in root_unit
 
 
 def run_autologin_block(root):

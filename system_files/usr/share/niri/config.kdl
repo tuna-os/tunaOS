@@ -6,8 +6,9 @@
 // ~/.config/niri/config.kdl replaces it as a whole.
 //
 // The binds block at the end is niri 26.04's own default
-// (/usr/share/doc/niri/default-config.kdl), unchanged: Super+Shift+/ lists
-// the keys. Without it a config has no keys at all.
+// (/usr/share/doc/niri/default-config.kdl): Super+Shift+/ lists the keys.
+// Without it a config has no keys at all. An image with DMS has the keys of
+// dms-binds.kdl for the programs, sound and brightness.
 
 input {
     keyboard {
@@ -62,16 +63,20 @@ binds {
     // shows a list of important hotkeys.
     Mod+Shift+Slash { show-hotkey-overlay; }
 
+    // shell-keys begin: on an image with DMS, niri-system-config.sh puts
+    // dms-binds.kdl in place of the lines up to "shell-keys end".
     // Suggested binds for running programs: terminal, app launcher, screen locker.
     Mod+T hotkey-overlay-title="Open a Terminal: alacritty" { spawn "alacritty"; }
     Mod+D hotkey-overlay-title="Run an Application: fuzzel" { spawn "fuzzel"; }
     Super+Alt+L hotkey-overlay-title="Lock the Screen: swaylock" { spawn "swaylock"; }
+    // shell-keys end
 
     // Use spawn-sh to run a shell command. Do this if you need pipes, multiple commands, etc.
     // Note: the entire command goes as a single argument. It's passed verbatim to `sh -c`.
     // For example, this is a standard bind to toggle the screen reader (orca).
     Super+Alt+S allow-when-locked=true hotkey-overlay-title=null { spawn-sh "pkill orca || exec orca"; }
 
+    // shell-keys begin: replaced as above, by nothing.
     // Example volume keys mappings for PipeWire & WirePlumber.
     // The allow-when-locked=true property makes them work even when the session is locked.
     // Using spawn-sh allows to pass multiple arguments together with the command.
@@ -93,6 +98,7 @@ binds {
     // but you need to manually put each argument in separate "" quotes.
     XF86MonBrightnessUp allow-when-locked=true { spawn "brightnessctl" "--class=backlight" "set" "+10%"; }
     XF86MonBrightnessDown allow-when-locked=true { spawn "brightnessctl" "--class=backlight" "set" "10%-"; }
+    // shell-keys end
 
     // Open/close the Overview: a zoomed-out view of workspaces and windows.
     // You can also move the mouse into the top-left hot corner,

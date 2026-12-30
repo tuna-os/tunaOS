@@ -25,6 +25,15 @@ if [[ "${DRY_RUN}" = "--dry-run" ]]; then
 	DRY=(--dry-run)
 fi
 export MEDIUM_DRY_RUN
+# Opt-in btrfs seed medium (tunaOS#4908). An unknown value stops the build: a
+# silent default would hand the e2e run a medium that is no seed.
+case "${MEDIUM_BTRFS_SEED:-0}" in
+0 | 1) ;;
+*)
+	echo "medium: MEDIUM_BTRFS_SEED must be 0 or 1, not '${MEDIUM_BTRFS_SEED}'" >&2
+	exit 1
+	;;
+esac
 
 # Run one stage. A dry run still executes each stage, which prints its own
 # command and exits 0 (every stage takes --dry-run), so a missing or
@@ -74,11 +83,33 @@ cleanup() {
 trap cleanup EXIT
 
 # Secure Boot policy (tunaOS#4955). The mode is explicit and has no default:
-# CI sets MEDIUM_SECURE_BOOT until the resolver gives each cell a
-# `secure_boot` field. It runs after the live entry exists, so the check sees
+# image-installer.yml sets MEDIUM_SECURE_BOOT from the `secure_boot` field of the
+# cell, and only for a `secure_boot` dispatch. It runs after the live entry exists, so the check sees
 # every boot binary the medium ships. An unknown mode stops the build.
+# A systemd-boot cell in distro-chain mode also gets the distro's shim and
+# signed systemd-boot, taken out of the live image: the mounted root is the
+# sysroot of a composefs medium, so its /usr is not the image's.
 secure_boot() {
 	[[ -n "${MEDIUM_SECURE_BOOT:-}" ]] || return 0
+	local cell
+	if [[ "${MEDIUM_SECURE_BOOT}" = "distro-chain" ]]; then
+		mapfile -t cell < <(python3 -c 'import importlib.util,sys
+from pathlib import Path
+root = Path(sys.argv[1])
+spec = importlib.util.spec_from_file_location("c", root / "scripts/lib/tunaos_config.py")
+c = importlib.util.module_from_spec(spec); spec.loader.exec_module(c)
+row = c.installer_medium_policy().cell(c.load(root / "tunaos.toml"), sys.argv[2])
+print(row["bootloader"])
+print(*row["secure_boot_vendor_sha256"])' "${HERE}/.." "${CELL}")
+		[[ ${#cell[@]} -eq 2 ]] || {
+			echo "medium: cannot resolve the Secure Boot row of ${CELL}" >&2
+			exit 1
+		}
+		if [[ "${cell[0]}" = "systemd-boot" ]]; then
+			export MEDIUM_SB_DISTRO_DIR="${WORK}/secure-boot-distro" MEDIUM_SB_PINS="${cell[1]}"
+			step "${HERE}/secure-boot/distro-files.sh" "${CELL}" "${MEDIUM_SB_DISTRO_DIR}" "${DRY[@]}"
+		fi
+	fi
 	step "${HERE}/secure-boot/stage-medium.sh" "${MEDIUM_SECURE_BOOT}" "$@"
 }
 
@@ -112,5 +143,11 @@ else
 fi
 step "${HERE}/repart/build-hybrid.sh" "${CELL}" "${RAW}" "${OUT}" "${DRY[@]}"
 step "${HERE}/flatpak/bake-flatpaks.sh" "${CELL}" "${OUT}" "${DRY[@]}"
+# After the bake, which mounts the root of the finished image and writes to it:
+# a seed cannot be mounted read-write. Before chunk-publish, which reads the
+# final bytes.
+if [[ "${MEDIUM_BTRFS_SEED:-0}" = "1" ]]; then
+	step "${HERE}/seed-medium.sh" "${CELL}" "${OUT}" "${DRY[@]}"
+fi
 step "${HERE}/publish/chunk-publish.py" "${CELL}" "${OUT}" "$(dirname "${OUT}")/medium-layout" "${DRY[@]}"
 echo "medium: ${OUT} ready"

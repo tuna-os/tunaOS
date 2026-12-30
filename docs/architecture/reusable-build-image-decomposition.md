@@ -1,6 +1,6 @@
 # Architectural Plan: Decomposition of `reusable-build-image.yml`
 
-**Status**: PROPOSED (Architectural Analysis)  
+**Status**: #3061 extraction FINISHED; the composite-action plan below is superseded  
 **Tracks**: #1648 (Decompose `reusable-build-image.yml` monolith)  
 **Owner**: architect  
 
@@ -33,6 +33,11 @@ Over successive development cycles, the file has expanded from **791 lines to 1,
 ---
 
 ## Proposed Target Decomposition Architecture
+
+> **Superseded.** This section, the component breakdown and the roadmap below
+> are kept as history. Their targets (an orchestrator under 300 or 800 lines,
+> jobs split into separate reusable workflows) no longer apply. See
+> [Extraction in scripts](#extraction-in-scripts-tunaos3061).
 
 To preserve reliability across all 59 callers while reducing review complexity, `reusable-build-image.yml` will be refactored into a **thin top-level orchestrator** calling composite GitHub Actions located under `.github/actions/`:
 
@@ -89,3 +94,61 @@ During refactoring:
 1. **Input / Output Contract Integrity**: All 14 input parameters and job outputs (`digest`, `image`, `all_platforms_built`) of `reusable-build-image.yml` must remain unchanged.
 2. **Caller Compatibility**: All 59 calling workflow files must continue operating without signature changes.
 3. **YAML Schema Validation**: Every extracted composite action and orchestrator file must pass `yaml.safe_load` and `actionlint`.
+
+---
+
+## Extraction in scripts (tunaOS#3061)
+
+The tracker on #3061 supersedes the action list above: steps move into
+`scripts/` first, each with a bats test, and the workflow step only calls the
+script. A test that read the inline `run:` text now reads the script and
+asserts that the step calls it.
+
+- `Generate SBOM` calls `scripts/generate-sbom.sh`.
+- `Publish package manifest` and `Synthesize SBOM from the package manifest`
+  (`id: sbom_fallback`) in `build_push` call `scripts/publish-package-manifest.sh`
+  and `scripts/synthesize-sbom-from-manifest.sh`, tested by
+  `tests/bats/test_package_manifest_sbom_scripts.bats`.
+- `Pull Image and Apply Tags` (Promote, job `tag-image`) calls
+  `scripts/promote-tags.sh`, tested by `tests/bats/test_promote_tags.bats`.
+  Step name and id (`tag`) stay: `.github/green-criteria.yml` cites the name
+  and later steps read `steps.tag.outputs.*`.
+- The `manifest` job's `Check Platform Completeness` and `Populate Manifest`
+  call `scripts/check-platform-completeness.sh` and
+  `scripts/populate-manifest.sh`, tested by
+  `tests/bats/test_manifest_scripts.bats`. Step names and the
+  `check_platforms` id stay. `Install dependencies` stays inline before
+  `Checkout`: wolfi-base has no `libstdc++.so.6` (needed by the node24
+  runtime of `actions/checkout`, which failed in run 51980326761) and no
+  `git` until that step has run.
+- The `verify_desktop` job's `Verify desktop experience` step (id `desktop`)
+  calls `scripts/verify-desktop-contract.sh`, tested by
+  `tests/bats/test_verify_desktop_contract.bats`. The IS_ELN comment (run
+  34609709028) moved into the script.
+
+- The `verify_boot` job's `Install dependencies`, `Read branding verdict`
+  (id `branding`) and `Run tier-1 functional checks (advisory)` steps call
+  `scripts/install-boot-gate-deps.sh`, `scripts/read-branding-verdict.sh` and
+  `scripts/verify-boot-tier1-checks.sh`, tested by
+  `tests/bats/test_verify_boot_scripts.bats`. The podman comment (run
+  30594521039) moved into the install script. `Normalize verify-out
+  ownership` (id `evidence`) and `Collect evidence` stay inline:
+  `tests/test_boot_gate_ownership.py` and `tests/test_evidence_bundle.py` pin
+  their bodies.
+
+- The `build_push` job's `Desktop contract (PR gate)` step calls the same
+  `scripts/verify-desktop-contract.sh` on the local image, so it maps flavor
+  to desktop from `[flavor_metadata]` as `verify_desktop` does.
+
+### Status: finished
+
+The #3061 extraction is finished. What stays inline is either required inline
+(`manifest` `Install dependencies` before `Checkout`, and the `evidence` and
+`Collect evidence` steps pinned by tests) or short workflow wiring. The
+largest other inline body is `build_push` `Build Image`: the base image
+pre-pull with retries, then `just build` under a wall-clock bound.
+
+The older targets are superseded: there is no line-count target (under 300 or
+800 lines), and jobs will not move into separate reusable workflows. The
+signing certificate identity names `reusable-build-image.yml`, so moving
+`sign` or `tag-image` would change it for anyone verifying images.

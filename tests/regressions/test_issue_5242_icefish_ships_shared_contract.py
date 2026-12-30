@@ -88,8 +88,11 @@ def test_flake_installs_branding_and_base_checkers():
 
 def test_install_boot_installs_all_three_contracts():
     vm_test = (ROOT / "icefish/tests/install-boot.nix").read_text()
+    # One `icefish = { inherit ...; }` set carries them (tunaOS#5487).
+    node = re.search(r"\bicefish\s*=\s*\{\s*inherit\b(?P<names>[^;]*);", vm_test)
+    assert node, "install-boot.nix sets no icefish options on nodes.machine"
     for opt in ("desktopContract", "brandingContract", "baseContract"):
-        assert re.search(rf"\bicefish\.{opt}\s*=\s*{opt}\s*;", vm_test), (
+        assert opt in node.group("names").split(), (
             f"install-boot.nix does not set icefish.{opt} on nodes.machine"
         )
 

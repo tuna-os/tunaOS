@@ -59,7 +59,7 @@ does not create an obligation to restore promotion by the next nightly. See
 | Stage | Meaning | Entry criteria | Exit criteria |
 |-------|---------|----------------|---------------|
 | **Proposal** | Planned, not yet built | ROADMAP row + owner + acceptance criteria; capacity confirmed (#1174) | Approved → Beta |
-| **Beta** | Published for testing | Build + boot-gate green; on tunaos.org/download | Promotion criteria met → Mature |
+| **Beta** | Published for testing | Build + boot-gate green; image on GHCR | Promotion criteria met → Mature |
 | **Mature** | GA | — | Deprecation criteria met → Deprecated |
 | **Deprecated** | No longer promoted | — | Removed from download after grace period |
 
@@ -130,7 +130,7 @@ must not be promoted or gain additional ISO coverage.
 
 | Addition (opened 2026-08-25) | Tracker | Owner | Incremental cells | Acceptance evidence | Status |
 |---|---|---|---:|---|---|
-| `wahoo` (Fedora ELN / EL11 preview) — `base`, `gnome`, `kde`, `cosmic` | #2048; fedora-eln/eln#214 | hanthor | 0 nightly; 0 ISO; **3 LUKS** (gnome/kde/cosmic, monthly) | Base availability measured before the first commit (`eln-bootc` OCI index, 4 arches). Run 33041330231: all four flavors built on amd64/arm64, `TUNAOS_WISHLIST_OK misses=0` throughout; **base/gnome/kde Gate-green and Promoted**; cosmic built + signed but Promote held behind a Gate that could not launch (AWS `VcpuLimitExceeded`, g4dn limit 0). Desktop contract **waived, not passed** — `missing=1` on each desktop, always the codec gap | Admitted as experimental, dispatch-only. Still not Beta: §2 wants boot-gate green **and** a download entry; the boot gate is now green for gnome/kde but there is no download entry, and no flavor may be promoted as media-capable while the codec gap stands |
+| `wahoo` (Fedora ELN / EL11 preview) — `base`, `gnome`, `kde`, `cosmic` | #2048; fedora-eln/eln#214 | hanthor | 0 nightly; 0 ISO; **3 LUKS** (gnome/kde/cosmic, monthly) | Base availability measured before the first commit (`eln-bootc` OCI index, 4 arches). Run 33041330231: all four flavors built on amd64/arm64, `TUNAOS_WISHLIST_OK misses=0` throughout; **base/gnome/kde Gate-green and Promoted**; cosmic built + signed but Promote held behind a Gate that could not launch (AWS `VcpuLimitExceeded`, g4dn limit 0). Desktop contract **waived, not passed** — `missing=1` on each desktop, always the codec gap | Admitted as experimental. Builds are enabled again since 2026-12-24, after a hold of one day (#6064). Still not Beta: §2 wants boot-gate green **and** a download entry; the boot gate is now green for gnome/kde but there is no download entry, and no flavor may be promoted as media-capable while the codec gap stands |
 
 Wahoo is recorded here for the opposite reason to the four rows above: those
 were grandfathered in and needed a gate applied retroactively, whereas this
@@ -151,6 +151,10 @@ the wahoo section of docs/GREEN-MASTER-PLAN.md.
 |---|---|---|---:|---|---|
 | `stingray` (Ubuntu interim, `ubuntu:rolling`) — `base`, `gnome`, `kde`, `xfce` | #3252, #3337 | hanthor | 0 nightly; 0 ISO; **3 LUKS** (gnome/kde/xfce, monthly) | Base availability measured before the commit (`ubuntu:rolling` OCI index has amd64 and arm64). Each declared cell must build from the PR head, boot under Corral, and pass the desktop contract for its desktop | Admitted as experimental, dispatch-only. No schedule or download entry before a capacity sign-off |
 | `stingray:tuna` (Tuna Desktop, owner decision of 2026-11-14 on tuna-os/tuna-desktop#1050: stingray is required for v1) | tuna-os/tuna-desktop#1050, tunaos-packages `ubuntu-rolling` target | hanthor | 0 nightly; 0 ISO; 0 LUKS (`luks_e2e = false`, amd64 only, like every tuna cell) | tunaos-packages publishes `tuna-desktop` to `tideforge/ubuntu-rolling` and its verify job installs it. The cell builds from the PR head, boots under Corral and passes the Tuna desktop contract | Proposed; dispatch-only with the rest of stingray |
+
+| Addition (nightly from 2026-12-23) | Tracker | Owner | Incremental cells | Acceptance evidence | Status |
+|---|---|---|---:|---|---|
+| `wolffish` (Wolfi, `wolfi-base`) — `base`, `gnome`, `kde`, `cosmic`, `niri`, `xfce`, `tuna` | #5345 | hanthor | 7 nightly (amd64); 0 ISO; 0 LUKS | Every flavor built, signed and promoted on main on GitHub-hosted runners (Build Wolffish runs 49211835474, 49616744461, 49616752054, 49616757991, 49616764486, 49616777518 and 50674079820) | Admitted to a nightly cron by the owner on 2026-12-23, still experimental. Capacity note: one amd64 build of all seven flavors measured 196 job-minutes on hosted runners (the runs above), about 1,370 a week, 0.35% of the ~397k a week that `build-variant.yml` records. No AWS (RunsOn) runner is used: the COSMIC and Niri Gate that would need the `gpu` group is skipped (#2123), so those two get no boot check. No ISO before #5350 closes |
 
 | Evaluation (opened 2026-11-25) | Tracker | Owner | Incremental cells | Acceptance evidence | Status |
 |---|---|---|---:|---|---|
@@ -210,7 +214,8 @@ existing cells without reopening the general Q3 flavor freeze.
 ### 2. Beta
 
 - Image builds and boot-gate green on the publishing track.
-- Published to tunaos.org/download (download pipeline verified working, #561).
+- Image published on GHCR, and offered by the browser ISO builder or Escape
+  Hatch. TunaOS publishes no ISO files.
 - Desktop contract: at minimum a session starts (#916); `*-nvidia` and ZFS
   flavors additionally pass their flavor-specific smoke checks.
 - Desktop completeness: published editions must meet per-desktop package
@@ -284,9 +289,17 @@ published `ghcr.io/tuna-os/gurnard` tags stay frozen and users can still
 pull them. Nobody deletes a package. Ubuntu Pantheon users move to `grouper:pantheon` when
 it lands (#5433).
 
+An image can also retire because another image covers it. The Ubuntu Core
+Desktop disk image (`ghcr.io/tuna-os/ubuntu-core-desktop`) retired on
+2026-12-22 (#6006): TunaOS keeps three Ubuntu images, which are Snapper, Grouper
+(LTS) and Stingray (interim releases). Its workflows are gone. The `:gnome` and
+`:kde` tags stay frozen and nobody deletes them. They get no more updates.
+Users move to Snapper, which has the same snaps in a bootc image. That is a new
+installation, not a switch in place: back up the files first.
+
 ### 5. Release currency (all published flavors)
 
-Every flavor published on tunaos.org/download that is also advertised on the
+Every flavor published on GHCR that is also advertised on the
 GitHub Releases channel must carry a **current release asset**:
 
 - **GitHub Releases parity** — the scheduled release pipeline

@@ -24,8 +24,9 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
 ALERT = WORKFLOWS / "scheduled-failure-alert.yml"
 
-# Scheduled workflows that report their own failure.
-SELF_REPORTING = {"daily-verify.yml": "files one issue per variant:flavor itself"}
+# Scheduled workflows that report their own failure: file name -> how. None
+# today; daily-verify.yml left this list with its cron (#5856).
+SELF_REPORTING: dict[str, str] = {}
 
 
 def _load(path: Path) -> dict:

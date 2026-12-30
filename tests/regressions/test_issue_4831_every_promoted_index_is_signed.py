@@ -110,6 +110,7 @@ def _outputs(text: str) -> dict[str, str]:
 
 def test_manifest_outputs_the_candidate_it_pushed(tmp_path):
     step = _step(_workflow()["jobs"]["manifest"], "Push Manifest")
+    assert step["run"] == "scripts/push-candidate-manifest.sh"
     bindir = tmp_path / "bin"
     _stub(bindir, "podman", f"""\
         if [[ "$1 $2" == "manifest push" ]]; then
@@ -143,7 +144,7 @@ def test_manifest_outputs_the_candidate_it_pushed(tmp_path):
     digestfile = Path("/tmp/digestfile")
     digestfile.unlink(missing_ok=True)
     try:
-        proc = subprocess.run(["bash", "-e", "-c", step["run"]], env=env,
+        proc = subprocess.run([str(ROOT / step["run"])], env=env,
                               capture_output=True, text=True, timeout=60)
     finally:
         digestfile.unlink(missing_ok=True)
@@ -155,14 +156,18 @@ def test_manifest_outputs_the_candidate_it_pushed(tmp_path):
 
 # ── Promote: record every copy, then sign and verify each one ────────────────
 
-def _run_promote(tmp_path: Path) -> dict[str, str]:
+def _run_promote(tmp_path: Path, bare_exists: bool = False) -> dict[str, str]:
     job = _workflow()["jobs"]["tag-image"]
     step = _step(job, "Pull Image and Apply Tags")
     bindir = tmp_path / "bin"
     _stub(bindir, "sudo", 'exec "$@"\n')
+    inspect_cmd = "echo '{}'; exit 0" if bare_exists else "echo 'manifest unknown' >&2; exit 1"
     # Each repository gets its own rewritten index; the testing tag of the
     # image repository is made to differ too, so every copy must be recorded.
     _stub(bindir, "skopeo", f"""\
+        if [[ "$1" == inspect ]]; then
+          {inspect_cmd}
+        fi
         digestfile="" dest="${{@: -1}}"
         while (($#)); do
           [[ "$1" == --digestfile ]] && digestfile="$2"
@@ -184,21 +189,32 @@ def _run_promote(tmp_path: Path) -> dict[str, str]:
         "IMAGE_NAME": "marlin", "IMAGE_ALIASES": "tuna", "IMAGE_REGISTRY": "ghcr.io/tuna-os",
         "DEFAULT_TAG": "tuna", "MAJOR_VERSION": "", "ALL_PLATFORMS_BUILT": "true",
         "INPUT_PLATFORMS": "linux/amd64", "MAX_RETRIES": "1",
+        "CANDIDATE_DIGEST": "sha256:" + "9" * 64,
     }
-    proc = subprocess.run(["bash", "-e", "-c", step["run"]], env=env,
+    assert step["run"].strip() == "scripts/promote-tags.sh"
+    proc = subprocess.run(["bash", "-e", str(ROOT / step["run"].strip())], env=env,
                           capture_output=True, text=True, timeout=60)
     assert proc.returncode == 0, proc.stderr
     return _outputs(output.read_text())
 
 
 def test_promote_records_every_index_it_wrote(tmp_path):
-    outputs = _run_promote(tmp_path)
-    assert outputs["index_digest"] == PROMOTED
-    assert sorted(outputs["published_refs"].splitlines()) == sorted([
+    expected = sorted([
         f"ghcr.io/tuna-os/marlin@{PROMOTED}",
         f"ghcr.io/tuna-os/marlin@{PREVIOUS}",
         f"ghcr.io/tuna-os/tuna@{ALIAS_PROMOTED}",
     ])
+    outputs = _run_promote(tmp_path / "bootstrap", bare_exists=False)
+    assert outputs["index_digest"] == PROMOTED
+    assert outputs["testing_promoted"] == "true"
+    assert outputs["testing_index_digest"] == PREVIOUS
+    assert sorted(outputs["published_refs"].splitlines()) == expected
+
+    testing_only = _run_promote(tmp_path / "existing", bare_exists=True)
+    assert "index_digest" not in testing_only
+    assert testing_only["testing_promoted"] == "true"
+    assert testing_only["testing_index_digest"] == PREVIOUS
+    assert sorted(testing_only["published_refs"].splitlines()) == expected
 
 
 COSIGN_V3 = """\
@@ -275,7 +291,8 @@ def test_promote_fails_when_promotion_recorded_nothing(tmp_path):
 
 def test_promote_signs_after_its_last_copy():
     steps = _workflow()["jobs"]["tag-image"]["steps"]
-    copies = [i for i, s in enumerate(steps) if "skopeo copy" in s.get("run", "")]
+    # The copies are written by scripts/promote-tags.sh (tunaOS#3061).
+    copies = [i for i, s in enumerate(steps) if s.get("run", "").strip() == "scripts/promote-tags.sh"]
     signs = [i for i, s in enumerate(steps) if COSIGN_UPLOAD.search(s.get("run", ""))]
     assert copies and signs and max(copies) < min(signs), (
         "Promote writes a tag after its signing step, so that tag's index is unsigned"

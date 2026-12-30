@@ -51,7 +51,7 @@ true number; do not soften it.
 
 ### W2. Bootc Lifecycle online *(criterion 6 — largest information gain)*
 
-The workflow exists, is on a weekly cron (Thu 05:00Z), and has run **once**.
+The workflow exists, is on a weekly cron (Thu 05:10Z), and has run **once**.
 That run failed in 9 seconds: `generate-matrix` succeeded (the jq emits 156
 cells against today's config) yet no downstream job materialised.
 Verification run `31999953433` dispatched 08-17 06:01Z.
@@ -180,7 +180,7 @@ Every image already writes `/usr/share/tunaos/missing-on-*.txt`.
 
 ### W7. Rebuildability beyond base pins *(criterion 9)*
 
-`check-base-image-pins.sh` covers the 13 base-image digests (nightly 22:20Z,
+`check-base-image-pins.sh` covers the 13 base-image digests (nightly 22:10Z,
 #1806/#1809). Not yet covered: COPR repos (#391 single point of failure),
 repo.tunaos.org snapshots (hummingbird's 9-month-old datestamp pin), toolchain
 payloads, action pins.
@@ -214,7 +214,7 @@ payloads, action pins.
 
 - [x] Config-time validation, first cadence: every declared platform must
       exist in the variant's base-image manifest list, checked nightly at
-      22:20 UTC by `check-base-image-pins.sh` before the builds — an
+      22:10 UTC by `check-base-image-pins.sh` before the builds — an
       unsatisfiable declaration is now a loud config error, not a mystery
       red cell. Package-repo arch coverage (the hummingbird case proper) is
       the remaining half, shared with W7's repo-pin extension.
@@ -368,6 +368,11 @@ The fully-diagnosed one: **#1755**.
 | convergence | tunaos-packages seed grew for the first time since 08-09 (7170→7673); reserve budget stops *between* tiers (tunaos-packages#401), cosmic/niri/kde runs lost to the 6h ceiling | in-loop deadline check (#401), tier failures layer-00/01/02/07/10/11 to classify (#402/#403/#404 candidates) |
 
 ### wahoo (Fedora ELN, experimental) — 4/4 build; gnome + kde Gate-green and promoted (08-27)
+**Builds are enabled again since 2026-12-24.** The hold of #6064 started on
+2026-12-23, because the ELN compose had no `gstreamer1-plugin-libav`. No image
+build after the hold is recorded here. The rest of this section is the state
+before the hold.
+
 New 2026-08-25 (#2042); cosmic + kde added 08-27 (#2103). The EL11
 early-warning lane: ELN is Rawhide sources built with Enterprise Linux
 macros. Its os-release already reads `ID=eln`, `VERSION_ID=11`,
@@ -426,15 +431,15 @@ No known variant-specific blocker.
 | base | not yet proven | run `build-stingray.yml` once after merge to prove base and get arm64 evidence |
 | tuna | declared; needs tuna-desktop published to tideforge/ubuntu-rolling | dispatch `build-stingray.yml` with `flavor: tuna` after the first ubuntu-rolling publish, then boot it under Corral |
 
-### wolffish (Wolfi, `wolfi-base`, experimental) — dispatch-only
+### wolffish (Wolfi, `wolfi-base`, experimental) — nightly (01:35 UTC)
 | area | state | action |
 |---|---|---|
-| base | `wolfi-packages` is published and pinned in `image-versions.yaml`; `build-wolffish.yml` built and promoted base on main (run 47457578021); that run skipped the Gate job, which is expected: `base` has no boot gate by design (`excludes_flavors` in `.github/green-criteria.yml`), and the desktop Gates prove it boots. The cell needs only build evidence in the build window | keep dispatch-only. Action: dispatch `build-wolffish.yml` with `flavor=base` and `publish` at its default (approved on #5815) |
-| gnome (#5350), tuna (#5351) | built, Gate passed and promoted on main (runs 47542034118, 47542036804, 2026-12-05) | keep dispatch-only; no ISO, qcow2 or LUKS cell |
-| cosmic (#5354) | built, Desktop contract passed and promoted on main (run 47866566543, 2026-12-07); that run skipped the Gate job | keep dispatch-only; no ISO, qcow2 or LUKS cell |
-| xfce (#5352) | declared in `tunaos.toml` (#5566); not published: the image build failed on main (runs 47890637345, 48190921334) | fix the image build; keep dispatch-only |
-| niri (#5353) | Flavor and [desktops.niri.packages.apk] declared. Image build: proven (Build Wolffish run 49616777518). Desktop contract: proven (run 50080025114, digest in docs/matrix-provenance.json). CI boot check: not run. VM session screenshot reviewed by a person: unproven. | run the boot gate (build-wolffish.yml, flavor=niri; needs the owner's OK to publish), then have a person look at the session screenshot; keep dispatch-only |
-| kde | no flavor; waits for its desktop stack | #5355 |
+| base | `wolfi-packages` is published and pinned in `image-versions.yaml`; `build-wolffish.yml` built and promoted base on main (run 47457578021); that run skipped the Gate job, which is expected: `base` has no boot gate by design (`excludes_flavors` in `.github/green-criteria.yml`), and the desktop Gates prove it boots. The cell needs only build evidence in the build window | the nightly renews its build evidence |
+| gnome (#5350), tuna (#5351) | built, Gate passed and promoted on main (runs 47542034118, 47542036804, 2026-12-05) | nightly; no ISO, qcow2 or LUKS cell |
+| cosmic (#5354) | built, Desktop contract passed and promoted on main (run 47866566543, 2026-12-07); that run skipped the Gate job | nightly; no ISO, qcow2 or LUKS cell |
+| xfce (#5352) | built, Gate and Desktop contract passed and promoted on main (run 49616764486, 2026-12-15) | nightly; no ISO, qcow2 or LUKS cell |
+| niri (#5353) | Flavor and [desktops.niri.packages.apk] declared. Image build: proven (Build Wolffish run 49616777518). Desktop contract: proven (run 50080025114, digest in docs/matrix-provenance.json). Installer e2e in a VM: proven by the harness (image-installer run 50590588339). VM session screenshot reviewed by a person: proven (same run, recorded on #5353). | nightly |
+| kde (#5355) | Flavor and [desktops.kde.packages.apk] declared. Image build: proven (Build Wolffish run 49211835474). Desktop contract: proven (run 50494747404, digest in docs/matrix-provenance.json). CI boot check: proven by the harness. VM session screenshot reviewed by a person: unproven. | have a person look at the session screenshot; nightly |
 
 ### marlin (Arch) — 16/16 build, gates regressed
 | area | state | action |

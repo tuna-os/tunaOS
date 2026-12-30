@@ -96,7 +96,10 @@ def test_the_rendered_files_follow_the_config(tmp_path, sibling):
     assert osr["ANSI_COLOR"] == "38;2;" + ";".join(rgb)
     rootfs = out / "rootfs"
     fastfetch = (rootfs / "etc/xdg/fastfetch/config.jsonc").read_text()
-    assert f"part of {project['name']}, built on {branding['base']}" in fastfetch
+    assert f"part of {project['name']}" in fastfetch
+    built_on = '"key": "built on",\n      "format": '
+    assert built_on + json.dumps(branding["base"], ensure_ascii=False) in fastfetch
+    assert f'"source": "/usr/share/{project["id"]}/fastfetch/{sibling}.txt"' in fastfetch
     assert "38;2;" + ";".join(rgb) in fastfetch
     assert (rootfs / f"usr/share/{project['id']}/fastfetch/{sibling}.txt").read_text().count(
         "$1"
@@ -160,7 +163,7 @@ def test_a_fork_rebrands_a_sibling_in_the_config_only(tmp_path):
     render(sibling["id"], out, config)
     assert os_release(out / "os-release")["ANSI_COLOR"] == "38;2;18;52;86"
     assert "built on Example Base" in (out / "rootfs/etc/issue").read_text()
-    assert "built on Example Base" in (out / "rootfs/etc/xdg/fastfetch/config.jsonc").read_text()
+    assert '"format": "Example Base"' in (out / "rootfs/etc/xdg/fastfetch/config.jsonc").read_text()
 
 
 def booted(tmp_path: Path, sibling: str) -> tuple[Path, Path, dict[str, str]]:

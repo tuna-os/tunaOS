@@ -3,18 +3,19 @@
 # The document exists so that "never tested" is distinguishable from "passing".
 # Maintaining it by hand defeats that: a stale status page asserts things that
 # stopped being true, which is the same failure it was written to prevent. So
-# it regenerates daily and pushes only when a cell actually moved — which makes
-# the file's git history a record of when each combination flipped.
+# it regenerates daily, and the document changes only when a cell actually moved,
+# which makes its git history a record of when each combination flipped.
+# docs/build-health.json changes on every run, because it carries its own time.
 name: Matrix Status
 
 on:
   schedule:
-    # 06:00 UTC: a backstop, so the board refreshes even on a day the sweeps
+    # 06:05 UTC: a backstop, so the board refreshes even on a day the sweeps
     # do not finish. The workflow_run trigger below is what keeps it current.
-    - cron: "0 6 * * *"
+    - cron: "5 6 * * *"
   # Regenerate when the day's desktop and parity sweeps finish (tunaOS#5646).
   # GitHub starts all three schedules hours late but in cron order, so the
-  # 06:00 run always came before the 08:00 sweep and the 08:40 parity run.
+  # 06:05 run always came before the 08:00 sweep and the 08:40 parity run.
   # Each board then read the previous day's sweeps, and every cell that a
   # nightly promoted in between was digest-mismatch (2026-12-08: matrix-status
   # 48119462994 created 17:32, sweep 48148030355 created 19:56).
@@ -37,8 +38,10 @@ on:
       - ".github/green-criteria.yml"
       - "scripts/gen-platform-coverage.py"
       - "scripts/matrix_evaluator.py"
+      - "scripts/image_installer_results.py"
       - "tunaos.toml"
       - "scripts/config.py"
+      - "requirements-yaml.txt"
       - "scripts/lib/tunaos_config.py"
       - "docs/MATRIX-STATUS.md"
       - "ROADMAP.md"
@@ -82,7 +85,7 @@ jobs:
           python-version: "3.15"
 
       - name: Install deps
-        run: pip install --quiet pyyaml
+        run: pip install --quiet --require-hashes -r requirements-yaml.txt
 
       - name: Prepare build configuration
         uses: $/.github/actions/prepare-config
@@ -116,6 +119,121 @@ jobs:
               docs/MATRIX-STATUS.md \
               | grep -E '^\*\*|^NVIDIA|^Missing' || true
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # The board shows a result until it is stale; it does not say that the
+  # workflow behind it is switched off. This does, once a day, and opens an
+  # issue (#5965). It is a job here because this workflow already runs daily. A
+  # manual run only reports.
+  gate-liveness:
+    name: Gate liveness
+    if: github.event_name != 'pull_request' && github.event_name != 'workflow_run'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install deps
+        run: python3 -m pip install --quiet --require-hashes -r requirements-yaml.txt --break-system-packages
+
+      - name: Check that every gate and scheduled workflow runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SYNC: ${{ github.event_name == 'schedule' && '--sync-issues' || '' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 scripts/check-gate-liveness.py --run-url "$RUN_URL" ${SYNC:+"$SYNC"}
+
+  # Strict runs in tuna-os/escape-hatch end with an attested receipt. This
+  # commits the new ones by pull request, so a requalified target needs nobody
+  # to fetch its receipt (#5971). It is a job here because this workflow already
+  # runs daily; the board below shows the targets that stay behind. Not after
+  # each sweep: once a day is enough, and the token shares its API limit.
+  import-receipts:
+    name: Import strict-run receipts
+    if: >-
+      github.event_name != 'pull_request' && github.event_name != 'workflow_run' &&
+      github.event.repository.default_branch == github.ref_name
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.15"
+
+      - name: Import new receipts
+        id: import
+        env:
+          # Reading the artifacts of another repository needs a token with
+          # `actions: read` there. The built-in token may not have it.
+          GH_TOKEN: ${{ secrets.BST_BOT_TOKEN || secrets.BOT_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          status=0
+          python3 scripts/import-qualification-receipts.py | tee "$RUNNER_TEMP/receipts.txt" || status=$?
+          # 3: some receipts were refused. The others still get their pull
+          # request; the last step then fails this job.
+          if ((status != 0 && status != 3)); then exit "$status"; fi
+          echo "refused=$([[ "$status" == 3 ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          python3 scripts/nvidia-sync.py --write
+          python3 scripts/config.py generate
+
+      - name: Open a PR with the new receipts
+        env:
+          GH_TOKEN: ${{ secrets.BST_BOT_TOKEN || secrets.BOT_TOKEN || secrets.GITHUB_TOKEN }}
+          HAS_BOT_TOKEN: ${{ (secrets.BST_BOT_TOKEN != '' || secrets.BOT_TOKEN != '') && 'yes' || '' }}
+          BRANCH: automation/strict-receipts
+        run: |
+          set -euo pipefail
+          if [[ ! -s "$RUNNER_TEMP/receipts.txt" ]]; then
+            echo "No new receipt."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email \
+            "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          git add tunaos.toml iso-qualification/receipts
+          git commit -m "feat(iso): import strict-run receipts"
+          gh auth setup-git
+          git push --force origin "$BRANCH"
+          {
+            echo 'New receipts of strict runs that passed, authenticated by `scripts/collect-qualification-receipt.py`:'
+            echo
+            sed 's/^/- /' "$RUNNER_TEMP/receipts.txt"
+            echo
+            echo 'The `Matrix Status` workflow updates this pull request in place.'
+          } >"$RUNNER_TEMP/body.md"
+          pr=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [[ -n "$pr" ]]; then
+            gh pr edit "$pr" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh pr create --base main --head "$BRANCH" \
+              --title "feat(iso): import strict-run receipts" --body-file "$RUNNER_TEMP/body.md"
+            pr=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number')
+          fi
+          if [[ -z "${HAS_BOT_TOKEN}" ]]; then
+            echo "::warning::Neither BST_BOT_TOKEN nor BOT_TOKEN is readable here, so this PR's checks will not run and it needs a maintainer to merge it"
+          fi
+          gh pr merge --auto --merge "$pr" ||
+            echo "::warning::could not arm auto-merge on #$pr — it will wait for a human"
+
+      - name: Fail when a receipt was refused
+        if: steps.import.outputs.refused == 'true'
+        run: |
+          echo "::error::a strict run passed, but its receipt was not imported; see the import step"
+          exit 1
 
   publish:
     if: github.event_name != 'pull_request'
@@ -161,7 +279,7 @@ jobs:
           python-version: "3.15"
 
       - name: Install deps
-        run: pip install --quiet pyyaml
+        run: pip install --quiet --require-hashes -r requirements-yaml.txt
 
       - name: Prepare build configuration
         uses: $/.github/actions/prepare-config
@@ -178,6 +296,9 @@ jobs:
           ./scripts/gen-matrix-status.py
           ./scripts/gen-platform-coverage.py
           python3 scripts/check-matrix-snapshot.py
+          # The feed of https://tunaos.org/build-health (#5986). It reads the
+          # provenance that the first command wrote.
+          ./scripts/gen-build-health.py
 
       # `main` is protected by a "changes must be made through the merge queue"
       # rule, so the direct `git push origin HEAD:main` this used to do was
@@ -218,8 +339,12 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/check-matrix-snapshot.py
-          if git diff --quiet -- ROADMAP.md docs/MATRIX-STATUS.md docs/matrix-provenance.json; then
-            echo "No cells moved — nothing to commit."
+          # The feed carries its own time and expires after a day, so it
+          # differs on each run and the refresh PR opens even when no cell moved.
+          # That adds no daily PR: a refresh already landed on each day from
+          # 2026-12-12 to 2026-12-22 (git log docs/matrix-provenance.json).
+          if git diff --quiet -- ROADMAP.md docs/MATRIX-STATUS.md docs/matrix-provenance.json docs/build-health.json; then
+            echo "Nothing changed, so there is nothing to commit."
             exit 0
           fi
           git config user.name "github-actions[bot]"
@@ -230,7 +355,7 @@ jobs:
           # add noise. Reusing the name also keeps this to a single open PR
           # instead of one per day.
           git checkout -b "$BRANCH"
-          git add ROADMAP.md docs/MATRIX-STATUS.md docs/matrix-provenance.json
+          git add ROADMAP.md docs/MATRIX-STATUS.md docs/matrix-provenance.json docs/build-health.json
           git commit -m "docs: refresh matrix status ($(date -u +%Y-%m-%d))"
           # git asks gh for the token in GH_TOKEN; nothing is written to disk.
           gh auth setup-git
@@ -239,8 +364,10 @@ jobs:
           if [[ -z "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ]]; then
             gh pr create --base main --head "$BRANCH" \
               --title "docs: refresh matrix status" \
-              --body "$(printf '%s\n\n%s\n' \
-                'Regenerated by `scripts/gen-matrix-status.py`. Cells moved since the last refresh.' \
+              --body "$(printf '%s\n\n%s %s\n\n%s\n' \
+                'Regenerated by the `Matrix Status` workflow.' \
+                '`docs/build-health.json` carries its own time and changes on every run, so this PR also opens when no cell moved.' \
+                '`docs/MATRIX-STATUS.md` is in the diff only when a cell moved.' \
                 'Force-updated in place by the `Matrix Status` workflow, so this branch always holds the newest regeneration.')"
           else
             echo "PR already open for $BRANCH — force-push refreshed it."

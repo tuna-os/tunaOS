@@ -486,6 +486,18 @@ exit 0
 STUB
   cat > "${BATS_TEST_TMPDIR}/bin/curl" <<STUB
 #!/usr/bin/env bash
+echo "curl \$*" >> "${BATS_TEST_TMPDIR}/tool.log"
+while [[ \$# -gt 0 ]]; do
+  [[ "\$1" == -*o ]] && echo not-the-pinned-certificate > "\$2"
+  shift
+done
+exit 0
+STUB
+  # The stubbed curl has no real certificate to give; the MOK certificate
+  # tests below remove this stub to run the real checksum.
+  cat > "${BATS_TEST_TMPDIR}/bin/sha256sum" <<STUB
+#!/usr/bin/env bash
+sed 's/^/sha256sum-stdin /' >> "${BATS_TEST_TMPDIR}/tool.log"
 exit 0
 STUB
   chmod +x "${BATS_TEST_TMPDIR}/bin/"*
@@ -633,8 +645,8 @@ run_swap() {
   # 31663771496 died here on fedora-bootc:rawhide with "does not verify:
   # no signature" on all six kernel packages, while bonito installs the
   # identical unsigned set from the identical akmods bundle without
-  # incident. The RPMs' authenticity is already established by the pinned
-  # OCI digest of the akmods_nvidia_open build stage; --nosignature drops
+  # incident. The RPMs' bytes are fixed by the akmods-nvidia-open
+  # digest in registry-map.yaml (tunaOS#4697); --nosignature drops
   # a GPG check that source was never going to pass, not one that would
   # have caught tampering.
   make_swap_stubs "6.12.0-250.el10.x86_64"
@@ -658,6 +670,25 @@ run_swap() {
   run_swap
   [ "$status" -ne 0 ]
   [[ "$output" == *"could not detect a kernel version"* ]]
+}
+
+@test "kernel-swap refuses a MOK certificate that is not the pinned one" {
+  # tunaOS#4697: users enroll this file in their firmware's MOK list.
+  make_swap_stubs "$AKMODS_KVER"
+  make_swap_fixture
+  rm "${BATS_TEST_TMPDIR}/bin/sha256sum"
+  run_swap
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"akmods-ublue.der: FAILED"* ]]
+}
+
+@test "kernel-swap fetches the MOK certificate from a commit and checks its hash" {
+  make_swap_stubs "$AKMODS_KVER"
+  make_swap_fixture
+  run_swap
+  [ "$status" -eq 0 ]
+  grep -qE 'curl .*ublue-os/akmods/raw/[0-9a-f]{40}/certs/public_key\.der' "${BATS_TEST_TMPDIR}/tool.log"
+  grep -qE 'sha256sum-stdin [0-9a-f]{64}  .*/certs/akmods-ublue\.der$' "${BATS_TEST_TMPDIR}/tool.log"
 }
 
 @test "kernel-swap refuses to run on non-x86_64" {
@@ -684,7 +715,8 @@ STUB
   run awk '/AKMODS_FEDORA_VERSION.\}. \]\]/{print NR; exit}' "$INSTALL_SH"
   [ -n "$el_line" ] && [ -n "$output" ] && [ "$el_line" -lt "$output" ]
   # Both driver transactions must enable the derived repo, not a hardcoded one.
-  run grep -c -- '--enablerepo="${NVIDIA_REPO_ID}"' "$INSTALL_SH"
+  grep -qF 'NVIDIA_REPO_ARGS=(--enablerepo="${NVIDIA_REPO_ID}")' "$INSTALL_SH"
+  run grep -c 'dnf -y install "${NVIDIA_REPO_ARGS\[@\]}"' "$INSTALL_SH"
   [ "$output" -eq 2 ]
 }
 
@@ -945,6 +977,7 @@ _bundle_transaction() {
       case "$*" in *NAME*) printf %s "${f%-*}" ;; *) printf %s "${f##*-}" ;; esac; }
     uname() { echo x86_64; }
     KERNEL_VRA=6.12.0-273.el10.x86_64 NVIDIA_REPO_ID=epel-nvidia
+    NVIDIA_REPO_ARGS=(--enablerepo=epel-nvidia) NVIDIA_SELINUX_RPMS=()
     dnf() { printf "%s\n" "$@" | sed "s#.*/##" >"$DNF_LOG"; }
     source "$1"
   ' _ "$BATS_TEST_TMPDIR/block.sh"

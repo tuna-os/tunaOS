@@ -51,22 +51,27 @@ RPM_ARCH="$ARCH"
 # ---- kcm_ublue: build from source ----------------------------------------
 echo "Building kcm_ublue ${KCM_UBLUE_REF} from source..."
 
-# Install build dependencies (removed after build)
+# Install build dependencies (removed after build).
+# Fedora and EPEL10 name the C++ compiler `gcc-c++` and prefix the KF6
+# Frameworks packages with `k` (`kf6-kconfig-devel`, `kf6-ki18n-devel`, etc.);
+# the earlier unprefixed names (`gcc-g++`, `kf6-config-devel`, ...) matched no
+# RPM in any active repo and caused every bonito:kde / yellowfin:kde build to
+# skip kcm_ublue with a missing-deps warning (tunaOS#5587).
 BUILD_DEPS=(
 	git
 	cmake
-	gcc-g++
+	gcc-c++
 	extra-cmake-modules
 	kf6-kcmutils-devel
-	kf6-config-devel
-	kf6-configwidgets-devel
-	kf6-coreaddons-devel
-	kf6-i18n-devel
-	kf6-auth-devel
-	kf6-codecs-devel
-	kf6-colorscheme-devel
-	kf6-service-devel
-	kf6-widgetsaddons-devel
+	kf6-kconfig-devel
+	kf6-kconfigwidgets-devel
+	kf6-kcoreaddons-devel
+	kf6-ki18n-devel
+	kf6-kauth-devel
+	kf6-kcodecs-devel
+	kf6-kcolorscheme-devel
+	kf6-kservice-devel
+	kf6-kwidgetsaddons-devel
 	qt6-qtbase-devel
 	qt6-qtdeclarative-devel
 	qt6-qttools-devel
@@ -74,18 +79,24 @@ BUILD_DEPS=(
 )
 
 # kcm_ublue is built from source and needs the KF6 / Qt6 *-devel headers.
-# Those aren't in every EL repo set — AlmaLinux Kitten (yellowfin) ships the
-# KF6 runtime but not the -devel packages, so a hard `dnf install` failed the
-# WHOLE kde image (#285: every yellowfin:kde build errored on
-# `No match for argument: kf6-config-devel`, which in turn blocked the entire
-# stage-3 -hwe/-nvidia lineup). Probe first; if any build dep is missing, skip
-# the source build with a warning rather than failing the image. kcm_ublue is
-# a nice-to-have KDE control module, not essential to a working desktop.
+# Those aren't in every EL repo set — if any build dep is missing from the
+# active repos (#285), skip the source build with a warning rather than failing
+# the image. kcm_ublue is a nice-to-have KDE control module, not essential to a
+# working desktop.
 missing_deps=()
 for pkg in "${BUILD_DEPS[@]}"; do
 	if ! dnf repoquery --available --qf '%{name}\n' "$pkg" 2>/dev/null | grep -qx "$pkg"; then
 		missing_deps+=("$pkg")
 	fi
+done
+
+# The cleanup below removes only what this build adds. The image keeps the
+# packages it already had: 10-base-packages.sh installs gcc-c++ for Homebrew
+# source builds, and krunner-bazaar compiles with it right after this
+# (canary bonito:kde, run 50285103792, removed it).
+added_deps=()
+for pkg in "${BUILD_DEPS[@]}"; do
+	rpm -q "$pkg" >/dev/null 2>&1 || added_deps+=("$pkg")
 done
 
 if ((${#missing_deps[@]} > 0)); then
@@ -107,7 +118,7 @@ else
 	BUILD_DIR=$(mktemp -d)
 	trap 'rm -rf "$BUILD_DIR"' EXIT
 
-	curl -fsSL "https://github.com/ledif/kcm_ublue/archive/${KCM_UBLUE_REF}.tar.gz" |
+	curl --retry 5 -fsSL "https://github.com/ledif/kcm_ublue/archive/${KCM_UBLUE_REF}.tar.gz" |
 		tar --strip-components=1 -xzf - -C "$BUILD_DIR"
 
 	cd "$BUILD_DIR"
@@ -117,7 +128,9 @@ else
 	cd - >/dev/null
 
 	# Clean up build dependencies
-	dnf -y remove "${BUILD_DEPS[@]}" || true
+	if ((${#added_deps[@]} > 0)); then
+		dnf -y remove "${added_deps[@]}" || true
+	fi
 	dnf -y autoremove || true
 
 	echo "kcm_ublue ${KCM_UBLUE_REF} installed."
@@ -153,7 +166,7 @@ if dnf_retry -y install \
 	qt6-qtbase-devel qt6-qtdeclarative-devel; then
 	rm -rf "${KRUNNER_BAZAAR_SRC}"
 	mkdir -p "${KRUNNER_BAZAAR_SRC}"
-	if curl -fsSL "https://github.com/bazaar-org/krunner-bazaar/archive/${KRUNNER_BAZAAR_REF}.tar.gz" |
+	if curl --retry 5 -fsSL "https://github.com/bazaar-org/krunner-bazaar/archive/${KRUNNER_BAZAAR_REF}.tar.gz" |
 		tar --strip-components=1 -xzf - -C "${KRUNNER_BAZAAR_SRC}" &&
 		cmake -B "${KRUNNER_BAZAAR_SRC}/_build" -S "${KRUNNER_BAZAAR_SRC}" \
 			-DCMAKE_INSTALL_PREFIX=/usr \
@@ -200,7 +213,7 @@ OVERSTEER_RULES=(
 )
 
 for rule in "${OVERSTEER_RULES[@]}"; do
-	curl -fsSLo "${OVERSTEER_UDEV_DIR}/${rule}" \
+	curl --retry 5 -fsSLo "${OVERSTEER_UDEV_DIR}/${rule}" \
 		"https://raw.githubusercontent.com/berarma/oversteer/${OVERSTEER_REF}/data/udev/${rule}"
 	echo "  ${rule}"
 done

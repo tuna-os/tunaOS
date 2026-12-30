@@ -165,6 +165,80 @@ fi
 
 echo "Installing ${_TD_DESKTOP} desktop (OS section: ${_TD_OS})..."
 
+# ── Companion packages (dnf and zypper) ──────────────────────────────────────
+# A `repos` record with a `packages` list is a Tideforge index that also holds
+# much more than the desktop asked for (repo/10 has 1,500 packages, with builds
+# of Qt and GTK among them). Only the packages it lists come from it, after the
+# desktop itself, and the repo file does not ship: repo.tunaos.org is gone and
+# the index is read from GHCR during the build only (docs/adr/0019).
+#
+# `arch` and `release` say which images the index serves. An image it does not
+# serve goes without the packages. One that cannot be installed is recorded as a
+# missing package, and does not fail the desktop: these are add-on tools, and an
+# index on a rolling base can be behind it for a day.
+_td_companion_serves() {
+	local arch="$1" release="$2" here
+	here="$(uname -m)"
+	# The x86_64 packages are for x86-64-v3 on EL10.
+	is_x86_64_v2 && here=x86_64_v2
+	[[ -z "${arch}" || "${arch}" == "${here}" ]] || return 1
+	[[ -z "${release}" || "${release}" == "$(detect_fedora_ver)" ]]
+}
+
+_td_install_companions() {
+	local family="$1" count i name url arch release dir pkg
+	local -a pkgs
+	count=$($YQ -r ".packages.${family}.repos // [] | length" "${_TD_MANIFEST}" 2>/dev/null || echo 0)
+	for ((i = 0; i < count; i++)); do
+		readarray -t pkgs < <($YQ -r ".packages.${family}.repos[$i].packages // [] | .[]" "${_TD_MANIFEST}")
+		((${#pkgs[@]} > 0)) || continue
+		name=$($YQ -r ".packages.${family}.repos[$i].name" "${_TD_MANIFEST}")
+		url=$($YQ -r ".packages.${family}.repos[$i].baseurl" "${_TD_MANIFEST}")
+		arch=$($YQ -r ".packages.${family}.repos[$i].arch // \"\"" "${_TD_MANIFEST}")
+		release=$($YQ -r ".packages.${family}.repos[$i].release // \"\"" "${_TD_MANIFEST}")
+		if ! _td_companion_serves "${arch}" "${release}"; then
+			echo "Skipping ${name}: it serves ${release:-every release} ${arch:-every architecture}, not this image"
+			continue
+		fi
+		dir=/etc/yum.repos.d
+		[[ "${family}" == zypper ]] && dir=/etc/zypp/repos.d
+		# Signed packages, as for every other repo.tunaos.org index above.
+		# priority: below every other repo, so that nothing else comes from it.
+		{
+			echo "[${name}]"
+			echo "name=${name}"
+			echo "baseurl=$(tunaos_repo_url "${url}")"
+			echo "enabled=1"
+			echo "gpgcheck=1"
+			# No repomd.xml.asc is published. Each package is signed.
+			echo "repo_gpgcheck=0"
+			echo "gpgkey=$(tunaos_repo_url https://repo.tunaos.org/public.gpg)"
+			echo "priority=200"
+			if [[ "${family}" == zypper ]]; then
+				echo "pkg_gpgcheck=1"
+			else
+				echo "includepkgs=${pkgs[*]}"
+			fi
+		} >"${dir}/${name}.repo"
+		echo "Installing from ${name} (${url}): ${pkgs[*]}"
+		if [[ "${family}" == zypper ]]; then
+			rpm --import "$(tunaos_repo_url https://repo.tunaos.org/public.gpg)"
+			if ! zypper --non-interactive install -y "${pkgs[@]}"; then
+				for pkg in "${pkgs[@]}"; do
+					zypper --non-interactive install -y "${pkg}" ||
+						record_package_wishlist "install-desktop.sh:${name}" "${pkg}"
+				done
+			fi
+		else
+			install_available "${pkgs[@]}"
+			# It does not report a package that dnf left out for its
+			# dependencies.
+			record_unsatisfied_requests "install-desktop.sh:${name}" "${pkgs[@]}"
+		fi
+		rm -f "${dir}/${name}.repo"
+	done
+}
+
 # ── APT path ─────────────────────────────────────────────────────────────────
 
 # ── Zypper path ────────────────────────────────────────────────────────────────
@@ -241,9 +315,10 @@ if [[ "${_TD_OS}" == "zypper" ]]; then
 		_TD_ZYPPER_REPO_COUNT=$($YQ -r '.packages.zypper.repos | length // 0' "${_TD_MANIFEST}" 2>/dev/null || echo 0)
 	fi
 	if ((_TD_ZYPPER_REPO_COUNT > 0)); then
-		rpm --import https://repo.tunaos.org/public.gpg
+		rpm --import "$(tunaos_repo_url https://repo.tunaos.org/public.gpg)"
 	fi
 	for ((i = 0; i < _TD_ZYPPER_REPO_COUNT; i++)); do
+		[[ "$($YQ -r ".packages.zypper.repos[$i].packages | length" "${_TD_MANIFEST}" 2>/dev/null || echo 0)" == 0 ]] || continue
 		_TD_RN=$($YQ -r ".packages.zypper.repos[$i].name" "${_TD_MANIFEST}")
 		_TD_RB=$($YQ -r ".packages.zypper.repos[$i].baseurl" "${_TD_MANIFEST}")
 		_TD_RP=$($YQ -r ".packages.zypper.repos[$i].priority // \"\"" "${_TD_MANIFEST}")
@@ -254,19 +329,20 @@ if [[ "${_TD_OS}" == "zypper" ]]; then
 		{
 			echo "[${_TD_RN}]"
 			echo "name=${_TD_RN}"
-			echo "baseurl=${_TD_RB}"
+			echo "baseurl=$(tunaos_repo_url "${_TD_RB}")"
 			echo "enabled=1"
 			echo "autorefresh=1"
 			echo "gpgcheck=1"
 			echo "repo_gpgcheck=0"
 			echo "pkg_gpgcheck=1"
-			echo "gpgkey=https://repo.tunaos.org/public.gpg"
+			echo "gpgkey=$(tunaos_repo_url https://repo.tunaos.org/public.gpg)"
 			[[ -n "${_TD_RP}" && "${_TD_RP}" != "null" ]] && echo "priority=${_TD_RP}"
 		} >"/etc/zypp/repos.d/${_TD_RN}.repo"
 		echo "Added zypper repo ${_TD_RN} -> ${_TD_RB}"
 	done
 	zypper --non-interactive --gpg-auto-import-keys refresh || true
 	_td_zypper_install_retry "${_TD_ZYPPER_PKGS[@]}"
+	_td_install_companions zypper
 
 	# Re-assert the Packman multimedia stack AFTER the desktop transaction
 	# (tunaOS#1832). The base stage installs Packman's full-codec ffmpeg with
@@ -466,7 +542,7 @@ if [[ "${_TD_OS}" == "emerge" ]]; then
 			cat >"/etc/portage/binrepos.conf/${_TD_EB_NAME}.conf" <<EOF
 [${_TD_EB_NAME}]
 priority = ${_TD_EB_PRIORITY}
-sync-uri = ${_TD_EB_URI}
+sync-uri = $(tunaos_repo_url "${_TD_EB_URI}")
 verify-signature = true
 EOF
 		done
@@ -488,6 +564,19 @@ EOF
 			>"/etc/portage/package.accept_keywords/tunaos-${_TD_DESKTOP}"
 	fi
 
+	# Per-desktop USE flags (emerge_package_use in the manifest, one
+	# "category/name flag..." entry each). respect-use=y on the command line,
+	# whatever make.conf says: a binhost build without a flag must not satisfy
+	# the atom (tunaOS#5436).
+	readarray -t _TD_EMERGE_USE < <($YQ -r '.emerge_package_use // [] | .[]' "${_TD_MANIFEST}" 2>/dev/null || true)
+	_TD_EMERGE_OPTS=()
+	if ((${#_TD_EMERGE_USE[@]} > 0)); then
+		mkdir -p /etc/portage/package.use
+		printf '%s\n' "${_TD_EMERGE_USE[@]}" \
+			>"/etc/portage/package.use/tunaos-${_TD_DESKTOP}"
+		_TD_EMERGE_OPTS=(--binpkg-respect-use=y)
+	fi
+
 	# Binhost version lock — tuna-os/tunaOS#1802. getbinpkg is configured
 	# (Containerfile.gentoo, base stage) but only substitutes a binary on an
 	# exact CPV match; a bare `emerge --sync` races ahead of the binhost's own
@@ -505,7 +594,21 @@ EOF
 	"${_TD_CTX}/build_scripts/desktop/gentoo-binhost-version-lock.sh" \
 		"${_TD_EMERGE_ANCHOR%%/*}" "${_TD_EMERGE_PKGS[@]}" || true
 
-	emerge --verbose "${_TD_EMERGE_PKGS[@]}"
+	emerge --verbose "${_TD_EMERGE_OPTS[@]}" "${_TD_EMERGE_PKGS[@]}"
+
+	# A package that an earlier stage installed from the binhost can lack a
+	# flag and stay as it is. Rebuild it from source, as Containerfile.gentoo
+	# does for systemd, and fail the build if the flags still did not take.
+	for _td_use in "${_TD_EMERGE_USE[@]}"; do
+		read -r _td_atom _td_flags <<<"${_td_use}"
+		_td_want="${_td_atom}[${_td_flags// /,}]"
+		portageq has_version / "${_td_want}" && continue
+		emerge --oneshot --verbose --usepkg=n --getbinpkg=n "${_td_atom}"
+		portageq has_version / "${_td_want}" || {
+			echo "ERROR: ${_td_want} is not installed after a source build" >&2
+			exit 1
+		}
+	done
 fi
 
 # Add a Launchpad PPA as a deb822 source, WITHOUT add-apt-repository.
@@ -646,10 +749,10 @@ if [[ "${_TD_OS}" == "apt" ]]; then
 		if _td_apt_condition_matches "${_TD_AR_COND}"; then
 			install -d -m 0755 /etc/apt/keyrings
 			_TD_AR_KEYRING_PATH="/etc/apt/keyrings/${_TD_AR_NAME}.gpg"
-			curl -fsSL --retry 3 "${_TD_AR_KEYRING}" -o "${_TD_AR_KEYRING_PATH}"
+			curl -fsSL --retry 3 "$(tunaos_repo_url "${_TD_AR_KEYRING}")" -o "${_TD_AR_KEYRING_PATH}"
 			chmod 0644 "${_TD_AR_KEYRING_PATH}"
 			cat >"/etc/apt/sources.list.d/${_TD_AR_NAME}.list" <<EOF
-deb [signed-by=${_TD_AR_KEYRING_PATH}] ${_TD_AR_URI} ${_TD_AR_SUITE}
+deb [signed-by=${_TD_AR_KEYRING_PATH}] $(tunaos_repo_url "${_TD_AR_URI}") ${_TD_AR_SUITE}
 EOF
 			echo "Added apt repo ${_TD_AR_NAME} -> ${_TD_AR_URI}"
 			# The new repo's index has to be visible to the install below.
@@ -757,6 +860,27 @@ if [[ "${_TD_OS}" == "pacman" ]]; then
 		echo "       '${_TD_DESKTOP}' with no desktop in it. Add a pacman" >&2
 		echo "       section, or a manifests/desktops/${_TD_DESKTOP}-arch.yaml." >&2
 		exit 1
+	fi
+	# Arch Linux ARM mirrors extra but not every package in it. These three are
+	# in Arch extra and absent from the aarch64 extra/alarm/core databases
+	# (checked 2026-12-04, tunaOS#5425, and ghostty on 2026-12-25); everything else in the manifests is
+	# present. Name each one here so a package that goes missing for any other
+	# reason still fails the build instead of being skipped.
+	if [[ "$(uname -m)" == "aarch64" ]]; then
+		_TD_NO_ALARM=(ghostty libratbag nvtop)
+		_TD_KEPT=()
+		for _td_p in "${_TD_PKGS[@]}"; do
+			_td_skip=false
+			for _td_x in "${_TD_NO_ALARM[@]}"; do
+				[[ "$_td_p" == "$_td_x" ]] && _td_skip=true
+			done
+			if [[ "$_td_skip" == true ]]; then
+				echo "Skipping ${_td_p}: not packaged for Arch Linux ARM (aarch64)"
+			else
+				_TD_KEPT+=("$_td_p")
+			fi
+		done
+		_TD_PKGS=("${_TD_KEPT[@]}")
 	fi
 	# The sync db baked into the base image can be older than the mirror: Arch
 	# Linux ARM drops superseded packages, so the download 404s (tunaOS#5369,
@@ -867,6 +991,9 @@ if [[ "${_TD_OS}" == "el10" || "${_TD_OS}" == "fedora" || "${_TD_OS}" == "rawhid
 		_TD_RP=$($YQ -r ".packages.${_TD_OS}.repos[$i].priority // \"\"" "${_TD_MANIFEST}")
 		_TD_RU=$($YQ -r ".packages.${_TD_OS}.repos[$i].unsigned // false" "${_TD_MANIFEST}")
 		[[ -z "${_TD_RN}" || "${_TD_RN}" == "null" ]] && continue
+		# A repo with a package list of its own is not part of this
+		# transaction. _td_install_companions reads it below.
+		[[ "$($YQ -r ".packages.${_TD_OS}.repos[$i].packages | length" "${_TD_MANIFEST}" 2>/dev/null || echo 0)" == 0 ]] || continue
 		# `unsigned: true` is allowed for exactly one shape of repo: a
 		# file:// path the Containerfile bind-mounted out of an OCI image
 		# that is pinned BY DIGEST in image-versions.yaml (utah-packages,
@@ -883,7 +1010,7 @@ if [[ "${_TD_OS}" == "el10" || "${_TD_OS}" == "fedora" || "${_TD_OS}" == "rawhid
 		{
 			echo "[${_TD_RN}]"
 			echo "name=${_TD_RN}"
-			echo "baseurl=${_TD_RB}"
+			echo "baseurl=$(tunaos_repo_url "${_TD_RB}")"
 			echo "enabled=1"
 			if [[ "${_TD_RU}" == "true" ]]; then
 				echo "gpgcheck=0"
@@ -897,7 +1024,7 @@ if [[ "${_TD_OS}" == "el10" || "${_TD_OS}" == "fedora" || "${_TD_OS}" == "rawhid
 				# the already-working contrib/install-gnome49.sh pattern rather
 				# than tuna-os/tunaOS#1655's literal ask of both =1.
 				echo "gpgcheck=1"
-				echo "gpgkey=https://repo.tunaos.org/public.gpg"
+				echo "gpgkey=$(tunaos_repo_url https://repo.tunaos.org/public.gpg)"
 			fi
 			echo "repo_gpgcheck=0"
 			echo "skip_if_unavailable=False"
@@ -979,7 +1106,7 @@ if [[ "${_TD_OS}" == "el10" || "${_TD_OS}" == "fedora" || "${_TD_OS}" == "rawhid
 			# database what actually landed.
 			record_unsatisfied_requests "install-desktop.sh:${_TD_DESKTOP}" "${_TD_PKGS[@]}"
 		else
-			dnf_retry -y install "${_TD_EXCL_ARGS[@]}" "${_TD_PKGS[@]}"
+			TUNAOS_DNF_CONTEXT="${_TD_DESKTOP}" dnf_retry -y install "${_TD_EXCL_ARGS[@]}" "${_TD_PKGS[@]}"
 		fi
 	fi
 
@@ -1015,9 +1142,18 @@ if [[ "${_TD_OS}" == "el10" || "${_TD_OS}" == "fedora" || "${_TD_OS}" == "rawhid
 		if [[ "${IS_HUMMINGBIRD:-false}" == "true" ]]; then
 			dnf -y --enablerepo="${_TD_REPO_ID}" install --skip-unavailable ${_TD_COPR_OPTS} "${_TD_COPR_PKGS[@]}" || install_available "${_TD_COPR_PKGS[@]}" || true
 		else
-			dnf -y --enablerepo="${_TD_REPO_ID}" install ${_TD_COPR_OPTS} "${_TD_COPR_PKGS[@]}" || true
+			# Best-effort, but never silent: a failed COPR install used to
+			# surface only later as a missing binary (#5691).
+			_TD_COPR_LOG=$(mktemp)
+			if ! dnf -y --enablerepo="${_TD_REPO_ID}" install ${_TD_COPR_OPTS} "${_TD_COPR_PKGS[@]}" 2>&1 | tee "${_TD_COPR_LOG}"; then
+				echo "::warning title=dnf copr (${_TD_DESKTOP}/${_TD_COPR_REPO})::installed none of: ${_TD_COPR_PKGS[*]}" >&2
+				TUNAOS_DNF_CONTEXT="${_TD_DESKTOP}/${_TD_COPR_REPO}" dnf_annotate_problem warning "${_TD_COPR_LOG}"
+			fi
+			rm -f "${_TD_COPR_LOG}"
 		fi
 	done
+
+	_td_install_companions "${_TD_OS}"
 
 	# Optional packages (best-effort)
 	readarray -t _TD_OPTIONAL < <($YQ -r ".packages.${_TD_OS}.optional[]" "${_TD_MANIFEST}" 2>/dev/null || true)
@@ -1162,14 +1298,20 @@ if [[ -n "${_TD_DM}" && "${_TD_DM}" != "null" ]]; then
 		echo "       Refusing to link ${_TD_DM}.service into graphical.target.wants: two display managers would start on VT 1 (tunaOS#5257)." >&2
 		exit 1
 	fi
+	# wolffish greetd preset (tunaOS#5479): the shared wolffish preset disables
+	# greetd.service for COSMIC, whose greeter runs greetd itself. xfce and niri
+	# run greetd directly, so name it in a file that sorts first.
+	if [[ "${_TD_OS}" == apk && "${_TD_DM}" == greetd ]]; then
+		_TD_PRESET_DIR="${TUNAOS_SYSTEMD_PRESET_DIR:-/usr/lib/systemd/system-preset}"
+		printf 'enable greetd.service\n' >"${_TD_PRESET_DIR}/40-tunaos-greetd.preset"
+	fi
 	safe_enable "${_TD_DM}.service"
 	# openSUSE's gdm.service ships only `[Install] Alias=display-manager.service`
 	# with no `WantedBy=graphical.target` (it relies on a distro preset +
 	# openSUSE's own display-manager.service launcher, which our cross-distro
 	# gdm alias replaces). So `systemctl enable gdm` creates the alias but leaves
 	# graphical.target.wants empty — nothing pulls the DM at boot, and the image
-	# comes up to a bare console (sailfin desktop Gate: "no graphical session",
-	# contract service never runs because it Requires=display-manager.service).
+	# comes up to a bare console (sailfin desktop Gate: "no graphical session").
 	# Force the wants link so graphical.target starts the DM, matching the
 	# WantedBy the rpm/deb DMs carry. Idempotent where enable already made it.
 	if [[ -f "/usr/lib/systemd/system/${_TD_DM}.service" ]]; then
@@ -1354,6 +1496,13 @@ fi
 # its home rules under HOME=/var/home). Align the aliases, then fail the build
 # if any home path still resolves to default_t (tunaOS#4047). Both no-op where
 # the image carries no SELinux policy.
+#
+# First make SELinux compile that policy from the package's modules: the EL10
+# bases keep theirs in /etc/selinux (store-root), the package writes to
+# /var/lib/selinux, so `semodule -B` kept the old modules (tunaOS#6079). This
+# runs before the home labels because `semodule -B` regenerates them.
+"${_TD_CTX}/build_scripts/selinux-policy-store.sh"
+"${_TD_CTX}/build_scripts/checks/verify-selinux-policy-store.sh"
 "${_TD_CTX}/build_scripts/selinux-home-labels.sh"
 "${_TD_CTX}/build_scripts/checks/verify-selinux-home-labels.sh"
 
@@ -1412,7 +1561,7 @@ if [[ "${_TD_DESKTOP}" == gnome || "${_TD_DESKTOP}" == kde || "${_TD_DESKTOP}" =
 		"${_TD_CTX}/build_scripts/desktop/kde-set-look-and-feel.sh"
 		"${_TD_CTX}/build_scripts/checks/verify-branding-kde.sh" "${IMAGE_NAME_VARIANT:-${IMAGE_NAME:-${_TD_DESKTOP}}}"
 		;;
-	cosmic | xfce)
+	cosmic | xfce | pantheon)
 		# cosmic-bg's package ships its default background config, and
 		# xfdesktop a compiled default backdrop, both naming stock art, so
 		# this has to run after the install. The check stops the build when
@@ -1428,6 +1577,7 @@ if [[ "${_TD_DESKTOP}" == gnome || "${_TD_DESKTOP}" == kde || "${_TD_DESKTOP}" =
 		# greetd runs gtkgreet; the check stops the build when the greeter does
 		# not resolve to the variant wallpaper and mark.
 		"${_TD_CTX}/build_scripts/desktop/dms-greeter-set-branding.sh"
+		"${_TD_CTX}/build_scripts/checks/verify-dms-first-login.sh"
 		"${_TD_CTX}/build_scripts/checks/verify-dms-greeter.sh" "${IMAGE_NAME_VARIANT:-${IMAGE_NAME:-${_TD_DESKTOP}}}"
 		install -Dm0755 "${_TD_CTX}/build_scripts/checks/verify-dms-greeter.sh" \
 			/usr/libexec/tunaos/verify-dms-greeter
@@ -1445,14 +1595,18 @@ Description=Verify TunaOS ${_TD_DESKTOP} desktop experience
 # check judges the settled state — a genuinely broken dconf still fails.
 After=display-manager.service dconf-update.service
 Wants=dconf-update.service
-Requires=display-manager.service
+# Wants=, not Requires=: a failed display manager must not skip the check
+# that reports it (dm_inactive).
+Wants=display-manager.service
 
 [Service]
 Type=oneshot
 ExecStart=/usr/libexec/tunaos/verify-desktop-experience ${_TD_DESKTOP} --runtime
 StandardOutput=journal+console
 StandardError=journal+console
-TimeoutStartSec=90
+# 90 s stopped marlin:tuna before any marker on an emulated arm64 boot
+# (run 51691671265); gnome needed 50 s there.
+TimeoutStartSec=300
 
 [Install]
 WantedBy=graphical.target

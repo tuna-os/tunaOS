@@ -1,0 +1,4 @@
+{
+  "description": "A variant without a branding row cannot produce the variant identity adapter.",
+  "command": "generate-variant-identity"
+}

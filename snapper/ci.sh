@@ -212,10 +212,38 @@ fetch() {
 # local snap; none goes to the Snap Store.
 LOCAL="$W/local-snaps"
 
+# The project's package host is gone; its files are in public GHCR artifacts
+# that scripts/ghcr-repo-shim.py serves over HTTP, as for the image builds
+# (build_scripts/lib/tunaos-repo.sh). snapcraft runs on this host, not in a
+# build container, so the mapped URLs name the loopback address. The shim
+# stops by itself after this script ends (--users-dir).
+package_shim() {
+	# shellcheck source=build_scripts/lib/tunaos-repo.sh
+	. "$ROOT/build_scripts/lib/tunaos-repo.sh"
+	local health="http://127.0.0.1:${TUNAOS_REPO_BUILD_PORT}/healthz" users="$W/package-shim.users"
+	# Both are read by tunaos_repo_url.
+	TUNAOS_REPO_SHIM_PRESENT=1
+	TUNAOS_REPO_BUILD_URL="http://127.0.0.1:${TUNAOS_REPO_BUILD_PORT}/"
+	export TUNAOS_REPO_SHIM_PRESENT TUNAOS_REPO_BUILD_URL
+	curl -fsS --max-time 2 "$health" >/dev/null 2>&1 && return 0
+	mkdir -p "$users"
+	: >"$users/$$"
+	python3 -I "$ROOT/scripts/ghcr-repo-shim.py" --port "$TUNAOS_REPO_BUILD_PORT" \
+		--users-dir "$users" >"$EV/package-shim.log" 2>&1 &
+	for _ in $(seq 1 20); do
+		curl -fsS --max-time 2 "$health" >/dev/null 2>&1 && return 0
+		sleep 0.5
+	done
+	cat "$EV/package-shim.log" >&2
+	echo "::error::the GHCR package shim did not start" >&2
+	exit 1
+}
+
 # A recipe that stages the project's own packages names their apt repository
 # as @PROJECT_APT_URI@ and @PROJECT_APT_KEY_ID@. Both come from the config:
 # the `ubuntu` repository of [desktops.<APT_DESKTOP>.packages.apt] and the key
-# at its keyring_url, which goes to snap/keys/ as snapcraft wants it.
+# at its keyring_url, which goes to snap/keys/ as snapcraft wants it. Both
+# URLs are mapped to the package shim.
 project_apt_repo() {
 	local d="$1" uri keyring fpr
 	grep -q '@PROJECT_APT_URI@' "$d/snapcraft.yaml" || return 0
@@ -233,8 +261,9 @@ print(r["uri"].rstrip("/"))
 print(r["keyring_url"])
 PY
 	)
-	uri="${repo[0]}"
-	keyring="${repo[1]}"
+	package_shim
+	uri="$(tunaos_repo_url "${repo[0]}")"
+	keyring="$(tunaos_repo_url "${repo[1]}")"
 	curl -fsSL "$keyring" -o "$W/project-apt.key"
 	fpr="$(gpg --show-keys --with-colons "$W/project-apt.key" | awk -F: '/^fpr:/{print $10; exit}')"
 	[[ "$fpr" =~ ^[0-9A-F]{40}$ ]] || {
@@ -276,7 +305,22 @@ build_upstream() {
 	git init -q "$src"
 	git -C "$src" fetch -q --depth 1 "$REPO" "$COMMIT"
 	git -C "$src" checkout -q FETCH_HEAD
-	if ! (cd "$src" && sudo -u "$USER" sh -c "$BUILD") 2>&1 | tee "$EV/snapcraft-${name}.log"; then
+	# Neon's CDN in place of its origin server, which timed out in all three
+	# tries (run 51915668646). Same repository: identical InRelease bytes.
+	[ ! -f "$src/snap/snapcraft.yaml" ] ||
+		sed -i 's|//origin\.archive\.neon\.kde\.org/|//archive.neon.kde.org/|g' "$src/snap/snapcraft.yaml"
+	# Three tries: a recipe's apt source can time out for a while (run
+	# 51872247692: "failed to run apt update"; origin.archive.neon.kde.org).
+	local try ok=""
+	for try in 1 2 3; do
+		if (cd "$src" && sudo -u "$USER" sh -c "$BUILD") 2>&1 | tee -a "$EV/snapcraft-${name}.log"; then
+			ok=1
+			break
+		fi
+		echo "upstream snap ${name}: try ${try} failed" | tee -a "$EV/facts.txt"
+		sleep 60
+	done
+	if [ -z "$ok" ]; then
 		echo "::error::upstream snap ${name} failed to build" >&2
 		exit 1
 	fi
@@ -363,7 +407,8 @@ patch_snaps() {
 # The Core Desktop snapd fork offers the session interfaces' system slots
 # only on Core. snapper/snapd/0001-classic-session-slots.patch offers them on
 # classic too (run 46956505249 without it, 46966325294 with it); the patch
-# header names the upstream draft.
+# header names the upstream draft. 0002-network-manager-snap-on-classic.patch
+# lets the confined session talk to the network-manager snap.
 SNAPD_FORK=canonical/ubuntu-core-desktop-snapd
 SNAPD_FORK_SHA=f28d67970c715f6ff63223011304ceb3d3dc0340 # snapd snap 2.76.3+gf28d679
 
@@ -374,7 +419,7 @@ build_snapd() {
 	git init -q "$src"
 	git -C "$src" fetch -q --depth 1 "https://github.com/${SNAPD_FORK}.git" "$SNAPD_FORK_SHA"
 	git -C "$src" checkout -q FETCH_HEAD
-	git -C "$src" apply --verbose "$HERE/snapd/0001-classic-session-slots.patch"
+	git -C "$src" apply --verbose "$HERE"/snapd/*.patch
 	(cd "$src" && go version && go build -o "$W/snapd-classic" ./cmd/snapd) 2>&1 | tail -20
 	ls -la "$W/snapd-classic"
 }
@@ -522,7 +567,22 @@ seed_overlay() {
 	brand_generate
 	sudo install -m 0644 "$BRAND/os-release.env" "$BRAND/kdeglobals" "$o/usr/share/snapper/"
 	gadget_connections | sudo tee "$o/usr/share/snapper/connections.txt" >/dev/null
-	echo "gadget connections: $(wc -l <"$o/usr/share/snapper/connections.txt")" | tee -a "$EV/facts.txt"
+	# The in-house session snaps' plugs that snapd does not auto-connect
+	# (issue #5608): a strict session without its seat never starts.
+	# LOCAL_SNAPS holds this desktop's only, so no other desktop's lines
+	# land in its connections list.
+	local snap_name plug_name
+	for snap_name in "${LOCAL_SNAPS[@]}"; do
+		for plug_name in login-session-control hardware-observe; do
+			echo "${snap_name}:${plug_name} :${plug_name}" | sudo tee -a "$o/usr/share/snapper/connections.txt" >/dev/null
+		done
+		# Strictly confined sessions read /run/systemd/sessions/* via libseat
+		# (sd_session_is_active); login-session-control covers D-Bus only (#5608).
+		if [ "$snap_name" = "xfce-desktop-session" ]; then
+			echo "${snap_name}:login-session-observe :login-session-observe" | sudo tee -a "$o/usr/share/snapper/connections.txt" >/dev/null
+		fi
+	done
+	echo "connections: $(wc -l <"$o/usr/share/snapper/connections.txt")" | tee -a "$EV/facts.txt"
 	sudo cp "$o/usr/share/snapper/connections.txt" "$EV/connections.txt"
 	# The gadget's `defaults: system:` (experimental.user-daemons and
 	# friends). Core applies them while seeding; without them classic seeding
@@ -565,6 +625,12 @@ PY
 		}
 		snaps+=(--snap "$LOCAL/${name}.snap")
 	done
+	# NetworkManager, as in the upstream models: the first-boot wizard and
+	# every session's network menu talk to it, and the base names it as the
+	# netplan renderer (#6008). From the store, with its
+	# assertions: its snap-declaration connects its own plugs and asks for no
+	# brand, and it gets updates.
+	snaps+=(--snap network-manager=26/stable)
 	# The session the base's wrapper starts, and the process the gates wait
 	# for (snapper/bootcify.sh and snapper-report read these).
 	printf '%s\n' "$SESSION_PROCESS" | sudo tee "$o/usr/share/snapper/session-process" >/dev/null
@@ -596,6 +662,35 @@ PY
 	sudo mkdir -p "$o/var/lib/snapd"
 	sudo cp -a "$W/seedroot/var/lib/snapd/seed" "$o/var/lib/snapd/"
 	sudo cat "$o/var/lib/snapd/seed/seed.yaml" | tee -a "$EV/facts.txt"
+}
+
+# useradd in a throwaway container of the finished image, as the live setup and
+# the first-boot wizard (--extrausers) run it. A base change broke it, and
+# only the live boot, an hour into the job, showed that (#6008).
+#
+# On a booted system /etc and /var are two mounts; in a container they are
+# one, and a rename from one to the other then works (run 51116713942: this
+# check passed and the live boot failed). The tmpfs, which podman fills with
+# the content of the image, puts that border back; the first test makes sure
+# that it is there.
+check_useradd() {
+	log "useradd works in the finished image"
+	sudo podman run --rm --network none --tmpfs /var/lib/extrausers:rw,mode=0755 "$IMAGE" /bin/sh -euxc '
+		test "$(stat -c %m /etc)" != "$(stat -Lc %m /etc/subuid)"
+		useradd --create-home --home-dir /var/home/probe-live --user-group --groups sudo probe-live
+		useradd --extrausers --create-home --home-dir /var/home/probe-wizard probe-wizard
+		usermod --home /home/probe-live probe-live
+		for f in /etc/subuid /etc/subgid; do
+			grep "^probe-live:" "$f"
+			grep "^probe-wizard:" "$f"
+			test "$(stat -Lc "%a %u:%g" "$f")" = "644 0:0"
+			test -L "$f"
+		done
+		userdel probe-live
+		! grep "^probe-live:" /etc/subuid /etc/subgid' 2>&1 | tee "$EV/useradd-${VARIANT}.log" || {
+		echo "::error::useradd does not work in the finished image" >&2
+		exit 1
+	}
 }
 
 build() {
@@ -655,6 +750,8 @@ PY
 	sudo rm -rf "$W/kernel"
 	sudo podman images | tee -a "$EV/facts.txt"
 
+	check_useradd
+
 	log "bootc container lint"
 	sudo podman run --rm "$IMAGE" bootc container lint 2>&1 | tee "$EV/lint-${VARIANT}.log" ||
 		echo "::warning::bootc container lint reported findings (see lint.log)"
@@ -707,6 +804,32 @@ cmd("qmp_capabilities")
 r = cmd("screendump", filename=out, format="png")
 sys.exit(0 if "return" in r else str(r))
 PY
+}
+
+# No denials: the issue (#5608) switches a session snap to strict only when its
+# gate passes with none. snapper-report prints the DENIED lines of the session
+# snap's profiles in "--- apparmor session denials", a devmode snap runs in
+# complain mode and logs ALLOWED, so only a strict one can fail here. A report
+# without the section is a failure too, not a pass.
+session_denials_gate() {
+	# boot() runs in its own process (build-snapper.yml), so set LOCAL_SNAPS here.
+	desktop_specs
+	[ ${#LOCAL_SNAPS[@]} -gt 0 ] || return 0
+	local denials=0
+	"$HERE/check-session-denials" "$EV/last-report.txt" "${LOCAL_SNAPS[0]}" \
+		"$EV/session-denials.txt" || denials=$?
+	case "$denials" in
+	0) echo "session denials: none" | tee -a "$EV/facts.txt" ;;
+	2)
+		echo "::error::boot gate: AppArmor denied the ${DESKTOP} session snap ($(wc -l <"$EV/session-denials.txt") lines, see session-denials.txt)" >&2
+		cut -c1-300 "$EV/session-denials.txt" >&2
+		exit 1
+		;;
+	*)
+		echo "::error::boot gate: cannot read the 'apparmor session denials' section of the last report" >&2
+		exit 1
+		;;
+	esac
 }
 
 boot() {
@@ -766,6 +889,7 @@ boot() {
 		echo "::error::boot gate: the ${DESKTOP} session did not start in ${BOOT_MINUTES} min" >&2
 		exit 1
 	fi
+	session_denials_gate
 	echo "boot gate passed: ${DESKTOP} session up"
 }
 
@@ -845,6 +969,48 @@ expect_generation() {
 	[ "$got" = "$want" ]
 }
 
+# Install one app from the store and open it in the session of the gate account
+# (#6005). This is a report: the store and the app are not ours,
+# so a failure is a warning and does not stop the build.
+#
+# It records what a dead app needs for a diagnosis: the sockets in the runtime
+# directory and in those of the snaps, the Wayland messages of the app, and
+# the AppArmor and seccomp denials and all other messages about it in the
+# journal. Run 51158370060 had only the first directory and AppArmor, and its
+# log did not show why the app had no display.
+STORE_APP=gnome-calculator
+store_app_report() {
+	log "lifecycle: open a store app ($STORE_APP)"
+	sshg "sudo timeout 600 snap install $STORE_APP 2>&1 | tail -3; snap connections $STORE_APP
+		export XDG_RUNTIME_DIR=/run/user/\$(id -u)
+		export DBUS_SESSION_BUS_ADDRESS=unix:path=\$XDG_RUNTIME_DIR/bus
+		echo '--- sockets'
+		ls -la \$XDG_RUNTIME_DIR | grep -i wayland
+		sudo find \$XDG_RUNTIME_DIR/snap.* -maxdepth 1 -type s -ls
+		for s in \$XDG_RUNTIME_DIR/wayland-[0-9]; do [ -S \$s ] && export WAYLAND_DISPLAY=\${s##*/} && break; done
+		echo \"--- app, WAYLAND_DISPLAY=\${WAYLAND_DISPLAY:-unset}\"
+		since=\$(date '+%F %T')
+		WAYLAND_DEBUG=1 timeout 45 snap run $STORE_APP >/tmp/store-app.out 2>&1; echo store-app-exit=\$?
+		echo '--- Wayland messages, first 40 and last 40'
+		grep -E '^ *\[ *[0-9.]+\]' /tmp/store-app.out >/tmp/store-app.wayland
+		head -40 /tmp/store-app.wayland; echo ...; tail -40 /tmp/store-app.wayland
+		echo '--- other output'
+		grep -vE '^ *\[ *[0-9.]+\]' /tmp/store-app.out | tail -40
+		echo '--- AppArmor and seccomp denials'
+		sudo journalctl --since \"\$since\" -o cat --no-pager | grep -E 'DENIED|type=1326|SECCOMP' | grep -F snap.$STORE_APP | tail -40
+		echo '--- snapd and session messages'
+		sudo journalctl --since \"\$since\" -o short-monotonic --no-pager | grep -E 'snapd|$STORE_APP|snapper-link-wayland|[Ww]ayland' | grep -vE 'DENIED|type=1326|SECCOMP' | tail -40
+		sudo journalctl -b -o short-monotonic --no-pager | grep -F snapper-link-wayland: | tail -5" \
+		2>&1 | tee -a "$EV/lifecycle.log" "$EV/store-app.log" || true
+	# timeout stops an app that is still open after 45 seconds with 124.
+	if grep -q '^store-app-exit=124$' "$EV/store-app.log"; then
+		echo "store app: $STORE_APP stayed open for 45 seconds" | tee -a "$EV/facts.txt"
+	else
+		echo "::warning::lifecycle: the store app $STORE_APP did not stay open on $DESKTOP (#6005)"
+		echo "store app: $STORE_APP did not stay open" >>"$EV/facts.txt"
+	fi
+}
+
 lifecycle() {
 	log "lifecycle: next image with generation=next"
 	printf 'FROM %s\nRUN echo next >/usr/share/snapper/generation\nLABEL containers.bootc=1\n' "$IMAGE" >"$W/Containerfile.next"
@@ -874,6 +1040,13 @@ lifecycle() {
 	log "lifecycle: boot N"
 	vm_start n
 	expect_generation base
+	# SSH is up, so the VM has an address; NetworkManager must be what gave it.
+	sshg 'sudo snap run network-manager.nmcli -t -f DEVICE,TYPE,STATE device; sudo journalctl -b -k -o cat --no-pager | grep DENIED | grep -i networkmanager | tail -5' 2>&1 | tee -a "$EV/lifecycle.log" || true
+	if ! grep -q ':ethernet:connected$' "$EV/lifecycle.log"; then
+		echo "::error::lifecycle: NetworkManager does not run the wired interface" >&2
+		vm_stop
+		exit 1
+	fi
 	log "lifecycle: bootc switch to $next"
 	# In the background inside the VM, so the log shows how far a slow or
 	# stuck pull got (run 46991836852: no output for 40 minutes).
@@ -914,6 +1087,7 @@ lifecycle() {
 		vm_stop
 		exit 1
 	fi
+	store_app_report
 	vm_stop
 	trap - EXIT
 	sudo podman rm -f snapper-registry >/dev/null 2>&1 || true

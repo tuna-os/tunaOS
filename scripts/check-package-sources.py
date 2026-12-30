@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import json
 import re
 import subprocess
@@ -43,7 +44,13 @@ def unsigned_source_errors(diff: str) -> list[str]:
 
     A line carrying `package-source-exempt: <reason>` is allowed; use it only
     for sources that stay verified another way (a digest-pinned file:// mount).
+    A line the same diff also removes, with the same text, is a move and not an
+    addition: #5666 moved two unchanged zypper refreshes from lib.sh into
+    lib/packages.sh and failed this gate (lint run 50295917793). Each removed
+    line covers one added copy, so a move that also duplicates still fails.
     """
+    moved = Counter(line[1:].strip() for line in diff.splitlines()
+                    if line.startswith("-") and not line.startswith("---"))
     errors: list[str] = []
     path = ""
     lineno = 0
@@ -57,6 +64,10 @@ def unsigned_source_errors(diff: str) -> list[str]:
             text = line[1:]
             if path.startswith(SCRIPT_PATHS) and EXEMPT_MARKER not in text \
                     and not text.lstrip().startswith("#"):
+                if moved[text.strip()] > 0:
+                    moved[text.strip()] -= 1
+                    lineno += 1
+                    continue
                 for label, pattern in UNSIGNED_PATTERNS:
                     if pattern.search(text):
                         errors.append(f"{path}:{lineno}: {label}; keep repositories signed "

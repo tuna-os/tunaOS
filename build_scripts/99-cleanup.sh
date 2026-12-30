@@ -138,9 +138,12 @@ if os.path.isdir(var_lib):
                 g = str(s.st_gid)
             entries.add(f'd /var/lib/{name} 0{mode} {u} {g} - -')
 
-# Specifically handle /var/lib/selinux subdirs as they often contain non-directory files
+# Specifically handle /var/lib/selinux subdirs as they often contain non-directory files.
+# Not when it is rpm-ostree's link to /etc/selinux: a rule for a path below the
+# link makes systemd-tmpfiles relabel /etc/selinux/targeted at boot, and dbus,
+# logind and resolved then cannot read the policy (failure-catalog row 246).
 selinux_lib = '/var/lib/selinux'
-if os.path.isdir(selinux_lib):
+if os.path.isdir(selinux_lib) and not os.path.islink(selinux_lib):
     for name in os.listdir(selinux_lib):
         full = os.path.join(selinux_lib, name)
         if os.path.isdir(full):

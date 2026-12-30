@@ -97,12 +97,71 @@ else
 	NVIDIA_RELEASEVER="${FEDORA_AKMODS_VERSION:-44}"
 fi
 echo "==> NVIDIA userspace repo: ${NVIDIA_REPO_ID} releasever=${NVIDIA_RELEASEVER}"
-curl --retry 3 -fsSLo - "https://negativo17.org/repos/${NVIDIA_REPO_ID}.repo" |
-	sed "s/\$releasever/${NVIDIA_RELEASEVER}/g" |
-	tee "/etc/yum.repos.d/${NVIDIA_REPO_ID}.repo"
-# Disabled at rest; enabled per-transaction below (see header for why this
-# is not `dnf config-manager`).
-sed -i 's/^enabled=1/enabled=0/' "/etc/yum.repos.d/${NVIDIA_REPO_ID}.repo"
+# --retry alone skips connection failures (curl exit 7), which is what an
+# outage at negativo17.org looks like; --retry-all-errors covers them.
+#
+# On EL10 only nvidia-driver-selinux has no other source: the akmods bundle has
+# the driver and EPEL has the EGL libraries (tunaOS#6060). When the site stays
+# down, that one package comes from tunaOS' signed copy, pinned by digest and
+# mounted by Containerfile.overlay.
+# The Fedora path (bonito) needs the same single package from fedora-nvidia:
+# the coreos-stable bundle has the driver and Fedora has egl-gbm, egl-wayland2,
+# egl-x11 and libglvnd-egl (measured for Fedora 44, x86_64 and aarch64; table in
+# docs/ci-troubleshooting/failures/row-304-*.md).
+# nvidia-driver-selinux is in no other repo, so it comes from the signed Fedora
+# copy (nvidia-driver-selinux-fc44), with the same checks as the EL10 one.
+# That holds on the measured release only: a Fedora base whose VERSION_ID equals
+# the bundle's release (44). Two other bases also get the coreos-stable (fc44)
+# bundle and so the fedora-nvidia repo id, and nothing measures that the EGL
+# libraries or the fc44 policy's dependencies resolve on them:
+#   - an EL10 HWE image has no Fedora repos;
+#   - bonito-rawhide (fedora-bootc:rawhide, VERSION_ID above 44) is not built by
+#     the proof job.
+# Both still stop, as they did before the copy existed.
+NVIDIA_REPO_FILE="/etc/yum.repos.d/${NVIDIA_REPO_ID}.repo"
+NVIDIA_REPO_ARGS=(--enablerepo="${NVIDIA_REPO_ID}")
+NVIDIA_SELINUX_RPMS=()
+if curl --retry 5 --retry-delay 5 --retry-all-errors --connect-timeout 20 --max-time 60 -fsSL \
+	"https://negativo17.org/repos/${NVIDIA_REPO_ID}.repo" -o "$NVIDIA_REPO_FILE"; then
+	# Disabled at rest; enabled per-transaction below (see header for why this
+	# is not `dnf config-manager`).
+	sed -i -e "s/\$releasever/${NVIDIA_RELEASEVER}/g" -e 's/^enabled=1/enabled=0/' "$NVIDIA_REPO_FILE"
+	cat "$NVIDIA_REPO_FILE"
+elif [[ "$NVIDIA_REPO_ID" == epel-nvidia ]] || {
+	[[ "$NVIDIA_REPO_ID" == fedora-nvidia ]] && grep -qx 'ID=fedora' /etc/os-release &&
+		grep -Eqx "VERSION_ID=\"?${NVIDIA_RELEASEVER}\"?" /etc/os-release
+}; then
+	echo "::warning title=NVIDIA SELinux policy from the tunaOS copy::negativo17.org does not answer; nvidia-driver-selinux comes from the signed copy for this build (tunaOS#6060)"
+	rm -f "$NVIDIA_REPO_FILE"
+	if [[ "$NVIDIA_REPO_ID" == epel-nvidia ]]; then
+		# EPEL carries the EGL libraries the driver needs.
+		NVIDIA_REPO_ARGS=(--enablerepo=epel)
+		NVIDIA_SELINUX_DIST="el${NVIDIA_RELEASEVER}"
+	else
+		# Fedora has no `epel` repo; its own repos carry the EGL libraries.
+		NVIDIA_REPO_ARGS=()
+		NVIDIA_SELINUX_DIST="fc${NVIDIA_RELEASEVER}"
+	fi
+	mapfile -t NVIDIA_SELINUX_RPMS < <(compgen -G "/run/nvidia-driver-selinux/nvidia-driver-selinux-[0-9]*.${NVIDIA_SELINUX_DIST}.noarch.rpm" || true)
+	if [[ "${#NVIDIA_SELINUX_RPMS[@]}" -ne 1 ]]; then
+		echo "ERROR: the copy has ${#NVIDIA_SELINUX_RPMS[@]} nvidia-driver-selinux RPMs for ${NVIDIA_SELINUX_DIST}, expected 1" >&2
+		exit 1
+	fi
+	# dnf does not check the signature of a local file by default. Check it
+	# against the committed key alone, not the keys already in the image.
+	_nv_keyring="$(mktemp -d)"
+	rpmkeys --dbpath "$_nv_keyring" --import /run/context/build_scripts/keys/RPM-GPG-KEY-negativo17
+	_nv_signature="$(rpmkeys --dbpath "$_nv_keyring" --checksig "${NVIDIA_SELINUX_RPMS[0]}" || true)"
+	rm -rf "$_nv_keyring"
+	# "digests OK" without "signatures" is an unsigned package.
+	if [[ "$_nv_signature" != *": digests signatures OK" ]]; then
+		echo "ERROR: nvidia-driver-selinux is not signed by the negativo17 key: ${_nv_signature}" >&2
+		exit 1
+	fi
+else
+	echo "ERROR: negativo17.org does not answer and ${NVIDIA_REPO_ID} has no second source on this base (the signed copy is measured for EL10 with epel-nvidia and for Fedora ${NVIDIA_RELEASEVER} on a Fedora ${NVIDIA_RELEASEVER} base; see /etc/os-release)" >&2
+	exit 1
+fi
 
 # Say what the bundle holds right where the exact-EVR glob consumes it —
 # 10-kernel-swap.sh printed the full listing, but this is the line a
@@ -182,9 +241,15 @@ if [[ "${#BUNDLE_USERSPACE_RPMS[@]}" -gt 0 ]]; then
 		fi
 	done
 	echo "==> NVIDIA userspace ${BUNDLE_KMOD_VERSION} from the akmods bundle: ${BUNDLE_USERSPACE_RPMS[*]##*/}"
+elif [[ "${#NVIDIA_SELINUX_RPMS[@]}" -gt 0 ]]; then
+	# The copy holds the policy only, so the whole driver must be in the bundle.
+	echo "ERROR: negativo17.org does not answer and the akmods bundle has no driver that matches its kmod" >&2
+	exit 1
 fi
 
-dnf -y install --enablerepo="${NVIDIA_REPO_ID}" \
+# One transaction for kmod, driver and policy: dnf refuses a set that does not
+# fit together.
+dnf -y install "${NVIDIA_REPO_ARGS[@]}" "${NVIDIA_SELINUX_RPMS[@]}" \
 	/tmp/akmods-nvidia-open-rpms/kmods/kmod-nvidia-"${KERNEL_VRA}"-*.rpm \
 	/tmp/akmods-nvidia-open-rpms/ublue-os/*.rpm \
 	"${BUNDLE_USERSPACE_RPMS[@]}"
@@ -207,7 +272,7 @@ fi
 
 # The nvidia-container-toolkit repo file ships in the ublue-os addons RPMs
 # installed above; enable it for this transaction only.
-dnf -y install --enablerepo="${NVIDIA_REPO_ID}" --enablerepo="nvidia-container-toolkit" \
+dnf -y install "${NVIDIA_REPO_ARGS[@]}" --enablerepo="nvidia-container-toolkit" \
 	"${NVIDIA_REPO_USERSPACE[@]}" \
 	nvidia-container-toolkit
 # Leave the toolkit repo disabled at rest, matching the driver repo above.
@@ -250,6 +315,15 @@ if [[ -f /usr/share/selinux/packages/nvidia-container.pp ]]; then
 		mv /etc/selinux/targeted.copyup /etc/selinux/targeted
 	fi
 	semodule --verbose --install /usr/share/selinux/packages/nvidia-container.pp
+fi
+# The copy can be older than the image's selinux-policy, and the package's own
+# scriptlet hides a module that does not load. Load it here if it is missing:
+# semodule fails the build when the module does not fit the policy.
+if [[ "${#NVIDIA_SELINUX_RPMS[@]}" -gt 0 ]]; then
+	_nv_modules="$(semodule -l)"
+	if ! grep -qx nvidia-driver <<<"$_nv_modules"; then
+		semodule -n -X 200 --install /usr/share/selinux/packages/targeted/nvidia-driver.pp.bz2
+	fi
 fi
 
 # Suspend/resume/hibernate units: enable when the driver packaging ships
