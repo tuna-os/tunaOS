@@ -1607,7 +1607,8 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
     if desktop and visual_receipt.wanted(args.cell):
         result["visual-receipt"] = visual_receipt.record(
             args.cell, boot, root, shot, medium=args.medium, booted=digest,
-            baseline=args.baseline, evidence=evidence,
+            baseline=args.baseline, evidence=evidence, unlock=unlock,
+            greeter_wait=lambda: wait_for_greeter(args, timeout=SWITCH_GREETER_TIMEOUT),
         )
     # Stage 7: bootc switch plus rollback (Utah phase rules).
     if not args.candidate:

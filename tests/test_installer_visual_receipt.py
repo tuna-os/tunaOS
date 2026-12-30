@@ -30,14 +30,15 @@ BLOCKED_FAULTS = ("empty-ocr", "exit-before", "exit-during", "never-painted", "b
                   "boot-id", "no-image", "no-baseline", "no-medium", "empty-name")
 
 
-def run(tmp_path, monkeypatch, fault=None, calls=None):
+def run(tmp_path, monkeypatch, fault=None, calls=None, greeter=True):
     mod = load()
     ic = mod.checkpoints()
     # The verdicts must not depend on ImageMagick: the CI test job has none.
     monkeypatch.setattr(ic, "IM", None)
     assets = {**ic.journey_assets("yellowfin"),
               "about": f"{CORPUS}/logo-marlin.png",
-              "wallpaper": f"{CORPUS}/wallpaper-marlin.png"}
+              "wallpaper": f"{CORPUS}/wallpaper-marlin.png",
+              "mark": f"{CORPUS}/logo-marlin.png"}
     monkeypatch.setattr(ic, "journey_assets", lambda _: assets)
     monkeypatch.setattr(ic, "HAVE_OCR", True)
 
@@ -50,6 +51,8 @@ def run(tmp_path, monkeypatch, fault=None, calls=None):
             return "12:00"
         if fault == "crash-joined" and "wallpaper" in name:
             return "kernelpanic"
+        if "greeter" in name:
+            return "not listed?" if fault == "other-user" else "Test User\nnot listed?"
         if fault == "crash-about" and "about" in name:
             return "Kernel panic"
         return "about yellowfin 10"
@@ -57,7 +60,7 @@ def run(tmp_path, monkeypatch, fault=None, calls=None):
     monkeypatch.setattr(ic, "ocr", ocr)
     wallpaper_sha = ic.InstalledJourney.digest(ROOT / assets["wallpaper"])
     calls = {} if calls is None else calls
-    calls.update({"is-active": 0, "boot_id": 0, "stop": 0})
+    calls.update({"is-active": 0, "boot_id": 0, "stop": 0, "reboot": 0, "unlock": 0})
 
     def root(command, timeout=120):
         if "os-release" in command:
@@ -67,9 +70,17 @@ def run(tmp_path, monkeypatch, fault=None, calls=None):
             calls["boot_id"] += 1
             if fault == "boot-id":
                 return 1, "no answer"
+            if calls["reboot"] and fault != "no-reboot":
+                return 0, "boot-new"
             return 0, f"boot-{calls['boot_id'] if fault == 'rebooted' else 1}"
+        if command == "systemctl reboot":
+            calls["reboot"] += 1
+            return 1, "connection closed"
+        if "getent passwd" in command:
+            return 0, "Test User"
         if "bootc status" in command:
-            booted = "sha256:" + ("b" if fault == "digest" else "a") * 64
+            wrong = fault == "digest" or fault == "greeter-digest" and calls["reboot"]
+            booted = "sha256:" + ("b" if wrong else "a") * 64
             image = None if fault == "no-image" else {"imageDigest": booted}
             return 0, json.dumps({"status": {"booted": {"image": image}}})
         if "picture-uri" in command:
@@ -91,6 +102,17 @@ def run(tmp_path, monkeypatch, fault=None, calls=None):
         return 0, "active"
 
     def shot(name):
+        if fault == "greeter-missing" and "greeter" in name:
+            return None
+        if "greeter" in name and fault != "greeter-stale":
+            frame = Image.new("RGB", SIZE, (40, 40, 40))
+            logo = "logo-bonito.png" if fault == "greeter-mark" else "logo-marlin.png"
+            with Image.open(ROOT / CORPUS / logo) as mark:
+                # The region box of the lettermark in the screen contract.
+                frame.paste(mark.convert("RGB").resize((512, 120)), (384, 656))
+            path = tmp_path / f"usb-{name}.png"
+            frame.save(path)
+            return path
         if fault == "missing" and "about" in name:
             return None
         with Image.open(ROOT / assets["wallpaper"]) as source:
@@ -116,9 +138,16 @@ def run(tmp_path, monkeypatch, fault=None, calls=None):
     def sleep(seconds):
         now[0] += seconds
 
+    def unlock():
+        calls["unlock"] += 1
+
+    def greeter_wait():
+        return {"ready": True, "greeter": fault != "autologin", "seconds": 5}
+
+    hooks = {"unlock": unlock, "greeter_wait": greeter_wait} if greeter else {}
     return mod.collect("yellowfin:gnome", "usb", root, shot, medium=medium, booted=DIGEST,
                        baseline="" if fault == "no-baseline" else DIGEST, evidence=tmp_path,
-                       sleep=sleep, clock=lambda: now[0])
+                       sleep=sleep, clock=lambda: now[0], **hooks)
 
 
 def outcomes(receipt):
@@ -131,7 +160,7 @@ def row(receipt, name):
 
 def test_uncaptured_assertions_keep_the_receipt_from_passing(tmp_path, monkeypatch):
     receipt = run(tmp_path, monkeypatch)
-    assert outcomes(receipt) == {"splash": "not-run", "greeter": "not-run",
+    assert outcomes(receipt) == {"splash": "not-run", "greeter": "passed",
                                  "wallpaper": "passed", "about": "passed",
                                  "cleanup": "passed", "image-binding": "passed"}
     assert receipt["outcome"] == "not-run"
@@ -167,6 +196,13 @@ def test_uncaptured_assertions_keep_the_receipt_from_passing(tmp_path, monkeypat
     ("no-image", "image-binding", "blocked"),
     ("no-baseline", "image-binding", "blocked"),
     ("no-medium", "image-binding", "blocked"),
+    ("greeter-missing", "greeter", "not-run"),
+    ("greeter-mark", "greeter", "failed"),
+    ("greeter-stale", "greeter", "blocked"),
+    ("greeter-digest", "greeter", "failed"),
+    ("other-user", "greeter", "failed"),
+    ("no-reboot", "greeter", "blocked"),
+    ("autologin", "greeter", "not-run"),
 ])
 def test_fault_is_not_a_pass(tmp_path, monkeypatch, fault, assertion, outcome):
     receipt = run(tmp_path, monkeypatch, fault)
@@ -225,3 +261,23 @@ def test_a_launch_without_an_answer_still_stops_settings(tmp_path, monkeypatch):
     assert calls["stop"] == 1
     assert outcomes(receipt)["about"] == "blocked"
     assert outcomes(receipt)["cleanup"] == "passed"
+
+
+def test_the_greeter_is_bound_to_its_own_boot_and_digest(tmp_path, monkeypatch):
+    calls = {}
+    receipt = run(tmp_path, monkeypatch, calls=calls)
+    greeter = row(receipt, "greeter")
+    assert calls["reboot"] == 1 and calls["unlock"] >= 1
+    assert greeter["boot_id"] == "boot-new"
+    assert greeter["booted_digest"] == DIGEST
+    assert greeter["artifact"]["file"] == "usb-6-visual-greeter-1.png"
+    # The session surfaces stay bound to the boot before the restart.
+    assert receipt["boot_id"] == "boot-1"
+    assert outcomes(receipt)["image-binding"] == "passed"
+
+
+def test_without_a_restart_hook_the_greeter_is_not_run(tmp_path, monkeypatch):
+    calls = {}
+    greeter = row(run(tmp_path, monkeypatch, calls=calls, greeter=False), "greeter")
+    assert greeter["outcome"] == "not-run"
+    assert calls["reboot"] == 0

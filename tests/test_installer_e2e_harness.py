@@ -4836,6 +4836,8 @@ def test_the_visual_receipt_follows_the_first_run_picture(monkeypatch, tmp_path,
     def record(*args, **kwargs):
         # args[2] is root(): boot-0 is the first boot, before stage 7 restarts.
         boot_id = args[2]("cat /proc/sys/kernel/random/boot_id")[1]
+        # The greeter capture restarts the guest, so it needs both hooks.
+        assert callable(kwargs["unlock"]) and callable(kwargs["greeter_wait"])
         calls.append(("receipt", args[0], args[1], kwargs["booted"], boot_id))
         return {"outcome": "not-run"}
 

@@ -2,8 +2,9 @@
 
 One cell, yellowfin:gnome amd64. The screen contract and the region checks are
 those of scripts/install-checkpoints.py and tests/install-pipeline-screens.yaml.
-The receipt is `passed` only when every assertion passed. Splash and greeter
-have no capture here yet, so it cannot pass. It changes no stage verdict.
+The receipt is `passed` only when every assertion passed. Splash has no capture
+here yet, so it cannot pass. It records no stage verdict. For the greeter it
+restarts the installed system after the session surfaces, and types no login.
 The medium is built in the same run, so its class is `modified-canary`.
 """
 
@@ -28,6 +29,8 @@ UNIT = "tunaos-visual-about"
 # Seconds to wait for one surface to paint, and between two captures of it.
 PAINT_DEADLINE = 120
 PAINT_POLL = 10
+# Seconds to wait for the installed system to come back from the restart.
+REBOOT_DEADLINE = 600
 BOOT_ID = "cat /proc/sys/kernel/random/boot_id"
 IN_SESSION = (
     f"{AS_USER}uid=$(id -u {E2E_USER}); "
@@ -113,22 +116,24 @@ def _judge(ic, checkpoint, frame, asset, words):
 
 
 def collect(cell, boot, root, shot, *, medium, booted, baseline, evidence,
-            sleep=time.sleep, clock=time.monotonic):
-    """Capture wallpaper and About, then write <boot>-visual-receipt.json."""
+            unlock=None, greeter_wait=None, sleep=time.sleep, clock=time.monotonic):
+    """Capture wallpaper, About and greeter, then write <boot>-visual-receipt.json.
+
+    The greeter needs `unlock` (answer a disk prompt) and `greeter_wait` (the
+    answer of wait_for_greeter). Without both it is not-run.
+    """
     ic = checkpoints()
     assets = ic.journey_assets(cell.split(":")[0])
     contract = {c["id"]: c for c in ic.load_spec(str(SPEC))["checkpoints"]}
     frames, tries, seen = {}, {}, {}
     cleanup = ["not-run", "Settings was not started"]
-    rows = [{"id": name, "outcome": "not-run", "detail": "this harness has no capture for it yet"}
-            for name in ("splash", "greeter")]
+    rows = [{"id": "splash", "outcome": "not-run", "detail": "this harness has no capture for it yet"}]
 
     def assertion(name, operation):
         row = {"id": name, "outcome": "blocked", "detail": ""}
         try:
             row["outcome"], row["detail"] = operation()
-        except (OSError, RuntimeError, ValueError, KeyError, IndexError, TypeError,
-                subprocess.SubprocessError) as exc:
+        except Exception as exc:  # noqa: BLE001 - unlock() raises the driver's own errors
             row["detail"] = f"{type(exc).__name__}: {exc}"[:300]
         row.update(tries.get(name, {}))
         if name in frames:
@@ -154,7 +159,8 @@ def collect(cell, boot, root, shot, *, medium, booted, baseline, evidence,
                     outcome, detail, final = "blocked", "stale frame: identical to an earlier surface", False
                 else:
                     outcome, detail, final = _judge(
-                        ic, contract[f"visual-{name}"], frames[name], assets[name], words)
+                        ic, contract[f"visual-{name}"], frames[name],
+                        assets["mark" if name == "greeter" else name], words)
             if outcome != "failed" or not final:
                 alive()
             if outcome != "passed":
@@ -197,6 +203,47 @@ def collect(cell, boot, root, shot, *, medium, booted, baseline, evidence,
             rc, out = 1, str(exc)
         cleanup[:] = ["passed", ""] if rc == 0 else ["blocked", f"the stop of Settings failed: {out.strip()[-200:]}"]
 
+    def booted_now():
+        status = json.loads(_guest(root, "bootc status --format=json"))
+        return status["status"]["booted"]["image"]["imageDigest"]
+
+    def restart():
+        """Restart the guest and return the boot_id of the new boot."""
+        root("systemctl reboot", timeout=30)
+        deadline = clock() + REBOOT_DEADLINE
+        while clock() < deadline:
+            sleep(PAINT_POLL)
+            unlock()
+            rc, out = root(BOOT_ID, timeout=30)
+            if rc == 0 and out.strip() not in ("", before):
+                return out.strip()
+        raise RuntimeError("the guest did not restart")
+
+    def greeter():
+        """The login screen of a new boot of the same image, before any login."""
+        if unlock is None or greeter_wait is None:
+            return "not-run", "this run cannot restart the installed system"
+        if before is None:
+            return "blocked", "boot_id unread before the restart"
+        user = _guest(root, f"getent passwd {E2E_USER} | cut -d: -f5 | cut -d, -f1")
+        if not user:
+            return "blocked", f"the account {E2E_USER} has no display name"
+        fresh = restart()
+        wait = greeter_wait()
+        if not wait["ready"]:
+            return "blocked", f"no greeter after {wait['seconds']} s"
+        if not wait["greeter"]:
+            return "not-run", "seat0 has a session and no greeter: there is no pre-auth screen"
+        outcome, detail = surface("greeter", {"displayed-user": user},
+                                  stale=seen.get("wallpaper", set()) | seen.get("about", set()))
+        digest = booted_now()
+        tries["greeter"].update(boot_id=fresh, booted_digest=digest)
+        if boot_id() != fresh:
+            return "failed", "the guest restarted during the greeter capture"
+        if digest != booted:
+            return "failed", f"digest mismatch: stage 6 saw {booted}, the greeter ran on {digest}"
+        return outcome, detail
+
     def boot_id():
         value = _guest(root, BOOT_ID)
         if not value:
@@ -209,8 +256,7 @@ def collect(cell, boot, root, shot, *, medium, booted, baseline, evidence,
         after = boot_id()
         if after != before:
             return "failed", "the guest restarted during the captures"
-        status = json.loads(_guest(root, "bootc status --format=json"))
-        now = status["status"]["booted"]["image"]["imageDigest"]
+        now = booted_now()
         if now != booted:
             return "failed", f"digest mismatch: stage 6 saw {booted}, the capture ran on {now}"
         unbound = [name for name, ok in (
@@ -231,6 +277,8 @@ def collect(cell, boot, root, shot, *, medium, booted, baseline, evidence,
     assertion("about", about)
     rows.append({"id": "cleanup", "outcome": cleanup[0], "detail": cleanup[1]})
     assertion("image-binding", binding)
+    # Last: it ends the session that the other surfaces need.
+    assertion("greeter", greeter)
     outcomes = {row["outcome"] for row in rows}
     receipt = {
         "schema_version": 1,
