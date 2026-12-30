@@ -465,7 +465,7 @@ Status of each desktop:
 
 | Desktop | Snap | Payload | Status |
 | :--- | :--- | :--- | :--- |
-| Xfce | `xfce-desktop-session` | Xfce 4.20 and `labwc` from the Ubuntu 26.04 archive | Proven: the boot gate, the lifecycle test and the live boot pass (run 48433508870). The picture shows the panel, the desktop icons and the dock. There is no wallpaper. |
+| Xfce | `xfce-desktop-session` | Xfce 4.20 and `labwc` from the Ubuntu 26.04 archive | The `devmode` snap passed the boot gate, the lifecycle test and the live boot (run 48433508870); the picture shows the panel, the desktop icons and the dock, with no wallpaper. In run 52670972520, with the `strict` snap, the session did not start. The return to `devmode` with the changes of #5608 is not run. |
 | Niri | `niri-desktop-session` | niri 26.04, built with `cargo` from the upstream tag (Ubuntu 26.04 does not ship it), and `waybar`, `fuzzel` and `foot` from the archive | The boot gate, the lifecycle test and the live boot pass (run 48433508870). They check the compositor process. niri skips software EGL renderers, so a runner without a GPU shows no display, as in the Icefish job without a GPU. Display: unproven. |
 | COSMIC | `cosmic-desktop-session` | COSMIC 1.12, the packages that System76 builds for Ubuntu 26.04 from the pop-os `debian/` packaging (`apt.pop-os.org/release`, suite `resolute`) | Proven: the boot gate, the lifecycle test and the live boot pass (runs 48401106450 and 48433508870). The picture shows the panel and the dock. |
 | Tuna | `tuna-desktop-session` | `tuna-desktop` 1.0.0~beta.3, which the package factory builds for Ubuntu 26.04 (the `ubuntu` apt repository of the `tuna` desktop in `tunaos.toml`) | Proven: the boot gate, the lifecycle test and the live boot pass (runs 48401106450 and 48433508870). The picture shows the shell overview. |
@@ -474,8 +474,30 @@ Status of each desktop:
 
 Limits of the first in-house snaps:
 
-- Their confinement is `devmode`. Nobody has written the interface sets for
-  strict sessions of these desktops yet (#5608).
+- Their confinement is `devmode`. `strict` is still to do (#5608).
+- A `strict` Xfce session did not start. Run 52425515838, with
+  `login-session-observe` connected, logged `Backend 'logind' failed to open
+  seat: Permission denied`, with no denial line of the session snap. In run
+  52670972520 the session did not come up either, and the report does not show
+  why: it keeps the first 60 lines of the session output. The cause is not
+  known. `run-session.sh` tries to read the session file and to call logind
+  before it starts labwc, and logs `cannot ...` when one is refused.
+- Groundwork for `strict`: `snapper/ci.sh` connects `login-session-control`
+  and `hardware-observe` for each in-house session, and `login-session-observe`
+  for Xfce (libseat reads `/run/systemd/sessions/*`; run 52356491836 logged
+  `Could not check if session was active: Permission denied` without it).
+- The private session bus of Xfce owns many bus names. A `strict` session
+  needs `dbus` slots for them, or another answer. None is written.
+- labwc may also need write access to `/dev/shm/wlroots-*` (wlroots
+  `util/shm.c`). No run has shown that denial, so no snapd patch grants it.
+- The boot gate fails on a strict session's AppArmor denials. `snapper-report`
+  prints every `apparmor="DENIED"` line of the session snap's profiles in
+  `--- apparmor session denials`, and `boot()` in `snapper/ci.sh` fails on any
+  line, or on a report without the section, and saves the lines as
+  `session-denials.txt`. The check covers the session snap only: a denial of
+  another snap (pipewire, GNOME) does not fail it, also when its `peer_label`
+  names the session snap. A denial of `snap-update-ns.<session>`, the mount
+  helper of snapd, does not count either.
 - The login screen is GDM from the GNOME snap set, and the first-boot wizard
   is the GNOME wizard. These images seed the GNOME snaps for them.
 - Each session runs on a private session bus. The user bus of the host does not

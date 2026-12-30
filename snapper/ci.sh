@@ -567,7 +567,22 @@ seed_overlay() {
 	brand_generate
 	sudo install -m 0644 "$BRAND/os-release.env" "$BRAND/kdeglobals" "$o/usr/share/snapper/"
 	gadget_connections | sudo tee "$o/usr/share/snapper/connections.txt" >/dev/null
-	echo "gadget connections: $(wc -l <"$o/usr/share/snapper/connections.txt")" | tee -a "$EV/facts.txt"
+	# The in-house session snaps' plugs that snapd does not auto-connect
+	# (issue #5608): a strict session without its seat never starts.
+	# LOCAL_SNAPS holds this desktop's only, so no other desktop's lines
+	# land in its connections list.
+	local snap_name plug_name
+	for snap_name in "${LOCAL_SNAPS[@]}"; do
+		for plug_name in login-session-control hardware-observe; do
+			echo "${snap_name}:${plug_name} :${plug_name}" | sudo tee -a "$o/usr/share/snapper/connections.txt" >/dev/null
+		done
+		# Strictly confined sessions read /run/systemd/sessions/* via libseat
+		# (sd_session_is_active); login-session-control covers D-Bus only (#5608).
+		if [ "$snap_name" = "xfce-desktop-session" ]; then
+			echo "${snap_name}:login-session-observe :login-session-observe" | sudo tee -a "$o/usr/share/snapper/connections.txt" >/dev/null
+		fi
+	done
+	echo "connections: $(wc -l <"$o/usr/share/snapper/connections.txt")" | tee -a "$EV/facts.txt"
 	sudo cp "$o/usr/share/snapper/connections.txt" "$EV/connections.txt"
 	# The gadget's `defaults: system:` (experimental.user-daemons and
 	# friends). Core applies them while seeding; without them classic seeding
@@ -791,6 +806,32 @@ sys.exit(0 if "return" in r else str(r))
 PY
 }
 
+# No denials: the issue (#5608) switches a session snap to strict only when its
+# gate passes with none. snapper-report prints the DENIED lines of the session
+# snap's profiles in "--- apparmor session denials", a devmode snap runs in
+# complain mode and logs ALLOWED, so only a strict one can fail here. A report
+# without the section is a failure too, not a pass.
+session_denials_gate() {
+	# boot() runs in its own process (build-snapper.yml), so set LOCAL_SNAPS here.
+	desktop_specs
+	[ ${#LOCAL_SNAPS[@]} -gt 0 ] || return 0
+	local denials=0
+	"$HERE/check-session-denials" "$EV/last-report.txt" "${LOCAL_SNAPS[0]}" \
+		"$EV/session-denials.txt" || denials=$?
+	case "$denials" in
+	0) echo "session denials: none" | tee -a "$EV/facts.txt" ;;
+	2)
+		echo "::error::boot gate: AppArmor denied the ${DESKTOP} session snap ($(wc -l <"$EV/session-denials.txt") lines, see session-denials.txt)" >&2
+		cut -c1-300 "$EV/session-denials.txt" >&2
+		exit 1
+		;;
+	*)
+		echo "::error::boot gate: cannot read the 'apparmor session denials' section of the last report" >&2
+		exit 1
+		;;
+	esac
+}
+
 boot() {
 	log "boot under QEMU+OVMF for up to ${BOOT_MINUTES} min"
 	local accel=(-accel tcg -cpu max)
@@ -848,6 +889,7 @@ boot() {
 		echo "::error::boot gate: the ${DESKTOP} session did not start in ${BOOT_MINUTES} min" >&2
 		exit 1
 	fi
+	session_denials_gate
 	echo "boot gate passed: ${DESKTOP} session up"
 }
 
