@@ -3605,6 +3605,10 @@ required = [
   "cosmic-workspaces",
   "cosmic-icons",
   "pop-icon-theme",
+  # The first-run wizard, and the installer's language page. cosmic-session
+  # neither depends on nor recommends it, so apt installs it only when named
+  # (tunaOS#6302).
+  "cosmic-initial-setup",
   "cosmic-greeter",
   "greetd",
   "xdg-desktop-portal-cosmic",

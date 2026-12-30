@@ -69,7 +69,31 @@ A repo enters the allowlist only when all of the following hold:
 
 ### Allowlist (current)
 
-No third-party package source has an active admission in this table now.
+The maintainer signed off these sources on 2026-12-30 ([#6491](https://github.com/tuna-os/tunaOS/issues/6491)).
+The next review is the quarterly refresh due on 2027-04-07.
+
+| Source | Justification | Consumers | Next review |
+|---|---|---|---|
+| `rpmfusion` (free + nonfree) | Codecs and drivers that Fedora does not carry | `bonito`; EL10 codecs (free only) as the fallback for negativo17 | 2027-04-07 |
+| `negativo17` (`epel-multimedia`, `fedora-nvidia`, `epel-nvidia`) | Codecs and NVIDIA drivers | EL10 images and the `*-nvidia` flavors | 2027-04-07 |
+| `pkgs.tailscale.com` | The vendor's own repository for the VPN client | Every base with a Tailscale repository | 2027-04-07 |
+| COPR `@asahi/fedora-remix-branding`, COPR `@asahi/u-boot`, CentOS Hyperscale SIG | Apple Silicon kernel, boot chain and branding | `*-asahi` flavors only | 2027-04-07 |
+| `ppa:ubuntu-asahi/ubuntu-asahi` | Apple Silicon kernel and hardware enablement | `*-asahi` flavors on Ubuntu only | 2027-04-07 |
+| COPR `sharpenedblade/t2linux` | Kernel and hardware enablement for T2 Macs | `*-t2` flavors only | 2027-04-07 |
+
+### Not admitted (decided 2026-12-30)
+
+| Source | Decision | What changes it |
+|---|---|---|
+| CachyOS repositories | Admit after a fix | `build_scripts/overlay/cachyos.sh` installs the keyring packages with `SigLevel = Never`. Verify them first |
+| openSUSE Virtualization | Admit after a fix | `Containerfile.opensuse` adds the repository with `-G`, which turns the signature check off. Turn it on |
+| niri COPRs: `zirconium/packages`, `yalter/niri-git`, `avengemedia/danklinux`, `avengemedia/dms-git`, `yselkowitz/wlroots-epel`, `ligenix/enterprise-cosmic` | Rejected, still in use | Move the packages to Tideforge |
+| `ppa:avengemedia/danklinux`, `ppa:avengemedia/dms` | Rejected | No image uses them now |
+| Gentoo GURU overlay | Rejected | No image uses it now |
+| OBS `home:mrkcee` | Rejected | No image uses it now |
+| `ppa:elementary-os/stable` | Rejected for now | Decide again when a Pantheon image on Ubuntu needs it; gurnard is retired |
+| Aurora Silicon `fedora-aurora` | Deferred | Decide before an image that uses it is published |
+| Packman Essentials | Deferred | The audit below missed it. `Containerfile.opensuse` and `install-desktop.sh` use it for the codecs of `sailfin` |
 
 ## Audit findings (2026-08-13, ahead of the 08-22 checkpoint)
 
@@ -104,8 +128,8 @@ migration performed by this audit**.
 The follow-up inventory above covers the previously unreviewed apt, Arch,
 openSUSE, and Gentoo paths. It found no additional AUR or OBS source used by a
 published package path beyond the scoped repositories listed here. These are
-classifications, not admissions: each candidate still needs maintainer/security
-sign-off or migration to Tideforge before it is treated as approved.
+classifications, not admissions. The decisions of 2026-12-30 are in
+[Third-party allowlist admission](#third-party-allowlist-admission).
 
 ## R2 build dependency inventory (`repo.tunaos.org`)
 

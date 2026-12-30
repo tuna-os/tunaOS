@@ -80,7 +80,8 @@ itself. Its test starts `ci.sh` in a new process.
 The session did not come up: `serial.log` has no `SNAPPER-SESSION-UP`, and the
 report lists no labwc or Xfce process. The script logged `starting labwc +
 xfce4-session`. No `cannot` line and no libseat line is in the evidence, but
-the report keeps only the first 60 lines of the session output and they end
+the report of that run had only the first 60 lines of the session output (it has
+200 now) and they ended
 less than a second after the start. So the evidence does not name a refusal,
 and the recipe is `devmode` again. `strict` is still to do.
 
@@ -95,3 +96,14 @@ and the recipe is `devmode` again. `strict` is still to do.
   gate check is `snapper/check-session-denials`. Both match only the session
   snap's own `profile=` or `label=`, never `peer_label=`.
 - Tests: `tests/regressions/test_issue_5608_xfce_session_snap_is_strict.py`.
+
+## What a devmode session would be denied
+
+The boot gate saves `session-allowed.txt` in the `snapper-<desktop>-evidence`
+artifact, also when the session did not start, if `serial.log` has a complete
+report. It lists the `apparmor="ALLOWED"` lines of the session snap's profiles
+and the seccomp lines of those profiles (`subj=`), without duplicates. The
+report section is `--- apparmor session allowed`. It has at most 150 lines of
+each kind (file, D-Bus, seccomp). A `snapper-cut:` line gives the total of a kind
+that was cut. The list does not fail the gate. The kernel can drop audit lines
+under load, so the list can be incomplete.
