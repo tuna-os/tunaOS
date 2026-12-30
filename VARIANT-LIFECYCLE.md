@@ -132,6 +132,12 @@ must not be promoted or gain additional ISO coverage.
 |---|---|---|---:|---|---|
 | `wahoo` (Fedora ELN / EL11 preview) — `base`, `gnome`, `kde`, `cosmic` | #2048; fedora-eln/eln#214 | hanthor | 0 nightly; 0 ISO; **3 LUKS** (gnome/kde/cosmic, monthly) | Base availability measured before the first commit (`eln-bootc` OCI index, 4 arches). Run 33041330231: all four flavors built on amd64/arm64, `TUNAOS_WISHLIST_OK misses=0` throughout; **base/gnome/kde Gate-green and Promoted**; cosmic built + signed but Promote held behind a Gate that could not launch (AWS `VcpuLimitExceeded`, g4dn limit 0). Desktop contract **waived, not passed** — `missing=1` on each desktop, always the codec gap | Admitted as experimental. Builds are enabled again since 2026-12-24, after a hold of one day (#6064). Still not Beta: §2 wants boot-gate green **and** a download entry; the boot gate is now green for gnome/kde but there is no download entry, and no flavor may be promoted as media-capable while the codec gap stands |
 
+**Maintainer decision, 2026-12-30** ([#6491](https://github.com/tuna-os/tunaOS/issues/6491)):
+these flavors stay held: `grouper:gnome-zfs`, `marlin:gnome-nvidia`,
+`flounder:gnome-nvidia`, `flounder-sid:gnome-nvidia`, `bonito:gnome-t2`,
+`hummingbird:gnome` and `guppy:pantheon`. Hummingbird GNOME now has its desktop
+packages and boots, but it failed the installer test of 2026-12-27.
+
 Wahoo is recorded here for the opposite reason to the four rows above: those
 were grandfathered in and needed a gate applied retroactively, whereas this
 one cleared the gate before its first commit — upstream base availability was

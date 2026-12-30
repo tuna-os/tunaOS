@@ -374,12 +374,17 @@ def check_distro_chain(
     return problems
 
 
-def distro_plan(arch: str = "x64") -> list[tuple[str, str]]:
+def distro_plan(arch: str = "x64", loader_name: str | None = None) -> list[tuple[str, str]]:
     """(file name in the distro directory, ESP path) of a systemd-boot cell.
 
-    shim starts `grub<arch>.efi`, so systemd-boot takes that name.
+    systemd-boot takes the name that the distro's shim starts: `grub<arch>.efi`,
+    or `loader_name` (shim_loader in bases.toml; openSUSE's shim starts
+    grub.efi).
     """
-    boot_name, shim_name, _, loader_name = ARCH[arch]
+    boot_name, shim_name, _, default_loader = ARCH[arch]
+    loader_name = loader_name or default_loader
+    if loader_name not in (default_loader, "grub.efi"):
+        raise SecureBootError(f"no shim starts the loader name {loader_name!r}")
     return [
         (f"{shim_name}.signed", f"EFI/BOOT/{boot_name}"),
         (f"systemd-boot{arch}.efi.signed", f"EFI/BOOT/{loader_name}"),
@@ -414,12 +419,13 @@ def stage_distro_chain(
     arch: str = "x64",
     certs_dir: Path = CERTS,
     log=print,
+    loader_name: str | None = None,
 ) -> None:
     """Verify, then copy the distro's shim and signed systemd-boot onto the ESP."""
     problems = check_distro_inputs(distro_dir, arch, pin_sha256, certs_dir)
     if problems:
         raise SecureBootError("\n".join(problems))
-    for name, target in distro_plan(arch):
+    for name, target in distro_plan(arch, loader_name):
         log(f"secure-boot: copy {distro_dir / name} -> {target}")
         (esp / target).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(distro_dir / name, esp / target)
@@ -556,6 +562,7 @@ def main(argv: list[str] | None = None) -> int:
     cmd.add_argument(
         "--distro-dir", type=Path, help="distro-chain: a systemd-boot cell stages these files"
     )
+    cmd.add_argument("--loader-name")
 
     cmd = sub.add_parser("build-esl", help="write PK.esl, KEK.esl, db.esl from public certificates")
     cmd.add_argument("--cert", type=Path)
@@ -573,6 +580,7 @@ def main(argv: list[str] | None = None) -> int:
     cmd.add_argument("--esp", type=Path, required=True)
     cmd.add_argument("--distro-dir", type=Path, required=True)
     cmd.add_argument("--arch", choices=sorted(ARCH), default="x64")
+    cmd.add_argument("--loader-name", help="name the distro's shim starts, if not grub<arch>.efi")
     cmd.add_argument("--pin-sha256", action="append", default=[])
 
     cmd = sub.add_parser("entry", help="distro-chain: write a Type #1 entry for a verified kernel")
@@ -607,7 +615,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "plan":
             if args.mode == "distro-chain":
                 if args.distro_dir:
-                    for name, target in distro_plan(args.arch):
+                    for name, target in distro_plan(args.arch, args.loader_name):
                         print(f"secure-boot: copy {args.distro_dir / name} -> {target}")
                 else:
                     print("secure-boot: distro-chain stages nothing; it verifies the distro files")
@@ -631,7 +639,14 @@ def main(argv: list[str] | None = None) -> int:
                 raise SecureBootError("\n".join(problems))
             print("secure-boot: distro chain holds")
         elif args.command == "stage-distro":
-            stage_distro_chain(args.esp, args.distro_dir, tuple(args.pin_sha256), args.arch, certs)
+            stage_distro_chain(
+                args.esp,
+                args.distro_dir,
+                tuple(args.pin_sha256),
+                args.arch,
+                certs,
+                loader_name=args.loader_name,
+            )
         elif args.command == "entry":
             root = args.root or args.esp
             shim = args.esp / "EFI/BOOT" / ARCH[args.arch][0]
