@@ -50,8 +50,8 @@
   "configuration_extracts": {
     "scripts/build-image-inner.sh": {
       "extract": "primary-build-section",
-      "sha256": "9fa3d878a0b6c8ccf234cfb9956d4679dfb0f94dc877cf517f4b375865a91279",
-      "size": 22383
+      "sha256": "7e4673ef5f22bf0300862ac109775d534ea8a77dd3a2b6c288c6ed697befb281",
+      "size": 22618
     },
     "image-versions.yaml": {
       "extract": "common-image-pin",

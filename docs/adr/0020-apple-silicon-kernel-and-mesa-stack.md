@@ -136,12 +136,34 @@ The first step is the Fedora 45 overlay in `.github/workflows/aurora-trial.yml`.
 It publishes nothing. The second is the `bonito:gnome-asahi` recipe on a Fedora
 45 base.
 
-### The second slice
+### The bonito recipe
 
-The `recipe` job of `aurora-trial.yml` builds `bonito:gnome-asahi` on the Fedora
-45 base, once with each stack. Its first run is the pull request that adds it.
-The result is **not run** until that run finishes. A boot on a Mac, a GNOME
-session and GPU acceleration are **unproven**.
+`tunaos.toml` gives the `gnome-asahi` flavor of `bonito` its own `base_image`
+(`fedora-bootc:45`) and `asahi_stack = "aurora"`. The published `bonito:gnome`
+is Fedora 44, so `just build` first builds `gnome` on the Fedora 45 base under a
+local tag, then runs the overlay on it. That parent is never published. x86 and
+every other `bonito` flavor stay on Fedora 44.
+
+This has costs. One job builds two images. `bonito:gnome-asahi` is one Fedora
+release ahead of `bonito:gnome`, so a problem of GNOME on Fedora 45 reaches this
+image first. An installed Mac moves from Fedora 44 to 45 with its next upgrade.
+Remove `base_image` when `bonito` moves to Fedora 45.
+
+The `recipe` job of `aurora-trial.yml` runs this build without publishing it.
+It passed on 2026-12-24 (run 51591631576): the verifier gave 40 passed, 0
+failed, 3 warnings, and the GNOME desktop contract passed.
+
+The Aurora image has no `asahi-fwupdate` and no `asahi-diagnose`, which the
+Asahi image has. `aurora-firmware-refresh` provides the first. It is not in the
+list of allowed packages.
+
+`update-aura`'s `%posttrans` leaves `/var/lib/update-aura/repair-pending` in an
+image build. The install script removes it, so a fresh install does not run
+`kernel-install add` on an ostree system.
+
+The merge of the recipe makes the next scheduled Bonito build publish the Aurora
+image. The list under "When to publish an Aurora image" is not met then, so a
+maintainer must accept that before the merge.
 
 One more group of forks is required on a desktop base. Read from the metadata on
 2026-12-25: Fedora 45 updates have `pipewire` `1.6.12-1.fc45`, Aurora has
@@ -162,7 +184,7 @@ ARM][alarm-aurora], [Debian testing][debian-aurora], NixOS, Ubuntu and Omarchy.
 |---|---|---|---|
 | `marlin` (Arch) | `alarm-aurora` packages | `ASAHI_STACK=aurora` | Aurora builds its initramfs with mkinitcpio. `install-aurora-arch.sh` adds the dracut modules from Aurora's Fedora and Debian repositories. |
 | `flounder-sid` | `debian-aurora` packages | `ASAHI_STACK=aurora` | Aurora builds on Debian testing. sid has libonnxruntime 1.32, and Aurora's PipeWire needs 1.23, so two libraries come from a testing snapshot. `flounder-sid` declares amd64 only, so it has no arm64 desktop to overlay: CI tests the bare sid base. Work: an arm64 `flounder-sid` desktop. |
-| `bonito-rawhide` | the Fedora 45 packages | `ASAHI_STACK=aurora` | Aurora builds nothing for rawhide. The Fedora 45 packages install today; a rawhide soname change can stop that. |
+| `bonito-rawhide` | the Fedora 45 packages | `ASAHI_STACK=aurora` | Aurora builds nothing for rawhide. The Fedora 45 packages install today; a rawhide soname change can stop that. It already has for one package: Aurora's PipeWire libcamera plugin needs `libcamera.so.0.7` and rawhide (Fedora 46) has 0.8, so the image has no libcamera camera support. |
 | `wahoo` (ELN) | the Fedora 45 packages | `ASAHI_STACK=aurora` | As rawhide. ELN has no `tiny-dfr`, so the Touch Bar shows nothing. Aurora's PipeWire libcamera plugin needs `libcamera.so.0.7` and ELN has 0.8, so the image has no libcamera camera support. There is no Asahi path on ELN. |
 | `flounder` (trixie) | none that installs | blocked | `mesa-vulkan-drivers` needs `libc6 >= 2.43` (trixie has 2.41), `libllvm21`, `libdisplay-info3` and a newer libdrm. Work: rebuild Mesa and those libraries for trixie, or leave trixie on Asahi. |
 | `hummingbird` | the Fedora 45 packages do not solve | blocked | Its repositories have no `grubby` or `dtc` (`update-aura`, `kernel-aurora-core`), and no libdrm, Wayland, libglvnd or Vulkan loader for Mesa. The variant is also amd64 only. Work: an arm64 image, then those packages from Hummingbird or rebuilt. |

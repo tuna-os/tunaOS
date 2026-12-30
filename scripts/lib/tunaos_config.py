@@ -217,6 +217,24 @@ def plymouth_theme(value, path):
         raise ConfigError(f"{path}: expected a theme directory name (lowercase letters, digits, -)")
 
 
+def apple_stack_keys(flavor, fp):
+    """An -asahi flavor can build its parent on its own base, for the Aurora stack.
+
+    Justfile reads both keys. Aurora needs another Fedora release than the
+    variant's base (ADR 0020), so one without the other cannot build.
+    """
+    if 'asahi_stack' not in flavor and 'base_image' not in flavor:
+        return
+    if 'asahi_stack' not in flavor or 'base_image' not in flavor:
+        raise ConfigError(f'{fp}: base_image and asahi_stack must be set together')
+    if not str(flavor.get('id', '')).endswith('-asahi'):
+        raise ConfigError(f'{fp}: asahi_stack is only for an -asahi flavor')
+    if flavor['asahi_stack'] != 'aurora':
+        raise ConfigError(f'{fp}.asahi_stack: expected "aurora"')
+    if not isinstance(flavor['base_image'], str) or not flavor['base_image']:
+        raise ConfigError(f'{fp}.base_image: expected image reference')
+
+
 def weekly_cadence(variant, where, flavor_ids):
     """Validate variants.<v>.weekly_day / weekly_flavors.
 
@@ -641,7 +659,8 @@ def validate(config):
         seen = set()
         for i, flavor in enumerate(flavors):
             fp = f'{where}.flavors[{i}]'
-            table(flavor, ('id', 'stage', 'build_image', 'build_iso', 'build_qcow2', 'platforms', 'luks_e2e', 'hardware', 'parent', 'promotion_hold'),
+            table(flavor, ('id', 'stage', 'build_image', 'build_iso', 'build_qcow2', 'platforms', 'luks_e2e', 'hardware', 'parent', 'promotion_hold',
+                           'base_image', 'asahi_stack'),
                   ('id', 'stage', 'build_image'), fp)
             identifier(flavor['id'], fp + '.id')
             if flavor['id'] in seen:
@@ -654,6 +673,7 @@ def validate(config):
                     raise ConfigError(f'{fp}.{key}: expected boolean')
             if 'platforms' in flavor:
                 strings(flavor['platforms'], fp + '.platforms', platform=True)
+            apple_stack_keys(flavor, fp)
         weekly_cadence(variant, where, seen)
     hardware = config.get('hardware', {})
     if not isinstance(hardware, dict):

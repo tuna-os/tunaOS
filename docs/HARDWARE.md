@@ -67,6 +67,13 @@ For what Aurora has tested on your model, see the
 [Aurora hardware validation board](https://github.com/aurora-silicon/hardware-validation).
 Its results are for Aurora's own images, not for tunaOS.
 
+> `bonito:gnome-asahi` uses the [Aurora Silicon](https://github.com/aurora-silicon)
+> stack on Fedora 45 instead of Asahi's packages. The 36/36 result above is from
+> the Asahi image and does not cover it. It is unproven on hardware. Its boot
+> service writes `boot.bin` after a `bootc upgrade`
+> ([ADR 0020](adr/0020-apple-silicon-kernel-and-mesa-stack.md)), which is also
+> unproven on a Mac. Grouper still uses Asahi's packages.
+
 ## Supported hardware (Intel Macs with the Apple T2 chip)
 
 | Hardware | Status | Image |

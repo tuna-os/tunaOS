@@ -43,7 +43,9 @@ jobs:
           IMAGE: ${{ inputs.image }}
         run: |
           set -o pipefail
-          ./scripts/verify-asahi-image.sh "$IMAGE" 2>&1 | tee /tmp/verify.log
+          profile="$(./scripts/asahi-profile.sh "$IMAGE")"
+          echo "profile: ${profile}"
+          ./scripts/verify-asahi-image.sh "$IMAGE" --profile "$profile" 2>&1 | tee /tmp/verify.log
 
       - name: Summarize
         # Always runs, so a red leg reports its score and failing checks in the

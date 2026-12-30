@@ -212,9 +212,33 @@ flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flat
 
 ## Image changes that affect existing installs
 
+### `bonito:gnome-asahi` moves to Aurora Silicon and Fedora 45 (Apple Silicon)
+
+The image now takes its kernel, Mesa and boot files from
+[Aurora Silicon](https://github.com/aurora-silicon), not from Asahi Linux
+([ADR 0020](docs/adr/0020-apple-silicon-kernel-and-mesa-stack.md)). No Mac has
+booted this image yet.
+
+After `bootc upgrade`:
+
+- The system is Fedora 45, not Fedora 44.
+- **`boot.bin` on the EFI partition does not change.** The new kernel starts
+  with the `m1n1`, U-Boot and device trees that the Mac already has. Whether it
+  boots that way is unproven.
+- `asahi-fwupdate` and `asahi-diagnose` are no longer in the image.
+- `asahi-bootbin-sync.service` is no longer in the image. See the next section
+  for what writes `boot.bin` now.
+- If the Mac does not boot, pick the previous entry in the boot menu, then run
+  `sudo bootc rollback`.
+
+If you depend on this Mac, do not upgrade it. To stay on the Asahi image, stop
+automatic updates before the change reaches you, or switch to a digest of the
+current image with `sudo bootc switch ghcr.io/tuna-os/bonito@sha256:<digest>`.
+`sudo bootc status` shows the digest that you run.
+
 ### Aurora Silicon images write `boot.bin` at boot (Apple Silicon)
 
-No published image uses Aurora Silicon yet. This applies when one does.
+This applies to `bonito:gnome-asahi`.
 
 **Do not move an installed Asahi system to an Aurora image.** The updater
 leaves an Asahi `boot.bin` as it is, so an Aurora kernel would start with the

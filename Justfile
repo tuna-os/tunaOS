@@ -141,6 +141,21 @@ build variant='albacore' flavor='gnome' target_platform='' is_ci="0" tag='latest
         BASE_FOR_BUILD="{{ chain_base_image }}"
     fi
 
+    # A flavor with its own base_image (bonito:gnome-asahi on Fedora 45 for
+    # Aurora, ADR 0020) cannot chain on the variant's published parent. Build
+    # the parent on that base first, under a local tag that is never pushed.
+    OWN_BASE=$({{ yq }} -r ".variants[] | select(.id == \"{{ variant }}\") | .flavors[] | select(.id == \"${FLAVOR}\") | .base_image // \"\"" "$BUILD_CONFIG")
+    OWN_STACK=$({{ yq }} -r ".variants[] | select(.id == \"{{ variant }}\") | .flavors[] | select(.id == \"${FLAVOR}\") | .asahi_stack // \"\"" "$BUILD_CONFIG")
+    # The manifest wins. A caller's ASAHI_STACK stays for a flavor without one:
+    # aurora-trial-families.yml passes it that way.
+    ASAHI_STACK="${OWN_STACK:-${ASAHI_STACK:-}}"
+    if [[ -n "${OWN_BASE}" && -z "{{ chain_base_image }}" ]]; then
+        LOCAL_PARENT="${PARENT_FLAVOR}-for-${FLAVOR}"
+        SKIP_RECHUNK=1 SKIP_SUBMODULES=1 {{ just }} build "{{ variant }}" "${PARENT_FLAVOR}" "${PLATFORM}" "{{ is_ci }}" "${LOCAL_PARENT}" "${OWN_BASE}" "{{ enable_sshd }}"
+        BASE_FOR_BUILD="localhost/{{ variant }}:${LOCAL_PARENT}"
+    fi
+    export ASAHI_STACK
+
     TARGET_TAG="{{ variant }}"
     TARGET_IMAGE_TAG="{{ tag }}"
     [[ "{{ tag }}" == "latest" ]] && TARGET_IMAGE_TAG="${FLAVOR}"
