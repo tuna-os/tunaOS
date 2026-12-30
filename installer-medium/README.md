@@ -216,7 +216,8 @@ it in both, so the pin move is a `tunaos.toml` change only.
 `MODE` is `distro-chain` or `tunaos-key`. A `secure_boot` dispatch sets
 `MEDIUM_SECURE_BOOT` from the cell. `distro-chain` verifies the distro files.
 On a systemd-boot cell it first stages the distro's shim and signed
-systemd-boot (Debian amd64 only, so far). `tunaos-key` stages shim, MokManager, the certificate and
+systemd-boot (Debian amd64 and openSUSE x86_64 only, so far; the openSUSE cells
+are unproven with Secure Boot on). `tunaos-key` stages shim, MokManager, the certificate and
 the key bundle. Only CI signs (`secure-boot/ci-sign.sh`). See
 `docs/SECURE-BOOT.md` for the facts per base, the flows and the threat notes.
 
