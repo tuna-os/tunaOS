@@ -479,8 +479,8 @@ Limits of the first in-house snaps:
   `login-session-observe` connected, logged `Backend 'logind' failed to open
   seat: Permission denied`, with no denial line of the session snap. In run
   52670972520 the session did not come up either, and the report does not show
-  why: it keeps the first 60 lines of the session output. The cause is not
-  known. `run-session.sh` tries to read the session file and to call logind
+  why: its report had only the first 60 lines of the session output (it has
+  200 now). The cause is not known. `run-session.sh` tries to read the session file and to call logind
   before it starts labwc, and logs `cannot ...` when one is refused.
 - Groundwork for `strict`: `snapper/ci.sh` connects `login-session-control`
   and `hardware-observe` for each in-house session, and `login-session-observe`
@@ -498,6 +498,11 @@ Limits of the first in-house snaps:
   another snap (pipewire, GNOME) does not fail it, also when its `peer_label`
   names the session snap. A denial of `snap-update-ns.<session>`, the mount
   helper of snapd, does not count either.
+- The boot gate also saves `session-allowed.txt`: what strict confinement
+  would block in a `devmode` session. It has the `ALLOWED` and seccomp lines of
+  the session snap's profiles, at most 150 of each kind (file, D-Bus,
+  seccomp). A `snapper-cut:` line gives the total of a kind that was cut. The
+  list does not fail the gate. No run has produced it yet: unproven.
 - The login screen is GDM from the GNOME snap set, and the first-boot wizard
   is the GNOME wizard. These images seed the GNOME snaps for them.
 - Each session runs on a private session bus. The user bus of the host does not
