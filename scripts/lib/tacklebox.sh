@@ -107,8 +107,13 @@ tunaos_run_tacklebox() {
 	if [[ "$from_source" == "1" ]]; then
 		# Pin the source SHA so CI doesn't silently track a moving HEAD.
 		local sha cache bin
-		sha="${TACKLEBOX_SHA:-$(grep '^\s*tacklebox:' image-versions.yaml 2>/dev/null | sed 's/.*"\(.*\)".*/\1/')}"
-		sha="${sha:-3b4598273efb2f71d17515947e442f0e6b26a6c5}"
+		# Read the pin relative to this file, not the working directory, and
+		# keep no literal fallback: it goes stale behind the pin (tunaOS#6242).
+		sha="${TACKLEBOX_SHA:-$(grep '^\s*tacklebox:' "$(dirname "${BASH_SOURCE[0]}")/../../image-versions.yaml" | sed 's/.*"\(.*\)".*/\1/')}"
+		[[ -n "$sha" ]] || {
+			echo "ERROR: no tacklebox pin in image-versions.yaml and TACKLEBOX_SHA is unset" >&2
+			return 1
+		}
 		cache="${TACKLEBOX_CACHE:-/var/cache/tunaos/tacklebox}"
 		bin="${cache}/tacklebox"
 
