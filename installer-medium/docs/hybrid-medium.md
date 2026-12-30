@@ -31,6 +31,10 @@ Each lane passes all seven stages for these cells:
 Source: scheduled run 50487720334 of `image-installer.yml` on `main` at
 `d12a9bc6b393793ade6caffdf4616086c916cf78`, with `BOOT=both`.
 
+The later run 52637888595 (`main`, 2026-12-29) failed stage 1 for
+`brussels:xfce` on both lanes (#6449). The pass above for that cell is not its
+current state.
+
 A green job means both lanes and all seven stages. `run_cell` in
 `scripts/installer-e2e/run_e2e.py` runs the `cdrom` and `usb` lanes, and it
 returns 0 only when both lanes return 0. `finish()` sets exit code 3 when any
