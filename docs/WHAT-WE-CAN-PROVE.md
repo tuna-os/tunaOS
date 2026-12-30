@@ -162,7 +162,18 @@ A rebuild publishes an image, so the owner approves it.
 
 ## Wolffish image evidence
 
-`wolffish:tuna` is set to start the Tuna login screen under GDM (tunaOS#6260). That screen is unproven: no boot of an image with this change has been run. The `wolffish:tuna` row below is from run 49616752054, which had GNOME Shell's greeter.
+`wolffish:tuna` starts the Tuna login screen under GDM (tunaOS#6260).
+
+`wolffish:tuna` boot gate, run 52765765566 (2026-12-30, Build Wolffish on `main`, commit `55dd91a6f`). This is not the seven-stage installer test. The `wolffish:tuna` row below is from the older run 49616752054, which had GNOME Shell's greeter.
+
+- **Proven:** the Gate and Promote jobs passed for the amd64 image. The gate booted `ghcr.io/tuna-os/wolffish@sha256:1aed4656c1fc06c573b5aa69466a3d9b7e68ee35f1ab9a86526f05d094df868a` with a CI test layer on top.
+- **Proven:** GDM draws the Tuna greeter on that amd64 image. `gdm-greeter-processes.txt` says `TUNAOS_GDM_GREETER=tuna`. It lists session c2 (`Class=greeter User=gdm-greeter State=active`, `gnome-session --session gnome-login`) and two processes of that user: `/usr/bin/tuna-compositor --greeter` and `/usr/bin/tuna-greeter`.
+- **Proven:** login, lock and unlock passed. The artifact has `gdm-logged-in.png` and `gdm-unlocked.png`, and `scripts/gdm-login-gate.sh` takes the second only after the session reports it is unlocked. It has no login, lock or unlock failure picture. `gdm-locked.png` shows only "Display output is not active.", so it is not evidence of the lock by itself.
+- **Not run:** this gate on arm64.
+
+`gdm-greeter.png` shows the clock `Wed 14:32`, network and power icons, the user `tuna-ci-login`, "Not listed?", the Wolffish logo and an accessibility button. `gdm-attempt-1.png` shows the password field for that user. `gdm-logged-in.png` shows the desktop overview. `gdm-unlocked.png` shows the wallpaper with an empty band at the top, with no clock or icons in it. An agent opened these pictures. No person has. They are in the run artifact `boot-gate-wolffish-tuna`, which GitHub keeps for 7 days.
+
+Other Tuna bases with a published `tuna-desktop` that ships `/usr/bin/tuna-greeter`, `/usr/bin/tuna-x11-frames`, `tuna-greeter.service` and `gnome-login.session.conf`: only `marlin:tuna` is confirmed (boot gate run 51820131911 above; the desktop contract at its commit checks these files). No other base is confirmed.
 
 Device firmware is one `linux-firmware` package from the tunaOS recipe in the pinned `wolfi-packages` repository (#5349, #6314); the base stage checks its layout at build time. Wolffish on physical hardware, and so this firmware, is unproven.
 
