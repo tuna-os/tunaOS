@@ -125,15 +125,15 @@ tuna_installed_package_names() {
 # in 1.0.0-beta.2 release 2 (tuna-os/tunaos-packages#950) and must not return.
 # Since beta.4 the name is GDM's own login screen (tuna-os/tuna-desktop#1164),
 # which the package installs inactive (tuna-os/tunaos-packages#1187). Its user
-# unit tells them apart. marlin (pacman) starts it through the tuna-greeter hook
-# on GDM 49 or newer (tunaOS#6176). On every other base, and on GDM 48 or older,
-# an image that starts it is an error.
+# unit tells them apart. marlin (pacman, tunaOS#6176) and wolffish (apk,
+# tunaOS#6260) start it through the tuna-greeter hook on GDM 49 or newer. On
+# every other base, and on GDM 48 or older, an image that starts it is an error.
 tuna_greeter_contract() {
 	local backend="$1" root="${2:-}" binary active
 	local unit="$root/usr/lib/systemd/user/tuna-greeter.service"
 	local drop_in="gnome-session@gnome-login.target.d/gnome-login.session.conf"
 	local override="" expected="$root/etc/systemd/user/$drop_in"
-	if [[ "$backend" == pacman ]] && grep -qsx 'Requires=org.gnome.Shell@gdm.service' "$root/usr/lib/systemd/user/$drop_in"; then
+	if [[ "$backend" == pacman || "$backend" == apk ]] && grep -qsx 'Requires=org.gnome.Shell@gdm.service' "$root/usr/lib/systemd/user/$drop_in"; then
 		override="$expected"
 		cmp -s "$root/usr/share/tuna-desktop/greeter/gnome-login.session.conf" "$override" && [[ -e "$unit" ]] || {
 			echo "GDM does not start the Tuna login screen: $override" >&2

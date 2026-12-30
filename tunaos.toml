@@ -5915,67 +5915,6 @@ required = [
   "noto-fonts-cjk",
 ]
 
-[desktops.tuna.packages.apk]
-# wolffish (Wolfi, tunaOS#5345, #5351). tuna-desktop and gtk4-layer-shell are
-# recipes in tuna-os/tunaos-packages wolfi/recipes; libseat comes from the
-# seatd recipe. gst-plugin-pipewire is `pipewire` on Wolfi (the plugin is in
-# the main package), and gst-plugins-good is gst-plugins-good-1.28.
-required = [
-  # pipewire-pulse.socket: Containerfile.wolfi enables it for every account (#5571); without the package the build stops.
-  "pipewire-pulse",
-  "tuna-desktop",
-  "gdm",
-  # No installer creates an account: GDM's GNOME Initial Setup does.
-  "gnome-initial-setup",
-  "xwayland",
-  "ibus",
-  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
-  "orca",
-  # Atspi-2.0.typelib needs DBus-1.0.typelib, which Wolfi ships only in
-  # gobject-introspection-dev. Without it the GDM greeter's gnome-shell stopped
-  # at "Requiring Atspi ... Typelib file for namespace 'DBus', version '1.0' not
-  # found" (wolffish:tuna boot, 2026-12-04). gnome gets it through its own list.
-  "gobject-introspection-dev",
-  "gnome-shell",
-  "gnome-settings-daemon",
-  "gnome-control-center",
-  "gnome-remote-desktop",
-  "gnome-keyring",
-  "evolution-data-server",
-  "xdg-desktop-portal-gnome",
-  "xdg-desktop-portal-gtk",
-  "xdg-user-dirs",
-  "gvfs",
-  "nautilus",
-  "ptyxis",
-  "networkmanager",
-  "networkmanager-wifi",
-  "libsecret",
-  "pipewire",
-  "wireplumber",
-  "gst-plugins-good-1.28",
-  # Codec baseline of verify-desktop-experience.sh (as gnome).
-  "gst-libav-1.28",
-  "ffmpeg",
-  "power-profiles-daemon",
-  "upower",
-  "flatpak",
-  "plymouth",
-  # geoclue, python3 and curl serve the tuna-geoclue-agent-policy and tuna-flatpak-remote hooks.
-  "geoclue",
-  "adwaita-icon-theme",
-  "font-noto",
-  "font-noto-emoji",
-  # The language page lists Chinese and Japanese names: without a CJK font they render as boxes (tunaOS#5114).
-  "font-noto-cjk",
-  "ttf-dejavu",
-  "font-liberation",
-  "python3",
-  "curl",
-  # Adwaita Mono, the configured terminal font (tunaOS#5970).
-  "adwaita-fonts",
-]
-
 [desktops.tuna.packages.el10]
 display_manager = "gdm"
 required = [
@@ -7785,13 +7724,86 @@ promoted = true
 cell = "albacore:kde"
 promoted = true
 
+# wolffish (Wolfi, tunaOS#6260). apk builds take this profile over tuna.yaml.
+# It runs the shared after_install list with one difference, as tuna-arch does:
+# tuna-greeter replaces tuna-gdm-theme. The pinned wolfi-packages repository
+# serves tuna-desktop 1.0.0_beta4, which ships the Tuna login screen.
+[desktops.tuna-wolfi]
+display_manager = "gdm"
+versionlock = []
+after_install = ["tuna-geoclue-agent-policy", "tuna-flatpak-remote", "tuna-greeter", "tuna-gdm-default-session", "tuna-hide-other-sessions", "tuna-omp", "flatpak-preinstall"]
+
+[desktops.tuna-wolfi.packages]
+
+[desktops.tuna-wolfi.packages.apk]
+# wolffish (Wolfi, tunaOS#5345, #5351). tuna-desktop and gtk4-layer-shell are
+# recipes in tuna-os/tunaos-packages wolfi/recipes; libseat comes from the
+# seatd recipe. gst-plugin-pipewire is `pipewire` on Wolfi (the plugin is in
+# the main package), and gst-plugins-good is gst-plugins-good-1.28.
+required = [
+  # pipewire-pulse.socket: Containerfile.wolfi enables it for every account (#5571); without the package the build stops.
+  "pipewire-pulse",
+  "tuna-desktop",
+  "gdm",
+  # No installer creates an account: GDM's GNOME Initial Setup does.
+  "gnome-initial-setup",
+  "xwayland",
+  "ibus",
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
+  # Atspi-2.0.typelib needs DBus-1.0.typelib, which Wolfi ships only in
+  # gobject-introspection-dev. Without it the GDM greeter's gnome-shell stopped
+  # at "Requiring Atspi ... Typelib file for namespace 'DBus', version '1.0' not
+  # found" (wolffish:tuna boot, 2026-12-04). gnome gets it through its own list.
+  "gobject-introspection-dev",
+  "gnome-shell",
+  "gnome-settings-daemon",
+  "gnome-control-center",
+  "gnome-remote-desktop",
+  "gnome-keyring",
+  "evolution-data-server",
+  "xdg-desktop-portal-gnome",
+  "xdg-desktop-portal-gtk",
+  "xdg-user-dirs",
+  "gvfs",
+  "nautilus",
+  "ptyxis",
+  "networkmanager",
+  "networkmanager-wifi",
+  "libsecret",
+  "pipewire",
+  "wireplumber",
+  "gst-plugins-good-1.28",
+  # Codec baseline of verify-desktop-experience.sh (as gnome).
+  "gst-libav-1.28",
+  "ffmpeg",
+  "power-profiles-daemon",
+  "upower",
+  "flatpak",
+  "plymouth",
+  # geoclue, python3 and curl serve the tuna-geoclue-agent-policy and tuna-flatpak-remote hooks.
+  "geoclue",
+  "adwaita-icon-theme",
+  "font-noto",
+  "font-noto-emoji",
+  # The language page lists Chinese and Japanese names: without a CJK font they render as boxes (tunaOS#5114).
+  "font-noto-cjk",
+  "ttf-dejavu",
+  "font-liberation",
+  "python3",
+  "curl",
+  # Adwaita Mono, the configured terminal font (tunaOS#5970).
+  "adwaita-fonts",
+]
+
 # Marlin GDM override from aa9810e9 (tunaOS#3438). The generated -arch
 # adapter takes precedence over tuna.yaml on pacman bases. Pristine firstboot
 # uses the distribution's GNOME Initial Setup through GDM's no-account flow.
 # The adapter replaces the shared profile, so it repeats the shared
 # after_install list, tuna-geoclue-agent-policy first, with one difference:
 # tuna-greeter replaces tuna-gdm-theme (tunaOS#6176). The hook needs a
-# tuna-desktop that ships the Tuna login screen, and only this list pins one.
+# tuna-desktop that ships the Tuna login screen: this list pins one, and
+# tuna-wolfi takes one from the pinned wolfi-packages repository.
 [desktops.tuna-arch]
 display_manager = "gdm"
 versionlock = []
