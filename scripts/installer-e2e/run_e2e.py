@@ -1064,7 +1064,7 @@ def run_boot(args, boot, shots, evidence):
     arch = getattr(args, "arch", "amd64")
     seed_records = []
     try:
-        if args.tpm:
+        if getattr(args, "vtpm", args.tpm):
             swtpm_proc, tpm_sock = start_swtpm(work, boot)
         vars_copy = work / f"ovmf-vars-{boot}.fd"
         shutil.copyfile(args.ovmf_vars, vars_copy)
@@ -1117,7 +1117,7 @@ def run_boot(args, boot, shots, evidence):
             nonlocal vm, swtpm_proc, tpm_sock
             stop(vm, graceful=180)
             stop_recording(boot)
-            if args.tpm:
+            if getattr(args, "vtpm", args.tpm):
                 stop(swtpm_proc)
                 swtpm_proc, tpm_sock = start_swtpm(work, boot)
             vm = start("disk", f"serial-{boot}-installed.log")
@@ -3672,6 +3672,19 @@ def finish(evidence, boot, stage_results, code, a11y=None):
     return code
 
 
+# The desktops whose installer frontend is gnome-setup.
+GNOME_SETUP_DESKTOPS = ("gnome", "tuna", "pantheon")
+
+
+def asks_passphrase_with_tpm(cell, secure_boot):
+    """Whether this install asks for a disk passphrase although there is a TPM.
+
+    gnome-setup does with Secure Boot off (patch 0013), and the installer
+    service seals nothing then (tuna-os/ohio#590)."""
+    desktop = cell.partition(":")[2].split("-")[0]
+    return not secure_boot and desktop in GNOME_SETUP_DESKTOPS
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cell", default="tromso:kde")
@@ -3758,6 +3771,11 @@ def main(argv=None):
         if args.filesystem != "btrfs":
             parser.error(f"--btrfs-migrate needs a btrfs cell, not --filesystem {args.filesystem}")
         args.btrfs_seed = True
+    # --tpm gives the VM a TPM. Whether the install seals the disk to it is
+    # another matter, and args.tpm below means that.
+    args.vtpm = args.tpm
+    if args.tpm and not args.btrfs_migrate and asks_passphrase_with_tpm(args.cell, args.secure_boot):
+        args.tpm = False
     code, variables = AAVMF_FILES if arm64 else OVMF_FILES[args.secure_boot]
     args.ovmf_code = args.ovmf_code or code
     args.ovmf_vars = args.ovmf_vars or variables
