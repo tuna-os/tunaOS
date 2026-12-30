@@ -297,7 +297,7 @@ that it does not, and the goal moves to the Q1 2027 table.
 | Adoption evidence | **Not met**, carried over | 0 external production adopters in [ADOPTERS.md](ADOPTERS.md). This alone blocks the "Mature" claim. #3305 was closed as not planned |
 | Package signing / SBOM | **Not met**, carried over | 181 of 243 published platform images had a signed SPDX attestation on GHCR. The 62 without one are most of `bonito`, `grouper`, `stingray`, `wahoo` and `wolffish`, and `albacore:gnome-nvidia-hwe`. An image built that day can still be waiting for its attestation run |
 | Supply chain hardening | **Not proven**, carried over | The policy and its CI check exist here ([DEPENDENCY-FRESHNESS.md](docs/DEPENDENCY-FRESHNESS.md)). Nothing measures Renovate health across the org, and this review read only this repository |
-| Package sourcing policy | **Not met**, carried over | New unapproved sources are blocked in CI. The 2026-11-15 deadline passed with "Tier-3 candidate" rows in [PACKAGE-SOURCING.md](PACKAGE-SOURCING.md) that have no sign-off |
+| Package sourcing policy | **Not met**, carried over | New unapproved sources are blocked in CI. The 2026-11-15 deadline passed with no sign-off. The maintainer decided on 2026-12-30, but images still use rejected niri COPRs and two sources that need a signature fix ([PACKAGE-SOURCING.md](PACKAGE-SOURCING.md)) |
 | Variant lifecycle policy | **Not met**, carried over | [VARIANT-LIFECYCLE.md](VARIANT-LIFECYCLE.md) still says DRAFT, and its admission record has flavors "held pending capacity sign-off" |
 | Bonito (Fedora 44) promotion | **Not met**, carried over | Bonito is still Beta. No promotion PR records the all-cell evidence |
 | Community governance model | **Not met**, carried over | [GOVERNANCE.md](docs/GOVERNANCE.md) merged on 2026-09-02, but [CONTRIBUTING.md](CONTRIBUTING.md) does not link to it and it has no contribution ladder. Both are in the exit criterion |
@@ -321,7 +321,7 @@ each piece of work still needs its own tracker.
 | 2 | First external production adopter | strategist | None open (#3305 closed) | Needs a real user who consents to be named, and a named person to find them | Maintainer names who asks | One verifiable entry in ADOPTERS.md |
 | 3 | SBOM attestation on every published image | sec-check | None open (#1187 closed) | Cause of the 62 gaps is not diagnosed | Find why five variants miss attestation, then add a scheduled coverage check | The check reports no missing platform image |
 | 4 | Bonito promotion and the Fedora 45 base | ci-maintainer | None open (#272, #1171 closed) | None known | Move the `bonito` base to Fedora 45 with the checklist in [FEDORA-BASE-POLICY.md](docs/FEDORA-BASE-POLICY.md), then collect the all-cell evidence | A promotion PR with the evidence ledger |
-| 5 | Policy close-out: lifecycle, package sources, governance | strategist / sec-check | None open (#1175, #1319, #1168 closed) | Maintainer sign-offs | Sign or reject each held flavor and Tier-3 source; link GOVERNANCE.md from CONTRIBUTING.md and add the ladder | No DRAFT label and no unsigned row |
+| 5 | Policy close-out: lifecycle, package sources, governance | strategist / sec-check | None open (#1175, #1319, #1168 closed) | Two sources need a signature fix; the niri COPRs need Tideforge packages | Fix the CachyOS and openSUSE Virtualization signature checks, plan the niri move, audit Packman; link GOVERNANCE.md from CONTRIBUTING.md and add the ladder | No DRAFT label, and no source in use without an admission |
 | 6 | Release and metrics reliability | ci-maintainer | None open (#4427 closed) | None known | Decide on the 190 drafts; commit the monthly snapshots | No missed stream for four weeks; a snapshot in the repository each month |
 | 7 | Org-wide dependency freshness | sec-check | None open (#1193 closed) | No org-wide measurement | Add a scheduled report of Renovate health per repository | A report with no halted repository |
 | 8 | tromso first stable release | tromso maintainer | None open (tromso#83 closed) | Not assessed here | Set the gate in the tromso roadmap | A stable release in that repository |
@@ -336,8 +336,12 @@ each piece of work still needs its own tracker.
 4. Bonito moves to Fedora 45 before promotion.
 5. One external production adopter stays a hard gate for "Mature".
 
-**Still open**: who finds the first adopter, and the sign-off of the Tier-3
-package sources and the held flavors.
+6. Six third-party source groups are signed off, and the others are rejected or
+   deferred, or wait for a fix ([PACKAGE-SOURCING.md](PACKAGE-SOURCING.md#allowlist-current)).
+   All seven held flavors stay held
+   ([VARIANT-LIFECYCLE.md](VARIANT-LIFECYCLE.md#admission-record)).
+
+**Still open**: who finds the first adopter.
 
 ---
 
