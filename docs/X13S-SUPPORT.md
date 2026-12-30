@@ -123,6 +123,19 @@ Arch Linux ARM's `linux-aarch64` 7.2.11 does not have these three:
 `CONFIG_REGULATOR_QCOM_PM8008` (the camera) and `CONFIG_SQUASHFS_ZSTD` (live
 ISO only). The keyboard and touchpad use `CONFIG_I2C_HID_OF`, which is present.
 
+## Requirements found on a real laptop
+
+These come from a live boot of an Ohio (`tuna-os/ohio`) X13s ISO on one
+laptop on 2026-12-30. No TunaOS image was booted there.
+
+| Requirement | State in `bonito:gnome-x13s` |
+|---|---|
+| `CONFIG_UDMABUF`, for camera pictures | In `require.kconfig`. The camera is unproven, also with the option on |
+| Do not wait for a TPM (`systemd.tpm2_wait=0`) or a `persist` partition | Not handled; unproven whether this image waits |
+| Set a Bluetooth address; the chip has none | Not handled |
+| Start the audio DSP for sound and battery status, without losing a USB root disk (the disk disconnected for about 2 seconds) | Unproven |
+| Suspend and wake | Failed on Ohio, cause unknown; the test skipped the normal sleep steps |
+
 ## Stock Fedora payload measured before admission
 
 The following records an inspection made before admission using the ARM64
@@ -145,7 +158,7 @@ contained both X13s DTBs:
 /usr/lib/modules/7.2.11-200.fc44.aarch64/dtb/qcom/sc8280xp-lenovo-thinkpad-x13s-el2.dtb
 ```
 
-The 25 configuration symbols listed in `[hardware.x13s.require]` are all enabled as built-ins
+The configuration symbols then listed in `[hardware.x13s.require]` were all enabled as built-ins
 or modules, including `CONFIG_PCIE_QCOM`, `CONFIG_DRM_MSM`,
 `CONFIG_QCOM_Q6V5_PAS`, `CONFIG_ATH11K_PCI`, `CONFIG_SND_SOC_SC8280XP` and
 `CONFIG_SQUASHFS_ZSTD`. Representative module objects for MSM display, NVMe,
