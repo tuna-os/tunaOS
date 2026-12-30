@@ -72,6 +72,9 @@ class BootWatch:
     def reset_seen(self):
         return self.events.seen("RESET")
 
+    def resets(self):
+        return self.events.count("RESET")
+
     def close(self):
         if self.events is not None:
             self.events.close()
@@ -164,7 +167,8 @@ def collect(cell, boot, root, shot, *, medium, booted, baseline, evidence,
     cleanup = ["not-run", "Settings was not started"]
     rows = []
     # The frames of the restart, and why there are none.
-    boot_frames, splash_state = [], {"restarted": False, "reset": False, "error": ""}
+    boot_frames = []
+    splash_state = {"restarted": False, "boot_id": None, "reset": False, "error": ""}
 
     def assertion(name, operation):
         row = {"id": name, "outcome": "blocked", "detail": ""}
@@ -267,10 +271,16 @@ def collect(cell, boot, root, shot, *, medium, booted, baseline, evidence,
         grabs = 0
         while clock() < deadline:
             sleep(SPLASH_POLL if watching else PAINT_POLL)
+            if watching and reset_at is None:
+                try:
+                    if watch.reset_seen():
+                        reset_at, splash_state["reset"] = clock(), True
+                except Exception as exc:  # noqa: BLE001 - the splash never stops the greeter
+                    # A lost monitor stays lost: go on to ask for the new boot.
+                    watching = False
+                    splash_state["error"] = f"event monitor: {type(exc).__name__}: {exc}"[:200]
             if watching:
                 try:
-                    if reset_at is None and watch.reset_seen():
-                        reset_at, splash_state["reset"] = clock(), True
                     if reset_at is None:
                         watching = clock() - start < RESET_WAIT
                     elif clock() - reset_at < SPLASH_WINDOW and grabs < SPLASH_FRAMES:
@@ -292,6 +302,7 @@ def collect(cell, boot, root, shot, *, medium, booted, baseline, evidence,
                     continue
             rc, out = root(BOOT_ID, timeout=30)
             if rc == 0 and out.strip() not in ("", before):
+                splash_state["boot_id"] = out.strip()
                 return out.strip()
         raise RuntimeError("the guest did not restart")
 
@@ -327,6 +338,10 @@ def collect(cell, boot, root, shot, *, medium, booted, baseline, evidence,
             return "not-run", "the installed system was not restarted"
         record = tries.setdefault("splash", {})
         record["frames_kept"] = len(boot_frames)
+        fresh = splash_state["boot_id"]
+        if fresh is None:
+            return "blocked", "no new boot was identified: the frames bind to no boot"
+        record["boot_id"] = fresh
         try:
             record["consumer"] = ic.splash_consumer(lambda command: _guest(root, command), assets)
         except ValueError as exc:
@@ -334,6 +349,8 @@ def collect(cell, boot, root, shot, *, medium, booted, baseline, evidence,
         now = booted_now()
         if now != booted:
             return "failed", f"digest mismatch: stage 6 saw {booted}, the splash boot is {now}"
+        if boot_id() != fresh:
+            return "failed", "the guest restarted after the splash frames"
         wanted_art = [assets["splash"]]
         if assets["splash_frame_count"] > 1:
             wanted_art.append(assets["splash_motion"])
@@ -345,6 +362,9 @@ def collect(cell, boot, root, shot, *, medium, booted, baseline, evidence,
                 return "blocked", (f"no frame of the restart shows {asset} "
                                    f"({len(boot_frames)} frames){'; ' + why if why else ''}")
             matched.append(match)
+        # The boot_id names the last boot; an earlier one may have painted the frames.
+        if watch.resets() != 1:
+            return "blocked", "the guest reset more than once: the frames bind to no boot"
         frames["splash"] = matched[0]
         if not ic.HAVE_OCR:
             return "blocked", "tesseract unavailable"

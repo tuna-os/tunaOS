@@ -157,9 +157,9 @@ from guest_checks import (  # noqa: F401  (names re-exported for callers and tes
 from qemu_cmd import (  # noqa: F401  (names re-exported for callers and tests)
     AAVMF_FILES,
     ARM64_HAS_NO_SECURE_BOOT_OR_VIRGL,
+    EVENTS_QMP,
     OVMF_FILES,
     OVMF_RAM_VARS,
-    EVENTS_QMP,
     RECORD_QMP,
     SECURE_BOOT_NEEDS_NO_VIRGL,
     build_netdev,

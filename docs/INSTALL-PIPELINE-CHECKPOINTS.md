@@ -426,7 +426,12 @@ harness when the guest resets. From then, for up to 90 seconds, it takes a frame
 every half second and keeps those that differ from the one before. Frames of the
 shutdown are never taken. The disk prompt is still handled every 10 seconds, and
 no frame is taken after the harness types a secret. SSH is not asked for the new
-boot ID while frames are taken, because that call blocks.
+boot ID while frames are taken, because that call blocks. If the event monitor
+fails, the harness stops the frames and asks for the new boot at once.
+
+The splash row is bound to the boot ID of the restart. No new boot ID, or a
+second guest reset, is `blocked`. Another boot ID after the theme and initramfs
+check is `failed`.
 
 The splash is judged with the same theme and initramfs check as the opt-in
 journey. A frame must show the canonical artwork in the centre. A second,

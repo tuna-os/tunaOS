@@ -149,7 +149,7 @@ class QmpEvents:
     def __init__(self, sock):
         self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.buffer = b""
-        self.events = set()
+        self.events = []
         try:
             self.sock.settimeout(15)
             self.sock.connect(str(sock))
@@ -171,14 +171,18 @@ class QmpEvents:
         line, self.buffer = self.buffer.split(b"\n", 1)
         return json.loads(line)
 
-    def seen(self, name):
-        """True when the event `name` has arrived since the connection."""
+    def count(self, name):
+        """How often the event `name` has arrived since the connection."""
         while True:
             try:
                 msg = self._line()
             except BlockingIOError:
-                return name in self.events
-            self.events.add(msg.get("event"))
+                return self.events.count(name)
+            self.events.append(msg.get("event"))
+
+    def seen(self, name):
+        """True when the event `name` has arrived since the connection."""
+        return self.count(name) > 0
 
     def close(self):
         self.sock.close()

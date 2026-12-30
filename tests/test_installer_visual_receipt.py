@@ -45,8 +45,13 @@ class FakeWatch:
         if self.fault == "watch-broken":
             raise OSError("no events socket")
 
+    def resets(self):
+        return 2 if self.fault == "reset-twice" else 1
+
     def reset_seen(self):
         self.polls += 1
+        if self.fault == "monitor-lost":
+            raise OSError("QMP connection closed")
         return self.fault != "no-reset" and self.polls > 2
 
     def typed(self):
@@ -512,12 +517,35 @@ def test_the_splash_passes_on_a_frame_of_the_new_boot(tmp_path, monkeypatch):
     ("wrong-theme", "failed"),
     ("initramfs-mismatch", "failed"),
     ("splash-panic", "failed"),
+    ("reset-twice", "blocked"),
 ])
 def test_a_splash_fault_is_not_a_pass_and_leaves_the_greeter(tmp_path, monkeypatch, fault, outcome):
     receipt = run(tmp_path, monkeypatch, fault, watch=True)
     assert row(receipt, "splash")["outcome"] == outcome, row(receipt, "splash")
     assert outcomes(receipt)["greeter"] == "passed"
     assert receipt["outcome"] != "passed"
+
+
+@pytest.mark.parametrize("fault, greeter, splash", [
+    ("no-reboot", "blocked", "blocked"),
+    ("greeter-rebooted", "failed", "failed"),
+])
+def test_the_splash_is_bound_to_the_boot_of_its_frames(tmp_path, monkeypatch, fault, greeter, splash):
+    receipt = run(tmp_path, monkeypatch, fault, watch=True)
+    assert outcomes(receipt)["greeter"] == greeter
+    assert row(receipt, "splash")["outcome"] == splash, row(receipt, "splash")
+
+
+def test_the_splash_row_names_its_boot(tmp_path, monkeypatch):
+    assert row(run(tmp_path, monkeypatch, watch=True), "splash")["boot_id"] == "boot-new"
+
+
+def test_a_lost_event_monitor_leaves_the_greeter(tmp_path, monkeypatch):
+    receipt = run(tmp_path, monkeypatch, "monitor-lost", watch=True)
+    assert outcomes(receipt)["greeter"] == "passed", row(receipt, "greeter")
+    splash = row(receipt, "splash")
+    assert splash["outcome"] == "blocked"
+    assert "event monitor" in splash["detail"]
 
 
 def test_no_frame_is_taken_after_a_secret_was_typed(tmp_path, monkeypatch):
@@ -542,7 +570,6 @@ def test_qmp_events_sees_a_reset(tmp_path):
     import threading
 
     sys.path.insert(0, str(ROOT / "scripts" / "installer-e2e"))
-    from qmp_client import QmpEvents
 
     path = tmp_path / "events.sock"
     server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -563,12 +590,17 @@ def test_qmp_events_sees_a_reset(tmp_path):
 
     thread = threading.Thread(target=serve, daemon=True)
     thread.start()
-    events = QmpEvents(path)
-    assert not events.seen("RESET")
+    watch = load().BootWatch(path, None, None)
+    watch.arm()
+    events = watch.events
+    assert not watch.reset_seen()
+    assert watch.resets() == 0
     send.set()
     assert sent.wait(5)
-    assert events.seen("RESET")
+    assert watch.reset_seen()
+    assert watch.resets() == 1
     done.set()
     thread.join(5)
-    events.close()
+    watch.close()
+    assert events.sock.fileno() == -1
     server.close()
