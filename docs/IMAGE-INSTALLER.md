@@ -117,6 +117,11 @@ gh workflow run image-installer.yml --ref main -f cell=bonito:gnome \
   -f boot=usb -f btrfs_migrate=true -f publish=false
 ```
 
+With `-f fishermand_install=true` the same lane lets `fishermand` do the install,
+with the calls of an installer frontend: an account, a language, a host name and
+an encrypted disk. A file is saved as the live user before it. After the restart
+the account must take its password, and own that file.
+
 On `bonito:gnome` from USB, without Secure Boot, these are `proven` (run
 51607852357, all five records passed, artifact opened): the migration, the
 restart from the migrated disk with a TPM unlock and no prompt, `bootc switch`
