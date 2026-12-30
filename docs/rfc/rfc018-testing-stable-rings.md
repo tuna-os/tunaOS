@@ -96,8 +96,8 @@ these:
 2. **No newer regression.** No open issue labelled `release-blocker` names the
    cell (by `variant:flavor` in the title or by a `variant/<v>` label).
 3. **Post-publish checks green.** The latest `desktop-contract-sweep` result
-   for the cell is `pass`, and the cell's `bootc-lifecycle` sweep is not
-   failing.
+   for the cell is `pass`, and every `bootc-lifecycle` job expected for the
+   cell succeeded.
 4. **Soak-After met.** The script scans every commit between the current
    `:stable` revision and the candidate's `org.opencontainers.image.revision`
    label for a `Soak-After: <N>d` trailer. The candidate waits for the
