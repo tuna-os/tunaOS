@@ -309,6 +309,9 @@ Status, for `bonito:gnome` from USB:
   51607852357).
 - The restart from the migrated disk with a typed passphrase, with the live file
   intact: `proven` (run 51563357760).
+- The removal of the live session at the first start from the disk: `proven` on
+  `bonito:gnome` (run 52712199307). Not run in a VM: the other desktops, and an
+  install that makes an account, with files saved in the live session.
 - The TPM unlock with no prompt, without Secure Boot: `proven` (run
   51607852357).
 - `bootc switch` and rollback on the migrated disk, without Secure Boot:
