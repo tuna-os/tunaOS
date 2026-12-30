@@ -43,5 +43,18 @@ The pair is in `build_scripts/asahi/`. The script passes
 the packaged config so that `BOOTBIN_SYNC_DTBS` can replace its `DTBS`. The unit
 has no kernel condition; the script's Apple device-tree check is the gate.
 
+The script also guards the write:
+
+- Backup and restore are copy, `sync`, rename. An intact `boot.bin` is not
+  restored over.
+- With `M1N1_UPDATE_DISABLED` or another `TARGET` in the config, `update-m1n1`
+  exits 0 without writing this file. The script names the setting and writes no
+  stamp.
+- After exit 0, `boot.bin` must start with the image's m1n1 and device trees.
+  If not, the script restores the backup and fails. A custom `M1N1` or `DTBS`
+  that overrides the image's files ends here.
+- With no `t6*` or `t81*` device tree in the image, the script names the
+  directory and fails before it touches the ESP.
+
 Test: `tests/regressions/test_issue_6132_bootbin_sync_writes_no_boot_bin.py`.
 No real Mac was tested.

@@ -186,7 +186,9 @@ If Aurora deletes a pinned release, the build fails.
 Fixed in [#6132](https://github.com/tuna-os/tunaos/issues/6132). The script and
 unit are now in `build_scripts/asahi/`. The script passes
 `$ESP/m1n1/boot.bin` to [`update-m1n1`][update-m1n1], builds from the device
-trees of the running image, and restores a failed update with a rename. See
+trees of the running image, and writes its backup and restore copies with a
+flush before the rename. It restores only a `boot.bin` that changed, and writes
+no stamp unless `boot.bin` starts with the image's m1n1 and device trees. See
 [the failure entry](../ci-troubleshooting/failures/6132-asahi-bootbin-sync-never-refreshed-boot-bin.md).
 It affects the Asahi stack only. Aurora images do not ship this service.
 
