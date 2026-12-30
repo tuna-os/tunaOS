@@ -43,7 +43,8 @@ def test_each_platform_is_added_with_os_arch_and_only_a_real_variant(tmp_path):
         "LABELS": "",
         "PLATFORMS": "linux/amd64,linux/amd64/v2,linux/arm64",
     }
-    proc = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", STEP["run"]],
+    assert STEP["run"].strip() == "scripts/populate-manifest.sh"
+    proc = subprocess.run(["bash", "-e", "-o", "pipefail", str(ROOT / "scripts/populate-manifest.sh")],
                           cwd=tmp_path, env=env, capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr
     added = {line.split()[3].rsplit("@", 1)[1]: line.split()[4:] for line in log.read_text().splitlines()}

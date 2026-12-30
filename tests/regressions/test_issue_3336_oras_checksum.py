@@ -76,9 +76,15 @@ def test_workflow_call_sites_use_pinned_versions():
     )
     assert helper_keys
     pairs = set()
-    for p in (ROOT / ".github" / "workflows").glob("*.yml"):
+    # Call sites live in workflows and in the scripts they delegate to: the
+    # package-manifest publish step moved to scripts/ (tunaOS#3061), and a
+    # pair that is only there is still run under continue-on-error.
+    for p in [
+        *(ROOT / ".github" / "workflows").glob("*.yml"),
+        *(ROOT / "scripts").glob("*.sh"),
+    ]:
         for m in re.finditer(
-            r"install-oras\.sh\s+(\d+\.\d+\.\d+)\s+(\S+)", p.read_text(encoding="utf-8")
+            r"install-oras\.sh[\"']?\s+(\d+\.\d+\.\d+)\s+(\S+)", p.read_text(encoding="utf-8")
         ):
             pairs.add((m.group(1), m.group(2).strip('"')))
     assert pairs, "no install-oras.sh call sites found"
@@ -86,3 +92,23 @@ def test_workflow_call_sites_use_pinned_versions():
         if arch.startswith("$"):  # matrix arch, covered by the amd64/arm64 rows
             continue
         assert f"{version}_{arch}" in helper_keys, (version, arch)
+
+
+def test_script_call_sites_are_scanned_and_pinned():
+    """The call site in scripts/publish-package-manifest.sh is held to the table.
+
+    A dropped helper row would make that step fail under continue-on-error and
+    silently stop publishing the package manifest and the SBOM fallback.
+    """
+    helper_keys = set(
+        re.findall(r"^\s*(\d+\.\d+\.\d+_\w+)\)", HELPER.read_text(encoding="utf-8"), re.M)
+    )
+    pairs = set()
+    for p in (ROOT / "scripts").glob("*.sh"):
+        for m in re.finditer(
+            r"install-oras\.sh[\"']?\s+(\d+\.\d+\.\d+)\s+(\S+)", p.read_text(encoding="utf-8")
+        ):
+            pairs.add((p.name, m.group(1), m.group(2).strip('"')))
+    assert any(n == "publish-package-manifest.sh" for n, _, _ in pairs), pairs
+    for name, version, arch in pairs:
+        assert f"{version}_{arch}" in helper_keys, (name, version, arch)

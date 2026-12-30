@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "family": "apt",
+  "format": "apt-packages",
+  "repository": "https://deb.example.org/debian",
+  "release": "trixie",
+  "architecture": "amd64",
+  "retrieved_at": "2026-01-10T01:00:00+02:00",
+  "path": "Packages",
+  "sha256": "792a03d630af2b627391d670113553db98b1902f01b88c85d5291c0673c33c26"
+}

@@ -68,7 +68,7 @@ What is not the same, and not finished: the kernel, the package set and the rele
 | 🐡 **Flounder** | Debian 13 (Trixie) | `ghcr.io/tuna-os/flounder` | KDE, Tuna, XFCE | x86_64 |
 | ☢️ **Flounder Sid** | Debian Sid (Unstable) | `ghcr.io/tuna-os/flounder:*-sid` | GNOME, KDE, Tuna, XFCE | x86_64 |
 | ⛵ **Sailfin** | openSUSE Tumbleweed | `ghcr.io/tuna-os/sailfin` | GNOME, KDE, COSMIC, Niri, Tuna, XFCE | x86_64 |
-| 🌈 **Guppy** | Gentoo Linux | `ghcr.io/tuna-os/guppy` | GNOME, KDE, Tuna, XFCE | x86_64 |
+| 🌈 **Guppy** | Gentoo Linux | `ghcr.io/tuna-os/guppy` | GNOME, KDE, Pantheon, Tuna, XFCE | x86_64 |
 | <img src="https://tunaos.org/img/buildstream/tromso/tromso-logo.svg" width="28" alt="" /> **Tromsø** | freedesktop-sdk (BuildStream), built in [tuna-os/tromso](https://github.com/tuna-os/tromso) | `ghcr.io/tuna-os/tromso` | KDE | x86_64 |
 | <img src="https://tunaos.org/img/buildstream/brussels/brussels-logo.svg" width="28" alt="" /> **Brussels** | freedesktop-sdk (BuildStream), built in [tuna-os/brussels](https://github.com/tuna-os/brussels) | `ghcr.io/tuna-os/brussels` (alias: `ghcr.io/tuna-os/xfce-linux`) | XFCE | x86_64 |
 | <img src="https://raw.githubusercontent.com/tuna-os/ohio/testing/files/tuna/branding/ohio-boot-logo.png" width="28" alt="" /> **Ohio** | GNOME OS (BuildStream, from Dakota), built in [tuna-os/ohio](https://github.com/tuna-os/ohio) | `ghcr.io/tuna-os/ohio` | Tuna | x86_64 |
@@ -106,13 +106,13 @@ On 2026-11-29, these cells had a run with all seven stages on USB and CD: `albac
 What we have not proven:
 
 - Every cell that the list above does not name has no complete run.
-- Brussels reaches stage 6 with a TPM. Stage 7 needs two image digests and has one. Tromsø has no run. Athens has no image.
+- Tromsø passes all seven stages with a TPM (run 51093343123). Brussels passed them in an earlier run (50446897017), but the later run 52637888595 failed live boot on USB and CD (#6449). Tromsø does not meet the security module gate: stage 6 recorded SELinux `Disabled` in run 52193493155 (#5126). The Tromsø screen reader gate is unproven: the KDE installer has no screen reader control (run 52559969686, #5127). Athens has no image.
 - The Ubuntu Core Desktop disk image is retired since 2026-12-22 and gets no more updates. [Snapper](docs/UBUNTU-CORE-DESKTOP.md) replaces it, as a new installation. The Ubuntu images are Snapper, Grouper (26.04 LTS) and Stingray (the current interim release).
 - The nightly installer run tests every cell of the website grid (`matrix.py --grid`) and never publishes. `main` still builds `fishermand` from the old `tuna-os/fisherman` pin.
 
 ## Live build matrix
 
-The configured matrix now has 171 image cells. Fifteen of them are Tuna Desktop (formerly Roost) cells for amd64: `marlin:tuna`, `yellowfin:tuna`, `albacore:tuna`, `skipjack:tuna`, `wahoo:tuna`, `bonito:tuna`, `bonito:tuna-rawhide`, `hummingbird:tuna`, `grouper:tuna`, `stingray:tuna`, `guppy:tuna`, `flounder:tuna`, `flounder:tuna-sid`, `sailfin:tuna` and `wolffish:tuna`. The `tuna_rollout` record in `tunaos.toml` gives each other variant its reason to stay unsupported. The `guppy:gnome` cell is back (2026-10-07, #2450). Tuna Desktop adds no ISO or LUKS cells.
+The configured matrix now has 173 image cells. Fifteen of them are Tuna Desktop (formerly Roost) cells for amd64: `marlin:tuna`, `yellowfin:tuna`, `albacore:tuna`, `skipjack:tuna`, `wahoo:tuna`, `bonito:tuna`, `bonito:tuna-rawhide`, `hummingbird:tuna`, `grouper:tuna`, `stingray:tuna`, `guppy:tuna`, `flounder:tuna`, `flounder:tuna-sid`, `sailfin:tuna` and `wolffish:tuna`. The `tuna_rollout` record in `tunaos.toml` gives each other variant its reason to stay unsupported. The `guppy:gnome` cell is back (2026-10-07, #2450). Tuna Desktop adds no ISO or LUKS cells.
 
 Builds of the five `wahoo` cells are enabled again since 2026-12-24, after a hold of one day ([#6064](https://github.com/tuna-os/tunaOS/issues/6064)). This does not prove a new image. `wahoo` stays experimental, with no working H.264/H.265 decoder.
 
@@ -212,6 +212,10 @@ guidelines, and an architecture overview.
 
 Related communities: [Universal Blue Discord](https://discord.gg/WEu6BdFEtp) ·
 [AlmaLinux Atomic SIG](https://chat.almalinux.org/almalinux/channels/sigatomic)
+
+## Sponsors
+
+[AWS](https://aws.amazon.com/blogs/opensource/aws-promotional-credits-open-source-projects/) supports TunaOS builds with cloud credits through its Open Source Credits Program.
 
 ## Documentation
 

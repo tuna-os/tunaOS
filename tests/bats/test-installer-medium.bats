@@ -273,11 +273,19 @@ check_medium_cells() {
 	[[ "${output}" == *"no-medium"* ]]
 	run python3 "${REPO_ROOT}/scripts/installer-e2e/matrix.py" --cell bonito:plasma
 	[ "$status" -ne 0 ]
+	# The arm64 medium lane takes marlin:gnome; the amd64 rows carry no arch (#6221).
+	run python3 "${REPO_ROOT}/scripts/installer-e2e/matrix.py" --cell marlin:gnome --arch arm64
+	[ "$status" -eq 0 ]
+	[ "$(jq -r '.include[0].arch' <<<"${output}")" = arm64 ]
+	run python3 "${REPO_ROOT}/scripts/installer-e2e/matrix.py" --cell marlin:gnome
+	[ "$status" -eq 0 ]
+	[ "$(jq -r '.include[0] | has("arch")' <<<"${output}")" = false ]
+	run python3 "${REPO_ROOT}/scripts/installer-e2e/matrix.py" --cell yellowfin:tuna --arch arm64
+	[ "$status" -ne 0 ]
 	# An arm64-only cell is supported for a build, but the workflow has no arm64 lane.
 	if medium_cells | grep -q '^bonito:gnome-x13s '; then
 		run python3 "${REPO_ROOT}/scripts/installer-e2e/matrix.py" --cell bonito:gnome-x13s
 		[ "$status" -ne 0 ]
-		[[ "${output}" == *"no arm64 lane"* ]]
 	fi
 }
 
@@ -471,20 +479,38 @@ EOF
   [ "$(grep -c '^set default="medium-live"$' "${T}/root/boot/grub2/custom.cfg")" -eq 1 ]
   [ "$(cat "${T}/esp/EFI/tunaos-live/vmlinuz")" = kernel ]
   [ "$(cat "${T}/esp/EFI/tunaos-live/initramfs.img")" = initrd ]
+  # The config that Ventoy's GRUB2 mode loads (tunaOS#5908).
+  grep -q 'linux /EFI/tunaos-live/vmlinuz root=UUID=x quiet ro tunaos.live console=ttyS0,115200 loglevel=6$' \
+    "${T}/esp/EFI/tunaos-live/ventoy.cfg"
   # Nothing lands in the working directory.
   [ -z "$(find "${T}/cwd" -mindepth 1)" ]
   rm -rf "${T}"
 }
 
+# A fake podman for the cpio path: DIR/image is the mounted live image.
+fake_podman() {
+  mkdir -p "$1/bin" "$1/image"
+  printf '#!/bin/sh\necho "$*" >>"%s/podman.calls"\n[ "$2" != mount ] || echo "%s/image"\n' "$1" "$1" >"$1/bin/podman"
+  chmod +x "$1/bin/podman"
+  PATH="$1/bin:${PATH}"
+}
+
 @test "add-live-entry writes the systemd-boot live entry and loader.conf on a real tree" {
   T="$(mktemp -d)"
   mkdir -p "${T}/root/tmp" "${T}/esp/loader/entries" "${T}/cwd"
+  # A composefs root has no /usr: the modules are those of the image.
+  mkdir -p "${T}/root/state/deploy/abc/etc"
+  mods="${T}/image/usr/lib/modules/6.1"
+  mkdir -p "${mods}/kernel/fs/exfat"
+  touch "${mods}/kernel/fs/exfat/exfat.ko.zst" "${mods}/modules.dep"
   printf 'timeout 0\n' >"${T}/esp/loader/loader.conf"
   printf 'title OS\noptions root=UUID=x rw\nlinux /EFI/Linux/x/vmlinuz\ninitrd /EFI/Linux/x/initrd\n' \
     >"${T}/esp/loader/entries/os.conf"
+  fake_podman "${T}"
   cd "${T}/cwd"
   run "${MEDIUM}/add-live-entry.sh" tromso:kde "${T}/root" "${T}/esp"
   [ "$status" -eq 0 ]
+  [ "$(cat "${T}/podman.calls")" = "$(printf 'image mount medium-live-tromso-kde\nimage unmount medium-live-tromso-kde')" ]
   grep -q '^default medium-live.conf$' "${T}/esp/loader/loader.conf"
   grep -q '^timeout 5$' "${T}/esp/loader/loader.conf"
   grep -q 'ro tunaos.live$' "${T}/esp/loader/entries/medium-live.conf"
@@ -499,10 +525,15 @@ EOF
   # the live initrd carries the loop attach of a CD boot (run 45923277131).
   # Owned by root, as the kernel creates them in the initramfs.
   gzip -dc "${T}/esp/EFI/Linux/medium-live/live.initrd" | cpio -tv --quiet >"${T}/live.list"
-  for f in usr/libexec/medium-sr0.sh usr/lib/systemd/system/medium-sr0@.service usr/lib/udev/rules.d/61-medium-sr0.rules; do
+  for f in usr/libexec/medium-sr0.sh usr/lib/systemd/system/medium-sr0@.service usr/lib/udev/rules.d/61-medium-sr0.rules \
+    usr/libexec/medium-exfat.sh usr/lib/systemd/system/medium-exfat@.service usr/lib/udev/rules.d/61-medium-exfat.rules; do
     grep -Eq " root +root .* ${f}\$" "${T}/live.list"
   done
   grep -Eq '^-rwxr-xr-x .* usr/libexec/medium-sr0.sh$' "${T}/live.list"
+  grep -Eq '^-rwxr-xr-x .* usr/libexec/medium-exfat.sh$' "${T}/live.list"
+  # The image's initrd can lack exfat: its module and the module index go in.
+  grep -q ' usr/lib/modules/6.1/kernel/fs/exfat/exfat.ko.zst$' "${T}/live.list"
+  grep -q ' usr/lib/modules/6.1/modules.dep$' "${T}/live.list"
   # The live initrd is a path on the ESP and comes after the image's own.
   [ "$(grep '^initrd ' "${T}/esp/loader/entries/medium-live.conf" | tail -1)" = "initrd /EFI/Linux/medium-live/live.initrd" ]
   ! grep -q "${T}" "${T}/esp/loader/entries/medium-live.conf"
@@ -518,11 +549,14 @@ EOF
   printf 'timeout 0\n' >"${T}/esp/loader/loader.conf"
   printf 'title OS\noptions composefs=abc rw\nlinux /EFI/Linux/x/vmlinuz\ninitrd /EFI/Linux/x/initrd\n' \
     >"${T}/esp/loader/entries/os.conf"
+  fake_podman "${T}"
   cd "${T}/cwd"
   MEDIUM_ROOT_UUID=1234-abcd run "${MEDIUM}/add-live-entry.sh" tromso:kde "${T}/root" "${T}/esp"
   [ "$status" -eq 0 ]
   grep -q '^options composefs=abc ro tunaos.live root=UUID=1234-abcd' "${T}/esp/loader/entries/medium-live.conf"
   ! grep -q 'root=' "${T}/esp/loader/entries/os.conf"
+  # An image with no exFAT module file says so in the build log.
+  [[ "${output}" == *"no exFAT module"* ]]
   # No UUID to name (not a mount, no override): stop, do not ship a CD that cannot boot.
   rm "${T}/esp/loader/entries/medium-live.conf"
   run "${MEDIUM}/add-live-entry.sh" tromso:kde "${T}/root" "${T}/esp"

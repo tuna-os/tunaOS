@@ -16,6 +16,58 @@ schema_version = 1
 # Supported: linux/amd64, linux/amd64/v2, linux/amd64/v3, linux/arm64.
 # scripts/gen-platform-coverage.py reads this from the primary matrix projection.
 global_platforms = ["linux/amd64", "linux/arm64"]
+# Cells whose ISO installs a btrfs root by default (tunaOS#4906). Add a cell only
+# after its LUKS E2E passed on btrfs. TUNAOS_INSTALLER_ALLOW_BTRFS=1 or 0 wins.
+# scripts/lib/btrfs_default.py reads this list.
+#
+# Composefs bases stay on ext4 until their kernel has btrfs fs-verity fix
+# 254e15591ee4 (first in v7.4-rc2). Kernels read from
+# installer-medium/evidence/images.json (tunaOS#6330):
+#   flounder      6.12.117+deb13-amd64 (read 2026-11-25)
+#   flounder-sid  7.3.5+deb14-amd64; 7.2.15+deb14-amd64 for the -nvidia flavors (2026-11-25)
+#   guppy         6.18.64-p1-gentoo-dist-bin (2026-11-25; guppy:tuna image unpublished)
+#   wolffish      7.3.7 (2026-12-14 and 2026-12-16)
+#   marlin        7.3.11-arch1-2 (luks-e2e.yml run 51977090826, marlin:kde, 2026-12-26;
+#                 the probe chose ext4 although allow_btrfs=true)
+#   grouper       7.0.0-48-generic (gnome); 7.0.0-56-generic (kde, cosmic, xfce,
+#                 gnome-zfs, tuna); 7.3.0-1001-asahi-arm (gnome-asahi, arm64);
+#                 7.0.0-27-generic (niri, a leftover tag)
+#   stingray      7.3.0-15-generic (gnome, kde, xfce); 7.3.0-23-generic (cosmic);
+#                 7.3.0-11-generic (tuna)
+#                 grouper and stingray were read from the published images, amd64
+#                 unless noted (2026-12-29; tunaOS#6328). Ubuntu's changelogs for
+#                 these kernels do not list the fix; none was found for asahi.
+# None has reached 7.4-rc2, so no cell of these bases is listed below. Run
+# luks-e2e.yml with allow_btrfs=true on one cell at a time once a base ships a
+# fixed kernel, and add the cell only after the run is green.
+[installer]
+btrfs_cells = [
+  "bonito:gnome", # LUKS E2E run 51847582671
+  "bonito:kde", # LUKS E2E run 51873508697
+  "bonito:cosmic", # LUKS E2E run 51904829051
+  "bonito:xfce", # LUKS E2E run 51929141194
+  "hummingbird:gnome", # LUKS E2E run 52088127155
+  "hummingbird:cosmic", # LUKS E2E run 52629199819
+]
+# Check of hummingbird and wahoo (tunaOS#6331). hummingbird can use btrfs; each
+# cell joins the list only after its own `luks-e2e.yml allow_btrfs=true` run is
+# green and shows a btrfs root (hummingbird:gnome and hummingbird:cosmic are
+# proven). luks-e2e.yml skips `base` and cells with luks_e2e = false, so
+# hummingbird:tuna cannot be dispatched there and stays xfs.
+#   hummingbird  kernel 7.3.10-200.fc44 (pinned bootc-os): CONFIG_BTRFS_FS=y, so
+#                the initrd mounts it with no module; btrfs-progs 7.3-1.hum1 is in
+#                public-hummingbird and 10-base-packages.sh installs it (the base
+#                image itself ships no mkfs.btrfs).
+# wahoo cannot use btrfs, so no wahoo cell belongs in this list:
+#   wahoo        kernel 7.5.0-0.rc0.261221g64d0b2eb8742.60.eln161 (pinned
+#                eln-bootc): CONFIG_BTRFS_FS=m, but btrfs.ko is only in the
+#                kernel-modules-internal RPM (Koji), which is not in ELN BaseOS,
+#                AppStream, CRB or Extras and not in the image. btrfs-progs is
+#                there, so mkfs.btrfs passes and mount fails with "unknown
+#                filesystem type 'btrfs'" (wahoo:gnome run 52650008374).
+# live-iso/common/src/installer-recipe-backend.sh treats ID=hummingbird as
+# Fedora-like under the opt-in, although its ID_LIKE has rhel. ID=eln keeps xfs.
+
 [iso_delivery]
 # Each cutover target names, by `evidence = "sha256:<hex>"`, a browser ISO
 # qualification receipt committed as iso-qualification/receipts/<hex>.json.
@@ -166,6 +218,8 @@ cutover_targets = [
   { variant = "albacore", flavor = "xfce-nvidia", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-20", inherits = "xfce" },
   # iso-builder run 44970588148 attempt 1: plain + LUKS strict legs on one browser-built ISO. amd64 only.
   { variant = "bonito", flavor = "niri", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-22", evidence = "sha256:1e0c5fb100682fefe48d5c702ce05585f3b33ece28998ca4bd31eba1e6d12c31" },
+  # nvidia flavors inherit their sibling's receipt (maintainer decision 2026-11-12); batch added by nvidia-sync.
+  { variant = "albacore", flavor = "gnome-nvidia-hwe", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-15", inherits = "gnome-hwe" },
 ]
 # The last native ISOs stay downloadable as rollback; pruning never deletes them.
 retained_r2_isos = [
@@ -1105,10 +1159,12 @@ build_qcow2 = false
 
 [[variants.albacore.flavors]]
 id = "gnome-nvidia-hwe"
-# NOT built: this cell cannot mount its own root. See tunaOS#2518.
+# Built again as the one trial cell of tunaOS#2518 (maintainer decision
+# 2026-12-09). yellowfin and skipjack stay `build_image = false` until this
+# cell's Gate boot is green.
 #
-# It builds, signs and passes its desktop contract, then boots into an
-# emergency shell:
+# History: it built, signed and passed its desktop contract, then booted into
+# an emergency shell:
 #
 #   mount: /sysroot: unknown filesystem type 'xfs'
 #   Dependency failed for ostree-prepare-root.service
@@ -1119,20 +1175,16 @@ id = "gnome-nvidia-hwe"
 # does carry xfs.ko.xz (measured, tunaOS#2518); the Fedora kernel cannot
 # load it for itself, because its CONFIG_MODPROBE_PATH is /usr/bin/modprobe
 # and EL10 only has /usr/sbin/modprobe. 20-nvidia.sh now links that path
-# and puts it in the initramfs. The non-HWE nvidia cells take
-# 6.12.0-266.el10 from the centos-10 bundle, whose path resolves, and
-# boot, which is why only this combination is red, on all three EL10
-# variants at once.
+# and puts it in the initramfs (tunaOS#4383), and verify-nvidia.sh fails the
+# build if the path is missing. That boot used an empty root and stopped at
+# switch-root, so only a Gate boot of this image proves sysroot.mount.
 #
-# There is no EL10 HWE akmods bundle to switch to: the tag list on
-# ghcr.io/ublue-os/akmods-nvidia-open stops at centos-10.
+# If the Gate boot does not pass sysroot.mount, set build_image back to
+# false the same day and post the dracut-install evidence on tunaOS#2518.
 #
 # Naming the filesystems in the dracut rebuild was tried and reverted
 # (tunaOS#2517): `--filesystems` is strict, EL10 has no btrfs, and it
 # broke every EL10 *-nvidia cell to repair this one.
-#
-# Re-declare the day a boot test of that cell mounts /sysroot. The x86_64-only note below
-# still applies when it comes back.
 #
 # x86_64 only: the akmods-nvidia-open kmods are x86_64 builds, so on
 # any other platform the exact-EVR kmod install can never match and
@@ -1142,7 +1194,7 @@ id = "gnome-nvidia-hwe"
 # matches. Same shape as bluefin's x86_64-only GDX.
 platforms = ["linux/amd64"]
 stage = 4
-build_image = false
+build_image = true
 build_iso = false
 build_qcow2 = false
 
@@ -2188,7 +2240,7 @@ luks_e2e = false
 # Guppy: source-based, emerge/portage. Compiles everything from source.
 [variants.guppy]
 emoji = "🌈"
-schedule = "20 6 * * 2"
+schedule = "35 2 * * 2"
 codename = "Poecilia reticulata"
 branding = { accent = "#54487A", gnome_accent = "purple", base = "Gentoo", homage = "Gentoo purple", plymouth = "rainbow" }
 upstream_track = "rolling"
@@ -2248,6 +2300,20 @@ build_iso = false
 build_qcow2 = false
 luks_e2e = false
 
+[[variants.guppy.flavors]]
+# The Pantheon stack from the in-repo gentoo-overlay/ (tunaOS#5436). The image
+# build and its desktop checks passed uncached in run 52568048210. The hold
+# stays until a built candidate has been pushed and signed, and a boot gate has
+# logged in through LightDM. Neither has run.
+id = "pantheon"
+stage = 2
+platforms = ["linux/amd64"]
+build_image = true
+build_iso = false
+build_qcow2 = false
+luks_e2e = false
+promotion_hold = true
+
 # NOT declared, and not an oversight:
 #   niri    — no ebuild in the Gentoo main tree at all. A search returns
 #             only dev-ruby/niceogiri. Declaring it would publish an
@@ -2295,7 +2361,7 @@ description = "Based on Fedora Rawhide (rolling)"
 #
 # That makes repinning a fix with a one-hour half-life, and the repo's own
 # safety net cannot close the gap either: check-base-image-pins.yml runs at
-# 22:20 and the variant builds at 01:00, so the digest it verified is
+# 22:10 and the variant builds hours later, so the digest it verified is
 # already gone by the time anything builds. scripts/check-base-image-pins.sh
 # names this exact variant in its own history (#1788, 2026-08-16), because
 # it keeps happening here and nowhere else for the same reason.
@@ -2742,7 +2808,7 @@ branding = { accent = "#6226FB", gnome_accent = "purple", base = "Wolfi", homage
 upstream_track = "rolling"
 description = "Based on Wolfi (Chainguard's rolling glibc distribution)"
 experimental = true
-base_image = "cgr.dev/chainguard/wolfi-base:latest@sha256:3a97cc2ccbb589a53d256882949da5ec51d043b5c832c8ceeea7e48c732a00ee"
+base_image = "cgr.dev/chainguard/wolfi-base:latest@sha256:046a67617955321254c25dcffa15f1e0d237249e244286edebf0e3a4ea526a22"
 aliases = ["wolfi"]
 platforms = ["linux/amd64"]
 
@@ -2815,7 +2881,7 @@ codename = "Makaira nigricans"
 branding = { accent = "#1793D1", gnome_accent = "blue", base = "Arch Linux", homage = "Arch blue", plymouth = "rocket" }
 upstream_track = "rolling"
 description = "Based on Arch Linux (rolling)"
-base_image = "docker.io/archlinux/archlinux:latest@sha256:8d1267eaf1d2714b5973f83f3f6c49982dc88b0edd8b70b2af741a36d6813083"
+base_image = "docker.io/archlinux/archlinux:latest@sha256:b19359bc8558224a29d888e8de388ddb6d7bc1eb2550db4ad03243be7c458ec2"
 # Friendly alias: same digest also published as ghcr.io/tuna-os/<alias>:<flavor>
 aliases = ["arch", "archlinux"]
 # arm64 legs use ghcr.io/tuna-os/archlinuxarm instead (docker.io/archlinux
@@ -4967,10 +5033,12 @@ required = [
 #
 # The tools below the shell follow Zirconium's package list
 # (_upstream-snapshots/zirconium, mkosi.conf.d/fedora) under their Arch names.
+# cardwire, iio-niri, maple-mono-nf-fonts and valent are not in core/extra: they
+# are Tideforge packages, from the signed [tunaos] repository that the niri stage
+# of Containerfile.arch adds for this transaction.
 # Not in core/extra on 2026-12-25, for x86_64 or aarch64: dux-greeter (AUR only),
-# dux-search, input-remapper, valent, iio-niri, cardwire, maple fonts,
-# python-nautilus, steam-devices, librime-lua and xdg-native-messaging-proxy.
-# openrgb has no package with only the udev rules.
+# dux-search, input-remapper, python-nautilus, steam-devices, librime-lua and
+# xdg-native-messaging-proxy. openrgb has no package with only the udev rules.
 
 # GREETER: Arch has no dux-greeter, but there IS an official graphical one.
 #
@@ -5045,14 +5113,18 @@ required = [
   "bolt",
   "breeze",
   "btop",
+  "cardwire",
   "chezmoi",
   "ddcutil",
   "distrobox",
   "fastfetch",
+  # Ghostty is the default terminal (niri-system-config.sh). It needs OpenGL 4.3,
+  # so foot stays for older graphics chips.
   "foot",
   "fprintd",
   "fzf",
   "gcr",
+  "ghostty",
   "git",
   "glycin",
   "gnome-disk-utility",
@@ -5060,6 +5132,7 @@ required = [
   "gum",
   "hyfetch",
   "i2c-tools",
+  "iio-niri",
   "just",
   "kanshi",
   "khal",
@@ -5067,6 +5140,7 @@ required = [
   "kirigami",
   "kmscon",
   "lshw",
+  "maple-mono-nf-fonts",
   "nano",
   "nm-connection-editor",
   "noto-fonts",
@@ -5079,6 +5153,7 @@ required = [
   "tesseract",
   "tesseract-data-eng",
   "udiskie",
+  "valent",
   "webp-pixbuf-loader",
   "wev",
   "wl-mirror",
@@ -5154,8 +5229,9 @@ optional = [
   "polkit-gnome",
   # Zirconium's package list (_upstream-snapshots/zirconium), where Fedora has
   # it. Optional: Rawhide lacks some on some days (kmscon-pango on 2026-12-25).
-  # Not in Fedora: cardwire, iio-niri, maple-fonts, satty, valent and
-  # xdg-terminal-exec-nautilus, which Zirconium takes from Terra.
+  # Zirconium takes cardwire, iio-niri, maple-fonts, satty, valent and
+  # xdg-terminal-exec-nautilus from Terra. The first five are Tideforge packages
+  # here: see the repos at the end of this section.
   "bolt",
   "btop",
   "cava",
@@ -5245,6 +5321,38 @@ packages = [
   "dgop",
 ]
 
+# Zirconium's tools that Fedora lacks, and Ghostty, the default terminal
+# (niri-system-config.sh), built by Tideforge (tunaos-packages #1567, #1569).
+# foot stays, because Ghostty needs OpenGL 4.3. Only these packages come from
+# the index, and the repo does not ship.
+# Fedora 44 has an index for x86_64 only.
+[[desktops.niri.packages.fedora.repos]]
+name = "tunaos-niri-tools"
+baseurl = "https://repo.tunaos.org/xfce/44-x86_64/"
+release = "44"
+arch = "x86_64"
+packages = [
+  "cardwire",
+  "ghostty",
+  "iio-niri",
+  "maple-mono-nf-fonts",
+  "satty",
+  "valent",
+]
+
+[[desktops.niri.packages.fedora.repos]]
+name = "tunaos-niri-tools-rawhide"
+baseurl = "https://repo.tunaos.org/rpm/rawhide/$basearch/"
+release = "rawhide"
+packages = [
+  "cardwire",
+  "ghostty",
+  "iio-niri",
+  "maple-mono-nf-fonts",
+  "satty",
+  "valent",
+]
+
 [desktops.niri.packages.el10]
 optional = [
   # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
@@ -5252,8 +5360,9 @@ optional = [
   # Zirconium's package list (_upstream-snapshots/zirconium), where EL10 and EPEL
   # have it. Not there: glycin-thumbnailer, gnupg2-scdaemon, gst-thumbnailers,
   # hyfetch, input-remapper, khal, kmscon, nano-default-editor,
-  # openrgb-udev-rules, udiskie, xdg-native-messaging-proxy and what Fedora lacks
-  # too. The KF6 packages are in EPEL and are left out: see the next comment.
+  # openrgb-udev-rules, udiskie and xdg-native-messaging-proxy. What Fedora lacks
+  # too comes from Tideforge, but for cardwire, which needs Rust 1.95 (EL10 has
+  # 1.92). The KF6 packages are in EPEL and are left out: see the next comment.
   "bolt",
   "btop",
   "chezmoi",
@@ -5361,6 +5470,30 @@ packages = [
   "xwayland-satellite",
 ]
 
+# Zirconium's tools that EL10 lacks, built by Tideforge (tunaos-packages #1567).
+# Only these packages come from the index, and the repo does not ship.
+[[desktops.niri.packages.el10.repos]]
+name = "tunaos-niri-tools"
+baseurl = "https://repo.tunaos.org/repo/10/x86_64/"
+arch = "x86_64"
+packages = [
+  "iio-niri",
+  "maple-mono-nf-fonts",
+  "satty",
+  "valent",
+]
+
+[[desktops.niri.packages.el10.repos]]
+name = "tunaos-niri-tools-aarch64"
+baseurl = "https://repo.tunaos.org/rpm/el10/aarch64/"
+arch = "aarch64"
+packages = [
+  "iio-niri",
+  "maple-mono-nf-fonts",
+  "satty",
+  "valent",
+]
+
 [desktops.niri.packages.apk]
 # wolffish (Wolfi, tunaOS#5345, #5353). Wolfi's own index plus the niri recipes
 # in tuna-os/tunaos-packages wolfi/recipes. DankMaterialShell (dms on
@@ -5463,8 +5596,9 @@ required = [
 # (build_scripts/opensuse/build-dms.sh), and DMS_LIBS are what they need at run
 # time. The tools at the end follow Zirconium's package list under their openSUSE
 # names. Not in Tumbleweed on 2026-12-25: dux-greeter, dux-search, khal,
-# input-remapper, satty, valent, iio-niri, cardwire, maple fonts,
-# webp-pixbuf-loader, glycin-thumbnailer and xdg-native-messaging-proxy.
+# input-remapper, webp-pixbuf-loader, glycin-thumbnailer and
+# xdg-native-messaging-proxy. cardwire, iio-niri, the Maple fonts, satty and
+# valent are not there either: Tideforge builds them, see the repos at the end.
 required = [
   # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
   "orca",
@@ -5532,9 +5666,12 @@ required = [
   "ddcutil",
   "distrobox",
   "fastfetch",
+  # Ghostty is the default terminal (niri-system-config.sh). It needs OpenGL 4.3,
+  # so foot stays for older graphics chips.
   "foot",
   "fprintd",
   "fzf",
+  "ghostty",
   "git-core",
   "gnome-disk-utility",
   "google-noto-coloremoji-fonts",
@@ -5569,6 +5706,18 @@ required = [
   "yubikey-manager",
 ]
 
+# Only these packages come from the index, and the repo does not ship.
+[[desktops.niri.packages.zypper.repos]]
+name = "tunaos-niri-tools"
+baseurl = "https://repo.tunaos.org/rpm/opensuse-tumbleweed/$basearch/"
+packages = [
+  "cardwire",
+  "iio-niri",
+  "maple-mono-nf-fonts",
+  "satty",
+  "valent",
+]
+
 # Pantheon Desktop Manifest (elementary OS)
 #
 # Pantheon is NOT in the Ubuntu archive. Verified against ubuntu:resolute with
@@ -5596,11 +5745,77 @@ required = [
 [desktops.pantheon]
 display_manager = "lightdm"
 after_install = [
+  "pantheon-session-setup",
   "tuna-flatpak-remote",
   "flatpak-preinstall",
 ]
+# Every ebuild of the in-repo overlay is ~amd64. Only the emerge path reads
+# these two keys. The USE list is PANTHEON_GENTOO_USE in
+# scripts/probe-gentoo-overlay.sh, where each line has its reason.
+emerge_accept_keywords = ["*/*::tunaos"]
+emerge_package_use = [
+  "x11-misc/lightdm non-root vala",
+  "app-misc/geoclue vala",
+  "sys-apps/fwupd introspection",
+  "dev-libs/libxmlb introspection",
+  "net-libs/libcloudproviders vala",
+  "app-i18n/ibus vala",
+  "gnome-extra/evolution-data-server vala",
+  "dev-libs/libical vala",
+  "sys-apps/accountsservice vala",
+  "net-misc/networkmanager vala",
+]
 
 [desktops.pantheon.packages]
+
+# guppy (Gentoo), from the in-repo gentoo-overlay/ (tunaOS#5436). guppy:pantheon
+# is held from promotion: docs/PANTHEON-BASES.md lists what is still unproven.
+[desktops.pantheon.packages.emerge]
+required = [
+  "pantheon-base/session-settings",
+  "pantheon-base/pantheon-wayland",
+  "pantheon-base/default-settings",
+  "pantheon-base/settings-daemon",
+  "pantheon-base/bluetooth-daemon",
+  "pantheon-base/greeter",
+  "pantheon-base/initial-setup",
+  "pantheon-base/dock",
+  "pantheon-base/notifications",
+  "pantheon-base/applications-menu",
+  "pantheon-base/terminal",
+  "pantheon-base/files",
+  "pantheon-base/icons",
+  "pantheon-base/stylesheet",
+  "pantheon-base/wallpapers",
+  "pantheon-extra/pantheon-agent-polkit",
+  "x11-wm/gala",
+  "x11-misc/wingpanel",
+  "x11-misc/wingpanel-indicator-bluetooth",
+  "x11-misc/wingpanel-indicator-datetime",
+  "x11-misc/wingpanel-indicator-network",
+  "x11-misc/wingpanel-indicator-notifications",
+  "x11-misc/wingpanel-indicator-power",
+  "x11-misc/wingpanel-indicator-session",
+  "x11-misc/wingpanel-indicator-sound",
+  "x11-misc/wingpanel-quick-settings",
+  "x11-misc/switchboard",
+  "x11-misc/switchboard-plug-bluetooth",
+  "x11-misc/switchboard-plug-datetime",
+  "x11-misc/switchboard-plug-desktop",
+  "x11-misc/switchboard-plug-display",
+  "x11-misc/switchboard-plug-keyboard",
+  "x11-misc/switchboard-plug-locale",
+  "x11-misc/switchboard-plug-mouse-touchpad",
+  "x11-misc/switchboard-plug-network",
+  "x11-misc/switchboard-plug-power",
+  "x11-misc/switchboard-plug-sound",
+  "x11-misc/switchboard-plug-user-accounts",
+  "x11-misc/lightdm",
+  # A screen reader (orca), as on every desktop image.
+  "app-accessibility/orca",
+  # The boot splash and the branded LUKS prompt, as on the other guppy lists.
+  "sys-boot/plymouth",
+]
 
 [desktops.pantheon.packages.apt]
 required = [
@@ -5796,67 +6011,6 @@ required = [
   # The language page lists Chinese and Japanese names: without a CJK font they
   # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
   "noto-fonts-cjk",
-]
-
-[desktops.tuna.packages.apk]
-# wolffish (Wolfi, tunaOS#5345, #5351). tuna-desktop and gtk4-layer-shell are
-# recipes in tuna-os/tunaos-packages wolfi/recipes; libseat comes from the
-# seatd recipe. gst-plugin-pipewire is `pipewire` on Wolfi (the plugin is in
-# the main package), and gst-plugins-good is gst-plugins-good-1.28.
-required = [
-  # pipewire-pulse.socket: Containerfile.wolfi enables it for every account (#5571); without the package the build stops.
-  "pipewire-pulse",
-  "tuna-desktop",
-  "gdm",
-  # No installer creates an account: GDM's GNOME Initial Setup does.
-  "gnome-initial-setup",
-  "xwayland",
-  "ibus",
-  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
-  "orca",
-  # Atspi-2.0.typelib needs DBus-1.0.typelib, which Wolfi ships only in
-  # gobject-introspection-dev. Without it the GDM greeter's gnome-shell stopped
-  # at "Requiring Atspi ... Typelib file for namespace 'DBus', version '1.0' not
-  # found" (wolffish:tuna boot, 2026-12-04). gnome gets it through its own list.
-  "gobject-introspection-dev",
-  "gnome-shell",
-  "gnome-settings-daemon",
-  "gnome-control-center",
-  "gnome-remote-desktop",
-  "gnome-keyring",
-  "evolution-data-server",
-  "xdg-desktop-portal-gnome",
-  "xdg-desktop-portal-gtk",
-  "xdg-user-dirs",
-  "gvfs",
-  "nautilus",
-  "ptyxis",
-  "networkmanager",
-  "networkmanager-wifi",
-  "libsecret",
-  "pipewire",
-  "wireplumber",
-  "gst-plugins-good-1.28",
-  # Codec baseline of verify-desktop-experience.sh (as gnome).
-  "gst-libav-1.28",
-  "ffmpeg",
-  "power-profiles-daemon",
-  "upower",
-  "flatpak",
-  "plymouth",
-  # geoclue, python3 and curl serve the tuna-geoclue-agent-policy and tuna-flatpak-remote hooks.
-  "geoclue",
-  "adwaita-icon-theme",
-  "font-noto",
-  "font-noto-emoji",
-  # The language page lists Chinese and Japanese names: without a CJK font they render as boxes (tunaOS#5114).
-  "font-noto-cjk",
-  "ttf-dejavu",
-  "font-liberation",
-  "python3",
-  "curl",
-  # Adwaita Mono, the configured terminal font (tunaOS#5970).
-  "adwaita-fonts",
 ]
 
 [desktops.tuna.packages.el10]
@@ -7684,13 +7838,86 @@ promoted = true
 cell = "albacore:kde"
 promoted = true
 
+# wolffish (Wolfi, tunaOS#6260). apk builds take this profile over tuna.yaml.
+# It runs the shared after_install list with one difference, as tuna-arch does:
+# tuna-greeter replaces tuna-gdm-theme. The pinned wolfi-packages repository
+# serves tuna-desktop 1.0.0_beta4, which ships the Tuna login screen.
+[desktops.tuna-wolfi]
+display_manager = "gdm"
+versionlock = []
+after_install = ["tuna-geoclue-agent-policy", "tuna-flatpak-remote", "tuna-greeter", "tuna-gdm-default-session", "tuna-hide-other-sessions", "tuna-omp", "flatpak-preinstall"]
+
+[desktops.tuna-wolfi.packages]
+
+[desktops.tuna-wolfi.packages.apk]
+# wolffish (Wolfi, tunaOS#5345, #5351). tuna-desktop and gtk4-layer-shell are
+# recipes in tuna-os/tunaos-packages wolfi/recipes; libseat comes from the
+# seatd recipe. gst-plugin-pipewire is `pipewire` on Wolfi (the plugin is in
+# the main package), and gst-plugins-good is gst-plugins-good-1.28.
+required = [
+  # pipewire-pulse.socket: Containerfile.wolfi enables it for every account (#5571); without the package the build stops.
+  "pipewire-pulse",
+  "tuna-desktop",
+  "gdm",
+  # No installer creates an account: GDM's GNOME Initial Setup does.
+  "gnome-initial-setup",
+  "xwayland",
+  "ibus",
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
+  # Atspi-2.0.typelib needs DBus-1.0.typelib, which Wolfi ships only in
+  # gobject-introspection-dev. Without it the GDM greeter's gnome-shell stopped
+  # at "Requiring Atspi ... Typelib file for namespace 'DBus', version '1.0' not
+  # found" (wolffish:tuna boot, 2026-12-04). gnome gets it through its own list.
+  "gobject-introspection-dev",
+  "gnome-shell",
+  "gnome-settings-daemon",
+  "gnome-control-center",
+  "gnome-remote-desktop",
+  "gnome-keyring",
+  "evolution-data-server",
+  "xdg-desktop-portal-gnome",
+  "xdg-desktop-portal-gtk",
+  "xdg-user-dirs",
+  "gvfs",
+  "nautilus",
+  "ptyxis",
+  "networkmanager",
+  "networkmanager-wifi",
+  "libsecret",
+  "pipewire",
+  "wireplumber",
+  "gst-plugins-good-1.28",
+  # Codec baseline of verify-desktop-experience.sh (as gnome).
+  "gst-libav-1.28",
+  "ffmpeg",
+  "power-profiles-daemon",
+  "upower",
+  "flatpak",
+  "plymouth",
+  # geoclue, python3 and curl serve the tuna-geoclue-agent-policy and tuna-flatpak-remote hooks.
+  "geoclue",
+  "adwaita-icon-theme",
+  "font-noto",
+  "font-noto-emoji",
+  # The language page lists Chinese and Japanese names: without a CJK font they render as boxes (tunaOS#5114).
+  "font-noto-cjk",
+  "ttf-dejavu",
+  "font-liberation",
+  "python3",
+  "curl",
+  # Adwaita Mono, the configured terminal font (tunaOS#5970).
+  "adwaita-fonts",
+]
+
 # Marlin GDM override from aa9810e9 (tunaOS#3438). The generated -arch
 # adapter takes precedence over tuna.yaml on pacman bases. Pristine firstboot
 # uses the distribution's GNOME Initial Setup through GDM's no-account flow.
 # The adapter replaces the shared profile, so it repeats the shared
 # after_install list, tuna-geoclue-agent-policy first, with one difference:
 # tuna-greeter replaces tuna-gdm-theme (tunaOS#6176). The hook needs a
-# tuna-desktop that ships the Tuna login screen, and only this list pins one.
+# tuna-desktop that ships the Tuna login screen: this list pins one, and
+# tuna-wolfi takes one from the pinned wolfi-packages repository.
 [desktops.tuna-arch]
 display_manager = "gdm"
 versionlock = []
@@ -7762,7 +7989,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "12541009366566a51e389514ffc8fc955a68bd1e8562c046ae321ad37edbc375"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "9cf5aab86eed95f6ed8696ec4c051ac7f99338f650897e31c862f8d2f6eb0089"
+target_observation_sha256 = "9932e56b93d193f04c0fd0144afd5349005d0a427a6bc6e89f5682ab28fd1dc5"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"

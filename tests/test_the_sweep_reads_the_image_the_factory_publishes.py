@@ -88,7 +88,7 @@ class TheSweepResolvesRatherThanAssumes(unittest.TestCase):
         self.assertRegex(
             SWEEP.read_text(),
             r'REF="\$\(bash \./scripts/published-image-ref\.sh '
-            r'"\$VARIANT" "\$DESKTOP" ghcr\)"',
+            r'"\$VARIANT" "\$\{DESKTOP\}-testing" ghcr\)"',
         )
 
     def test_that_resolver_exists_and_reads_both_config_fields(self):

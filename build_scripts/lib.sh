@@ -22,6 +22,28 @@ source "$(realpath "$(dirname "${BASH_SOURCE[0]}")")/lib/tunaos-repo.sh"
 if [[ -d /run/context && "$(id -u)" == 0 ]]; then
 	tunaos_repo_activate / >&2
 fi
+_ci_dnf_bin="$(realpath "$(dirname "${BASH_SOURCE[0]}")")/ci-dnf-bin"
+_ci_dnf_cache="${TUNAOS_CI_DNF_CACHEDIR:-/run/ci-dnf-cache}"
+while [[ "${_ci_dnf_cache}" != "/" && "${_ci_dnf_cache}" == */ ]]; do
+	_ci_dnf_cache="${_ci_dnf_cache%/}"
+done
+_ci_dnf_mountinfo="${TUNAOS_CI_DNF_MOUNTINFO:-/proc/self/mountinfo}"
+_ci_dnf_mounted=false
+if [[ -n "${_ci_dnf_cache}" && -d "${_ci_dnf_cache}" && -x "${_ci_dnf_bin}/dnf" && -r "${_ci_dnf_mountinfo}" ]]; then
+	while IFS=' ' read -r _ _ _ _ _ci_dnf_mnt _ || [[ -n "${_ci_dnf_mnt:-}" ]]; do
+		if [[ "${_ci_dnf_mnt:-}" == "${_ci_dnf_cache}" ]]; then
+			_ci_dnf_mounted=true
+			break
+		fi
+	done <"${_ci_dnf_mountinfo}"
+fi
+if [[ "${_ci_dnf_mounted}" == true ]]; then
+	case ":${PATH}:" in
+	*":${_ci_dnf_bin}:"*) ;;
+	*) export PATH="${_ci_dnf_bin}:${PATH}" ;;
+	esac
+fi
+unset _ci_dnf_bin _ci_dnf_cache _ci_dnf_mountinfo _ci_dnf_mounted _ci_dnf_mnt
 
 detected_os() {
 	echo "Detected OS:"

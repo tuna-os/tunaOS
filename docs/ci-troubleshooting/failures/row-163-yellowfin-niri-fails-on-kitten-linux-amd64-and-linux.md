@@ -1,0 +1,13 @@
+---
+symptom: "Yellowfin niri fails on Kitten (linux-amd64 and linux-arm64) while linux-amd64-v2 passes (runs 50642978659, 50643369829 and 50878069388, [#5691](https://github.com/tuna-os/tunaOS/issues/5691)). The annotations read `package quickshell-git-0.3.3^879.gitbf6302e-1.el10.12 requires libQt6Core.so.6(Qt_6.10_PRIVATE_API)(64bit), but none of the providers can be installed`, then `nothing provides (quickshell-git or quickshell) needed by dms-2:0.0.git.5635.e4f74f34-1.el10`. `quickshell-git`, `dms-greeter`, `dms` and `dms-cli` are not in the failed builds"
+area: "desktop"
+legacy_row: 163
+---
+
+# Yellowfin niri fails on Kitten (linux-amd64 and linux-arm64) while linux-amd64-v2 passes …
+
+**Symptom:** Yellowfin niri fails on Kitten (linux-amd64 and linux-arm64) while linux-amd64-v2 passes (runs 50642978659, 50643369829 and 50878069388, [#5691](https://github.com/tuna-os/tunaOS/issues/5691)). The annotations read `package quickshell-git-0.3.3^879.gitbf6302e-1.el10.12 requires libQt6Core.so.6(Qt_6.10_PRIVATE_API)(64bit), but none of the providers can be installed`, then `nothing provides (quickshell-git or quickshell) needed by dms-2:0.0.git.5635.e4f74f34-1.el10`. `quickshell-git`, `dms-greeter`, `dms` and `dms-cli` are not in the failed builds
+
+**Measured cause:** Kitten AppStream has `qt6-qtbase` 6.10.1 and 6.11.3. `polkit-kde` was in the required list. EPEL 10.4 builds its KF6 libraries against Qt 6.11, so the required transaction installs Qt 6.11.3. The later COPR transaction needs the Qt 6.10 private ABI for `quickshell-git` and cannot go back. Measured on 2026-12-21 with `dnf5 --assumeno` in an empty installroot, on the live Kitten, EPEL 10.4 and COPR repositories, for x86_64 and aarch64. With `polkit-kde`, the required list selects Qt 6.11.3, and adding `quickshell-git` gives the same error as CI. Without it, the required list selects no `qt6-qtbase`, and `quickshell-git`, `dms-greeter`, `dms` and `dms-cli` resolve with Qt 6.10.1. This row replaces the niri part of row 147; the kde legs have passed since run 50331215998.
+
+**Fix:** `polkit-kde` is not in the EL10 niri required list. `polkit-gnome` is not a replacement: EPEL 10 and Kitten do not ship it (EPEL 10 Packages/p index, 2026-12-21). The polkit dialog must come from DMS, and it is unproven on EL10 because no failed build contained DMS. The resolve was a dry run with dnf5, not an image build with the dnf 4 of EL10, so the build is also unproven: CI must confirm that niri on linux-amd64 and linux-arm64 installs these four packages. Do not add a KF6 package to this profile while `quickshell-git` needs Qt 6.10. Test: `tests/regressions/test_issue_5691_yellowfin_niri_uses_non_kf6_polkit.py`

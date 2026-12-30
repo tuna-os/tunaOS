@@ -61,6 +61,8 @@ workflows:
     '.github/workflows/build-wahoo.yml': []
     '.github/workflows/build-wolffish.yml': []
     '.github/workflows/build-yellowfin.yml': []
+    '.github/workflows/bump-base-images.yml':
+        - 'actions/checkout@v7.0.1'
     '.github/workflows/catalog-facts.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/download-artifact@v8.0.2'
@@ -122,7 +124,14 @@ workflows:
         - 'actions/checkout@v7.0.1'
     '.github/workflows/graduation-check.yml':
         - 'actions/checkout@v7.0.1'
+    '.github/workflows/guppy-pantheon-image-probe.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'actions/upload-artifact@v7.0.2'
+        - 'projectbluefin/actions@v1'
     '.github/workflows/guppy-pantheon-overlay-probe.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'actions/upload-artifact@v7.0.2'
+    '.github/workflows/hybrid-third-party.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/upload-artifact@v7.0.2'
     '.github/workflows/image-installer.yml':
@@ -179,6 +188,8 @@ workflows:
         - 'actions/setup-go@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'
         - 'projectbluefin/actions@v1'
+    '.github/workflows/negativo17-outage-proof.yml':
+        - 'actions/checkout@v7.0.1'
     '.github/workflows/nvidia-sync.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-python@v7.1.0'
@@ -199,8 +210,17 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'actions/download-artifact@v8.0.2'
         - 'actions/upload-artifact@v7.0.2'
+    '.github/workflows/publish-proof.yml':
+        - 'actions/checkout@v7.0.1'
     '.github/workflows/qualify-config-only-images.yml':
         - 'actions/checkout@v7.0.1'
+        - 'actions/upload-artifact@v7.0.2'
+        - 'homebrew/actions@f830e99d47c69efee99f1ddbf18a8e3144d1b93e'
+        - 'projectbluefin/actions@v1'
+    '.github/workflows/qualify-hummingbird-oci.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'actions/download-artifact@v8.0.2'
+        - 'actions/setup-go@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'
         - 'homebrew/actions@f830e99d47c69efee99f1ddbf18a8e3144d1b93e'
         - 'projectbluefin/actions@v1'
@@ -243,6 +263,9 @@ workflows:
         - 'projectbluefin/actions@v1'
         - 'sigstore/cosign-installer@v4.1.4'
         - 'ublue-os/container-storage-action@main'
+    '.github/workflows/rpak-smoke.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'actions/upload-artifact@v7.0.2'
     '.github/workflows/scheduled-failure-alert.yml': []
     '.github/workflows/scorecard.yml':
         - 'actions/checkout@v7.0.1'

@@ -36,10 +36,12 @@ takes those pictures from the newest scheduled runs, up to three nights back.
 
 - **Refused:** a lane whose desktop stage did not pass, a blank or partial
   screen, a login screen, and a picture that names a recovery key. The script
-  reads one file per boot lane, `<lane>-6-desktop-status.png`, and no installer
-  page.
+  reads one file per boot lane and no installer page: `<lane>-6-desktop.png`,
+  or `<lane>-6-desktop-status.png` when the artifact has no first one.
 - **First-run windows:** GNOME's tour, KDE's Welcome Center, COSMIC's
-  accessibility setup and similar windows hide part of the desktop. Such a
+  accessibility setup and similar windows hide part of the desktop. The
+  installer test closes them after the desktop verdict and takes
+  `<lane>-6-desktop.png`. If a window stays in the picture, that
   picture is published only when the cell has no picture without one.
 - **Kept:** a cell with no usable picture keeps the published one.
 - **Dates:** the release page lists the date and the run of each desktop picture.

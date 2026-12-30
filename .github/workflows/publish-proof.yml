@@ -1,0 +1,46 @@
+name: Publish credential proof
+
+# Proves the non-owner publish path of RFC 016 (#3801) against a registry that
+# lives and dies inside this job: login helper, push, pull by digest, sign and
+# verify. No repository secret, environment or write permission.
+#
+# The script passes TUNAOS_PUBLISH_EVENT=workflow_dispatch to the resolver for
+# its localhost registry only, because the resolver refuses pull_request.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - scripts/publish-proof-local.sh
+      - scripts/publish-registry-login.sh
+      - scripts/publish-credential.py
+      - scripts/lib/publish_credentials.py
+      - scripts/lib/tunaos_config.py
+      - .github/scripts/install-cosign.sh
+      - .github/workflows/publish-proof.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-proof-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  proof:
+    name: Publish proof (throwaway registry)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install cosign
+        run: .github/scripts/install-cosign.sh v3.1.6
+
+      - name: Install htpasswd
+        run: command -v htpasswd || { sudo apt-get update && sudo apt-get install -y apache2-utils; }
+
+      - name: Run the proof
+        run: scripts/publish-proof-local.sh

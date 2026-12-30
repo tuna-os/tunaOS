@@ -58,6 +58,8 @@ def run_session_bus(tmp_path: Path, helpers: str) -> subprocess.CompletedProcess
     harness.write_text(
         "#!/usr/bin/env bash\n"
         "set -eu\n"
+        # The reaper trap also calls the script's shim restore, defined outside the block.
+        "_repo_shim_restore() { :; }\n"
         f"{helpers}\n"
         # Exactly the script's own two calls, the first tolerated the same way.
         f'_start_bus "{tmp_path}/live-system-bus.pid" --system || true\n'

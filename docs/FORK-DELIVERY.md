@@ -42,7 +42,7 @@ before the first R2 call (`tests/test_r2_optional_for_forks.py`).
    and gaps of each boundary. Reuse current contracts.
    Put frontend changes in their own repositories and test the same fixture
    version there. Keep differences in backend capabilities explicit.
-   Fixture families so far, each at schema version 1:
+   Fixture families so far, each with its version in the directory name:
    - `tests/fixtures/portable-add-plan-v1/`: package plans. Validator:
      `scripts/lib/portable_add.py`. Test:
      `tests/test_portable_add_conformance.py`.
@@ -59,10 +59,39 @@ before the first R2 call (`tests/test_r2_optional_for_forks.py`).
      install. Validator: `scripts/install-checkpoints.py`. Tests:
      `tests/test_install_checkpoints_corpus.py` and
      `tests/test_install_checkpoints_regions.py`.
+   - `tests/fixtures/publish-destination-v1/`: image publish destinations.
+     Validator: `scripts/lib/tunaos_config.py`; resolver:
+     `scripts/lib/publish-destination.sh`. Test:
+     `tests/test_publish_destination_conformance.py`.
+   - `tests/fixtures/installed-package-receipt-v1/`: installed package
+     receipts. Validator: `scripts/qualify-image-packages.py`
+     (`verify_modified_receipt`). Test:
+     `tests/test_installed_package_receipt_conformance.py`. It covers the
+     single-required-package receipt that the qualifier reads, not every
+     receipt the producer can write.
+   - `tests/fixtures/package-catalog-v2/`: package catalog tables. Validator:
+     `scripts/lib/package_catalogs.py`. Test:
+     `tests/test_package_catalog_conformance.py`. It does not cover signed
+     metadata, observation binding or freshness against the clock.
+   - `tests/fixtures/package-index-receipt-v1/`: package index receipts.
+     Validator: `scripts/lib/package_authoring.py` (`load_index`). Test:
+     `tests/test_package_index_receipt_conformance.py`. It covers the receipt
+     binding only, not repository signatures or an install transaction.
+   - `tests/fixtures/package-base-observation-v1/`: package base observations.
+     Validator: `scripts/lib/package_catalogs.py` (`bind_observation`). Test:
+     `tests/test_package_base_observation_conformance.py`. It checks reviewed
+     pins only. It does not pull an image, authenticate the observation or check
+     repository signatures. A pass is not build, boot or install evidence.
+   - `tests/fixtures/package-target-observation-v2/`: package target
+     observations. Validator: `scripts/lib/package_catalogs.py`
+     (`bind_target_configuration`). Test:
+     `tests/test_package_target_observation_conformance.py`. It checks reviewed
+     pins against a synthetic checkout only. A pass is not build, boot or
+     install evidence.
 
    A change of meaning needs a new schema version and a new corpus directory.
    A frontend links the fixture version that it tests. A pass on these fixtures
-   is not install evidence.
+   is not build, boot or install evidence.
 
    Each installer frontend declares its shared contract version and its backend
    operations in tuna-os/installer. See

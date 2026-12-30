@@ -64,3 +64,32 @@ def test_live_title_starts_with_the_name_of_the_deployment_entry():
     got = entry.live_entry("title Albacore (ostree:0)\nversion 1\noptions rw\n")
     assert got.splitlines()[0] == "title Albacore Live (try or install)"
     assert entry.live_title("") == "TunaOS Live (try or install)"
+
+
+def test_the_ventoy_config_starts_the_live_entry_with_plain_grub_commands():
+    """Ventoy's GRUB2 mode uses Ventoy's own GRUB, with no blscfg (tunaOS#5908)."""
+    text = entry.ventoy_config(
+        "title Yellowfin Live (try or install)\nlinux /ostree/x/vmlinuz\n"
+        "options root=UUID=x ostree=/ostree/boot.1/y/0 ro tunaos.live\n"
+    )
+    lines = [line.strip() for line in text.splitlines()]
+    assert "set default=0" in lines and "set timeout=3" in lines
+    assert 'menuentry "Yellowfin Live (try or install)" {' in lines
+    assert "linux /EFI/tunaos-live/vmlinuz root=UUID=x ostree=/ostree/boot.1/y/0 ro tunaos.live" in lines
+    assert "initrd /EFI/tunaos-live/initramfs.img" in lines
+    assert "blscfg" not in text and "configfile" not in text
+
+
+def test_the_ventoy_config_expands_or_drops_grub_variables():
+    text = entry.ventoy_config(
+        "title T\noptions $kernelopts ro tunaos.live $tuned_params ${other}\n",
+        "# GRUB Environment Block\nkernelopts=root=UUID=x quiet\n####",
+    )
+    assert "linux /EFI/tunaos-live/vmlinuz root=UUID=x quiet ro tunaos.live\n" in text
+    assert "$" not in text
+
+
+@pytest.mark.parametrize("options", ["$kernelopts ro tunaos.live", "quiet ro tunaos.live"])
+def test_a_ventoy_config_with_no_root_is_refused(options):
+    with pytest.raises(ValueError, match="root="):
+        entry.ventoy_config(f"title T\noptions {options}\n")

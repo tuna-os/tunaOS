@@ -1,0 +1,278 @@
+"""tunaOS#5608: the groundwork for strictly confined in-house session snaps.
+
+All in-house session snaps are still `confinement: devmode`: as a strict snap
+the Xfce session did not start (run 52425515838). What is in place for the
+switch: snapper/ci.sh connects the plugs snapd does not auto-connect
+(login-session-control, login-session-observe, hardware-observe), and the boot
+gate fails on any AppArmor denial of the session snap's own profiles. A new
+in-house snap lands here too: the first test names every snap it knows, so it
+forces the explicit strict-or-devmode choice.
+
+The gate check runs in its own process, as in build-snapper.yml: it used an
+array no earlier step of that process had set, and every gate with a session up
+failed without an error line (run 52670972520).
+
+Falsification: structural. Remove `desktop_specs` from session_denials_gate(),
+`login-session-observe` in the Xfce recipe or the connection lines in
+seed_overlay(), or loosen the denial filter so that `peer_label=` matches, and
+the matching test goes red.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+from pathlib import Path
+
+import pytest
+
+yaml = pytest.importorskip("yaml")
+
+ROOT = Path(__file__).resolve().parents[2]
+SNAPS = ROOT / "snapper" / "snaps"
+CI = ROOT / "snapper" / "ci.sh"
+BOOTCIFY = ROOT / "snapper" / "bootcify.sh"
+REPORT = ROOT / "snapper" / "rootfs" / "usr" / "libexec" / "snapper-report"
+FILTER = REPORT.with_name("snapper-session-denials")
+CHECK = ROOT / "snapper" / "check-session-denials"
+
+# The in-house sessions proven strict. Each slice of #5608 adds its snap here
+# when it flips.
+STRICT: set[str] = set()
+
+# The sessions whose recipe already declares the manual plugs below.
+PLUGGED = ("xfce-desktop-session",)
+
+# Plugs snapd never auto-connects: the session needs an explicit
+# `snap connect` of each to the system slot. `login-session-observe` is needed
+# by libseat/libsystemd to read `/run/systemd/sessions/*`. Run 52356491836,
+# before this connection existed, logged in its serial.log:
+# "[libseat] [libseat/backend/logind.c:604] Could not check if session was
+# active: Permission denied", then "Failed to start a DRM session". The other plugs
+# the session declares (desktop, desktop-legacy, opengl, network, home,
+# audio-playback) connect automatically at install.
+MANUAL_PLUGS = ("login-session-control", "login-session-observe", "hardware-observe")
+
+
+def recipe(snap: str) -> dict:
+    path = SNAPS / snap / "snap" / "snapcraft.yaml"
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+def inhouse_snaps() -> list[str]:
+    # Directories with a snapcraft recipe; the upstream sessions beside them
+    # carry only an upstream.env.
+    return sorted(p.parent.parent.name for p in SNAPS.glob("*/snap/snapcraft.yaml"))
+
+
+def test_only_the_proven_sessions_are_strict():
+    snaps = inhouse_snaps()
+    assert snaps == [
+        "cosmic-desktop-session",
+        "niri-desktop-session",
+        "pantheon-desktop-session",
+        "tuna-desktop-session",
+        "xfce-desktop-session",
+    ]
+    for snap in snaps:
+        want = "strict" if snap in STRICT else "devmode"
+        assert recipe(snap)["confinement"] == want, snap
+
+
+def test_the_xfce_session_declares_the_seat_and_hardware_plugs():
+    for snap in PLUGGED:
+        plugs = recipe(snap)["apps"][snap]["plugs"]
+        for plug in MANUAL_PLUGS:
+            assert plug in plugs, f"{snap}: {plug}"
+
+
+def seed_overlay_body() -> str:
+    body = CI.read_text(encoding="utf-8")
+    start = body.index("seed_overlay() {")
+    end = body.index("\n}\n", start)
+    return body[start:end]
+
+
+def test_ci_connects_the_manual_plugs_of_each_seeded_session_snap():
+    seed = seed_overlay_body()
+    assert "LOCAL_SNAPS" in seed
+    assert "connections.txt" in seed
+    # Comments name the plugs too, so check the executable lines only.
+    code = "\n".join(
+        line for line in seed.splitlines() if not line.lstrip().startswith("#")
+    )
+    generic = re.search(r"for plug_name in ([^;\n]+); do", code)
+    assert generic, "no generic plug loop in seed_overlay()"
+    assert generic.group(1).split() == ["login-session-control", "hardware-observe"]
+    assert re.search(
+        r'echo "\$\{snap_name\}:\$\{plug_name\} :\$\{plug_name\}" \| sudo tee -a '
+        r'"\$o/usr/share/snapper/connections\.txt"',
+        code,
+    ), "the generic loop no longer appends the connection line"
+    # login-session-observe is Xfce-only: the other four recipes do not declare it.
+    xfce_only = re.search(
+        r'if \[ "\$snap_name" = "xfce-desktop-session" \]; then\s*\n'
+        r'\s*echo "\$\{snap_name\}:login-session-observe :login-session-observe" '
+        r'\| sudo tee -a "\$o/usr/share/snapper/connections\.txt"[^\n]*\n'
+        r"\s*fi",
+        code,
+    )
+    assert xfce_only, "the Xfce login-session-observe connect line is missing"
+    assert code.count("login-session-observe") == 2  # the echo's plug and slot
+
+
+def test_the_display_manager_starts_after_snapper_connect():
+    bootcify = BOOTCIFY.read_text(encoding="utf-8")
+    assert "After=snapper-connect.service" in bootcify
+
+
+def test_the_xfce_session_keeps_the_base_data_dirs():
+    # No failure was measured that needs the base /usr/share out of the search
+    # path.
+    for snap in PLUGGED:
+        xdg_data = recipe(snap)["environment"]["XDG_DATA_DIRS"]
+        assert xdg_data.split(":") == ["$SNAP/usr/share", "/usr/share"], (snap, xdg_data)
+
+
+def boot_body() -> str:
+    body = CI.read_text(encoding="utf-8")
+    start = body.index("\nboot() {")
+    end = body.index("\n}\n", start)
+    return body[start:end]
+
+
+SESSION = "xfce-desktop-session"
+# The two forms a denial of the session snap takes: a kernel line names it in
+# profile=, a D-Bus line (from dbus-daemon) names it in label=.
+FILE_DENIAL = (
+    'audit: type=1400 audit(1.1:1): apparmor="DENIED" operation="open" '
+    f'profile="snap.{SESSION}.{SESSION}" name="/dev/shm/x"'
+)
+DBUS_DENIAL = (
+    "audit: type=1107 audit(1.2:2): pid=1 msg='apparmor=\"DENIED\" "
+    'operation="dbus_method_call" name="org.example" pid=2 '
+    f'label="snap.{SESSION}.{SESSION}" peer_label="unconfined"\''
+)
+# Denials of other profiles that name the session snap: none of them counts.
+OTHERS = [
+    "audit: type=1107 audit(1.3:3): pid=1 msg='apparmor=\"DENIED\" "
+    'operation="dbus_method_call" label="snap.pipewire.wireplumber-bin" '
+    f'peer_label="snap.{SESSION}.{SESSION}"\'',
+    'audit: type=1400 audit(1.4:4): apparmor="DENIED" operation="connect" '
+    'profile="snap.pipewire.pipewire-bin" '
+    f'peer_label="snap.{SESSION}.{SESSION}"',
+    'audit: type=1400 audit(1.5:5): apparmor="DENIED" operation="mount" '
+    f'profile="snap-update-ns.{SESSION}"',
+]
+
+
+def report_text(*section: str, with_section: bool = True) -> str:
+    head = f"--- apparmor session denials: {SESSION}\n" if with_section else ""
+    body = "".join(f"{line}\n" for line in section) if with_section else ""
+    # A denial outside the section (the general tail) is never counted.
+    return f"--- apparmor denials\n{FILE_DENIAL}\n{head}{body}--- gdm journal\n"
+
+
+def test_the_denial_filter_keeps_only_the_session_snaps_own_lines():
+    journal = "\n".join([FILE_DENIAL, DBUS_DENIAL, *OTHERS, "unrelated"]) + "\n"
+    out = subprocess.run(
+        [str(FILTER), SESSION], input=journal, capture_output=True, text=True
+    )
+    assert out.returncode == 0, out.stderr
+    assert sorted(out.stdout.splitlines()) == sorted([FILE_DENIAL, DBUS_DENIAL])
+
+
+@pytest.mark.parametrize(
+    ("report", "status", "denials"),
+    [
+        (report_text(FILE_DENIAL), 2, [FILE_DENIAL]),
+        (report_text(DBUS_DENIAL), 2, [DBUS_DENIAL]),
+        (report_text(), 0, []),
+        (report_text(with_section=False), 1, []),
+        # The kernel also writes audit lines to the serial console, so another
+        # snap's denial can land inside the section.
+        (report_text(*OTHERS), 0, []),
+    ],
+    ids=["file-denial", "dbus-denial", "none", "no-section", "other-snaps"],
+)
+def test_the_boot_gate_check(tmp_path, report, status, denials):
+    last = tmp_path / "last-report.txt"
+    last.write_text(report, encoding="utf-8")
+    saved = tmp_path / "session-denials.txt"
+    out = subprocess.run(
+        [str(CHECK), str(last), SESSION, str(saved)], capture_output=True, text=True
+    )
+    assert out.returncode == status, out.stderr
+    text = saved.read_text(encoding="utf-8") if saved.exists() else ""
+    assert text.splitlines() == denials
+
+
+def test_the_gate_and_the_report_run_these_scripts():
+    boot = boot_body()
+    assert boot.index("session_denials_gate") < boot.index("boot gate passed")
+    report = REPORT.read_text(encoding="utf-8")
+    assert "/usr/libexec/snapper-session-denials" in report
+
+
+def test_the_session_reports_the_seat_calls_libseat_makes_silently(tmp_path):
+    # libseat logs nothing when reading the session or connecting to the system
+    # bus fails (run 52425515838), so the session script tries both first. Both
+    # fail here, and the session must still start.
+    snap = tmp_path / "snap"
+    data = snap / "usr" / "share" / "xfce4" / "labwc"
+    data.mkdir(parents=True)
+    (data / "labwc-rc.xml").write_text("<labwc_config/>\n", encoding="utf-8")
+    (data / "labwc-environment").write_text("\n", encoding="utf-8")
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    for name, body in {
+        "dbus-send": 'echo "dbus-send $*: Permission denied" >&2; exit 1',
+        "dbus-run-session": "echo session-started",
+        "xdg-user-dirs-update": "exit 0",
+    }.items():
+        (stubs / name).write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
+        (stubs / name).chmod(0o755)
+    env = {"PATH": f"{stubs}:/usr/bin:/bin", "SNAP": str(snap)}
+    for var in ("CONFIG", "CACHE", "DATA", "STATE"):
+        env[f"XDG_{var}_HOME"] = str(tmp_path / var.lower())
+    env["XDG_SESSION_ID"] = "no-such-session"
+    script = SNAPS / SESSION / "scripts" / "run-session.sh"
+    out = subprocess.run(["sh", str(script)], env=env, capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    assert "session-started" in out.stdout
+    # The session file read, with its error.
+    assert "/run/systemd/sessions/no-such-session" in out.stderr
+    # The system bus call, with its error.
+    assert "org.freedesktop.login1.Manager.GetSession string:no-such-session" in out.stderr
+    assert "Permission denied" in out.stderr
+
+
+@pytest.mark.parametrize(
+    ("desktop", "report", "status", "message"),
+    [
+        ("gnome", report_text(with_section=False), 0, ""),
+        ("xfce", report_text(), 0, ""),
+        ("xfce", report_text(FILE_DENIAL), 1, "AppArmor denied"),
+        ("xfce", report_text(with_section=False), 1, "cannot read"),
+    ],
+    ids=["gnome", "xfce-none", "xfce-denial", "xfce-no-section"],
+)
+def test_the_denial_gate_runs_in_its_own_process(
+    tmp_path, desktop, report, status, message
+):
+    # build-snapper.yml runs each ci.sh subcommand in its own process, under
+    # `set -u`: nothing an earlier step set is there. Every gate of run
+    # 52670972520 that had a session up ended on an unset LOCAL_SNAPS.
+    (tmp_path / "last-report.txt").write_text(report, encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if k != "LOCAL_SNAPS"}
+    env.update(DESKTOP=desktop, EVIDENCE=str(tmp_path), WORK=str(tmp_path / "work"))
+    out = subprocess.run(
+        ["bash", str(CI), "session_denials_gate"],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert "unbound variable" not in out.stderr
+    assert out.returncode == status, out.stderr
+    assert message in out.stderr

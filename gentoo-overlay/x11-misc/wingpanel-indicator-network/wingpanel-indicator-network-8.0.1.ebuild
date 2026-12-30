@@ -19,6 +19,7 @@ DEPEND="
 	<dev-libs/granite-7:0
 	net-misc/networkmanager
 	net-libs/libnma
+	sys-auth/polkit
 	x11-libs/gtk+:3
 	x11-misc/wingpanel
 "
