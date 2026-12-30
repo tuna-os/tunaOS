@@ -3616,6 +3616,10 @@ required = [
   "cosmic-workspaces",
   "cosmic-icons",
   "pop-icon-theme",
+  # The first-run wizard, and the installer's language page. cosmic-session
+  # neither depends on nor recommends it, so apt installs it only when named
+  # (tunaOS#6302).
+  "cosmic-initial-setup",
   "cosmic-greeter",
   "greetd",
   "xdg-desktop-portal-cosmic",
@@ -7894,7 +7898,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "12541009366566a51e389514ffc8fc955a68bd1e8562c046ae321ad37edbc375"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "9932e56b93d193f04c0fd0144afd5349005d0a427a6bc6e89f5682ab28fd1dc5"
+target_observation_sha256 = "3e8d601570249e77485b0fa0d9251fd76f6e43f4a8283ac63fe952a08710273f"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"
