@@ -444,37 +444,17 @@ jobs:
 
 
       # The desktop contract on the image this job just built, before the boot
-      # gate spends its minutes. Same invocation as the verify_desktop job below,
-      # which runs it on the pushed -testing tag; a pull request pushes nothing,
+      # gate spends its minutes. Same script as the verify_desktop job below,
+      # which runs it on the pushed -candidate image; a pull request pushes nothing,
       # so it reads the local image. Opt-in: only the TUNA-2 canary cells set it.
       - name: Desktop contract (PR gate)
         if: github.event_name == 'pull_request' && inputs.pr-desktop-contract && contains(matrix.platform, 'amd64')
         shell: bash
         env:
-          IMAGE_VARIANT: ${{ inputs.image-variant }}
-          DEFAULT_TAG: ${{ inputs.default-tag }}
+          TEST_IMAGE: localhost/${{ inputs.image-variant }}:${{ inputs.default-tag }}
           FLAVOR: ${{ inputs.flavor }}
-        run: |
-          set -euo pipefail
-          DESKTOP="${FLAVOR}"
-          for _suffix in -nvidia-hwe -nvidia -hwe -cachyos -asahi -zfs; do
-            if [[ "$DESKTOP" == *"$_suffix" ]]; then
-              DESKTOP="${DESKTOP%"$_suffix"}"
-              break
-            fi
-          done
-          is_hb=false
-          [[ "${IMAGE_VARIANT}" == hummingbird* ]] && is_hb=true
-          is_eln=false
-          [[ "${IMAGE_VARIANT}" == wahoo* ]] && is_eln=true
-          is_ubuntu=false
-          [[ "${IMAGE_VARIANT}" == grouper* || "${IMAGE_VARIANT}" == stingray* || "${IMAGE_VARIANT}" == gurnard* ]] && is_ubuntu=true
-          sudo podman run --rm \
-            -v "$PWD/build_scripts/checks/verify-desktop-experience.sh:/vde.sh:z" \
-            -e IS_HUMMINGBIRD="$is_hb" \
-            -e IS_ELN="$is_eln" \
-            -e IS_UBUNTU="$is_ubuntu" \
-            --entrypoint /bin/bash "localhost/${IMAGE_VARIANT}:${DEFAULT_TAG}" /vde.sh "${DESKTOP}"
+          IMAGE_VARIANT: ${{ inputs.image-variant }}
+        run: scripts/verify-desktop-contract.sh
 
       - name: Enable KVM for verification
         if: env.SELF_HOSTED != 'true' && github.event_name == 'pull_request' && contains(matrix.platform, 'amd64') && inputs.pr-boot-verify
