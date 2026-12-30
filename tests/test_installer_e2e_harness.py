@@ -3424,6 +3424,8 @@ REBOOTED = {
     "marker-error": "",
     "marker-found": "/sysroot/ostree/deploy/default/var/tmp/medium-migrate-marker.abc",
     "user": "uid=0(root) gid=0(root)",
+    "live-left": "",
+    "live-undo": "success",
     "path": "/usr/bin",
     "selinux": "Enforcing",
     "mounts": f"/sysroot {LUKS_NAME} btrfs rw",
@@ -3616,6 +3618,7 @@ def test_ssh_run_still_returns_the_status_and_the_output(monkeypatch):
         ({"sha": "", "marker-exit": "1", "marker-error": "No such file", "marker-found": "/sysroot/x"}, "sha256"),
         ({"chain": "/dev/vda3 part btrfs 2\n/dev/vda disk"}, "LUKS"),
         ({"chain": REBOOTED["chain"].replace("LUKS 3", "LUKS 4")}, "LUKS"),
+        ({"live-left": "/etc/passwd"}, "live session is still on the disk"),
     ],
 )
 def test_each_failed_reboot_check_is_named(monkeypatch, tmp_path, changes, message):

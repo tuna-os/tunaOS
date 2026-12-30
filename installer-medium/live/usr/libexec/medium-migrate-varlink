@@ -225,6 +225,9 @@ def call(migration, conn, method, parameters):
         yield {"description": DESCRIPTIONS[name]}
     elif method == f"{IFACE}.Check":
         rc, reason = check()
+        if migration.started:
+            # A second one is refused (AlreadyStarted), so do not offer it.
+            rc, reason = 1, "the migration of this boot has started"
         yield {"supported": rc == 0, "reason": reason if rc else None}
     elif method == f"{IFACE}.Run":
         target = parameters.get("target")

@@ -94,17 +94,19 @@ RUN set -eux; \
         /usr/libexec/medium-migrate-btrfs /usr/libexec/medium-migrate-finish /usr/lib/dracut/modules.d/90medium-install/medium-seed-zram \
         /usr/libexec/medium-fishermand /usr/libexec/fishermand /usr/libexec/medium-live-installer \
         /usr/libexec/medium-live-gdm-session /usr/libexec/medium-live-session-focus \
-        /usr/libexec/medium-migrate-varlink; \
-    systemctl enable medium-live-setup.service medium-live-session-focus.service medium-e2e-ssh.service \
+        /usr/libexec/medium-migrate-varlink /usr/libexec/medium-live-undo; \
+    systemctl enable medium-live-setup.service medium-live-session-focus.service medium-e2e-ssh.service medium-live-undo.service \
         fishermand-sysinstall.socket fishermand-cryptenroll.socket \
         fishermand-shutdown.socket fishermand-fisherman.socket medium-migrate.socket; \
     for pair in medium-live-setup.service:graphical.target medium-live-session-focus.service:graphical.target \
         medium-e2e-ssh.service:multi-user.target fishermand-sysinstall.socket:sockets.target \
         fishermand-cryptenroll.socket:sockets.target fishermand-shutdown.socket:sockets.target \
-        fishermand-fisherman.socket:sockets.target medium-migrate.socket:sockets.target; do \
+        fishermand-fisherman.socket:sockets.target medium-migrate.socket:sockets.target medium-live-undo.service:sysinit.target; do \
         install -d "/usr/lib/systemd/system/${pair##*:}.wants"; \
         ln -sf "../${pair%%:*}" "/usr/lib/systemd/system/${pair##*:}.wants/${pair%%:*}"; \
     done; \
+    install -d /usr/lib/systemd/system/systemd-user-sessions.service.requires; \
+    ln -sf ../medium-live-undo.service /usr/lib/systemd/system/systemd-user-sessions.service.requires/medium-live-undo.service; \
     test -f /etc/xdg/autostart/org.tunaos.installer-live.desktop; \
     test -s /usr/share/medium-live/payload.d/fishermand.list; \
     grep -rq 'ConditionKernelCommandLine=!tunaos.live' /usr/lib/systemd/system/*.d/ && \
