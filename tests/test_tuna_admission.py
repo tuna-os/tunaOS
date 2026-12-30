@@ -537,8 +537,10 @@ def test_tuna_package_signatures_cannot_be_silently_disabled():
     context = containerfile.split("FROM scratch AS context\n", 1)[1].split("FROM ", 1)[0]
     assert "COPY experiences /experiences" in context, "public key is missing from the mounted build context"
     stage = containerfile.split("FROM base-no-de AS tuna\n", 1)[1].split("FROM ", 1)[0]
-    assert "SigLevel = Required DatabaseOptional" in stage
-    assert "pacman-key --lsign-key 4E5CC9F8B3B521793D95266E629BE6EA45188366" in stage
+    repo = (ROOT / "build_scripts/desktop/arch-tunaos-repo.sh").read_text()
+    assert "arch-tunaos-repo.sh add" in stage
+    assert "SigLevel = Required DatabaseOptional" in repo
+    assert "pacman-key --lsign-key 4E5CC9F8B3B521793D95266E629BE6EA45188366" in repo
     assert "install-desktop.sh tuna" in stage
     assert "RUN bootc container lint" in stage
 
