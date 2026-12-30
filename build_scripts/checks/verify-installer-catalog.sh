@@ -15,8 +15,8 @@
 #     recipe's imgref. That ref is the configured publish destination
 #     (scripts/published-image-ref.sh: [build.publish] in tunaos.toml);
 #   - no leaf names the recipe's imgref, the image this installer installs;
-#   - a leaf has no `filesystem` key, an invalid `filesystem`, an EL10 leaf
-#     does not set it to `xfs`, or a non-EL leaf sets it to `xfs`
+#   - a leaf has no `filesystem` key, an invalid `filesystem`, an EL10 or
+#     ELN leaf does not set it to `xfs`, or a non-EL leaf sets it to `xfs`
 #     (tunaOS#5887; the installer defaults omitted filesystems to btrfs).
 #
 # A leaf's references are `imgref`, `registry` + `tag` (the registry comes
@@ -30,12 +30,12 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 context_root="$(cd "${script_dir}/../.." && pwd)"
 etc_dir="${TUNAOS_INSTALLER_ETC:-/etc/bootc-installer}"
 env_is_el10=false
-if [[ "${IS_ALMALINUX:-false}" == true || "${IS_ALMALINUXKITTEN:-false}" == true || "${IS_CENTOS:-false}" == true || "${IS_RHEL:-false}" == true ]] && [[ "${IS_HUMMINGBIRD:-false}" != true && "${IS_ELN:-false}" != true ]]; then
+if [[ "${IS_ALMALINUX:-false}" == true || "${IS_ALMALINUXKITTEN:-false}" == true || "${IS_CENTOS:-false}" == true || "${IS_RHEL:-false}" == true ]] && [[ "${IS_HUMMINGBIRD:-false}" != true ]] || [[ "${IS_ELN:-false}" == true ]]; then
 	env_is_el10=true
 fi
 env_is_non_el=false
 if [[ "${env_is_el10}" != true ]]; then
-	if [[ "${IS_FEDORA:-false}" == true || "${IS_HUMMINGBIRD:-false}" == true || "${IS_ELN:-false}" == true || "${IS_UBUNTU:-false}" == true || "${IS_DEBIAN:-false}" == true || "${IS_ARCH:-false}" == true || "${IS_OPENSUSE:-false}" == true || "${IS_GENTOO:-false}" == true || "${IS_WOLFI:-false}" == true ]]; then
+	if [[ "${IS_FEDORA:-false}" == true || "${IS_HUMMINGBIRD:-false}" == true || "${IS_UBUNTU:-false}" == true || "${IS_DEBIAN:-false}" == true || "${IS_ARCH:-false}" == true || "${IS_OPENSUSE:-false}" == true || "${IS_GENTOO:-false}" == true || "${IS_WOLFI:-false}" == true ]]; then
 		env_is_non_el=true
 	fi
 fi
@@ -80,7 +80,7 @@ known_variants, el10_variants, el10_base_fn = load_el10_policy()
 def is_el10_base(base):
     if el10_base_fn is not None:
         return el10_base_fn(base)
-    return any(tok in (base or "").lower() for tok in ("almalinux", "centos-bootc"))
+    return any(tok in (base or "").lower() for tok in ("almalinux", "centos-bootc", "eln-bootc"))
 
 
 try:

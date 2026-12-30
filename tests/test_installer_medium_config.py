@@ -271,13 +271,13 @@ def test_explicit_rows_are_checked_against_evidence_and_policy(entry):
         medium.resolve(source, evidence={"bonito:gnome": record("bonito:gnome")})
 
 
-def test_wahoo_is_treated_as_fedora_like_and_gets_btrfs():
-    # Fedora ELN carries `rhel` in ID_LIKE, but ID=eln has a btrfs-capable
-    # kernel and btrfs-progs (tunaOS#6331), so the probe follows Fedora.
+def test_wahoo_stays_on_xfs_because_eln_ships_no_btrfs_module():
+    # ELN builds btrfs.ko into kernel-modules-internal only, which no ELN repo
+    # publishes (tunaOS#6331, LUKS E2E run 52650008374).
     rows = by_cell(medium.resolve(config.load()))
     wahoo = [row for cell, row in rows.items() if cell.startswith("wahoo:") and row.get("filesystem")]
     assert wahoo
-    assert {row["filesystem"] for row in wahoo} == {"btrfs"}
+    assert {row["filesystem"] for row in wahoo} == {"xfs"}
 
 
 def test_secure_boot_mode_follows_the_bootloader_and_the_base():
