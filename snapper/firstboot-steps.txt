@@ -1,0 +1,14 @@
+# Keys for the first-boot wizard of the release image (ci.sh firstboot, #6008).
+# One step a line: <label> <keys...>. A key is a QEMU qcode (ret, tab, spc),
+# a chord (shift+tab), text:<a-z 0-9 -> to type, or wait:<seconds>.
+# The stage takes a screenshot before and after each step; tune the keys from
+# those. The account is throwaway: it exists only on the test disk.
+welcome      ret
+accessibility ret
+keyboard     ret
+network      ret wait:10
+timezone     ret
+account      text:snaptest tab tab tab text:snaptest1 tab text:snaptest1 ret
+theme        ret
+finish       ret wait:30
+login        ret wait:3 text:snaptest1 ret wait:60

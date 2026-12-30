@@ -414,8 +414,11 @@ runs.
   ("Welcome to Ubuntu") and the session name `ubuntu`.
 - Core manages the kernel and boot assets through the model. On Snapper,
   `bootc upgrade` replaces them.
-- Not run: the first-boot wizard of a release image written with
-  `bootc install`, and the installer medium of desktops other than GNOME.
+- Unproven: the first-boot wizard of a release image written with
+  `bootc install` (#6008). A report-only check runs on each pull request for
+  GNOME (`snapper/ci.sh firstboot`, keys in `snapper/firstboot-steps.txt`).
+  Its pictures are in `evidence/firstboot/`. No result is reviewed yet.
+- Not run: the installer medium of desktops other than GNOME.
 
 ### In-house session snaps (#5428)
 

@@ -115,7 +115,7 @@ jobs:
     needs: resolve
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-26.04
-    timeout-minutes: 150
+    timeout-minutes: 180
     permissions:
       contents: read
     strategy:
@@ -183,6 +183,16 @@ jobs:
           set -euo pipefail
           rm -f work/disk.raw work/disk-live.raw
           snapper/ci.sh build
+
+      # Report-only until its pictures are reviewed (#6008). The stage picks
+      # its desktop itself and skips the others.
+      - name: First boot of the release image (setup wizard)
+        continue-on-error: true
+        timeout-minutes: 30
+        env:
+          VARIANT: release
+          BOOT_MINUTES: "15"
+        run: snapper/ci.sh firstboot
 
       - name: Upload the boot evidence
         if: always()
