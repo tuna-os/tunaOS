@@ -32,6 +32,7 @@ ROLES = {
     "BREW_IMAGE_REF": "brew",
     "UTAH_PACKAGES_IMAGE_REF": "utah-packages",
     "GNOME50_EL10_PACKAGES_IMAGE_REF": "gnome50-el10-packages",
+    "GNOME50_EL10_PACKAGES_AARCH64_IMAGE_REF": "gnome50-el10-packages-aarch64",
 }
 # Build argument -> resolver role, where the variant or ENABLE_HWE picks the
 # role: bonito and the HWE overlays are handed the Fedora 44 copy, EL10 the el10

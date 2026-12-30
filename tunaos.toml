@@ -784,14 +784,12 @@ luks_e2e = false
 [[variants.yellowfin.flavors]]
 id = "gnome"
 # GNOME 50 on EL10 comes from the tunaos-packages tier at
-# repo.tunaos.org/gnome50/10-stream-x86_64 (manifests/desktops/
-# gnome.yaml), which publishes x86_64 only (the aarch64 path 404s,
-# 2026-09-03). The floor is GNOME 50 (gnome.yaml minimum_version), so
-# an arm64 leg would be the base's 49 -- not allowed to ship -- and is
-# not declared. Re-add linux/arm64 here the day the tier grows an
-# aarch64 index, and delete the variant from
+# ghcr.io/tuna-os/tunaos-packages (manifests/desktops/gnome.yaml).
+# The gnome50-el10-aarch64 repository is pinned and arm64 builds mount
+# it, but no arm64 image build has passed yet (tunaOS#5973). Add
+# linux/arm64 here after one does, and delete the variant from
 # tests/test_el10_gnome_comes_from_the_github_built_tier.py's pin set
-# in the same change. Same shape as xfce below.
+# in the same change.
 platforms = ["linux/amd64", "linux/amd64/v2"]
 stage = 2
 build_image = true
@@ -1068,14 +1066,12 @@ luks_e2e = false
 [[variants.albacore.flavors]]
 id = "gnome"
 # GNOME 50 on EL10 comes from the tunaos-packages tier at
-# repo.tunaos.org/gnome50/10-stream-x86_64 (manifests/desktops/
-# gnome.yaml), which publishes x86_64 only (the aarch64 path 404s,
-# 2026-09-03). The floor is GNOME 50 (gnome.yaml minimum_version), so
-# an arm64 leg would be the base's 49 -- not allowed to ship -- and is
-# not declared. Re-add linux/arm64 here the day the tier grows an
-# aarch64 index, and delete the variant from
+# ghcr.io/tuna-os/tunaos-packages (manifests/desktops/gnome.yaml).
+# The gnome50-el10-aarch64 repository is pinned and arm64 builds mount
+# it, but no arm64 image build has passed yet (tunaOS#5973). Add
+# linux/arm64 here after one does, and delete the variant from
 # tests/test_el10_gnome_comes_from_the_github_built_tier.py's pin set
-# in the same change. Same shape as xfce below.
+# in the same change.
 platforms = ["linux/amd64", "linux/amd64/v2"]
 stage = 2
 build_image = true
@@ -1350,14 +1346,12 @@ luks_e2e = false
 [[variants.skipjack.flavors]]
 id = "gnome"
 # GNOME 50 on EL10 comes from the tunaos-packages tier at
-# repo.tunaos.org/gnome50/10-stream-x86_64 (manifests/desktops/
-# gnome.yaml), which publishes x86_64 only (the aarch64 path 404s,
-# 2026-09-03). The floor is GNOME 50 (gnome.yaml minimum_version), so
-# an arm64 leg would be the base's 49 -- not allowed to ship -- and is
-# not declared. Re-add linux/arm64 here the day the tier grows an
-# aarch64 index, and delete the variant from
+# ghcr.io/tuna-os/tunaos-packages (manifests/desktops/gnome.yaml).
+# The gnome50-el10-aarch64 repository is pinned and arm64 builds mount
+# it, but no arm64 image build has passed yet (tunaOS#5973). Add
+# linux/arm64 here after one does, and delete the variant from
 # tests/test_el10_gnome_comes_from_the_github_built_tier.py's pin set
-# in the same change. Same shape as xfce below.
+# in the same change.
 platforms = ["linux/amd64", "linux/amd64/v2"]
 stage = 2
 build_image = true
@@ -7889,7 +7883,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "12541009366566a51e389514ffc8fc955a68bd1e8562c046ae321ad37edbc375"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "68f9b395777efad9da33701baa2c16383774f99ee08c3b090d834a9cea041664"
+target_observation_sha256 = "05075d67352734a78acbc222d6cfba5d9027c5e0f37d659772e8e57e93ae0ca3"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"

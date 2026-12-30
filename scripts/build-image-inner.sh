@@ -71,6 +71,9 @@ common_image_ref="$(resolve_image_ref common)"
 brew_image_ref="$(resolve_image_ref brew)"
 utah_packages_ref="$(resolve_image_ref utah-packages)"
 gnome50_el10_packages_ref="$(resolve_image_ref gnome50-el10-packages)"
+# Both architectures are passed: PLATFORM can name several, and
+# Containerfile.el10 picks by TARGETARCH (tunaOS#5973).
+gnome50_el10_packages_aarch64_ref="$(resolve_image_ref gnome50-el10-packages-aarch64)"
 # One signed nvidia-driver-selinux copy, read only by the nvidia overlay when
 # negativo17.org does not answer (tunaOS#6060). It follows the akmods stream
 # chosen further down: Fedora 44 for HWE and bonito, EL10 otherwise. The fc44
@@ -129,6 +132,7 @@ BUILD_ARGS+=("--build-arg" "COMMON_IMAGE_REF=${common_image_ref}")
 BUILD_ARGS+=("--build-arg" "BREW_IMAGE_REF=${brew_image_ref}")
 BUILD_ARGS+=("--build-arg" "UTAH_PACKAGES_IMAGE_REF=${utah_packages_ref}")
 BUILD_ARGS+=("--build-arg" "GNOME50_EL10_PACKAGES_IMAGE_REF=${gnome50_el10_packages_ref}")
+BUILD_ARGS+=("--build-arg" "GNOME50_EL10_PACKAGES_AARCH64_IMAGE_REF=${gnome50_el10_packages_aarch64_ref}")
 BUILD_ARGS+=("--build-arg" "NVIDIA_DRIVER_SELINUX_IMAGE_REF=${nvidia_driver_selinux_ref}")
 BUILD_ARGS+=("${wolfi_packages_args[@]}")
 BUILD_ARGS+=("--build-arg" "ENABLE_HWE=${ENABLE_HWE}")
