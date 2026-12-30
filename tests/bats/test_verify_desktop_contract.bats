@@ -1,9 +1,9 @@
 #!/usr/bin/env bats
 # scripts/verify-desktop-contract.sh — tunaOS#3061 (plan item 4).
 #
-# The body used to live inline in the `verify_desktop` job of
-# reusable-build-image.yml. These tests run the REAL script against stubbed
-# sudo/podman and assert the workflow step calls it.
+# The body used to live inline in reusable-build-image.yml: the `verify_desktop`
+# job and the `build_push` PR gate. These tests run the REAL script against
+# stubbed sudo/podman and assert both workflow steps call it.
 
 REPO_ROOT="${REPO_ROOT:-$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)}"
 WORKFLOW="${REPO_ROOT}/.github/workflows/reusable-build-image.yml"
@@ -25,9 +25,17 @@ run_contract() { # variant
     bash "${REPO_ROOT}/scripts/verify-desktop-contract.sh"
 }
 
-@test "workflow step calls the extracted script" {
+@test "both workflow steps call the extracted script" {
   run grep -c -E '^        run: scripts/verify-desktop-contract\.sh$' "$WORKFLOW"
-  [ "$output" -eq 1 ]
+  [ "$output" -eq 2 ]
+}
+
+@test "PR gate step calls the script with the local image, flavor and variant" {
+  step="$(awk '/^      - name: /{on = /Desktop contract \(PR gate\)$/} on' "$WORKFLOW")"
+  grep -qx '        run: scripts/verify-desktop-contract.sh' <<<"$step"
+  grep -qxF '          TEST_IMAGE: localhost/${{ inputs.image-variant }}:${{ inputs.default-tag }}' <<<"$step"
+  grep -qxF '          FLAVOR: ${{ inputs.flavor }}' <<<"$step"
+  grep -qxF '          IMAGE_VARIANT: ${{ inputs.image-variant }}' <<<"$step"
 }
 
 @test "wahoo passes IS_ELN=true only" {

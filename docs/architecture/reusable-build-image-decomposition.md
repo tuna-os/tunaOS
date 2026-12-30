@@ -1,6 +1,6 @@
 # Architectural Plan: Decomposition of `reusable-build-image.yml`
 
-**Status**: PROPOSED (Architectural Analysis)  
+**Status**: #3061 extraction FINISHED; the composite-action plan below is superseded  
 **Tracks**: #1648 (Decompose `reusable-build-image.yml` monolith)  
 **Owner**: architect  
 
@@ -33,6 +33,11 @@ Over successive development cycles, the file has expanded from **791 lines to 1,
 ---
 
 ## Proposed Target Decomposition Architecture
+
+> **Superseded.** This section, the component breakdown and the roadmap below
+> are kept as history. Their targets (an orchestrator under 300 or 800 lines,
+> jobs split into separate reusable workflows) no longer apply. See
+> [Extraction in scripts](#extraction-in-scripts-tunaos3061).
 
 To preserve reliability across all 59 callers while reducing review complexity, `reusable-build-image.yml` will be refactored into a **thin top-level orchestrator** calling composite GitHub Actions located under `.github/actions/`:
 
@@ -131,10 +136,19 @@ asserts that the step calls it.
   `tests/test_boot_gate_ownership.py` and `tests/test_evidence_bundle.py` pin
   their bodies.
 
-Status: plan items 1-3 and the promote-tags half of item 2 are done; item 4
-is done for the non-pinned `verify_boot` and `verify_desktop` bodies; in
-`build_push`, `Generate SBOM`, `Publish package manifest`, and `Synthesize SBOM
-from the package manifest` are extracted. Still inline: `build_push`
-build/push/PR steps, `verify_desktop` wishlist/parity/pull steps, `manifest`,
-`sign`, and `tag-image`. Item 5 (splitting jobs into separate reusable
-workflows) remains.
+- The `build_push` job's `Desktop contract (PR gate)` step calls the same
+  `scripts/verify-desktop-contract.sh` on the local image, so it maps flavor
+  to desktop from `[flavor_metadata]` as `verify_desktop` does.
+
+### Status: finished
+
+The #3061 extraction is finished. What stays inline is either required inline
+(`manifest` `Install dependencies` before `Checkout`, and the `evidence` and
+`Collect evidence` steps pinned by tests) or short workflow wiring. The
+largest other inline body is `build_push` `Build Image`: the base image
+pre-pull with retries, then `just build` under a wall-clock bound.
+
+The older targets are superseded: there is no line-count target (under 300 or
+800 lines), and jobs will not move into separate reusable workflows. The
+signing certificate identity names `reusable-build-image.yml`, so moving
+`sign` or `tag-image` would change it for anyone verifying images.
