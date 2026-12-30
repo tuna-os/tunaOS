@@ -16,6 +16,9 @@ UNITS = MEDIUM / "live/usr/lib/systemd/system"
 UNDO = MEDIUM / "live/usr/libexec/medium-live-undo"
 SETUP = MEDIUM / "live/usr/libexec/medium-live-setup"
 
+# Only root can give files to another account: others give them to themselves.
+JO = os.getuid() or 1001
+
 USERDEL = """#!/bin/sh
 echo "$*" >>"$T/userdel"
 [ ! -e "$T/userdel-fails" ] || exit 8
@@ -77,7 +80,7 @@ class Disk:
         assert done.returncode == 0, done.stderr
 
     def new_user(self):
-        self.add("etc/passwd", f"jo:x:1001:{os.getgid()}::/home/jo:/bin/bash\n")
+        self.add("etc/passwd", f"jo:x:{JO}:{os.getgid()}::/home/jo:/bin/bash\n")
         (self.root / "home/jo").mkdir(parents=True)
 
 
@@ -120,7 +123,6 @@ def test_a_changed_file_that_still_names_the_live_user_goes_back(disk):
     assert disk.read("etc/gdm/custom.conf") == "[daemon]\n# of the image\n"
 
 
-@pytest.mark.skipif(os.getuid() != 0, reason="gives files to another account")
 def test_files_saved_in_the_live_session_go_to_the_new_account(disk):
     disk.live_setup()
     disk.new_user()
@@ -132,7 +134,7 @@ def test_files_saved_in_the_live_session_go_to_the_new_account(disk):
     assert done.returncode == 0, done.stderr
     saved = disk.root / "home/jo/Live session"
     assert (saved / "Documents/letter.txt").read_text() == "hello"
-    assert (saved / "Documents/letter.txt").stat().st_uid == 1001
+    assert (saved / "Documents/letter.txt").stat().st_uid == JO
     # Not the empty folders, nor what the live setup put there.
     assert sorted(p.name for p in saved.iterdir()) == ["Documents", "link"]
     assert (disk.root / "etc/shadow").stat().st_uid == before
@@ -141,9 +143,8 @@ def test_files_saved_in_the_live_session_go_to_the_new_account(disk):
 def test_files_saved_live_are_kept_when_nobody_has_an_account_yet(disk):
     disk.live_setup()
     disk.write("var/home/liveuser/letter.txt", "hello")
-    if os.getuid() == 0:
-        assert disk.undo("run").returncode == 0
-        assert disk.read("var/lib/medium-live/Live session/letter.txt") == "hello"
+    assert disk.undo("run").returncode == 0
+    assert disk.read("var/lib/medium-live/Live session/letter.txt") == "hello"
 
 
 def test_logins_stay_off_while_the_live_account_is_there(disk):

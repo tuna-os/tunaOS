@@ -188,7 +188,7 @@ def keep_home():
     target.mkdir(mode=0o700)
     for entry in saved:
         shutil.move(entry, target / entry.name)
-    uid, gid = person[:2] if person else (0, 0)
+    uid, gid = person[:2] if person else (os.getuid(), os.getgid())  # root
     for folder, folders, names in os.walk(target):
         for path in [folder, *(os.path.join(folder, name) for name in folders + names)]:
             os.chown(path, uid, gid, follow_symlinks=False)
