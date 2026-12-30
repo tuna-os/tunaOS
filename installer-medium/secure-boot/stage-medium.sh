@@ -15,6 +15,8 @@
 #                                         is the sysroot, not the deployment.
 #                   MEDIUM_SB_PINS        sha256 of the vendor certificate in
 #                                         shim (bases.toml), space separated
+#                   MEDIUM_SB_LOADER_NAME the name shim starts, when it is not
+#                                         grub<arch>.efi (bases.toml shim_loader)
 #   tunaos-key    verifies, then stages shim, MokManager, the certificate and
 #                 the key bundle. Inputs (CI sets them; the defaults name the
 #                 image contract in docs/SECURE-BOOT.md):
@@ -34,6 +36,8 @@ ESP="${3:?${USAGE}}"
 DRY_RUN="${4:-}"
 ARCH="${MEDIUM_SB_ARCH:-x64}"
 TOOL=(python3 "${HERE}/secureboot.py")
+NAME=()
+[[ -n "${MEDIUM_SB_LOADER_NAME:-}" ]] && NAME=(--loader-name "${MEDIUM_SB_LOADER_NAME}")
 
 case "${MODE}" in
 distro-chain | tunaos-key) ;;
@@ -46,7 +50,7 @@ esac
 if [[ "${DRY_RUN}" = "--dry-run" ]]; then
 	DISTRO=()
 	[[ -n "${MEDIUM_SB_DISTRO_DIR:-}" ]] && DISTRO=(--distro-dir "${MEDIUM_SB_DISTRO_DIR}")
-	exec "${TOOL[@]}" plan "${MODE}" --arch "${ARCH}" "${DISTRO[@]}"
+	exec "${TOOL[@]}" plan "${MODE}" --arch "${ARCH}" "${DISTRO[@]}" "${NAME[@]}"
 fi
 
 if [[ "${MODE}" = "distro-chain" ]]; then
@@ -56,7 +60,7 @@ if [[ "${MODE}" = "distro-chain" ]]; then
 	if [[ -n "${MEDIUM_SB_DISTRO_DIR:-}" ]]; then
 		for pin in ${MEDIUM_SB_PINS:-}; do PINS+=(--pin-sha256 "${pin}"); done
 		"${TOOL[@]}" stage-distro --esp "${ESP}" --distro-dir "${MEDIUM_SB_DISTRO_DIR}" \
-			--arch "${ARCH}" "${PINS[@]}"
+			--arch "${ARCH}" "${PINS[@]}" "${NAME[@]}"
 	fi
 	exec "${TOOL[@]}" check --esp "${ESP}" "${BOOT[@]}" --arch "${ARCH}" "${PINS[@]}"
 fi
