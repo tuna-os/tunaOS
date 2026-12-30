@@ -4,13 +4,16 @@
 # The stage takes a screenshot before and after each step; tune the keys from
 # those. The account is throwaway: it exists only on the test disk.
 #
-# Read from ubuntu-desktop-provision 9383f87a; not yet run in a VM.
+# Read from ubuntu-desktop-provision 9383f87a. Run 52826744447 (one shift+tab
+# on accessibility) made no account; these keys have not passed in a VM.
 # The pages are in the order of apps/ubuntu_init/lib/app/init_step.dart. A
 # page's heading takes the focus and the window buttons take none, so one
-# shift+tab wraps to Next, the last control. eula and timezone have no
-# heading. If the image hides a page, delete its line.
+# shift+tab wraps to Next, the last control. accessibility is the exception:
+# the focus stays on the hidden locale heading, so the first shift+tab only
+# reaches its own heading and the second wraps to Next. eula and timezone have
+# no heading. If the image hides a page, delete its line.
 locale        shift+tab ret
-accessibility shift+tab ret
+accessibility shift+tab shift+tab ret
 keyboard      shift+tab ret
 network       shift+tab ret wait:10
 # Tick "accept", which enables Next.

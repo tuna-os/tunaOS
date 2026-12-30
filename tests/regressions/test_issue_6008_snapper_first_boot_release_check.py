@@ -218,6 +218,9 @@ def test_the_steps_follow_the_wizard(tmp_path):
     for label, keys in steps.items():
         if label != "login":
             assert keys[0] in ("tab", "shift+tab"), label
+    # Except after the locale page: its hidden heading keeps the focus, so one
+    # shift+tab only reaches the accessibility heading (run 52826744447).
+    assert steps["accessibility"] == ["shift+tab", "shift+tab", "ret"]
 
 
 def test_other_desktops_are_skipped(tmp_path):

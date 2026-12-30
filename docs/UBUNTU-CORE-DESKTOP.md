@@ -417,7 +417,8 @@ runs.
 - Unproven: the first-boot wizard of a release image written with
   `bootc install` (#6008). A report-only check runs on each pull request for
   GNOME (`snapper/ci.sh firstboot`, keys in `snapper/firstboot-steps.txt`).
-  Its pictures are in `evidence/firstboot/`. No result is reviewed yet.
+  Its pictures are in `evidence/firstboot/`. Run 52826744447 made no account;
+  one wizard key was wrong and is now changed. No run has passed yet.
 - Not run: the installer medium of desktops other than GNOME.
 
 ### In-house session snaps (#5428)
