@@ -966,18 +966,22 @@ STUB
 # fixture bundle, with rpm reading name and version from the file name and dnf
 # logging what it was asked to install.
 _bundle_transaction() {
+  export NVIDIA_REPO_ID="${NVIDIA_REPO_ID:-epel-nvidia}"
   local root="$BATS_TEST_TMPDIR/bundle"
   local start end
   start=$(grep -n '^AKMODS_NVIDIA_USERSPACE_DIR=' "$INSTALL_SH" | cut -d: -f1)
   end=$(grep -n '"${BUNDLE_USERSPACE_RPMS\[@\]}"$' "$INSTALL_SH" | head -1 | cut -d: -f1)
-  sed -n "${start},${end}p" "$INSTALL_SH" | sed "s#/tmp/akmods-nvidia-open-rpms#${root}#g" >"$BATS_TEST_TMPDIR/block.sh"
+  echo "ID=${BUNDLE_BASE_ID:-almalinux}" >"$BATS_TEST_TMPDIR/os-release"
+  sed -n "${start},${end}p" "$INSTALL_SH" |
+    sed -e "s#/tmp/akmods-nvidia-open-rpms#${root}#g" -e "s#/etc/os-release#$BATS_TEST_TMPDIR/os-release#g" \
+      >"$BATS_TEST_TMPDIR/block.sh"
   run bash -c '
     set -euo pipefail
     rpm() { local f="${*: -1}"; f="${f##*/}"; f="${f%.rpm}"; f="${f%.*}"; f="${f%-*}"
       case "$*" in *NAME*) printf %s "${f%-*}" ;; *) printf %s "${f##*-}" ;; esac; }
     uname() { echo x86_64; }
-    KERNEL_VRA=6.12.0-273.el10.x86_64 NVIDIA_REPO_ID=epel-nvidia
-    NVIDIA_REPO_ARGS=(--enablerepo=epel-nvidia) NVIDIA_SELINUX_RPMS=()
+    KERNEL_VRA=6.12.0-273.el10.x86_64
+    NVIDIA_REPO_ARGS=(--enablerepo="$NVIDIA_REPO_ID") NVIDIA_SELINUX_RPMS=()
     dnf() { printf "%s\n" "$@" | sed "s#.*/##" >"$DNF_LOG"; }
     source "$1"
   ' _ "$BATS_TEST_TMPDIR/block.sh"
@@ -1012,6 +1016,43 @@ _make_bundle() {
   ! grep -q 'devel' "$DNF_LOG"
   ! grep -q 'i686' "$DNF_LOG"
   ! grep -q 'nvidia-xconfig' "$DNF_LOG"
+}
+
+# The X11 driver and nvidia-xconfig (which requires it) need
+# xorg-x11-server-Xorg, at the kmod's version.
+_add_x11_companions() {
+  local pkg
+  for pkg in xorg-x11-nvidia nvidia-xconfig; do
+    touch "$BATS_TEST_TMPDIR/bundle/nvidia/${pkg}-615.78.08-1.fc44.x86_64.rpm"
+  done
+}
+
+@test "20-nvidia.sh skips the Xorg companions of a Fedora bundle on an EL base (tunaOS#2518)" {
+  # Run 52755686118: "nothing provides xorg-x11-server-Xorg(x86-64) needed by
+  # xorg-x11-nvidia-3:620.85.02-1.fc44.x86_64" on albacore:gnome-nvidia-hwe.
+  _make_bundle
+  _add_x11_companions
+  export DNF_LOG="$BATS_TEST_TMPDIR/dnf.log" NVIDIA_REPO_ID=fedora-nvidia BUNDLE_BASE_ID=almalinux
+  _bundle_transaction
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"skipping xorg-x11-nvidia"* ]]
+  run grep -E '^(xorg-x11-nvidia|nvidia-xconfig)-' "$DNF_LOG"
+  [ "$status" -eq 1 ]
+  grep -qx 'nvidia-libXNVCtrl-615.78.08-1.el10.x86_64.rpm' "$DNF_LOG"
+}
+
+@test "20-nvidia.sh keeps the Xorg companions on a Fedora base and for an EL bundle" {
+  _make_bundle
+  _add_x11_companions
+  export DNF_LOG="$BATS_TEST_TMPDIR/dnf.log"
+  local case_
+  for case_ in fedora-nvidia:fedora epel-nvidia:almalinux; do
+    export NVIDIA_REPO_ID="${case_%:*}" BUNDLE_BASE_ID="${case_#*:}"
+    _bundle_transaction
+    [ "$status" -eq 0 ]
+    grep -q '^xorg-x11-nvidia-' "$DNF_LOG"
+    grep -q '^nvidia-xconfig-' "$DNF_LOG"
+  done
 }
 
 @test "20-nvidia.sh leaves the userspace to the repo when the bundle lacks a required package" {
