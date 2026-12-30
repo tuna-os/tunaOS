@@ -840,7 +840,10 @@ session_allowed_save() {
 	[ ${#LOCAL_SNAPS[@]} -gt 0 ] || return 0
 	[ -s "$EV/last-report.txt" ] || return 0
 	local section
-	section="$(awk '/^--- apparmor session allowed/{f=1;found=1;next} /^--- /{f=0} f{print} END{exit !found}' "$EV/last-report.txt")" || return 0
+	section="$(awk '/^--- apparmor session allowed/{f=1;found=1;next} /^--- /{f=0} f{print} END{exit !found}' "$EV/last-report.txt")" || {
+		echo "::warning::no 'apparmor session allowed' section in the last report: no session-allowed.txt" >&2
+		return 0
+	}
 	printf '%s\n' "$section" |
 		"$HERE/rootfs/usr/libexec/snapper-session-denials" "${LOCAL_SNAPS[0]}" allowed >"$EV/session-allowed.txt" ||
 		echo "::warning::cannot save session-allowed.txt" >&2
