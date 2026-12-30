@@ -135,7 +135,7 @@ while IFS= read -r path || [[ -n "$path" ]]; do
 	Containerfile.opensuse)
 		affected=(sailfin)
 		;;
-	Containerfile.wolfi)
+	Containerfile.wolfi | manifests/desktops/tuna-wolfi.yaml)
 		affected=(wolffish)
 		;;
 	Containerfile.gentoo | gentoo-overlay/* | build_scripts/desktop/gentoo-*)
