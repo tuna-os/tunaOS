@@ -832,6 +832,20 @@ session_denials_gate() {
 	esac
 }
 
+# What strict confinement would block in the devmode session (#5608): the
+# "apparmor session allowed" section of the last report, filtered again for the
+# same reason as in check-session-denials. Evidence only: it never fails the gate.
+session_allowed_save() {
+	desktop_specs
+	[ ${#LOCAL_SNAPS[@]} -gt 0 ] || return 0
+	[ -s "$EV/last-report.txt" ] || return 0
+	local section
+	section="$(awk '/^--- apparmor session allowed/{f=1;found=1;next} /^--- /{f=0} f{print} END{exit !found}' "$EV/last-report.txt")" || return 0
+	printf '%s\n' "$section" |
+		"$HERE/rootfs/usr/libexec/snapper-session-denials" "${LOCAL_SNAPS[0]}" allowed >"$EV/session-allowed.txt" ||
+		echo "::warning::cannot save session-allowed.txt" >&2
+}
+
 boot() {
 	log "boot under QEMU+OVMF for up to ${BOOT_MINUTES} min"
 	local accel=(-accel tcg -cpu max)
@@ -883,6 +897,7 @@ boot() {
 	grep -a -E 'Linux version|bootc-root-setup|FAILED|DEPEND|emergency|SNAPPER-SESSION-UP|SNAPPER-REPORT-BEGIN' "$EV/serial.log" | cut -c1-240 | head -80 || true
 	log "serial: last report"
 	awk '/SNAPPER-REPORT-BEGIN/{buf=""} {buf=buf $0 "\n"} /SNAPPER-REPORT-END/{last=buf} END{printf "%s", last}' "$EV/serial.log" | tee "$EV/last-report.txt"
+	session_allowed_save || echo "::warning::cannot save session-allowed.txt" >&2
 	# The gate: the session process of the gate user (SESSION_PROCESS of
 	# the desktop), reported by snapper-report on the serial console.
 	if ! grep -a -q SNAPPER-SESSION-UP "$EV/serial.log"; then

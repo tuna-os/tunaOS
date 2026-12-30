@@ -1,8 +1,27 @@
 #!/bin/sh
-# usage: snapper-session-denials SESSION <journal
+# usage: snapper-session-denials SESSION [allowed] <journal
 # The AppArmor denials of the session snap's own profiles, snap.SESSION.*
 # (#5608). A kernel line names the denied profile in profile=, a D-Bus line in
 # label=. The leading space or ^ keeps peer_label= out: a denial of another
 # snap that only talked to the session does not count. snap-update-ns.SESSION
 # is snapd's mount helper, not the session, and does not count either.
-grep 'apparmor="DENIED"' | grep -E "(^| )(profile|label)=\"snap\.$1\." | sort -u
+#
+# With "allowed": what strict confinement would block, as a devmode run logs it.
+# These are the ALLOWED lines of the same profiles, and the seccomp lines
+# (type=1326, or SECCOMP from the audit transport) of the session snap's
+# programs. The parts that differ between two copies of one line are removed.
+own="(^| )(profile|label)=\"snap[.]$1[.]"
+if [ "$2" != allowed ]; then
+	grep 'apparmor="DENIED"' | grep -E "$own" | sort -u
+	exit
+fi
+awk -v own="$own" -v exe="exe=\"/snap/$1/" '
+	(/apparmor="ALLOWED"/ && $0 ~ own) ||
+	(/type=1326 |(^| )SECCOMP / && index($0, exe))' |
+	sed -E 's/\r$//
+		s/^\[ *[0-9.]+\] //
+		s/audit\([0-9.]+:[0-9]+\):? ?//
+		s/^(audit: type=[0-9]+ |AVC |SECCOMP )//
+		s/(^| )(pid|peer_pid|fd|ip)=[^ '\'']+/\1\2=*/g
+		s#/proc/[0-9]+/#/proc/*/#g' |
+	sort -u

@@ -276,3 +276,102 @@ def test_the_denial_gate_runs_in_its_own_process(
     assert "unbound variable" not in out.stderr
     assert out.returncode == status, out.stderr
     assert message in out.stderr
+
+
+def audit(stamp: str, pid: int, body: str) -> str:
+    return f"audit: type=1400 audit({stamp}): {body} pid={pid} fd={pid + 1}"
+
+
+FILE_BODY = (
+    'apparmor="ALLOWED" operation="open" '
+    f'profile="snap.{SESSION}.{SESSION}" name="/dev/shm/x"'
+)
+DBUS_ALLOWED = (
+    "audit: type=1107 audit(2.2:2): pid=1 msg='apparmor=\"ALLOWED\" "
+    'operation="dbus_method_call" name="org.example" '
+    f'label="snap.{SESSION}.{SESSION}" peer_label="unconfined"\''
+)
+SECCOMP = (
+    "audit: type=1326 audit({stamp}): uid=1000 pid={pid} comm=\"labwc\" "
+    f'exe="/snap/{SESSION}/x1/usr/bin/labwc" sig=0 syscall=41 ip={{ip}} code=0x7ffc0000'
+)
+NOT_ALLOWED = [
+    FILE_DENIAL,
+    'audit: type=1400 audit(1.4:4): apparmor="ALLOWED" operation="connect" '
+    'profile="snap.pipewire.pipewire-bin" '
+    f'peer_label="snap.{SESSION}.{SESSION}"',
+    'audit: type=1400 audit(1.5:5): apparmor="ALLOWED" operation="mount" '
+    f'profile="snap-update-ns.{SESSION}"',
+    'audit: type=1326 audit(1.6:6): pid=9 exe="/snap/pipewire/1/bin/pw" syscall=41',
+]
+ALLOWED_JOURNAL = [
+    audit("1.1:1", 100, FILE_BODY),
+    audit("9.9:77", 4242, FILE_BODY),
+    DBUS_ALLOWED,
+    SECCOMP.format(stamp="3.1:1", pid=5, ip="0x7f01"),
+    SECCOMP.format(stamp="3.2:2", pid=6, ip="0x7f99"),
+    *NOT_ALLOWED,
+]
+
+
+def assert_allowed_list(lines: list[str]) -> None:
+    assert len(lines) == 3, lines
+    assert sum('name="/dev/shm/x"' in line for line in lines) == 1
+    assert sum('name="org.example"' in line for line in lines) == 1
+    assert sum(f'exe="/snap/{SESSION}/' in line for line in lines) == 1
+
+
+def test_the_allowed_filter_lists_what_strict_would_block_once():
+    out = subprocess.run(
+        [str(FILTER), SESSION, "allowed"],
+        input="\n".join(ALLOWED_JOURNAL) + "\n",
+        capture_output=True,
+        text=True,
+    )
+    assert out.returncode == 0, out.stderr
+    assert_allowed_list(out.stdout.splitlines())
+
+
+def save_allowed(tmp_path, desktop: str, report: str | None):
+    if report is not None:
+        (tmp_path / "last-report.txt").write_text(report, encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if k != "LOCAL_SNAPS"}
+    env.update(DESKTOP=desktop, EVIDENCE=str(tmp_path), WORK=str(tmp_path / "work"))
+    out = subprocess.run(
+        ["bash", str(CI), "session_allowed_save"],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert out.returncode == 0, out.stderr
+    return tmp_path / "session-allowed.txt"
+
+
+def test_the_gate_saves_the_allowed_section_of_the_report(tmp_path):
+    # The serial console ends lines with CR LF.
+    report = "\r\n".join(
+        [
+            f"--- apparmor session allowed: {SESSION}",
+            *ALLOWED_JOURNAL,
+            "--- gdm journal",
+            audit("8.8:8", 1, FILE_BODY.replace("shm/x", "outside")),
+            "",
+        ]
+    )
+    text = save_allowed(tmp_path, "xfce", report).read_text(encoding="utf-8")
+    assert "\r" not in text
+    assert_allowed_list(text.splitlines())
+
+
+@pytest.mark.parametrize(
+    ("desktop", "report"),
+    [("xfce", report_text()), ("xfce", ""), ("xfce", None), ("gnome", report_text())],
+    ids=["no-section", "empty-report", "no-report", "gnome"],
+)
+def test_saving_the_allowed_list_never_fails_the_gate(tmp_path, desktop, report):
+    assert not save_allowed(tmp_path, desktop, report).exists()
+
+
+def test_the_allowed_list_is_saved_also_when_the_session_did_not_start():
+    boot = boot_body()
+    assert boot.index("session_allowed_save") < boot.index("did not start in")

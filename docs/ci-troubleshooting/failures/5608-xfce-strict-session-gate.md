@@ -95,3 +95,12 @@ and the recipe is `devmode` again. `strict` is still to do.
   gate check is `snapper/check-session-denials`. Both match only the session
   snap's own `profile=` or `label=`, never `peer_label=`.
 - Tests: `tests/regressions/test_issue_5608_xfce_session_snap_is_strict.py`.
+
+## What a devmode session would be denied
+
+The boot gate saves `session-allowed.txt` in the `snapper-<desktop>-evidence`
+artifact, also when the session did not start, if `serial.log` has a complete
+report. It lists the `apparmor="ALLOWED"` lines of the session snap's profiles
+and the seccomp lines of its programs, without duplicates. The report section is
+`--- apparmor session allowed`, cut to 300 lines. It does not fail the gate. The
+kernel can drop audit lines under load, so the list can be incomplete.
