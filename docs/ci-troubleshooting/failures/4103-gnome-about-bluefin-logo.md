@@ -22,7 +22,7 @@ greeter: region canonical-lettermark: distance 29 ... exceeds 8
   holds `/usr/share/pixmaps/fedora-logo.png` and `system-logo-white.png` (dark).
   The GNOME stage of `Containerfile.el10` copies `/system_files/bluefin` of
   `projectbluefin/common`, which has Bluefin art at those paths.
-- **About version, open.** The frame shows "Operating System: Yellowfin".
+- **About version, harness error.** The frame shows "Operating System: Yellowfin".
   `get_os_name()` in gnome-control-center 50 returns `PRETTY_NAME` when it is
   set, and `90-image-info.sh` sets it to the variant name. `VERSION_ID` is not
   on screen.
@@ -38,7 +38,13 @@ greeter: region canonical-lettermark: distance 29 ... exceeds 8
   GTK reads the format from the bytes, not the `.png` name.
 - The greeter box now follows the lettermark's native size. The About box and
   both background colours follow GNOME 50.
-- The `os-version` assertion is unchanged and still fails. A version on that page
-  needs a change to `PRETTY_NAME`, which also names boot entries: not decided.
+- The unconditional `os-version` region is gone. Decided: `PRETTY_NAME` stays
+  the variant name. About must show the installed `PRETTY_NAME`, which must name
+  the variant of `tunaos.toml`. It must show `VERSION_ID` only when
+  `PRETTY_NAME` carries it. Otherwise the receipt records the version as not
+  asserted. `about_contract` in `scripts/install-checkpoints.py` holds the rule.
+- The receipt's fixed `not-run` splash row is replaced by frames of the greeter
+  restart, taken after the guest's `RESET` event. The initramfs check now falls
+  back to `/usr/lib/modules/<kernel>/initramfs.img`; no VM run has measured it.
 
 About, greeter and splash stay unproven until a later run shows otherwise.

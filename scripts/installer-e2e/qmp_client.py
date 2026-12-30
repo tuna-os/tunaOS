@@ -143,6 +143,47 @@ QCODES = {
 }
 
 
+class QmpEvents:
+    """A monitor of its own that stays connected, to see the events of the VM."""
+
+    def __init__(self, sock):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.buffer = b""
+        self.events = set()
+        try:
+            self.sock.settimeout(15)
+            self.sock.connect(str(sock))
+            self._line()  # the greeting
+            self.sock.sendall(b'{"execute": "qmp_capabilities"}\n')
+            while "return" not in self._line():
+                pass
+            self.sock.setblocking(False)
+        except (OSError, ValueError, DriverError) as exc:
+            self.sock.close()
+            raise DriverError(f"QMP events: {exc}") from exc
+
+    def _line(self):
+        while b"\n" not in self.buffer:
+            data = self.sock.recv(4096)
+            if not data:
+                raise DriverError("QMP connection closed")
+            self.buffer += data
+        line, self.buffer = self.buffer.split(b"\n", 1)
+        return json.loads(line)
+
+    def seen(self, name):
+        """True when the event `name` has arrived since the connection."""
+        while True:
+            try:
+                msg = self._line()
+            except BlockingIOError:
+                return name in self.events
+            self.events.add(msg.get("event"))
+
+    def close(self):
+        self.sock.close()
+
+
 def _recv_exact(sock, size):
     data = bytearray()
     while len(data) < size:

@@ -32,7 +32,50 @@ BLOCKED_FAULTS = ("empty-ocr", "exit-before", "exit-during", "never-painted", "b
                   "boot-id", "no-image", "no-baseline", "no-medium", "empty-name")
 
 
-def run(tmp_path, monkeypatch, fault=None, calls=None, greeter=True, without=None):
+class FakeWatch:
+    """Fixture boot watch: what the guest shows while it restarts."""
+
+    def __init__(self, tmp_path, fault, calls, theme_frame, motion_frame):
+        self.tmp_path, self.fault, self.calls = tmp_path, fault, calls
+        self.theme_frame, self.motion_frame = theme_frame, motion_frame
+        self.polls = 0
+
+    def arm(self):
+        self.calls["armed"] = True
+        if self.fault == "watch-broken":
+            raise OSError("no events socket")
+
+    def reset_seen(self):
+        self.polls += 1
+        return self.fault != "no-reset" and self.polls > 2
+
+    def typed(self):
+        return self.calls["unlock"] if self.fault == "typed" else 0
+
+    def grab(self, n):
+        self.calls["grabs"] = n
+        self.calls["grab-unlocks"] = self.calls["unlock"]
+        frame = Image.new("RGB", SIZE, (0, 0, 0))
+        source = self.theme_frame
+        if self.fault == "wrong-splash":
+            source = ROOT / CORPUS / "logo-bonito.png"
+        elif self.motion_frame and n % 2 == 0:
+            source = self.motion_frame
+        # The first frames are the firmware's: not the splash.
+        if self.fault != "no-splash-frame" and n > 2:
+            with Image.open(source) as art:
+                art = art.convert("RGBA")
+                frame.paste(art, ((SIZE[0] - art.width) // 2, (SIZE[1] - art.height) // 2), art)
+        path = self.tmp_path / f"usb-6-visual-splash-{n:03d}.png"
+        frame.save(path)
+        return path
+
+    def close(self):
+        self.calls["closed"] = True
+
+
+def run(tmp_path, monkeypatch, fault=None, calls=None, greeter=True, without=None,
+        watch=False, pretty="Yellowfin", screen="about yellowfin 10", frame_count=1):
     mod = load()
     ic = mod.checkpoints()
     # The verdicts must not depend on ImageMagick: the CI test job has none.
@@ -41,8 +84,32 @@ def run(tmp_path, monkeypatch, fault=None, calls=None, greeter=True, without=Non
               "about": f"{CORPUS}/logo-marlin.png",
               "wallpaper": f"{CORPUS}/wallpaper-marlin.png",
               "mark": f"{CORPUS}/logo-marlin.png"}
+    assets["splash_frame_count"] = frame_count
     monkeypatch.setattr(ic, "journey_assets", lambda _: assets)
     monkeypatch.setattr(ic, "HAVE_OCR", True)
+    theme = assets["theme"]
+    plugin = "usr/lib64/plymouth/script.so"
+
+    def consumer(command):
+        if command == "plymouth-set-default-theme":
+            return 0, "spinner" if fault == "wrong-theme" else theme
+        if command == "uname -r":
+            return 0, "6.12.0"
+        if "lsinitrd -f" in command:
+            if fault == "initramfs-unreadable":
+                return 1, "cannot read"
+            path = command.split("lsinitrd -f ")[1].split()[0]
+            if path == plugin:
+                return 0, "plugin-sha  -"
+            sha = ic.InstalledJourney.digest(ROOT / "system_files" / path)
+            return 0, ("0" * 64 if fault == "initramfs-mismatch" else sha) + "  -"
+        if "lsinitrd" in command:
+            return 0, f"-rwxr-xr-x 1 root root 1 Jan 1 1970 {plugin}"
+        if command == f"sha256sum /{plugin}":
+            return 0, "plugin-sha  /usr"
+        if "sha256sum" in command and "initramfs" in command:
+            return 0, "f" * 64 + "  img"
+        return None
 
     def ocr(path):
         name = Path(path).name
@@ -53,12 +120,14 @@ def run(tmp_path, monkeypatch, fault=None, calls=None, greeter=True, without=Non
             return "12:00"
         if fault == "crash-joined" and "wallpaper" in name:
             return "kernelpanic"
+        if "splash" in name:
+            return "kernel panic" if fault == "splash-panic" else ""
         if "greeter" in name:
             calls["greeter-ocr"] = True
             return "not listed?" if fault == "other-user" else "Test User\nnot listed?"
         if fault == "crash-about" and "about" in name:
             return "Kernel panic"
-        return "about yellowfin 10"
+        return screen
 
     monkeypatch.setattr(ic, "ocr", ocr)
     wallpaper_sha = ic.InstalledJourney.digest(ROOT / assets["wallpaper"])
@@ -66,9 +135,13 @@ def run(tmp_path, monkeypatch, fault=None, calls=None, greeter=True, without=Non
     calls.update({"is-active": 0, "boot_id": 0, "stop": 0, "reboot": 0, "unlock": 0})
 
     def root(command, timeout=120):
+        answer = consumer(command)
+        if answer:
+            return answer
         if "os-release" in command:
             name = "" if fault == "empty-name" else "Yellowfin"
-            return 0, f'NAME="{name}"\nVERSION_ID="10"'
+            version = "" if fault == "empty-version" else "10"
+            return 0, f'NAME="{name}"\nPRETTY_NAME="{pretty}"\nVERSION_ID="{version}"'
         if "boot_id" in command:
             calls["boot_id"] += 1
             if fault == "boot-id":
@@ -164,6 +237,14 @@ def run(tmp_path, monkeypatch, fault=None, calls=None, greeter=True, without=Non
 
     hooks = {"unlock": unlock, "greeter_wait": greeter_wait} if greeter else {}
     hooks.pop(without, None)
+    if watch:
+        # A second picture that the hash tells apart from the first.
+        motion = None
+        if frame_count > 1:
+            motion = next(p for p in sorted(ROOT.glob("system_files/usr/share/plymouth/themes/*/*-0001.png"))
+                          if p.parent.name != theme)
+            assets["splash_motion"] = str(motion.relative_to(ROOT))
+        hooks["watch"] = FakeWatch(tmp_path, fault, calls, ROOT / assets["splash"], motion)
     return mod.collect("yellowfin:gnome", "usb", root, shot, medium=medium, booted=DIGEST,
                        baseline="" if fault == "no-baseline" else DIGEST, evidence=tmp_path,
                        sleep=sleep, clock=lambda: now[0], **hooks)
@@ -208,6 +289,7 @@ def test_uncaptured_assertions_keep_the_receipt_from_passing(tmp_path, monkeypat
     ("exit-before", "about", "blocked"),
     ("exit-during", "about", "blocked"),
     ("empty-name", "about", "blocked"),
+    ("empty-version", "about", "blocked"),
     ("stop", "cleanup", "blocked"),
     ("digest", "image-binding", "failed"),
     ("rebooted", "image-binding", "failed"),
@@ -386,3 +468,107 @@ def judged(tmp_path, checkpoint, variant, shown, at, background):
 def test_the_canonical_mark_where_gnome_draws_it(tmp_path, checkpoint, at, background, shown, outcome):
     result = judged(tmp_path, checkpoint, "yellowfin", shown, at, background)
     assert result["outcome"] == outcome, result
+
+
+def test_about_without_a_version_in_pretty_name_passes_and_claims_no_version(tmp_path, monkeypatch):
+    about = row(run(tmp_path, monkeypatch, screen="about yellowfin"), "about")
+    assert about["outcome"] == "passed", about
+    assert about["os_version"]["version_id"] == "10"
+    assert about["os_version"]["asserted_on_about"] is False
+
+
+@pytest.mark.parametrize("pretty, screen, outcome", [
+    ("Yellowfin", "about marlin 10", "failed"),
+    # A wrong installed name cannot pass by matching itself.
+    ("Marlin", "about marlin 10", "failed"),
+    ("Yellowfin 10", "about yellowfin", "failed"),
+    ("Yellowfin 10", "about yellowfin 10", "passed"),
+])
+def test_about_follows_the_installed_pretty_name(tmp_path, monkeypatch, pretty, screen, outcome):
+    about = row(run(tmp_path, monkeypatch, pretty=pretty, screen=screen), "about")
+    assert about["outcome"] == outcome, about
+
+
+def test_the_splash_passes_on_a_frame_of_the_new_boot(tmp_path, monkeypatch):
+    calls = {}
+    receipt = run(tmp_path, monkeypatch, calls=calls, watch=True)
+    splash = row(receipt, "splash")
+    assert splash["outcome"] == "passed", splash
+    assert receipt["outcome"] == "passed", outcomes(receipt)
+    assert calls["armed"] and calls["closed"]
+    assert splash["artifact"]["file"].startswith("usb-6-visual-splash-")
+    assert splash["consumer"]["selected_theme"] == "tropical-fish"
+    # Identical frames are kept once: the black one and the splash.
+    assert len(list(tmp_path.glob("usb-6-visual-splash-???.png"))) == 2
+    assert len(receipt["assets_sha256"]["splash"]) == 64
+
+
+@pytest.mark.parametrize("fault, outcome", [
+    ("no-splash-frame", "blocked"),
+    ("wrong-splash", "blocked"),
+    ("no-reset", "blocked"),
+    ("watch-broken", "blocked"),
+    ("initramfs-unreadable", "blocked"),
+    ("wrong-theme", "failed"),
+    ("initramfs-mismatch", "failed"),
+    ("splash-panic", "failed"),
+])
+def test_a_splash_fault_is_not_a_pass_and_leaves_the_greeter(tmp_path, monkeypatch, fault, outcome):
+    receipt = run(tmp_path, monkeypatch, fault, watch=True)
+    assert row(receipt, "splash")["outcome"] == outcome, row(receipt, "splash")
+    assert outcomes(receipt)["greeter"] == "passed"
+    assert receipt["outcome"] != "passed"
+
+
+def test_no_frame_is_taken_after_a_secret_was_typed(tmp_path, monkeypatch):
+    calls = {}
+    run(tmp_path, monkeypatch, "typed", calls, watch=True)
+    # The fixture types at the first unlock(); every grab came before it.
+    assert calls["grabs"] > 0 and calls["grab-unlocks"] == 0
+
+
+@pytest.mark.parametrize("frame_count, outcome", [(1, "passed"), (2, "passed")])
+def test_animation_is_required_only_when_declared(tmp_path, monkeypatch, frame_count, outcome):
+    splash = row(run(tmp_path, monkeypatch, watch=True, frame_count=frame_count), "splash")
+    assert splash["outcome"] == outcome, splash
+
+
+def test_without_a_restart_the_splash_is_not_run(tmp_path, monkeypatch):
+    assert row(run(tmp_path, monkeypatch, greeter=False, watch=True), "splash")["outcome"] == "not-run"
+
+
+def test_qmp_events_sees_a_reset(tmp_path):
+    import socket
+    import threading
+
+    sys.path.insert(0, str(ROOT / "scripts" / "installer-e2e"))
+    from qmp_client import QmpEvents
+
+    path = tmp_path / "events.sock"
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    server.bind(str(path))
+    server.listen(1)
+    send, sent, done = (threading.Event() for _ in range(3))
+
+    def serve():
+        conn, _ = server.accept()
+        conn.sendall(b'{"QMP": {}}\n')
+        conn.recv(4096)
+        conn.sendall(b'{"return": {}}\n')
+        send.wait(5)
+        conn.sendall(b'{"event": "SHUTDOWN"}\n{"event": "RESET"}\n')
+        sent.set()
+        done.wait(5)
+        conn.close()
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    events = QmpEvents(path)
+    assert not events.seen("RESET")
+    send.set()
+    assert sent.wait(5)
+    assert events.seen("RESET")
+    done.set()
+    thread.join(5)
+    events.close()
+    server.close()

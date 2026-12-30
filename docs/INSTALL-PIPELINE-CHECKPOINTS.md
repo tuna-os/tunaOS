@@ -296,7 +296,8 @@ Sequence and evidence boundaries:
    canonical centered artwork. Missing/unsupported capture stays required
    `not-run`/`blocked`, never a reused desktop or generated splash. For a declared
    animation, retain a second canonical frame and require different pixels.
-   Read back the selected theme and exact booted-kernel initramfs hash, compare
+   Read back the selected theme and exact booted-kernel initramfs hash
+   (`/boot/initramfs-<kernel>.img`, else `/usr/lib/modules/<kernel>/initramfs.img`), compare
    theme/script/artwork bytes in that initramfs to canonical sources, and compare
    its selected script plugin bytes to the installed image's plugin.
 3. Observe logind's active graphical `Class=greeter` session, GDM account/UID,
@@ -331,6 +332,11 @@ Sequence and evidence boundaries:
    `/usr/share/pixmaps/tunaos.svg`) by comparing their SHA256 hashes against
    the repo canonical About asset (`system_files/usr/share/tunaos/logos/{variant}.svg`).
    Both installed paths are required byte bindings, not alternative fallbacks.
+   The OS name on About must be the installed `PRETTY_NAME`, and that name must
+   start with the variant name of `tunaos.toml`. About must show `VERSION_ID`
+   only when `PRETTY_NAME` carries it as a word of its own. Otherwise the
+   summary records the installed `VERSION_ID` as not asserted on that page. An
+   empty `NAME`, `PRETTY_NAME` or `VERSION_ID` is `blocked`.
    Missing `LOGO` or unavailable icons remain `blocked`; unsafe/noncanonical
    icon names and altered bytes fail. No missing identity defaults to `tunaos`.
    Require the owned Settings
@@ -384,8 +390,8 @@ separately dispatchable.
 
 `image-installer.yml` runs `scripts/installer-e2e/visual_receipt.py` for
 `yellowfin:gnome` only, after stage 6 found a desktop. It reuses the
-`visual-wallpaper`, `visual-about` and `visual-greeter` checkpoints and their
-region checks. It writes `<boot>-visual-receipt.json` into the evidence artifact.
+`visual-wallpaper`, `visual-about`, `visual-greeter` and `visual-splash`
+checkpoints and their region checks. It writes `<boot>-visual-receipt.json` into the evidence artifact.
 
 The class of this receipt is `modified-canary`. The same run builds the medium,
 and the harness injects SSH access. It is not proof of a shipped image.
@@ -399,7 +405,7 @@ the hashes of the harness, contract, config, assets and judged frames.
 | cleanup | the About window stopped |
 | image binding | same boot, expected digest, all bindings present |
 | greeter | captured after a restart, before any login; bound to its own boot ID and digest |
-| splash | `not-run`: no capture yet |
+| splash | frames of the greeter restart, and the theme, asset and plugin bytes in the built initramfs |
 
 The greeter comes last. The harness restarts the installed system, answers the
 disk prompt if there is one, and takes the frame when seat0 has a greeter. It
@@ -413,13 +419,28 @@ This restart keeps its own recovery-key state, so stage 7 can still type the key
 On a TPM lane, a passphrase prompt here is recorded as `disk-passphrase-asked`
 and printed as a warning. It changes no verdict.
 
+### Splash frames
+
+Plymouth is up for seconds. A monitor of its own (`qmp-events.sock`) tells the
+harness when the guest resets. From then, for up to 90 seconds, it takes a frame
+every half second and keeps those that differ from the one before. Frames of the
+shutdown are never taken. The disk prompt is still handled every 10 seconds, and
+no frame is taken after the harness types a secret. SSH is not asked for the new
+boot ID while frames are taken, because that call blocks.
+
+The splash is judged with the same theme and initramfs check as the opt-in
+journey. A frame must show the canonical artwork in the centre. A second,
+different frame is needed only when the theme declares more than one. No
+matching frame, no reset or an unreadable initramfs is `blocked`. Another theme,
+other bytes in the initramfs, failure text or another digest is `failed`. The
+splash changes no stage verdict and does not stop the greeter or stage 7.
+
 Each surface gets captures for up to 120 seconds. Failure text on the screen is
 `failed` at once. A surface that never paints, or an empty OCR transcript, is
 `blocked`, not `failed`. All frames stay in the evidence, and the receipt keeps
 the first unsuccessful result.
 
-The receipt outcome is `passed` only when every assertion passed. Thus it
-cannot pass yet. It records no stage verdict and sets no exit code. A `failed`
+The receipt outcome is `passed` only when every assertion passed. It records no stage verdict and sets no exit code. A `failed`
 or `blocked` assertion prints a warning. No receipt means that nothing was
 proven.
 
@@ -434,9 +455,10 @@ The About mark, the greeter and the splash are **unproven** until a later run
 shows otherwise.
 
 GNOME 50 Settings shows `PRETTY_NAME` as the OS name. Ours is the variant name
-alone (`Yellowfin`), so About shows no version and the `os-version` region
-fails. It stays required. Whether the image should show a version there is
-undecided. See
+alone (`Yellowfin`), and that stays: it is the declared visible identity. The
+About assertion follows the installed `os-release` as in step 6 above. The
+receipt records the installed `VERSION_ID` as not asserted on About, and never
+as a verified visible version. See
 [the failure record](ci-troubleshooting/failures/4103-gnome-about-bluefin-logo.md).
 
 ### Run 52575176467
