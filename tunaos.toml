@@ -220,6 +220,9 @@ cutover_targets = [
   { variant = "bonito", flavor = "niri", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-22", evidence = "sha256:1e0c5fb100682fefe48d5c702ce05585f3b33ece28998ca4bd31eba1e6d12c31" },
   # nvidia flavors inherit their sibling's receipt (maintainer decision 2026-11-12); batch added by nvidia-sync.
   { variant = "albacore", flavor = "gnome-nvidia-hwe", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-15", inherits = "gnome-hwe" },
+  # nvidia flavors inherit their sibling's receipt (maintainer decision 2026-11-12); batch added by nvidia-sync.
+  { variant = "yellowfin", flavor = "gnome-nvidia-hwe", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-13", inherits = "gnome-hwe" },
+  { variant = "skipjack", flavor = "gnome-nvidia-hwe", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-12", inherits = "gnome-hwe" },
 ]
 # The last native ISOs stay downloadable as rollback; pruning never deletes them.
 retained_r2_isos = [
@@ -874,10 +877,12 @@ build_qcow2 = false
 
 [[variants.yellowfin.flavors]]
 id = "gnome-nvidia-hwe"
-# NOT built: this cell cannot mount its own root. See tunaOS#2518.
+# Built because the same fix passed albacore's Gate boot (build-albacore.yml
+# run 52773504100, tunaOS#2518). This cell has not had its own Gate boot. If
+# it fails sysroot.mount, set build_image back to false.
 #
-# It builds, signs and passes its desktop contract, then boots into an
-# emergency shell:
+# History: it built, signed and passed its desktop contract, then booted into
+# an emergency shell:
 #
 #   mount: /sysroot: unknown filesystem type 'xfs'
 #   Dependency failed for ostree-prepare-root.service
@@ -888,20 +893,12 @@ id = "gnome-nvidia-hwe"
 # does carry xfs.ko.xz (measured, tunaOS#2518); the Fedora kernel cannot
 # load it for itself, because its CONFIG_MODPROBE_PATH is /usr/bin/modprobe
 # and EL10 only has /usr/sbin/modprobe. 20-nvidia.sh now links that path
-# and puts it in the initramfs. The non-HWE nvidia cells take
-# 6.12.0-266.el10 from the centos-10 bundle, whose path resolves, and
-# boot, which is why only this combination is red, on all three EL10
-# variants at once.
-#
-# There is no EL10 HWE akmods bundle to switch to: the tag list on
-# ghcr.io/ublue-os/akmods-nvidia-open stops at centos-10.
+# and puts it in the initramfs (tunaOS#4383), and verify-nvidia.sh fails the
+# build if the path is missing.
 #
 # Naming the filesystems in the dracut rebuild was tried and reverted
 # (tunaOS#2517): `--filesystems` is strict, EL10 has no btrfs, and it
 # broke every EL10 *-nvidia cell to repair this one.
-#
-# Re-declare the day a boot test of that cell mounts /sysroot. The x86_64-only note below
-# still applies when it comes back.
 #
 # x86_64 only: the akmods-nvidia-open kmods are x86_64 builds, so on
 # any other platform the exact-EVR kmod install can never match and
@@ -911,7 +908,7 @@ id = "gnome-nvidia-hwe"
 # matches. Same shape as bluefin's x86_64-only GDX.
 platforms = ["linux/amd64"]
 stage = 4
-build_image = false
+build_image = true
 build_iso = false
 build_qcow2 = false
 
@@ -1157,9 +1154,9 @@ build_qcow2 = false
 
 [[variants.albacore.flavors]]
 id = "gnome-nvidia-hwe"
-# Built again as the one trial cell of tunaOS#2518 (maintainer decision
-# 2026-12-09). yellowfin and skipjack stay `build_image = false` until this
-# cell's Gate boot is green.
+# Built (tunaOS#2518). Gate boot passed in build-albacore.yml run
+# 52773504100: installed to an xfs disk and reached the desktop contract.
+# A VM boot only, with no NVIDIA hardware.
 #
 # History: it built, signed and passed its desktop contract, then booted into
 # an emergency shell:
@@ -1174,11 +1171,7 @@ id = "gnome-nvidia-hwe"
 # load it for itself, because its CONFIG_MODPROBE_PATH is /usr/bin/modprobe
 # and EL10 only has /usr/sbin/modprobe. 20-nvidia.sh now links that path
 # and puts it in the initramfs (tunaOS#4383), and verify-nvidia.sh fails the
-# build if the path is missing. That boot used an empty root and stopped at
-# switch-root, so only a Gate boot of this image proves sysroot.mount.
-#
-# If the Gate boot does not pass sysroot.mount, set build_image back to
-# false the same day and post the dracut-install evidence on tunaOS#2518.
+# build if the path is missing.
 #
 # Naming the filesystems in the dracut rebuild was tried and reverted
 # (tunaOS#2517): `--filesystems` is strict, EL10 has no btrfs, and it
@@ -1439,13 +1432,15 @@ build_qcow2 = false
 [[variants.skipjack.flavors]]
 # tunaOS#639 re-enabled this cell once the gnome-shell-49 vs
 # gnome-shell-common-48 file conflict was fixed upstream
-# (tuna-os/tunaos-packages#23). That fix held. What stops the cell now is
-# unrelated and is described below.
+# (tuna-os/tunaos-packages#23). That fix held. The cell was later turned off
+# for an unrelated reason, described below.
 id = "gnome-nvidia-hwe"
-# NOT built: this cell cannot mount its own root. See tunaOS#2518.
+# Built because the same fix passed albacore's Gate boot (build-albacore.yml
+# run 52773504100, tunaOS#2518). This cell has not had its own Gate boot. If
+# it fails sysroot.mount, set build_image back to false.
 #
-# It builds, signs and passes its desktop contract, then boots into an
-# emergency shell:
+# History: it built, signed and passed its desktop contract, then booted into
+# an emergency shell:
 #
 #   mount: /sysroot: unknown filesystem type 'xfs'
 #   Dependency failed for ostree-prepare-root.service
@@ -1456,20 +1451,12 @@ id = "gnome-nvidia-hwe"
 # does carry xfs.ko.xz (measured, tunaOS#2518); the Fedora kernel cannot
 # load it for itself, because its CONFIG_MODPROBE_PATH is /usr/bin/modprobe
 # and EL10 only has /usr/sbin/modprobe. 20-nvidia.sh now links that path
-# and puts it in the initramfs. The non-HWE nvidia cells take
-# 6.12.0-266.el10 from the centos-10 bundle, whose path resolves, and
-# boot, which is why only this combination is red, on all three EL10
-# variants at once.
-#
-# There is no EL10 HWE akmods bundle to switch to: the tag list on
-# ghcr.io/ublue-os/akmods-nvidia-open stops at centos-10.
+# and puts it in the initramfs (tunaOS#4383), and verify-nvidia.sh fails the
+# build if the path is missing.
 #
 # Naming the filesystems in the dracut rebuild was tried and reverted
 # (tunaOS#2517): `--filesystems` is strict, EL10 has no btrfs, and it
 # broke every EL10 *-nvidia cell to repair this one.
-#
-# Re-declare the day a boot test of that cell mounts /sysroot. The x86_64-only note below
-# still applies when it comes back.
 #
 # x86_64 only: the akmods-nvidia-open kmods are x86_64 builds, so on
 # any other platform the exact-EVR kmod install can never match and
@@ -1479,7 +1466,7 @@ id = "gnome-nvidia-hwe"
 # matches. Same shape as bluefin's x86_64-only GDX.
 platforms = ["linux/amd64"]
 stage = 4
-build_image = false
+build_image = true
 build_iso = false
 build_qcow2 = false
 

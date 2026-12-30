@@ -811,6 +811,11 @@
   },
   {
     "variant": "skipjack",
+    "flavor": "gnome-nvidia-hwe",
+    "arch": "x86_64"
+  },
+  {
+    "variant": "skipjack",
     "flavor": "kde",
     "arch": "aarch64"
   },
@@ -1052,6 +1057,11 @@
   {
     "variant": "yellowfin",
     "flavor": "gnome-nvidia",
+    "arch": "x86_64"
+  },
+  {
+    "variant": "yellowfin",
+    "flavor": "gnome-nvidia-hwe",
     "arch": "x86_64"
   },
   {
