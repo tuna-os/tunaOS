@@ -367,7 +367,7 @@ The earlier run 51493718372 failed for all six flavors, because the root filesys
 
 The `trial` job checks the overlay alone. It builds a local arm64 image from `quay.io/fedora/fedora-bootc:45`, without a desktop, and runs `build_scripts/overlay/asahi.sh` with `ASAHI_STACK=aurora`. Then `scripts/verify-asahi-image.sh --profile aurora` checks the image.
 
-The `recipe` job builds `bonito:gnome` with `just build` on the same digest of `fedora-bootc:45`, rootful and without rechunk. Then `just build` adds the `gnome-asahi` overlay through `Containerfile.overlay`, which takes `ASAHI_STACK` (default `asahi`). The job checks that `gnome-shell`, `mutter` and `gdm` are still installed, then runs the verifier. The base change is in this job only: `bonito` stays on Fedora 44.
+The `recipe` job builds `bonito:gnome` with `just build` on the same `fedora-bootc:45` tag, rootful and without rechunk. Then `just build` adds the `gnome-asahi` overlay through `Containerfile.overlay`, which takes `ASAHI_STACK` (default `asahi`). The job checks that `gnome-shell`, `mutter` and `gdm` are still installed, then runs the verifier. The base change is in this job only: `bonito` stays on Fedora 44.
 
 Each job summary gives the package versions and the `RESULT` line. The workflow runs by hand, and on a pull request that changes a file of the trial. It publishes nothing, and no job waits for it.
 

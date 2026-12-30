@@ -38,6 +38,11 @@ tunaOS tracks Fedora bases on an **N (current stable) + rawhide** model,
 
 ## Fedora 45 sequencing
 
+**Maintainer decision, 2026-12-30**: Fedora 45 shipped in November 2026, so
+Bonito moves to Fedora 45 before its promotion. Fedora 44 does not reach GA
+first. This replaces the trigger below for this transition only. Bonito stays
+on Fedora 44 until the base change merges.
+
 - **Now (Q3 2026)**: Bonito (Fedora 44) GA is the active goal (#272, Q3
   milestone). Bonito Rawhide (#637) continues as the preview lane and is the
   earliest signal for Fedora 45-era breakage, since rawhide already tracks
