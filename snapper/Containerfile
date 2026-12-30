@@ -27,6 +27,8 @@ ARG BOOTC_VERSION
 ARG ORAS_VERSION=1.2.0
 ARG ORAS_SHA256=5b3f1cbb86d869eee68120b9b45b9be983f3738442f87ee5f06b00edd0bab336
 ENV DEBIAN_FRONTEND=noninteractive
+# The v1.16.11 toolchain is taken by digest: the tag now needs libssl.so.4,
+# which resolute does not have (see Containerfile.ubuntu).
 # TPM2 (#5593): the core26-desktop base has no libtss2. systemd's
 # repart, cryptenroll and cryptsetup dlopen() libtss2-esys, -rc, -mu and
 # -tcti-device.so.0 for a TPM2-sealed LUKS volume. payload.sh carries them
@@ -46,7 +48,11 @@ RUN apt-get update -y && \
     echo "${ORAS_SHA256}  /tmp/oras.tgz" | sha256sum -c - && \
     tar -xzf /tmp/oras.tgz -C /usr/local/bin oras && rm -f /tmp/oras.tgz && \
     mkdir -p /fetch /toolchain && cd /fetch && \
-    oras pull "ghcr.io/tuna-os/bootc-toolchain-sid:${BOOTC_VERSION}-amd64" && \
+    case "${BOOTC_VERSION}" in \
+      v1.16.11) DIGEST="@sha256:dea8a071e852eb59f0bcf7808893258ac65245aa666a824a13590cbcbd5cd196" ;; \
+      *) DIGEST="" ;; \
+    esac && \
+    oras pull "ghcr.io/tuna-os/bootc-toolchain-sid:${BOOTC_VERSION}-amd64${DIGEST}" && \
     tar -xzf toolchain.tar.gz -C /toolchain && rm -rf /fetch && \
     cp -a /toolchain/. / && ldconfig && \
     LD_BIND_NOW=1 bootc --version && \
