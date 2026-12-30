@@ -98,15 +98,19 @@ from pathlib import Path
 root = Path(sys.argv[1])
 spec = importlib.util.spec_from_file_location("c", root / "scripts/lib/tunaos_config.py")
 c = importlib.util.module_from_spec(spec); spec.loader.exec_module(c)
-row = c.installer_medium_policy().cell(c.load(root / "tunaos.toml"), sys.argv[2])
+medium = c.installer_medium_policy()
+row = medium.cell(c.load(root / "tunaos.toml"), sys.argv[2])
 print(row["bootloader"])
-print(*row["secure_boot_vendor_sha256"])' "${HERE}/.." "${CELL}")
-		[[ ${#cell[@]} -eq 2 ]] || {
+print(*row["secure_boot_vendor_sha256"])
+base = medium.load_signed_boot().get("secure_boot_bases", {}).get(sys.argv[2].partition(":")[0])
+print(medium.load_secure_boot_bases().get(base, {}).get("shim_loader", ""))' "${HERE}/.." "${CELL}")
+		[[ ${#cell[@]} -eq 3 ]] || {
 			echo "medium: cannot resolve the Secure Boot row of ${CELL}" >&2
 			exit 1
 		}
 		if [[ "${cell[0]}" = "systemd-boot" ]]; then
 			export MEDIUM_SB_DISTRO_DIR="${WORK}/secure-boot-distro" MEDIUM_SB_PINS="${cell[1]}"
+			export MEDIUM_SB_LOADER_NAME="${cell[2]}"
 			step "${HERE}/secure-boot/distro-files.sh" "${CELL}" "${MEDIUM_SB_DISTRO_DIR}" "${DRY[@]}"
 		fi
 	fi
