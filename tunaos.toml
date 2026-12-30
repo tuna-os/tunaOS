@@ -2694,9 +2694,9 @@ build_image = true
 # (owner decision; capacity note in VARIANT-LIFECYCLE.md). gnome (#5350), tuna (#5351),
 # cosmic (#5354), xfce (#5352), niri (#5353) and kde (#5355) declare their
 # apk lists and flavors; each builds from the published stacks. wolffish:tuna builds and boots in CI (Build Wolffish run
-# 49616752054, docs/matrix-provenance.json). Its VM screenshot has no human
-# review, and image signing and promotion wait for the owner. ISO and qcow2
-# stay off until #5350 closes.
+# 49616752054). The image that run tested is signed and on the stable tag
+# wolffish:tuna, and a person read its boot screenshots (#5351; evidence in
+# docs/WHAT-WE-CAN-PROVE.md). ISO and qcow2 stay off until #5350 closes.
 # Construct sets CONFIG_MODULE_SIG_FORCE=y and
 # CONFIG_LOCK_DOWN_KERNEL_FORCE_INTEGRITY=y, with a key that exists only during
 # the kernel build. Later-built out-of-tree modules (including NVIDIA) cannot
