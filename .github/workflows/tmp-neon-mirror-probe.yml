@@ -13,32 +13,9 @@ jobs:
       - name: Probe
         run: |
           set -uo pipefail
-          export GNUPGHOME="$(mktemp -d)"
-          KEY=444DABCF3667D0283F894EDDE6D4736255751E5D
-          curl -fsS -m 30 "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x$KEY" | gpg --batch --import 2>&1
-          for base in \
-            http://archive.neon.kde.org/release \
-            http://origin.archive.neon.kde.org/release \
-            https://mirrors.bfsu.edu.cn/kde-neon/release \
-            https://mirrors.bfsu.edu.cn/kde-neon/user \
-            https://mirrors.bfsu.edu.cn/kde-application/neon/release \
-            https://mirrors.tuna.tsinghua.edu.cn/kde-neon/release; do
-            echo "=== $base"
-            rm -f in pk pk.gz
-            curl -sSL -m 25 -o in -w 'InRelease %{http_code} %{remote_ip} %{time_total}s\n' "$base/dists/resolute/InRelease" || continue
-            grep -q 'BEGIN PGP SIGNED' in || { head -c 300 in; echo; continue; }
-            grep -E '^(Origin|Suite|Codename|Date|Valid-Until|Architectures|Components):' in
-            gpg --batch --status-fd 1 --verify in 2>/dev/null | grep -E 'GOODSIG|VALIDSIG|BADSIG|ERRSIG'
-            curl -sSL -m 60 -o pk.gz -w 'Packages.gz %{http_code} %{size_download} bytes\n' "$base/dists/resolute/main/binary-amd64/Packages.gz" || continue
-            grep -E " main/binary-amd64/Packages.gz$" in | awk 'length($1)==64{print "signed sha256 " $1}'; sha256sum pk.gz
-            gunzip -c pk.gz > pk || continue
-            grep -c '^Package:' pk
-            for p in sddm plasma-setup plasma-keyboard plasma-nm; do
-              f=$(awk -v p="$p" '$1=="Package:"{ok=($2==p)} ok&&$1=="Filename:"{print $2; exit}' pk)
-              s=$(awk -v p="$p" '$1=="Package:"{ok=($2==p)} ok&&$1=="SHA256:"{print $2; exit}' pk)
-              [ -n "$f" ] || { echo "$p: not listed"; continue; }
-              curl -sSL -m 60 -o d.deb -w "$p %{http_code} %{size_download} bytes %{time_total}s " "$base/$f"
-              [ "$(sha256sum d.deb | cut -d' ' -f1)" = "$s" ] && echo sha256-ok || echo sha256-MISMATCH
-            done
+          for u in https://mirrors.bfsu.edu.cn/kde-neon/ https://mirrors.bfsu.edu.cn/kde-neon/user/dists/ https://mirrors.bfsu.edu.cn/kde-neon/release/dists/ https://mirrors.bfsu.edu.cn/kde-application/neon/ https://files.kde.org/neon/; do
+            echo "=== $u"; curl -sSL -m 20 -w '\nHTTP %{http_code}\n' "$u" | sed 's/<[^>]*>/ /g' | grep -vE '^\s*$' | head -40
           done
-          exit 0
+          curl -sSL -m 20 -o in -w 'BFSU user/noble InRelease %{http_code}\n' https://mirrors.bfsu.edu.cn/kde-neon/user/dists/noble/InRelease; grep -E '^(Codename|Date):' in
+          sudo apt-get update -qq
+          echo "=== Ubuntu 26.04 archive"; apt-cache madison sddm plasma-setup plasma-keyboard plasma-nm plasma-workspace libkf6prison6
