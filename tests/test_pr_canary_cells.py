@@ -92,8 +92,10 @@ def test_the_pr_path_runs_the_desktop_contract_on_the_built_image():
     step = steps[names.index("Desktop contract (PR gate)")]
     assert "inputs.pr-desktop-contract" in step["if"]
     assert "github.event_name == 'pull_request'" in step["if"]
-    assert "verify-desktop-experience.sh" in step["run"]
-    assert 'localhost/${IMAGE_VARIANT}:${DEFAULT_TAG}' in step["run"]
+    assert step["run"] == "scripts/verify-desktop-contract.sh"
+    assert step["env"]["TEST_IMAGE"] == (
+        "localhost/${{ inputs.image-variant }}:${{ inputs.default-tag }}"
+    )
     assert names.index("Build Image") < names.index("Desktop contract (PR gate)") < names.index(
         "Boot-verify image (PR gate)"
     )
@@ -498,6 +500,10 @@ NON_IMAGE_VERSIONS = IMAGE_VERSIONS.replace(
     "packages:\n",
     "  - name: fisherman-golang\n    image: docker.io/library/golang\n    tag: 1.27\n"
     f"    digest: {_digest('1')}\n"
+    "  - name: nvidia-driver-selinux-el10\n    image: ghcr.io/tuna-os/tunaos-packages\n"
+    f"    tag: nvidia-driver-selinux-el10\n    digest: {_digest('f')}\n"
+    "  - name: nvidia-driver-selinux-fc44\n    image: ghcr.io/tuna-os/tunaos-packages\n"
+    f"    tag: nvidia-driver-selinux-fc44\n    digest: {_digest('e')}\n"
     "packages:\n",
 ) + (
     "downloads:\n"
@@ -525,6 +531,8 @@ def non_image_versions_selector(image_versions_selector):
 
 @pytest.mark.parametrize("change", [
     lambda s: s.replace(_digest("1"), _digest("6")),
+    lambda s: s.replace(_digest("f"), _digest("6")),
+    lambda s: s.replace(_digest("e"), _digest("6")),
     lambda s: s.replace("2" * 40, "7" * 40),
     lambda s: s.replace('bootc_installer: "v1"', 'bootc_installer: "v2"').replace("3" * 64, "8" * 64),
     lambda s: s.replace(_digest("1"), _digest("6")).replace("4" * 64, "9" * 64),

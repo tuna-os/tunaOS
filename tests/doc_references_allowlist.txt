@@ -1,10 +1,10 @@
 # Intended exceptions for tests/test_doc_references.py.
 # Format: <markdown file relative to repo root, or *> :: <reference as written> :: <reason>
 # Use for paths that exist only at build or run time, or examples.
-docs/ci-troubleshooting/failure-catalog.md :: scripts/build-gpu-qemu.sh :: a path in tuna-os/iso-builder, which the row names
-docs/ci-troubleshooting/failure-catalog.md :: docs/FISHERMAND.md :: a path in tuna-os/fisherman, which the row names and links
-docs/ci-troubleshooting/failure-catalog.md :: tests/test_primary_python_floor.py::test_primary_job_runs_python310_not_latest_runtime :: the test id as the failing run printed it; the test is now test_primary_jobs_cover_python310_floor_and_python315
-docs/ci-troubleshooting/failure-catalog.md :: .github/workflows/build-ID.yml :: a pattern: ID stands for a variant id
+docs/ci-troubleshooting/failures/legacy-el10-xfce-and-niri-strict-install-on-the-gpu-runner.md :: scripts/build-gpu-qemu.sh :: a path in tuna-os/iso-builder, which the row names
+docs/ci-troubleshooting/failures/legacy-an-el10-install-takes-a-full-reboot-instead-of-a-soft.md :: docs/FISHERMAND.md :: a path in tuna-os/fisherman, which the row names and links
+docs/ci-troubleshooting/failures/row-058-unit-tests-is-red-on-main-and-on-every-pull-request.md :: tests/test_primary_python_floor.py::test_primary_job_runs_python310_not_latest_runtime :: the test id as the failing run printed it; the test is now test_primary_jobs_cover_python310_floor_and_python315
+docs/ci-troubleshooting/failures/row-062-a-fork-that-removed-variants-from-tunaos-toml-gets-iso.md :: .github/workflows/build-ID.yml :: a pattern: ID stands for a variant id
 docs/ROLL_YOUR_OWN.md :: build_scripts/25-my-services.sh :: example of a script a fork adds
 docs/ROLL_YOUR_OWN.md :: custom/flatpaks.list :: example file of the custom/ overlay that a fork creates
 docs/ROLL_YOUR_OWN.md :: custom/files/ :: example folder of the custom/ overlay that a fork creates
@@ -43,3 +43,10 @@ docs/CONTRIBUTOR-FIRST-PR.md :: docs/local-test-guide :: a suggested branch name
 docs/CONTRIBUTOR-FIRST-PR.md :: docs/review-walkthrough :: a suggested branch name, not a path
 docs/ci-troubleshooting/confirmed-gate-failures.md :: .github/workflows/publish-tideforge-debs.yml :: lives in tuna-os/tunaos-packages, which the entry names
 docs/ci-troubleshooting/workflow-and-fork-failures.md :: tests/test_fork_branding.py :: a file on the conflicting branches this past incident records
+docs/architecture/reusable-build-image-decomposition.md :: .github/actions/setup-build-tools :: a planned action; the tracker on #3061 moved these steps into scripts/ instead
+docs/architecture/reusable-build-image-decomposition.md :: .github/actions/build-image-step :: a planned action; the tracker on #3061 moved these steps into scripts/ instead
+docs/architecture/reusable-build-image-decomposition.md :: .github/actions/verify-boot-pr :: a planned action; the tracker on #3061 moved these steps into scripts/ instead
+docs/architecture/reusable-build-image-decomposition.md :: .github/actions/publish-package-manifest :: a planned action; the tracker on #3061 moved these steps into scripts/ instead
+docs/architecture/reusable-build-image-decomposition.md :: .github/actions/generate-sbom-spdx :: a planned action; the tracker on #3061 moved these steps into scripts/ instead
+docs/architecture/reusable-build-image-decomposition.md :: .github/actions/annotate-oci-metadata :: a planned action; the tracker on #3061 moved these steps into scripts/ instead
+docs/architecture/reusable-build-image-decomposition.md :: .github/actions/post-pr-diff :: a planned action; the tracker on #3061 moved these steps into scripts/ instead

@@ -1,0 +1,4 @@
+{
+  "description": "The observation names another base image digest.",
+  "flavor": "base"
+}

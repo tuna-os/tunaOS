@@ -101,14 +101,16 @@ btrfs, and a run with this input never publishes. The sprout is proven on
 
 The `btrfs_migrate` input (default off) builds the same seed medium and calls
 `io.tunaos.Install.Migrate` in the VM. The lane then has only the records
-`live-boot`, `seed-sprout`, `seed-migrate`, `seed-reboot` and
-`seed-switch-rollback`: stages 2 to 7 do not run. It checks that a live file
+`live-boot`, `seed-sprout`, `seed-migrate`, `seed-reboot`,
+`seed-switch-rollback` and `seed-upgrade-rollback`: stages 2 to 7 do not run. It checks that a live file
 survives the move to an encrypted disk without a restart. Then it takes the
 medium out, starts that disk and checks the file again. On a TPM lane the probe
 enrols the disk in the TPM, and a passphrase prompt at any restart is a failure.
-The last record runs `bootc switch` to the candidate and `bootc rollback`, and
-checks the digest and the file after each restart. It does not test `bootc
-upgrade`. The lane needs a GRUB btrfs cell. It never publishes:
+The `seed-switch-rollback` record runs `bootc switch` to the candidate and
+`bootc rollback`, and checks the digest and the file after each restart. The
+`seed-upgrade-rollback` record runs after it passes. It follows a reference local
+to the VM, changes that reference to the candidate, runs `bootc upgrade` and
+`bootc rollback`, and checks the same things after each restart. The lane needs a GRUB btrfs cell. It never publishes:
 
 ```bash
 gh workflow run image-installer.yml --ref main -f cell=bonito:gnome \
@@ -119,9 +121,33 @@ On `bonito:gnome` from USB, without Secure Boot, these are `proven` (run
 51607852357, all five records passed, artifact opened): the migration, the
 restart from the migrated disk with a TPM unlock and no prompt, `bootc switch`
 and rollback, and the live file with the same sha256 after each restart. Run
-51563357760 proved the restart with a typed passphrase. `bootc upgrade` is
-`unproven`. Secure Boot is `not run`; add `-f secure_boot=true` to the command
-above to run it. See
+51563357760 proved the restart with a typed passphrase. `bootc upgrade` and
+rollback on the migrated disk are `proven` for the same cell, from USB, without
+Secure Boot (run 51994636608, artifact `image-installer-bonito-gnome` opened:
+`seed-upgrade-rollback` passed with the digests baseline, candidate, baseline,
+the same live-file sha256 after each restart, and a TPM unlock; all nine pictures
+were opened: the desktop after the follow and rollback restarts, no prompt, and
+a boot splash after the upgrade restart, whose digest and sha256 come from the
+stage record). Under a `-f secure_boot=true` dispatch on `bonito:gnome` from USB
+(TPM lane), live `SecureBoot` = 1 (`secure_boot.live.enabled: true`, `value: 1`),
+migration, restart from the migrated disk via `\EFI\fedora\shimx64.efi` (with
+kernel lockdown logged in `serial-usb-installed.log`), TPM unlock with no
+prompt, `bootc switch` with rollback, and `bootc upgrade` with rollback are
+`proven` (run [52042711819](https://github.com/tuna-os/tunaOS/actions/runs/52042711819),
+artifact `image-installer-bonito-gnome` opened: `results.json` has
+`"secure_boot": true`, `usb-stages.json` passed all six records with
+`tpm-unlock: pass`, `booted` baseline/candidate/baseline for
+`seed-upgrade-rollback`, and marker sha256 `8e4dbc7756b6...` across every
+restart; `serial-usb-installed.log` booted `\EFI\fedora\shimx64.efi` with kernel
+lockdown; all nine pictures were opened: live desktop and Welcome dialog, boot
+splash on `usb-seed-reboot` and `usb-seed-switch`, GNOME desktop with no
+passphrase prompt on `usb-seed-switch-rollback`, `usb-seed-upgrade-follow`,
+`usb-seed-upgrade`, and `usb-seed-upgrade-rollback`, and black `usb-0-boot-01`);
+`SecureBoot` = 1 on the migrated (installed) disk is `unproven` because
+`usb-stages.json` has `secure_boot.live` only and no `secure_boot.installed`
+(`scripts/installer-e2e/run_e2e.py` calls `secure_boot_fault(..., "installed")`
+only in the regular installer flow, not in the `btrfs_migrate` path); the
+`--no-tpm` typed-passphrase path with `secure_boot=true` is `not run`. See
 [btrfs-seed-migrate-hook.md](../installer-medium/docs/btrfs-seed-migrate-hook.md).
 
 ## Run it from a branch

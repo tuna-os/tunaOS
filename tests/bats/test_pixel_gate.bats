@@ -52,6 +52,19 @@ gate() {
   [[ "$output" == *"result=no_frames"* ]]
 }
 
+@test "required virgl gate passes only a drawn VNC capture" {
+  # tunaOS#6326: an opted-in hosted virgl run must not turn exit 6 into a skip.
+  # screendump records no frames under GL scanout, so frames do not count.
+  gate drawn 0.18 0 1 ok 1
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"result=pass"*"fatal=1"* ]]
+  for shot in blank absent unmeasured; do
+    gate "$shot" "" 0 1 ok 1
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"result=virgl_${shot}"*"fatal=1"* ]]
+  done
+}
+
 @test "virgl hosts are named as skipped, never silently passed or failed" {
   # screendump has no surface under GL scanout — frames and captures measure
   # nothing there, whatever their values.

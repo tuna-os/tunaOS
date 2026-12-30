@@ -24,7 +24,7 @@ let
     root=$PWD/root
     mkdir -p "$root"/usr/{bin,share,lib/systemd/user}
     cp -r ${assets}/system_files/usr/share/niri "$root"/usr/share/niri
-    for program in dms foot xdg-terminal-exec; do
+    for program in dms ghostty foot xdg-terminal-exec; do
       printf '#!/bin/sh\n' >"$root/usr/bin/$program"
       chmod +x "$root/usr/bin/$program"
     done
@@ -106,7 +106,11 @@ in
 
   xdg.terminal-exec = {
     enable = true;
-    settings.default = [ "foot.desktop" ];
+    # The order of niri-system-config.sh. Ghostty needs OpenGL 4.3; foot does not.
+    settings.default = [
+      "com.mitchellh.ghostty.desktop"
+      "foot.desktop"
+    ];
   };
 
   environment.systemPackages = with pkgs; [
@@ -128,6 +132,7 @@ in
     fastfetch
     foot
     fzf
+    ghostty
     git
     gnome-disk-utility
     gst-thumbnailers

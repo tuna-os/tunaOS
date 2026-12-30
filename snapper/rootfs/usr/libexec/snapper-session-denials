@@ -1,0 +1,8 @@
+#!/bin/sh
+# usage: snapper-session-denials SESSION <journal
+# The AppArmor denials of the session snap's own profiles, snap.SESSION.*
+# (#5608). A kernel line names the denied profile in profile=, a D-Bus line in
+# label=. The leading space or ^ keeps peer_label= out: a denial of another
+# snap that only talked to the session does not count. snap-update-ns.SESSION
+# is snapd's mount helper, not the session, and does not count either.
+grep 'apparmor="DENIED"' | grep -E "(^| )(profile|label)=\"snap\.$1\." | sort -u

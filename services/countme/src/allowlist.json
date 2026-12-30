@@ -56,6 +56,11 @@
   },
   {
     "variant": "albacore",
+    "flavor": "gnome-nvidia-hwe",
+    "arch": "x86_64"
+  },
+  {
+    "variant": "albacore",
     "flavor": "kde",
     "arch": "aarch64"
   },
@@ -522,6 +527,11 @@
   {
     "variant": "guppy",
     "flavor": "kde",
+    "arch": "x86_64"
+  },
+  {
+    "variant": "guppy",
+    "flavor": "pantheon",
     "arch": "x86_64"
   },
   {

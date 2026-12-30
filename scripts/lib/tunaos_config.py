@@ -508,7 +508,7 @@ def validate_flatpak_remotes(remotes):
 
 def validate(config):
     """Validate the implemented surface; reject inert future sections."""
-    table(config, ('schema_version', 'build', 'iso_groups', 'iso_delivery', 'sibling_images', 'tuna_rollout', 'variants', 'package_groups', 'desktops', 'iso_builder', 'flavor_metadata', 'flatpak_preinstall', 'flatpak_remotes', 'package_catalogs', 'project', 'defaults', 'hardware', 'installer_medium'),
+    table(config, ('schema_version', 'build', 'iso_groups', 'iso_delivery', 'sibling_images', 'tuna_rollout', 'variants', 'package_groups', 'desktops', 'iso_builder', 'flavor_metadata', 'flatpak_preinstall', 'flatpak_remotes', 'package_catalogs', 'project', 'defaults', 'hardware', 'installer_medium', 'installer'),
           ('schema_version', 'build', 'iso_groups', 'sibling_images', 'tuna_rollout', 'variants'), 'config')
     if 'desktops' in config or 'package_groups' in config:
         tunaos_packages = package_policy()
@@ -829,6 +829,14 @@ def validate(config):
             catalogs.validate_document(config)
         except catalogs.CatalogError as exc:
             raise ConfigError(f'package_catalogs: {exc}') from exc
+    if 'installer' in config:
+        table(config['installer'], ('btrfs_cells',), ('btrfs_cells',), 'installer')
+        cells = config['installer']['btrfs_cells']
+        # Shape only: a fork that drops a variant must not have to edit this list.
+        if not isinstance(cells, list) or not all(
+                isinstance(cell, str) and len(parts := cell.split(':')) == 2 and all(map(ID.fullmatch, parts))
+                for cell in cells):
+            raise ConfigError('installer.btrfs_cells: expected a list of variant:flavor cells')
     return config
 
 

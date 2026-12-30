@@ -24,6 +24,7 @@ DEPEND="
 RDEPEND="${DEPEND}"
 BDEPEND="
 	$(vala_depend)
+	dev-libs/gobject-introspection
 	dev-util/wayland-scanner
 "
 

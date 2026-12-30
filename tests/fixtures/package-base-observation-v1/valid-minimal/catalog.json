@@ -1,0 +1,22 @@
+{
+  "observed_base_image": "docker.io/library/debian:trixie@sha256:14f799e3940648fa8ded08f245d8b3b304514e247bc84e3d57ec322af28b3306",
+  "source_observation": "observation.json",
+  "source_observation_sha256": "00b2d67fa67b33a83bea167ec53c95ee01ac4abd09806a80a2bb57d6c7ca208e",
+  "sources": [
+    {
+      "id": "trixie",
+      "role": "base",
+      "uri": "https://deb.debian.org/debian/",
+      "suite": "trixie",
+      "components": [
+        "main"
+      ],
+      "keyring": "debian.pgp",
+      "keyring_sha256": "1f9fe87319bada3ace1356406d6dcbe65ea93ed1f528a8974c246e496e4ccd8f",
+      "freshness": {
+        "mode": "pinned-release",
+        "inrelease_sha256": "3a711f1b474e60839ee44955acde1bb27f0d38f4b6f610bb6592de2fd8539f8b"
+      }
+    }
+  ]
+}

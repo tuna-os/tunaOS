@@ -34,7 +34,8 @@ workflow on its branch holds a newer run of its group. Deleting reads every
 run and every artifact. When a listing stops early (MAX_PAGES, or GitHub's
 1,000-result cap on a filtered listing) or returns fewer items than its
 total_count, the script changes nothing and exits 1: a run missing from a
-partial inventory can be the newest of its group.
+partial inventory can be the newest of its group. A read that fails with an
+HTTP 5xx is tried READ_ATTEMPTS times before it counts as failed.
 
 The protected refs are read (default branch, protected branches) before any
 run is listed; when that read fails or is truncated, nothing changes. Caches
@@ -81,10 +82,17 @@ class ApiError(RuntimeError):
 
 
 def gh(*args: str) -> str:
-    result = subprocess.run(["gh", "api", *args], capture_output=True, text=True)
-    if result.returncode != 0:
-        raise ApiError((result.stderr or result.stdout).strip() or f"gh api {' '.join(args)} failed")
-    return result.stdout
+    """Run `gh api`. A read that hits a server error is retried; a write is not."""
+    attempts = 1 if args[0] == "-X" else READ_ATTEMPTS
+    for attempt in range(1, attempts + 1):
+        result = subprocess.run(["gh", "api", *args], check=False, capture_output=True, text=True)
+        if result.returncode == 0:
+            return result.stdout
+        error = (result.stderr or result.stdout).strip() or f"gh api {' '.join(args)} failed"
+        if attempt == attempts or "HTTP 5" not in error:
+            break
+        time.sleep(READ_RETRY_SECONDS * attempt)
+    raise ApiError(error)
 
 
 def parse_time(value: str | None) -> datetime | None:

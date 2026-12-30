@@ -144,6 +144,15 @@
           documentationUrl = d.documentation;
           supportUrl = d.support;
           bugReportUrl = d.bug_report;
+          # The public key that installed machines require on the brand's
+          # image (#5491): icefish/keys/<owner of the image>.pub. A fork has
+          # no file for its owner, so it asks for no signature until it adds
+          # one with its own COSIGN_PRIVATE_KEY secret.
+          updatePublicKey =
+            let
+              path = ./icefish/keys + "/${builtins.elemAt (lib.splitString "/" r.image) 1}.pub";
+            in
+            if builtins.pathExists path then file path else null;
           inherit plymouth;
           accent = b.accent or null;
           gnomeAccent = b.gnome_accent or null;
@@ -408,6 +417,7 @@
               icefish.flavor = flavor;
               icefish.version = build.version;
               icefish.brand = brand;
+              icefish.updatePolicy.publicKeyFile = lib.mkDefault brand.updatePublicKey;
               icefish.flatpaks = flatpaksOf flavor;
               icefish.flatparkRemote = flatparkOf flavor;
               icefish.flatpakrepoPin = ./build_scripts/lib/flatpakrepo-pin.sh;
@@ -559,6 +569,7 @@
                 "hostname" = sys.networking.hostName == "frostfish";
                 "image-ref" = imageInfo.image-ref == "ostree-image-signed:docker://registry.example/acme/frostfish";
                 "image-vendor" = imageInfo.image-vendor == "acme";
+                "no update key of ours" = sys.icefish.updatePolicy.publicKeyFile == null;
                 "first-boot greeting" = lib.hasInfix "Frostfish" sys.systemd.services."frostfish-firstboot".script;
               };
               failed = lib.attrNames (lib.filterAttrs (_: ok: !ok) checks);
@@ -570,8 +581,8 @@
           # The update signature policy (#5491), against a registry on
           # loopback and a throwaway key: what the option renders accepts an
           # image that the key signed, and refuses an unsigned one and one
-          # that another key signed. Left at its default, the option renders
-          # no signature rule.
+          # that another key signed. An image whose owner has no key file
+          # gets no signature rule.
           update-signature-policy =
             let
               image = "localhost:5000/${brand.id}";
@@ -586,15 +597,24 @@
                 ((mkSystemWith (brand // { inherit image; }) "base").extendModules {
                   modules = [ { icefish.updatePolicy.publicKeyFile = "${testKeys}/signer.pub"; } ];
                 }).config;
-              byDefault = self.nixosConfigurations.base.config;
+              # The same brand under an owner with no icefish/keys file.
+              keyless =
+                (mkSystemWith (brandOf (
+                  config
+                  // {
+                    sibling_images = map (
+                      s: if s.path or null == "icefish" then s // { image = "localhost/nokey/${s.id}"; } else s
+                    ) config.sibling_images;
+                  }
+                )) "base").config;
               keyFile = "pki/containers/${brand.id}.pub";
               registriesFile = "containers/registries.d/${brand.id}.yaml";
             in
             assert lib.assertMsg (
-              !lib.hasInfix "sigstoreSigned" (builtins.toJSON byDefault.virtualisation.containers.policy)
-              && !(byDefault.environment.etc ? ${keyFile})
-              && !(byDefault.environment.etc ? ${registriesFile})
-            ) "update-signature-policy: the policy is on without icefish.updatePolicy.publicKeyFile";
+              !lib.hasInfix "sigstoreSigned" (builtins.toJSON keyless.virtualisation.containers.policy)
+              && !(keyless.environment.etc ? ${keyFile})
+              && !(keyless.environment.etc ? ${registriesFile})
+            ) "update-signature-policy: the policy is on without a public key";
             pkgs.runCommand "update-signature-policy"
               {
                 nativeBuildInputs = with pkgs; [
@@ -611,8 +631,8 @@
                 cd $TMPDIR
                 fail() { echo "update-signature-policy: $*" >&2; exit 1; }
 
-                if grep -q sigstoreSigned ${byDefault.environment.etc."containers/policy.json".source}; then
-                  fail "the default policy.json has a signature rule"
+                if grep -q sigstoreSigned ${keyless.environment.etc."containers/policy.json".source}; then
+                  fail "the policy.json without a key has a signature rule"
                 fi
 
                 # The policy and registries.d of the system, as rendered. The

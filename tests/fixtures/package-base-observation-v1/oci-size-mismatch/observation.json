@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "base_image": "docker.io/library/debian:trixie@sha256:8cad576f329a2c8c39dd7e4b20590c904675b2016c78f42654c5f691831d3454",
+  "platform": "linux/amd64",
+  "manifest_sha256": "1b50186ddbcb47895fc876c74106599d5c2373b88c5a386188fd42725d8c2f5b",
+  "layers": [
+    {
+      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+      "digest": "sha256:ff4c043cc3d8723cb24ad0f12c88984b24f2c856ea3ff9fb29ee5f8e5881245c",
+      "size": 15
+    }
+  ],
+  "files": {
+    "etc/apt/sources.list.d/debian.sources": {
+      "sha256": "8a2e92fc5c2ee6b7a5c57aab2b924478716e95e7c2a3e02579dfcb2e80e91b62",
+      "size": 306
+    },
+    "usr/lib/os-release": {
+      "sha256": "47fa5e6c9901928bc2c5f4bde2e635a2574f1329358c962961bce44437c74ede",
+      "size": 34
+    },
+    "usr/share/keyrings/debian-archive-keyring.pgp": {
+      "sha256": "1f9fe87319bada3ace1356406d6dcbe65ea93ed1f528a8974c246e496e4ccd8f",
+      "size": 49
+    }
+  },
+  "apt_source_members": [
+    {
+      "path": "etc/apt/sources.list.d/debian.sources",
+      "type": "0",
+      "size": 306,
+      "linkname": ""
+    }
+  ],
+  "observed_at": "2026-01-01T00:00:00Z",
+  "base_inrelease_sha256": "3a711f1b474e60839ee44955acde1bb27f0d38f4b6f610bb6592de2fd8539f8b",
+  "upstream_artifact_commit": "0000000000000000000000000000000000000000",
+  "source_text": "Types: deb\nURIs: http://deb.debian.org/debian\nSuites: trixie trixie-updates\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.pgp\n\nTypes: deb\nURIs: http://deb.debian.org/debian-security\nSuites: trixie-security\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.pgp\n",
+  "os_release_text": "ID=debian\nVERSION_CODENAME=trixie\n",
+  "image_index": "{\"schemaVersion\":2,\"manifests\":[{\"digest\":\"sha256:1b50186ddbcb47895fc876c74106599d5c2373b88c5a386188fd42725d8c2f5b\",\"size\":184,\"platform\":{\"architecture\":\"amd64\",\"os\":\"linux\"}}]}",
+  "image_manifest": "{\"schemaVersion\":2,\"layers\":[{\"mediaType\":\"application/vnd.oci.image.layer.v1.tar+gzip\",\"digest\":\"sha256:ff4c043cc3d8723cb24ad0f12c88984b24f2c856ea3ff9fb29ee5f8e5881245c\",\"size\":15}]}"
+}

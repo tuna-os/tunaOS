@@ -36,6 +36,7 @@ RECOVERY_KEY_RE = re.compile(r"\b(?:[a-z]{8}-){7}[a-z]{8}\b", re.IGNORECASE)
 # steps, first-boot-diagnostics, login-diagnostics, login-summary, reboot-summary, blank-diagnosis.
 SHOWN_KEYS = {"id", "status", "error", "title", "checks"}
 DIAGNOSIS_CHARS = 1500
+ERROR_HEAD, ERROR_TAIL = 100, 300
 # The keys of a stage that hold a summary, and the word for each in a line.
 SUMMARIES = {"login-summary": "login", "reboot-summary": "reboot"}
 KERNEL_STAMP_RE = re.compile(r"^\[\s*\d+\.\d+\]\s*")
@@ -57,7 +58,15 @@ def one_line(text):
 
 
 def short_error(stage):
-    return one_line(str(stage.get("error", stage.get("note", ""))))[:200]
+    """The error of a stage on one line: all of it, or its head and its end.
+
+    A command's output ends with the cause (run 52575176467). The mask runs
+    on the whole text before the cut, as in bounded_line.
+    """
+    text = one_line(str(stage.get("error", stage.get("note", "")))).strip()
+    if len(text) <= ERROR_HEAD + ERROR_TAIL:
+        return text
+    return f"{text[:ERROR_HEAD]} ... {text[-ERROR_TAIL:]}"
 
 
 def bounded_line(text):

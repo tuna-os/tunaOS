@@ -1,0 +1,6 @@
+{
+  "description": "One required package on yellowfin (dnf).",
+  "variant": "yellowfin",
+  "manager": "dnf",
+  "package": "tree"
+}

@@ -16,7 +16,7 @@ generated table.
 |---|---|
 | Frontend | `[installer_medium.frontends]` maps the desktop of the flavor to a directory in `frontends/`. The desktop is the flavor up to its first dash: `kde-nvidia` uses `kde`. |
 | Bootloader, backend | The installer recipe probe on the published image, recorded in `evidence/images.json`. |
-| Filesystem | The same probe with the btrfs opt-in. EL bases get xfs. Other bases get btrfs. A composefs image on a kernel older than 7.4-rc2 gets ext4. |
+| Filesystem | The same probe with the btrfs opt-in. EL bases and Fedora ELN (no btrfs module) get xfs. Other bases get btrfs. A composefs image on a kernel older than 7.4-rc2 gets ext4. |
 | Architectures | `platforms` of the flavor, else of the variant. |
 
 Each cell has one status:
@@ -154,7 +154,8 @@ Steps in order:
    deployment, not `var` of the mounted root (`medium-paths.sh`).
 5. `repart/build-hybrid.sh`: `systemd-repart --el-torito=yes` copies each
    partition with `CopyBlocks=` into the hybrid file. One file boots as CD
-   and as dd-written USB.
+   and as dd-written USB. `repart/pad-sector.sh` then pads the file to a
+   multiple of 2048 bytes (Ventoy refuses other sizes).
 6. `flatpak/bake-flatpaks.sh`: installs and deploys the fixed set from
    `[flatpak_preinstall]` into `/var/lib/flatpak`, then
    `scripts/check-flatpak-medium.py --store` reads the deployed store
@@ -225,14 +226,24 @@ Linux does not scan `sr` devices for partitions. The `90medium-sr0` dracut
 module starts a service for each drive. The service attaches a disc that has
 a GPT as a read-only loop device. PARTUUID paths then resolve on both boots.
 A GRUB cell also needs `repart/iso-grub-stub.py`: the signed GRUB looks for
-its configuration in the ISO 9660 file system of the disc.
+its configuration in the ISO 9660 file system of the disc. The same script
+writes `EFI/BOOT/GRUB.CFG` for Ventoy's GRUB2 mode, which loads
+`EFI/tunaos-live/ventoy.cfg` from the ESP (`add-live-entry.sh` writes it). Run
+51895347639 proves that Ventoy path on `yellowfin:gnome`, on the head
+`119735e77` of PR #6290.
 
 An image with no dracut keeps its own initramfs, so the module is not in it.
 A Type #1 live entry of such a cell (Brussels, Tromsø) carries the same
 service, rule and script in `live.initrd`, which `add-live-entry.sh` appends
 to the image's initrd. The script needs only `losetup` and `udevadm`: the
 initrd of a GNOME OS image has no `dd`. A UKI cell with no dracut has no
-initrd to append to, and its CD boot has no fix yet.
+initrd to append to, and its CD boot and Ventoy ISO mode boot have no fix yet.
+
+A Ventoy disk in ISO mode gives Linux no disc at all. `medium-exfat.sh` in the
+same module then finds the ISO on the exFAT partition and attaches it (see
+`installer-medium/docs/hybrid-medium.md`). `live.initrd` carries it too, with the exFAT module
+of the live image, where the kernel has exFAT as a module. Icefish has no
+Ventoy ISO mode support: its initrd does not have `medium-exfat`.
 
 ## Hooks for #4908 and #4909
 
@@ -246,10 +257,17 @@ initrd to append to, and its CD boot has no fix yet.
   `bonito:gnome` only (run 51563357760).
 - `hooks/medium-migrate-finish`: puts the boot files on the disk that the live
   system moved to. GRUB cells only, and only the `btrfs_migrate` probe calls it.
-  On `bonito:gnome` without Secure Boot, the restart from that disk with a TPM
-  unlock and `bootc switch` with rollback are proven (run 51607852357).
-  `bootc upgrade` is unproven and Secure Boot is not run
-  (`installer-medium/docs/btrfs-seed-migrate-hook.md`).
+  On `bonito:gnome` from USB without Secure Boot, the restart from that disk
+  with a TPM unlock and `bootc switch` with rollback are proven (run
+  51607852357), and so are `bootc upgrade` and rollback (run 51994636608). Under
+  a `secure_boot=true` dispatch on the TPM lane (run 52042711819), live
+  `SecureBoot` = 1 (`secure_boot.live`), restart via `\EFI\fedora\shimx64.efi`
+  with kernel lockdown in the serial log, TPM unlock, `bootc switch` with
+  rollback, and `bootc upgrade` with rollback are `proven`, while the migrated
+  disk's `SecureBoot` EFI variable is `unproven` (`secure_boot.installed` was
+  not read by the `btrfs_migrate` lane) and the `--no-tpm` typed-passphrase path
+  with `secure_boot=true` is `not run` (see
+  `installer-medium/docs/btrfs-seed-migrate-hook.md`).
 - `hooks/medium-install-post`, `medium-install-post@.service`: target-disk
   finish step that gnome-setup starts.
 - `installer-medium/docs/btrfs-seed-migrate-hook.md`,
@@ -290,6 +308,69 @@ back, checks its digest, and fails the build on a mismatch
 `mksquashfs`: it does not cover the packed store, the finished ISO or later
 damage to the medium. Embedded-blob verification of the finished ISO is still
 **unproven**. The `cmd/purebuild` run below does not cover these ISOs.
+
+Record of 2026-12-25, for tunaOS#6107: `iso-e2e.yml`
+[run 51741469765](https://github.com/tuna-os/tunaos/actions/runs/51741469765),
+cell `albacore:gnome`, commit `1a30840701aafe898e8c53a70e736c634fd8e2f1`,
+tacklebox `d5324fb8908b28a51788c0c8043a835f10ef0e45`. It stands in for run
+51577475139, whose logs were not read. It is not a reading of that older build.
+The build log (`iso-build.log`) has one of the four lines:
+
+```
+>>> [offline-store] verifying layers of ghcr.io/tuna-os/albacore:gnome in embedded store
+```
+
+The other three did **not** appear. Only one of those absences is evidence.
+Run 51741469765 was built without `--verbose`, and at that pin tacklebox
+then discards the stdout of the squash script
+([`runner.DefaultRun`](https://github.com/tuna-os/tacklebox/blob/d5324fb8908b28a51788c0c8043a835f10ef0e45/internal/runner/runner.go)):
+
+| Line | Printed by | Its absence means |
+|---|---|---|
+| `squashfs carries SELinux labels` | the tacklebox process | the live root was **not** labelled |
+| `selinux-pseudo failed` | the squash script | nothing: the line cannot reach the log |
+| `mksquashfs -pf rejected` | the squash script | nothing: the line cannot reach the log |
+
+CI builds now pass `--verbose` (`TUNAOS_TACKLEBOX_VERBOSE`, default 1 under
+`GITHUB_ACTIONS=true`), so for a build made after that change the absence of
+the two warning lines is evidence. The table above describes the run
+without `--verbose`; run 52000369419 (below) is the one with it.
+
+The script's `selinux pseudo file: N lines` and `SELinux labels embedded` lines
+are discarded too. So the `no match` in `iso-build-selinux.log` for other
+`SELinux` or `enforcing=0` lines is not evidence either.
+
+The live root is **not labelled**. For an unlabelled root the pinned source
+[keeps `enforcing=0`](https://github.com/tuna-os/tacklebox/blob/d5324fb8908b28a51788c0c8043a835f10ef0e45/cmd/tacklebox/build_install.go#L306)
+on the live boot entry, which makes the session permissive. That is read from
+the source, not measured: `serial.log` does not carry the live kernel command
+line. The session (`serial.log`) was permissive, and the two paths that it
+probed had no label:
+
+```
+TUNAOS_SELINUX_PROBE enforce=Permissive lib=3.11-2.el10 policy=43.1-1.el10
+TUNAOS_SELINUX_PROBE label=system_u:object_r:unlabeled_t:s0
+TUNAOS_SELINUX_PROBE dir=system_u:object_r:unlabeled_t:s0
+TUNAOS_SELINUX_PROBE expected=system_u:object_r:default_context_t:s0
+```
+
+The probed paths are `/etc/selinux/targeted/contexts/dbus_contexts` and its
+directory. The other paths of the live root were not probed.
+
+**Why the root was not labelled (measured, run 52000369419).** In `iso-e2e.yml`
+run [52000369419](https://github.com/tuna-os/tunaos/actions/runs/52000369419)
+(main, `--verbose`, `albacore` gnome, kde, cosmic, niri, xfce) `selinux-pseudo`
+wrote a full pseudo file (`>>> [live] selinux pseudo file: N lines`, 164958 to
+368453 lines), and then the runner's `mksquashfs version 4.6.1 (2023/03/25)`
+aborted on it with `malloc(): corrupted top size Aborted (core dumped)`. All five
+flavors logged `mksquashfs -pf rejected the SELinux pseudo file`, so the entry
+kept `enforcing=0` and every live session probed
+`TUNAOS_SELINUX_PROBE enforce=Permissive` with an `unlabeled_t` root. The serial
+log does not carry the live kernel command line, and no step logs the image's
+`/etc/selinux/config` mode. The remaining fix is in tuna-os/tacklebox (pseudo
+file generation, or a fallback when `mksquashfs -pf` aborts) or in a newer
+`squashfs-tools` on the runner; it is not yet decided which.
+
 The browser and Media Writer engine (tacklebox `cmd/purebuild`) does write a
 receipt. It names an OCI layout at `/run/initramfs/live/OCI`, which is `/OCI` on
 the ISO, and its `LiveOS/<id>.rootfs.sfs` is an EROFS image. For a root with a

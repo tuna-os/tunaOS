@@ -91,8 +91,8 @@ merge of the workflow now is safe, and it does nothing until then.
    Then set `ASAHI_HW_TIER2_HOST` (and `ASAHI_HW_TIER2_USER` if not `root`)
    as repository secrets/variables.
 3. `asahi-hw-nightly.yml` picks it up on the next scheduled run, or on
-   `workflow_dispatch`. The scheduled run is nightly at 05:40 UTC. That is
-   the same slot as the sweep of `verify-asahi.yml`. So a fresh promoted tag
+   `workflow_dispatch`. The scheduled run is nightly at 06:16 UTC. That is
+   36 minutes after the sweep of `verify-asahi.yml`. So a fresh promoted tag
    and a fresh hardware pass both land close together.
 4. The workflow runs `scripts/asahi-remote-switch.sh` against that host. The
    script switches the host to the promoted image under test. It then

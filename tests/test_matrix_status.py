@@ -436,7 +436,7 @@ class UndeclaredCellsAreNotCountedAgainstUs(unittest.TestCase):
             gms.VOLATILE_LINE,
         )
 
-    def test_the_real_build_config_declares_114_luks_cells(self):
+    def test_the_real_build_config_declares_115_luks_cells(self):
         """Tie the generator to the current configured LUKS denominator.
 
         The workflow schedules every enabled image flavor with an amd64 leg,
@@ -444,7 +444,7 @@ class UndeclaredCellsAreNotCountedAgainstUs(unittest.TestCase):
         ``luks_e2e: false`` are excluded.
         """
         matrix = gms.luks_matrix()
-        self.assertEqual(sum(len(v) for v in matrix.values()), 114)
+        self.assertEqual(sum(len(v) for v in matrix.values()), 115)
         self.assertNotIn("base", matrix.get("albacore", set()))
         self.assertIn("gnome-nvidia", matrix.get("albacore", set()))
         self.assertEqual(matrix.get("hummingbird"), {"gnome", "cosmic"})

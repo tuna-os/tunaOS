@@ -1,0 +1,6 @@
+{
+  "description": "The repository owner gives only the namespace",
+  "env": {
+    "GITHUB_REPOSITORY_OWNER": "acme-fork"
+  }
+}

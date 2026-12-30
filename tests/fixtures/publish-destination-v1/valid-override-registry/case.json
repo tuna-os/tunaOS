@@ -1,0 +1,6 @@
+{
+  "description": "IMAGE_REGISTRY overrides only the configured registry",
+  "env": {
+    "IMAGE_REGISTRY": "registry.example.com"
+  }
+}

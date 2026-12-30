@@ -154,7 +154,7 @@ def test_only_an_aws_run_gets_the_aws_cell_limit():
     runs-on does, or a caller that passes runner: runs-on on a push or a
     schedule stays hosted and still runs 8 cells at a time."""
     text = (ROOT / ".github/workflows/image-installer.yml").read_text()
-    assert f"max-parallel: ${{{{ {ON_AWS} && 8 || 25 }}}}" in text
+    assert f"max-parallel: ${{{{ {ON_AWS} && 24 || 25 }}}}" in text
 
 
 def test_the_helper_job_follows_the_cells_to_aws():
@@ -164,3 +164,4 @@ def test_the_helper_job_follows_the_cells_to_aws():
         f"${{{{ {ON_AWS} && format('runs-on={{0}}/runner=small-amd64', github.run_id) "
         "|| 'ubuntu-latest' }}"
     )
+

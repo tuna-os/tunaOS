@@ -50,6 +50,12 @@ class Image:
                         self.context / "build_scripts/lib/variant-identity.tsv")
         for adapter in ("identity.env", "variant-aliases.tsv"):
             shutil.copyfile(ROOT / "build_scripts/lib" / adapter, self.context / "build_scripts/lib" / adapter)
+        for rel in ("tunaos.toml", "scripts/lib/tunaos_config.py", "scripts/lib/installer_medium.py",
+                    "installer-medium/evidence/images.json"):
+            dst = self.context / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / rel, dst)
+        shutil.copytree(ROOT / "scripts/lib/_vendor", self.context / "scripts/lib/_vendor")
         for path in ("build_scripts/90-image-info.sh", "build_scripts/desktop/select-wallpaper.sh",
                      "build_scripts/checks/verify-installer-catalog.sh",
                      "build_scripts/tunaos-login-banner.sh",
