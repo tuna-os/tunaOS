@@ -183,27 +183,14 @@ If Aurora deletes a pinned release, the build fails.
 
 ### Prerequisite: the boot sync service
 
-`asahi-bootbin-sync`, at the ref that `install-bootbin-sync.sh` pins, runs
-`update-m1n1 "$ESP/m1n1"`. That argument is a directory, but
-[`update-m1n1`][update-m1n1] expects the path of the output file. A run of the
-script at our pinned `asahi-scripts` ref, in a scratch directory, gave:
+Fixed in [#6132](https://github.com/tuna-os/tunaos/issues/6132). The script and
+unit are now in `build_scripts/asahi/`. The script passes
+`$ESP/m1n1/boot.bin` to [`update-m1n1`][update-m1n1], builds from the device
+trees of the running image, and restores a failed update with a rename. See
+[the failure entry](../ci-troubleshooting/failures/6132-asahi-bootbin-sync-never-refreshed-boot-bin.md).
+It affects the Asahi stack only. Aurora images do not ship this service.
 
-```
-sha512sum: .../esp/m1n1: Is a directory
-cp: -r not specified; omitting directory '.../esp/m1n1'
-rc=1
-```
-
-`boot.bin` did not change. With `$ESP/m1n1/boot.bin` as the argument, the script
-exits 0 and updates the file. The Fedora and EL10 packages of the script were not
-run. It affects the Asahi stack today. Aurora images do not ship this service.
-
-The failure path also copies `boot.bin.bak` over `boot.bin` in place, on every
-boot. A power cut during that copy can leave a short file. A fix of the argument
-alone would turn on a writer that has no version checks and never ran on a Mac.
-Decide in
-[bootc-installer-asahi](https://github.com/tuna-os/bootc-installer-asahi)
-between a repair and removal.
+The writer still has no version checks and never ran on a Mac.
 
 ### boot.bin on bootc
 
