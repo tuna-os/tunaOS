@@ -199,8 +199,10 @@ desktop is unproven.
    `emerge_package_use` of the pantheon profile. A test keeps the two equal.
 
    The workflow `.github/workflows/guppy-pantheon-image-probe.yml` measures the
-   image build before `guppy:pantheon` is declared. It is dispatch-only
-   (`workflow_dispatch`), builds `guppy:pantheon` with no layer cache
+   image build before `guppy:pantheon` is declared. It runs by hand
+   (`workflow_dispatch`) and on pull requests that change `gentoo-overlay/`,
+   `Containerfile.gentoo`, `build_scripts/desktop/pantheon-*.sh` or the workflow.
+   It builds `guppy:pantheon` with no layer cache
    (`SKIP_RECHUNK=1`, `--layers`, no `--cache-from` or `--cache-to`), runs
    `verify-desktop-experience.sh pantheon` and `verify-desktop-wallpaper.sh
    pantheon`, records the LightDM greeter configuration, and publishes nothing.
@@ -236,12 +238,16 @@ The plan:
    with no changes.
 2. Measure one `guppy:pantheon` image build on a hosted runner, with no cached
    desktop layer. `.github/workflows/guppy-pantheon-image-probe.yml` runs this
-   measurement: it is dispatch-only (start it from Actions or with
-   `gh workflow run guppy-pantheon-image-probe.yml`), builds with no layer
-   cache (`SKIP_RECHUNK=1`, `--layers`, no `--cache-from` or `--cache-to`), runs
-   both desktop verification scripts, and dumps the LightDM greeter config.
+   measurement: it runs by hand (start it from Actions or with
+   `gh workflow run guppy-pantheon-image-probe.yml`) and on pull requests that
+   change `gentoo-overlay/`, `Containerfile.gentoo`,
+   `build_scripts/desktop/pantheon-*.sh` or the workflow. A change to other
+   inputs, such as `tunaos.toml` or `install-desktop.sh`, needs a manual run.
+   It builds with no layer cache (`SKIP_RECHUNK=1`, `--layers`, no
+   `--cache-from` or `--cache-to`), runs both desktop verification scripts, and
+   dumps the LightDM greeter config.
    Build time and verify result: **not run** (unproven). Record the run id and
-   the measured time here once dispatched.
+   the measured time here once a run finishes.
 3. If that time is too close to the limit, publish signed binary packages of the
    overlay set to a TunaOS binhost, and name it in `binrepos` of the `emerge`
    section, as the `tuna` profile does. A publish needs the owner's OK.
@@ -250,7 +256,10 @@ The plan:
 
 - **The image build passes.** The `emerge` section has not been built in an
   image (**not run**; `.github/workflows/guppy-pantheon-image-probe.yml` runs
-  this build on dispatch).
+  this build by hand and on pull requests that change `gentoo-overlay/`,
+  `Containerfile.gentoo`, `build_scripts/desktop/pantheon-*.sh` or the
+  workflow. A change to `tunaos.toml`, which holds the `emerge` section, needs a
+  manual run).
 - **Session setup for Gentoo: wired, not yet built.** The `pantheon` profile
   runs `pantheon-session-setup` (greeter refresh, user units, wallpaper,
   Super+T) from `after_install`, `install-desktop.sh` runs the branding script

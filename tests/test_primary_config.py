@@ -483,7 +483,7 @@ def test_renovate_only_pin_update_keeps_live_suite_green(tmp_path):
                  "scripts/lib/iso_builder_config.py", "scripts/lib/flatpak_preinstall.py",
                  "scripts/lib/installer_medium.py", "scripts/lib/build-config.sh",
                  "scripts/iso-e2e.sh", "scripts/resolve-flavor.sh", "scripts/promote-tags.sh",
-                 "scripts/publish-package-manifest.sh",
+                 "scripts/publish-package-manifest.sh", "scripts/push-candidate-manifest.sh",
                  "just/utilities.just", ".github/workflows/reusable-build-image.yml",
                  "tests/test_primary_config.py"):
         target = checkout / name
@@ -569,7 +569,9 @@ def test_publication_validator_tracks_workflow_tag_producers():
     assert 'arch="${platform#linux/}"' in promote
     assert 'arch="${arch//\\//-}"' in promote
     assert 'type=raw,value=${{ env.DEFAULT_TAG}}' in workflow
-    assert '$IMAGE_REGISTRY/$IMAGE_NAME:${tag}-candidate' in workflow
+    push_candidate = (ROOT / "scripts/push-candidate-manifest.sh").read_text()
+    assert "run: scripts/push-candidate-manifest.sh" in workflow
+    assert '$IMAGE_REGISTRY/$IMAGE_NAME:${tag}-candidate' in push_candidate
     assert canonical + '-${SAFE_PLATFORM}"' in workflow
     assert "run: scripts/publish-package-manifest.sh" in workflow
     assert canonical + '-${SAFE_PLATFORM}.packages"' in publish_packages

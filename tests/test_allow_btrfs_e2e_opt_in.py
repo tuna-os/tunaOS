@@ -136,6 +136,9 @@ def harness_opt_in(iso, env):
         ("bonito", "gnome-hwe", "", "0"),
         ("bonito-rawhide", "gnome", "", "0"),
         ("albacore", "gnome", "", "0"),
+        ("hummingbird", "gnome", "", "1"),
+        ("hummingbird", "cosmic", "", "1"),
+        ("wahoo", "gnome", "", "0"),
     ],
 )
 def test_iso_build_and_harness_agree_on_the_cell_default(

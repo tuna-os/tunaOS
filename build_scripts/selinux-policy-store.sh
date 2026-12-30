@@ -5,8 +5,8 @@
 #
 # Run it after the last package transaction that can replace selinux-policy,
 # before selinux-home-labels.sh: `semodule -B` regenerates file_contexts.homedirs.
-# Does nothing unless store-root is /etc/selinux and the package left modules in
-# /var/lib/selinux. Idempotent.
+# Does nothing unless store-root is /etc/selinux and the package left module files
+# in /var/lib/selinux. Idempotent.
 set -euo pipefail
 # shellcheck source=build_scripts/lib/selinux-policy-store.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/selinux-policy-store.sh"
@@ -19,7 +19,10 @@ if [[ "$(selstore_root)" != /etc/selinux ]]; then
 fi
 src=$(selstore_package_dir)
 dst=$(selstore_in_use_dir)
-if [[ ! -d "$src" ]]; then
+# A directory with no files is not a package copy: skipjack:base has an empty one
+# beside an unchanged policy, and moving it over the store deleted every module
+# (tunaOS#6389).
+if [[ ! -d "$src" || -z "$(find -H "$src" -type f -print -quit)" ]]; then
 	echo "selinux-policy-store: no package modules at ${src}; nothing to do" >&2
 	exit 0
 fi

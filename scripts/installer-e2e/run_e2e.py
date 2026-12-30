@@ -155,6 +155,8 @@ from guest_checks import (  # noqa: F401  (names re-exported for callers and tes
     wizard_on_seat,
 )
 from qemu_cmd import (  # noqa: F401  (names re-exported for callers and tests)
+    AAVMF_FILES,
+    ARM64_HAS_NO_SECURE_BOOT_OR_VIRGL,
     OVMF_FILES,
     OVMF_RAM_VARS,
     RECORD_QMP,
@@ -233,6 +235,10 @@ from tree_dump import (
     ssh_press_command,
     summarize,
 )
+
+# Tests load this file by path, with only the siblings they list in sys.modules.
+sys.path.append(str(Path(__file__).resolve().parent))
+import visual_receipt
 
 
 # QEMU's own GL display (egl-headless + virglrenderer on the host) can break
@@ -576,7 +582,13 @@ def emergency_status(qmp, shots, boot):
     return True
 
 
-def ssh_access_args(public_key):
+# The arm64 lane runs under TCG. arm64-boot-probe.sh allows the same 2400 s
+# for a login prompt there.
+ARM64_SSH_TIMEOUT = 2400
+ARM64_STAMP_TIMEOUT = 1800
+
+
+def ssh_access_args(public_key, arch="amd64"):
     """QEMU arguments that give the harness SSH access, with no change to the medium.
 
     The medium ships no key and its images ship sshd disabled, so the first
@@ -607,6 +619,10 @@ def ssh_access_args(public_key):
         "AuthorizedKeysCommand /usr/bin/cat /etc/ssh/installer-e2e_authorized_keys\n"
         "f+ /etc/ssh/sshd_config.d/03-installer-e2e.conf 0600 root root - AuthorizedKeysCommandUser root\n"
     )
+    if arch == "arm64":
+        # The serial port of `virt` is ttyAMA0; the harness writes the guest
+        # journal to ttyS0.
+        tmpfiles += "L+ /dev/ttyS0 - - - - /dev/ttyAMA0\n"
     # Debian and Ubuntu name the unit ssh.service; a missing unit is no error.
     dropin = "[Unit]\nWants=sshd.service ssh.service\n"
     out = []
@@ -966,8 +982,9 @@ def run_cell(args):
             frontend = "ocr-fallback" if args.no_atspi else "atspi"
             display = "virgl" if args.virgl else "vga"
             secure_boot = "on" if getattr(args, "secure_boot", False) else "off"
+            firmware = "AAVMF" if getattr(args, "arch", "amd64") == "arm64" else "OVMF"
             print(
-                f"boot {boot}: qemu OVMF swtpm={'on' if args.tpm else 'off'} {net} input={frontend} "
+                f"boot {boot}: qemu {firmware} swtpm={'on' if args.tpm else 'off'} {net} input={frontend} "
                 f"display={display} secure-boot={secure_boot}"
             )
             migrate = getattr(args, "btrfs_migrate", False)
@@ -1043,6 +1060,7 @@ def run_boot(args, boot, shots, evidence):
     vm = None
     # Opt-in: an args namespace built by hand (the tests) has no such field.
     record_fps = getattr(args, "record_fps", 0)
+    arch = getattr(args, "arch", "amd64")
     seed_records = []
     try:
         if args.tpm:
@@ -1065,7 +1083,8 @@ def run_boot(args, boot, shots, evidence):
                 virgl=args.virgl,
                 disk_cache=getattr(args, "disk_cache", None),
                 kvm=args.kvm,
-                extra=ssh_access_args(Path(f"{args.ssh_key}.pub").read_text()),
+                extra=ssh_access_args(Path(f"{args.ssh_key}.pub").read_text(), arch),
+                arch=arch,
                 ovmf_vars=vars_copy,
                 serial=log,
                 record=bool(record_fps),
@@ -1120,7 +1139,8 @@ def run_boot(args, boot, shots, evidence):
                 print(f"boot screenshot: {exc}", file=sys.stderr)
 
         try:
-            wait_ssh(args.ssh_port, args.ssh_key, vm=vm, progress=boot_progress)
+            slow = {"timeout": ARM64_SSH_TIMEOUT} if arch == "arm64" else {}
+            wait_ssh(args.ssh_port, args.ssh_key, vm=vm, progress=boot_progress, **slow)
         except DriverError:
             # Root can answer where the live account does not. No answer at all
             # adds no record: the live-boot failure already says so.
@@ -1313,6 +1333,22 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
                     stage_results[-1]["disk-passphrase-asked"] = True
             return
         type_passphrase()
+
+    # The greeter restart of the visual receipt has its own fallback: a key
+    # that it types must still be there for stage 7.
+    receipt_tpm = []
+
+    def receipt_unlock():
+        """unlock() for that restart; True when a TPM lane asked for the passphrase."""
+        if not args.tpm:
+            type_passphrase()
+            return False
+        if not receipt_tpm:
+            keys = getattr(args, "recovery_key_candidates", None) or [getattr(args, "recovery_key", None)]
+            receipt_tpm.append(TpmFallback(keys, time.monotonic()))
+        if receipt_tpm[0].step(qmp, shots / f"{boot}-unlock-probe.ppm", time.monotonic()):
+            shot(f"unlock-receipt-recovery-key-{receipt_tpm[0].typed}")
+        return receipt_tpm[0].asked
 
     # sshd answers before the session starts: wait for the stamp.
     deadline = time.monotonic() + getattr(args, "stamp_timeout", STAMP_TIMEOUT)
@@ -1583,6 +1619,16 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
     # Last: the language walk needs cosmic-initial-setup still running.
     if desktop:
         result["first-run-windows"] = first_run_picture(flavor, shot, qmp, root)
+    # After first_run_picture: a first-run window would cover the wallpaper.
+    if desktop and visual_receipt.wanted(args.cell):
+        result["visual-receipt"] = visual_receipt.record(
+            args.cell, boot, root, shot, medium=args.medium, booted=digest,
+            baseline=args.baseline, evidence=evidence, unlock=receipt_unlock,
+            greeter_wait=lambda: wait_for_greeter(args, timeout=SWITCH_GREETER_TIMEOUT),
+        )
+        # Kept here too: a receipt that could not be written must not lose it.
+        if receipt_tpm and receipt_tpm[0].asked:
+            result["visual-receipt"]["disk-passphrase-asked"] = True
     # Stage 7: bootc switch plus rollback (Utah phase rules).
     if not args.candidate:
         stage_results.append(
@@ -1605,6 +1651,8 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
         switch_and_roll_back(args, root, out, digest, record, unlock, picture)
         if desktop:
             record["status"] = "pass"
+        elif result["user-session"]:
+            record["error"] = f"stage 6 saw no desktop: {result['error']}"
         else:
             # The switch and the rollback booted, but stage 6 saw no desktop:
             # a picture of a greeter proves no desktop (like a black screen).
@@ -3153,9 +3201,9 @@ def installer_account_login(args, shot, qmp, proof):
         "guest": proof,
     }
     # Run 50945174477 (snapper:gnome) had a blank screen after the login on
-    # both lanes. The suspected cause is a password typed before the greeter
-    # existed. That is unproven, and so is the login itself, until an
-    # image-installer run passes this stage (tunaOS#5661).
+    # both lanes: the install had made no account. A password typed before the
+    # greeter exists is a separate risk, so Snapper waits for the greeter. The
+    # login passed on both lanes in run 52116840296 (tunaOS#5661).
     slow_first_boot = args.cell.startswith("snapper:")
     if slow_first_boot:
         wait = result["greeter-wait"] = wait_for_greeter(args)
@@ -3277,6 +3325,11 @@ def walk_ocr(shot, qmp, disk_page, max_steps=40, timeout=PAGE_TIMEOUT, tpm=False
             # OCR read "/dev/vda" as "/devi/vda" (run 45652764616) and as
             # "/devivda" (niri full screen, run 46308610826).
             row = next((w for w in found if re.search(r"/dev\w?/?vda", w[0])), None)
+            # COSMIC writes the path small and grey on a translucent window:
+            # OCR read "/dev/vda · 64 GiB · VirtIO" as "ae 64 gib virtlo" (run
+            # 51954301733). Only the 64 GiB target is on the virtio bus.
+            if row is None and re.search(r"\b64 gib\b", text):
+                row = next((w for w in found if re.fullmatch(r"virt[il1|]o", w[0].lower())), None)
             disk_page["text"] = text[:600]
             if row is not None:
                 disk_page["target"] = True
@@ -3614,6 +3667,12 @@ def main(argv=None):
     parser.add_argument("--work", default="e2e-out")
     parser.add_argument("--filesystem", choices=("xfs", "btrfs", "ext4"), default="btrfs")
     parser.add_argument("--boot", choices=("cdrom", "usb", "both"), default="both")
+    parser.add_argument(
+        "--arch",
+        choices=("amd64", "arm64"),
+        default="amd64",
+        help="guest architecture: arm64 boots qemu-system-aarch64 (virt, AAVMF)",
+    )
     parser.add_argument("--ssh-port", type=int, default=2222)
     parser.add_argument("--ssh-key", default="id_ed25519")
     parser.add_argument("--ovmf-code", default=None, help="OVMF code image (default: by --secure-boot)")
@@ -3642,9 +3701,9 @@ def main(argv=None):
     parser.add_argument(
         "--stamp-timeout",
         type=int,
-        default=STAMP_TIMEOUT,
+        default=None,
         help="seconds after SSH answers to wait for the frontend's readiness stamp "
-        "(a cell's installer_medium live_ready_timeout)",
+        f"(a cell's installer_medium live_ready_timeout; default {STAMP_TIMEOUT}, arm64 {ARM64_STAMP_TIMEOUT})",
     )
     parser.add_argument(
         "--btrfs-seed",
@@ -3678,11 +3737,16 @@ def main(argv=None):
         return 0
     if args.secure_boot and args.virgl:
         parser.error(SECURE_BOOT_NEEDS_NO_VIRGL)
+    arm64 = args.arch == "arm64"
+    if arm64 and (args.secure_boot or args.virgl):
+        parser.error(ARM64_HAS_NO_SECURE_BOOT_OR_VIRGL)
+    if args.stamp_timeout is None:
+        args.stamp_timeout = ARM64_STAMP_TIMEOUT if arm64 else STAMP_TIMEOUT
     if args.btrfs_migrate:
         if args.filesystem != "btrfs":
             parser.error(f"--btrfs-migrate needs a btrfs cell, not --filesystem {args.filesystem}")
         args.btrfs_seed = True
-    code, variables = OVMF_FILES[args.secure_boot]
+    code, variables = AAVMF_FILES if arm64 else OVMF_FILES[args.secure_boot]
     args.ovmf_code = args.ovmf_code or code
     args.ovmf_vars = args.ovmf_vars or variables
     if args.dry_run:

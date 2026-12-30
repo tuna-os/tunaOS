@@ -380,6 +380,70 @@ tests do not establish published-image runtime acceptance; the VM leg remains
 separately dispatchable.
 
 
+## Visual receipt of the image-installer lane (#4103)
+
+`image-installer.yml` runs `scripts/installer-e2e/visual_receipt.py` for
+`yellowfin:gnome` only, after stage 6 found a desktop. It reuses the
+`visual-wallpaper`, `visual-about` and `visual-greeter` checkpoints and their
+region checks. It writes `<boot>-visual-receipt.json` into the evidence artifact.
+
+The class of this receipt is `modified-canary`. The same run builds the medium,
+and the harness injects SSH access. It is not proof of a shipped image.
+
+The receipt binds the medium, the booted and baseline digests, the boot ID and
+the hashes of the harness, contract, config, assets and judged frames.
+
+| Assertion | Status in this lane |
+|---|---|
+| wallpaper, About | captured and judged |
+| cleanup | the About window stopped |
+| image binding | same boot, expected digest, all bindings present |
+| greeter | captured after a restart, before any login; bound to its own boot ID and digest |
+| splash | `not-run`: no capture yet |
+
+The greeter comes last. The harness restarts the installed system, answers the
+disk prompt if there is one, and takes the frame when seat0 has a greeter. It
+types no login, changes no setting and ends no session. A seat with a session and
+no greeter is `not-run`. A seat that gets no greeter in time, or that a
+first-boot wizard holds, is `blocked`. A wrong mark, a frame without the
+account's name or another digest is `failed`. Stage 7 starts from this new boot,
+so a guest that does not come back also fails stage 7.
+
+This restart keeps its own recovery-key state, so stage 7 can still type the key.
+On a TPM lane, a passphrase prompt here is recorded as `disk-passphrase-asked`
+and printed as a warning. It changes no verdict.
+
+Each surface gets captures for up to 120 seconds. Failure text on the screen is
+`failed` at once. A surface that never paints, or an empty OCR transcript, is
+`blocked`, not `failed`. All frames stay in the evidence, and the receipt keeps
+the first unsuccessful result.
+
+The receipt outcome is `passed` only when every assertion passed. Thus it
+cannot pass yet. It records no stage verdict and sets no exit code. A `failed`
+or `blocked` assertion prints a warning. No receipt means that nothing was
+proven.
+
+### Run 52575176467
+
+This was the first VM run of the receipt: `yellowfin:gnome` amd64, CD-ROM and
+USB lanes, booted digest `sha256:c8c4dd466f5d…`, class `modified-canary`. Both
+lanes had the same results. No image is qualified.
+
+| Assertion | Outcome | What the frames show |
+|---|---|---|
+| wallpaper | `passed` | the yellowfin wallpaper |
+| About: product name | `passed` | "Yellowfin" |
+| About: OS version | `failed` | "Operating System: Yellowfin"; no "10" on the visible page |
+| About: mark | `failed` | the Bluefin wordmark, not the yellowfin mark |
+| cleanup, image binding | `passed` | |
+| splash, greeter | `not-run` | that harness had no capture |
+
+Both About failures come from what the image shows, so the assertions stay as
+they were. The run did not prove that a correct image passes the About mark or
+the greeter regions: no real frame has calibrated those two boxes. Stage 7
+failed in `bootc switch`; see
+[the failure record](ci-troubleshooting/failures/2026-12-29-yellowfin-gnome-switch-fsetxattr-einval.md).
+
 ## Adding a desktop — the calibration procedure
 
 Each desktop has its own keyword lists. The five installer frontends are

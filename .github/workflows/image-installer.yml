@@ -67,7 +67,7 @@ on:
         default: false
         type: boolean
       arm64:
-        description: "Build only the marlin:gnome medium on an arm64 runner (build only, never published; workflow_dispatch runs only)"
+        description: "Run only the marlin:gnome arm64 lane: build and e2e (never published; workflow_dispatch runs only)"
         required: false
         default: false
         type: boolean
@@ -168,7 +168,7 @@ on:
         default: false
         type: boolean
       arm64:
-        description: "Build only the marlin:gnome medium on an arm64 runner (build only, never published, no e2e stage; #6221)"
+        description: "Run only the marlin:gnome arm64 lane: build and e2e under TCG (never published; #6221)"
         required: false
         default: false
         type: boolean
@@ -200,15 +200,19 @@ permissions: {}
 
 # A new push to a labelled pull request supersedes the run on its old head:
 # cancel that one (tuna-os/hive#248, 546 runs a week with a 44 min median
-# queue wait). Schedule and dispatch runs on main still queue, never cancel.
+# queue wait). Runs outside pull_request never cancel.
 # A `labeled` event for some other label starts a run whose `resolve` job is
 # skipped; it gets a group of its own so it cannot cancel the real run.
-# A push to main has its own group too: GitHub keeps one pending run per group,
-# so a shared group would let a merge replace a queued nightly or publish run.
-# An arm64=true dispatch runs only arm64-medium and gets its own group per run
-# so it cannot be evicted while pending in the shared main group (#6221).
+# Schedule and publishing workflow_dispatch runs (publish: true) share the
+# ref group and queue, keeping tag pushes and retention pruning serialized.
+# A push to main gets `-push` so a merge cannot replace a queued nightly or
+# publish run, and non-publishing workflow_dispatch runs (publish: false) each
+# get a per-run group so test dispatches run concurrently without queueing or
+# replacing a queued run.
+# An arm64=true dispatch runs only arm64-medium; it also gets a per-run group
+# even with publish: true, so it cannot be evicted while pending (#6221).
 concurrency:
-  group: image-installer-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'run-installer-e2e' && format('-other-label-{0}', github.run_id) || '' }}${{ github.event_name == 'push' && '-push' || '' }}${{ github.event_name == 'workflow_dispatch' && inputs.arm64 && format('-arm64-{0}', github.run_id) || '' }}
+  group: image-installer-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'run-installer-e2e' && format('-other-label-{0}', github.run_id) || '' }}${{ github.event_name == 'push' && '-push' || '' }}${{ github.event_name == 'workflow_dispatch' && (!inputs.publish || inputs.arm64) && format('-dispatch-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -275,16 +279,17 @@ jobs:
           echo "$matrix" | jq .
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
-  # First slice of the arm64 lane (#6221): build the marlin:gnome medium on a
-  # native arm64 runner. No e2e stage runs, because scripts/installer-e2e boots
-  # x86_64 QEMU only, and nothing is published: all seven stages are "not run"
-  # on arm64 (docs/PIPELINE.md, arm64 boot probe).
+  # The arm64 lane (#6221): build the marlin:gnome medium on a native arm64
+  # runner and run the seven stages on it under QEMU. The lane passes --no-kvm,
+  # so the guest runs under TCG. Nothing is published (docs/PIPELINE.md, arm64
+  # boot probe).
   arm64-medium:
-    name: arm64 medium (marlin:gnome)
+    name: arm64 medium and e2e (marlin:gnome)
     if: github.event_name == 'workflow_dispatch' && inputs.arm64
     runs-on: ubuntu-24.04-arm
-    # The sum of the step budgets below (10 + 5 + 25 + 60 + 5).
-    timeout-minutes: 105
+    # Above the sum of the step budgets below
+    # (10 + 5 + 25 + 5 + 5 + 60 + 240 + 2 + 1 = 353).
+    timeout-minutes: 360
     permissions:
       contents: read
     env:
@@ -296,6 +301,10 @@ jobs:
         timeout-minutes: 10
         with:
           persist-credentials: false
+
+      - name: Setup yq
+        uses: $/.github/actions/setup-yq
+        timeout-minutes: 5
 
       - name: Resolve the arm64 cell
         timeout-minutes: 5
@@ -309,12 +318,34 @@ jobs:
           set -euo pipefail
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           sudo apt-get update
-          sudo apt-get install -y podman skopeo zstd xorriso btrfs-progs flatpak
+          sudo apt-get install -y podman skopeo zstd xorriso btrfs-progs flatpak \
+            qemu-system-arm qemu-efi-aarch64 qemu-utils swtpm swtpm-tools openssh-client \
+            tesseract-ocr ffmpeg wl-clipboard python3-pil python3-yaml librsvg2-bin imagemagick
+          # Ubuntu confines swtpm to libvirt paths with AppArmor, so it cannot
+          # create its socket under $WORK: unload that profile.
+          if [[ -f /etc/apparmor.d/usr.bin.swtpm ]]; then sudo apparmor_parser -R /etc/apparmor.d/usr.bin.swtpm || true; fi
           sudo mkdir -p /mnt/containers /var/lib/containers "$WORK"
           sudo mount --bind /mnt/containers /var/lib/containers
           sudo chown "$USER" "$WORK"
           uname -m
           df -h / /mnt
+
+      - name: Resolve baseline and candidate
+        id: base
+        timeout-minutes: 5
+        env:
+          IMAGE_REGISTRY: ${{ vars.IMAGE_REGISTRY }}
+        run: |
+          set -euo pipefail
+          image="$(installer-medium/resolve-cell-image.sh "$CELL")"
+          baseline=$(skopeo inspect --format '{{.Digest}}' "docker://$image-testing")
+          candidate=$(skopeo inspect --format '{{.Digest}}' "docker://$image-candidate" || true)
+          if [[ -z "$candidate" ]]; then
+            echo "::warning::$image-candidate is missing or unreadable; stage 7 switches to the baseline $image-testing"
+            candidate="$baseline"
+          fi
+          echo "baseline=$baseline" >> "$GITHUB_OUTPUT"
+          echo "candidate=$candidate" >> "$GITHUB_OUTPUT"
 
       - name: Allow unprivileged user namespaces (flatpak bwrap)
         # The medium build bakes Flatpaks with `flatpak install`, which runs
@@ -355,17 +386,48 @@ jobs:
           # environment, so pass it on the sudo line.
           sudo env MEDIUM_WORK="$WORK" installer-medium/build-medium.sh "$CELL" "$WORK/medium.iso"
           ls -l "$WORK/medium.iso"
+          ssh-keygen -q -t ed25519 -N '' -f "$WORK/id_ed25519"
 
-      - name: Record the result
-        if: always()
-        timeout-minutes: 5
+      - name: End-to-end with screenshots
+        # TCG: every boot takes several times its KVM time.
+        timeout-minutes: 240
         env:
-          JOB_STATUS: ${{ job.status }}
+          CANDIDATE: ${{ steps.base.outputs.candidate }}
+          BASELINE: ${{ steps.base.outputs.baseline }}
         run: |
-          {
-            echo "### arm64 medium: $CELL"
-            echo "Build: job status \`${JOB_STATUS}\`. Seven e2e stages: not run (no arm64 e2e lane yet). Nothing is published."
-          } >> "$GITHUB_STEP_SUMMARY"
+          set -euo pipefail
+          E2E_FISHERMAN_REF=$(python3 -c 'import tomllib; print(tomllib.load(open("tunaos.toml","rb"))["installer_medium"]["fisherman_ref"])')
+          export E2E_FISHERMAN_REF
+          python3 scripts/installer-e2e/run_e2e.py --arch arm64 --cell "$CELL" --medium "$WORK/medium.iso" \
+            --work "$WORK/e2e" --filesystem ext4 --boot usb --ssh-port 2222 --ssh-key "$WORK/id_ed25519" \
+            --no-kvm --tpm --baseline "$BASELINE" --candidate "$CANDIDATE" 2>&1 | tee "$WORK/e2e.log"
+
+      - name: Show the evidence of a failed lane
+        if: failure()
+        timeout-minutes: 2
+        run: |
+          set -uo pipefail
+          python3 scripts/installer-e2e/failed_lane_log.py "$WORK/e2e"
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: image-installer-marlin-gnome-arm64
+          retention-days: 7
+          if-no-files-found: warn
+          path: |
+            ${{ env.WORK }}/e2e/screenshots/
+            ${{ env.WORK }}/e2e/evidence/
+            ${{ env.WORK }}/e2e.log
+            ${{ env.WORK }}/e2e/serial-*.log
+            ${{ env.WORK }}/e2e/qemu-*.log
+
+      - name: Lane verdicts
+        # Keep this step last, so the log tail names each stage.
+        if: always()
+        timeout-minutes: 1
+        run: python3 scripts/installer-e2e/failed_lane_log.py --verdicts-only "$WORK/e2e"
 
   e2e:
     name: e2e (${{ matrix.cell }})
@@ -497,7 +559,8 @@ jobs:
           # none, to read the copied recovery key (bonito:cosmic).
           # xorriso: repart/verify-hybrid.sh reads the El Torito catalog of the medium.
           sudo apt-get install -y podman qemu-system-x86 qemu-utils ovmf swtpm swtpm-tools \
-            openssh-client skopeo zstd tesseract-ocr ffmpeg btrfs-progs flatpak wl-clipboard xorriso
+            openssh-client skopeo zstd tesseract-ocr ffmpeg btrfs-progs flatpak wl-clipboard xorriso \
+            python3-pil python3-yaml librsvg2-bin imagemagick
           # sbverify: secure-boot/stage-medium.sh checks the signed chain with it.
           # env_keep: the build step passes the mode to build-medium.sh through sudo.
           if [[ "$SECURE_BOOT" == "true" ]]; then

@@ -29,6 +29,14 @@ global_platforms = ["linux/amd64", "linux/arm64"]
 #   wolffish      7.3.7 (2026-12-14 and 2026-12-16)
 #   marlin        7.3.11-arch1-2 (luks-e2e.yml run 51977090826, marlin:kde, 2026-12-26;
 #                 the probe chose ext4 although allow_btrfs=true)
+#   grouper       7.0.0-48-generic (gnome); 7.0.0-56-generic (kde, cosmic, xfce,
+#                 gnome-zfs, tuna); 7.3.0-1001-asahi-arm (gnome-asahi, arm64);
+#                 7.0.0-27-generic (niri, a leftover tag)
+#   stingray      7.3.0-15-generic (gnome, kde, xfce); 7.3.0-23-generic (cosmic);
+#                 7.3.0-11-generic (tuna)
+#                 grouper and stingray were read from the published images, amd64
+#                 unless noted (2026-12-29; tunaOS#6328). Ubuntu's changelogs for
+#                 these kernels do not list the fix; none was found for asahi.
 # None has reached 7.4-rc2, so no cell of these bases is listed below. Run
 # luks-e2e.yml with allow_btrfs=true on one cell at a time once a base ships a
 # fixed kernel, and add the cell only after the run is green.
@@ -38,10 +46,13 @@ btrfs_cells = [
   "bonito:kde", # LUKS E2E run 51873508697
   "bonito:cosmic", # LUKS E2E run 51904829051
   "bonito:xfce", # LUKS E2E run 51929141194
+  "hummingbird:gnome", # LUKS E2E run 52088127155
+  "hummingbird:cosmic", # LUKS E2E run 52629199819
 ]
 # Static check of hummingbird and wahoo (tunaOS#6331, 2026-12-26). Neither base
-# lacks btrfs, so no block reason is recorded; each joins the list only after its
-# own `luks-e2e.yml allow_btrfs=true` run is green. luks-e2e.yml skips `base`
+# lacks btrfs, so no block reason is recorded; each cell joins the list only after
+# its own `luks-e2e.yml allow_btrfs=true` run is green and shows a btrfs root
+# (hummingbird:gnome and hummingbird:cosmic are proven; no wahoo cell is). luks-e2e.yml skips `base`
 # and cells with luks_e2e = false, so hummingbird:tuna and wahoo:tuna cannot be
 # dispatched there and stay xfs.
 #   hummingbird  kernel 7.3.10-200.fc44 (pinned bootc-os): CONFIG_BTRFS_FS=y, so
@@ -2699,7 +2710,7 @@ branding = { accent = "#6226FB", gnome_accent = "purple", base = "Wolfi", homage
 upstream_track = "rolling"
 description = "Based on Wolfi (Chainguard's rolling glibc distribution)"
 experimental = true
-base_image = "cgr.dev/chainguard/wolfi-base:latest@sha256:3a97cc2ccbb589a53d256882949da5ec51d043b5c832c8ceeea7e48c732a00ee"
+base_image = "cgr.dev/chainguard/wolfi-base:latest@sha256:046a67617955321254c25dcffa15f1e0d237249e244286edebf0e3a4ea526a22"
 aliases = ["wolfi"]
 platforms = ["linux/amd64"]
 
@@ -2772,7 +2783,7 @@ codename = "Makaira nigricans"
 branding = { accent = "#1793D1", gnome_accent = "blue", base = "Arch Linux", homage = "Arch blue", plymouth = "rocket" }
 upstream_track = "rolling"
 description = "Based on Arch Linux (rolling)"
-base_image = "docker.io/archlinux/archlinux:latest@sha256:8d1267eaf1d2714b5973f83f3f6c49982dc88b0edd8b70b2af741a36d6813083"
+base_image = "docker.io/archlinux/archlinux:latest@sha256:b19359bc8558224a29d888e8de388ddb6d7bc1eb2550db4ad03243be7c458ec2"
 # Friendly alias: same digest also published as ghcr.io/tuna-os/<alias>:<flavor>
 aliases = ["arch", "archlinux"]
 # arm64 legs use ghcr.io/tuna-os/archlinuxarm instead (docker.io/archlinux
@@ -7852,7 +7863,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "12541009366566a51e389514ffc8fc955a68bd1e8562c046ae321ad37edbc375"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "918e01d79592f97ad32ab898975fed30836f76b6cf4938844b56742afcead0d8"
+target_observation_sha256 = "68f9b395777efad9da33701baa2c16383774f99ee08c3b090d834a9cea041664"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"

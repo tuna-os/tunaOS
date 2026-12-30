@@ -42,6 +42,7 @@ on:
       - "Build Wolffish [experimental]"
       - "Build Yellowfin"
       - "Catalog Facts"
+      - "Bump base images"
       - "Check base image pins"
       - "Check download checksums"
       - "CI reaper"
