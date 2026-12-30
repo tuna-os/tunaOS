@@ -298,7 +298,8 @@ Sequence and evidence boundaries:
    animation, retain a second canonical frame and require different pixels.
    Read back the selected theme and exact booted-kernel initramfs hash
    (`/boot/initramfs-<kernel>.img`, else `/usr/lib/modules/<kernel>/initramfs.img`), compare
-   theme/script/artwork bytes in that initramfs to canonical sources, and compare
+   theme/script/artwork bytes in that initramfs to canonical sources (the
+   `.plymouth` file as source, or with the project name filled in), and compare
    its selected script plugin bytes to the installed image's plugin.
 3. Observe logind's active graphical `Class=greeter` session, GDM account/UID,
    absence of an authenticated graphical user session, and the installed account's
@@ -456,8 +457,8 @@ proven.
 | greeter lettermark | the SVG's native size, centred, 44 px above the bottom, on `#222226` | the frames of run 52655278304, where the canonical asset matches at distance 0 |
 | About mark | 128x128 at (698, 166), on `#fafafb` | GNOME 50 and GTK 4.22 source, and the About layout of run 52655278304; no real frame with the right mark yet |
 
-The About mark, the greeter and the splash are **unproven** until a later run
-shows otherwise.
+Run 52775386550 (below) is the first with a passing greeter. The About mark and
+the splash are **unproven** until a later run shows otherwise.
 
 GNOME 50 Settings shows `PRETTY_NAME` as the OS name. Ours is the variant name
 alone (`Yellowfin`), and that stays: it is the declared visible identity. The
@@ -487,6 +488,36 @@ regions. Run 52655278304 had the same About result, and its greeter failed on a
 crop that cut the mark (see above). Stage 7
 failed in `bootc switch`; see
 [the failure record](ci-troubleshooting/failures/2026-12-29-yellowfin-gnome-switch-fsetxattr-einval.md).
+
+### Run 52775386550
+
+`yellowfin:gnome` amd64, CD-ROM and USB lanes, class `modified-canary`. It is not
+proof of a shipped image. Booted digest `sha256:64b9a1b65f97…` (the medium's
+build), kernel `6.12.0-281.el10`. Both lanes had the same outcomes.
+
+The medium is built from `ghcr.io/tuna-os/yellowfin:gnome`. Its `v2` image has
+that kernel, was built on 2026-12-19 from `2e9eb488b`, and so predates the About
+fix (`cff9bcb21`). The tag was read after the run. The receipt's
+`baseline_digest` is `:testing`, the stage 7 baseline, not the medium's source.
+
+| Assertion | Outcome | Status | What the frames show |
+|---|---|---|---|
+| wallpaper | `passed` | proven | the yellowfin wallpaper in the session |
+| About: product name | `passed` | proven | "Operating System: Yellowfin" |
+| About: mark | `failed` | unproven | the Bluefin wordmark; the image predates the fix |
+| cleanup, image binding | `passed` | proven | |
+| greeter | `passed` | proven | "Tester" and the yellowfin lettermark, before any login |
+| login from the greeter into the session | | not run | this lane types no login |
+| splash | `failed` | unproven | the canonical fish (`cdrom` frame 013, `usb` frame 018) |
+
+The splash `failed` on a harness fault: the check did not accept the `.plymouth`
+file of a rebuilt initramfs. The artwork region passes on the two frames above
+when it is run again on them. The theme and initramfs check has not passed in a
+VM. See
+[the failure record](ci-troubleshooting/failures/4103-splash-plymouth-rendered-initramfs.md).
+
+The About fix reaches this lane when `yellowfin:gnome` holds a build that has
+it. Stage 7 failed in `bootc switch`, a separate fault.
 
 ## Adding a desktop — the calibration procedure
 
