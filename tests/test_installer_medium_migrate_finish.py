@@ -347,6 +347,30 @@ def _composefs(tmp):
     obj.write_text("x")
 
 
+def _host_tools_without(tmp, name):
+    """A directory of links to every tool on PATH except `name`, which a host may have."""
+    host = tmp / "host"
+    host.mkdir()
+    for directory in os.environ["PATH"].split(os.pathsep):
+        for tool in Path(directory).glob("*"):
+            if tool.name != name and not (host / tool.name).is_symlink():
+                (host / tool.name).symlink_to(tool.absolute())
+    return host
+
+
+def test_an_ostree_root_with_a_composefs_repository_is_left_alone(moved):
+    """bootc unified storage fills composefs/objects, but no entry has the karg."""
+    tmp, run = moved
+    obj = tmp / "disk/root/composefs/objects/ab" / ("c" * 126)
+    obj.parent.mkdir(parents=True)
+    obj.write_text("x")
+    done, calls = run("/dev/vdb")
+    assert done.returncode == 0, done.stderr
+    assert "no boot entry has a composefs karg, nothing to do" in done.stdout
+    assert [c for c in calls if c.startswith("efibootmgr")]
+    assert not [c for c in calls if c.startswith("fsverity")]
+
+
 def test_the_finish_makes_composefs_verity_strict_on_the_migrated_disk(moved):
     tmp, run = moved
     _composefs(tmp)
@@ -382,11 +406,10 @@ def test_a_missing_verity_tool_is_refused_before_a_write(moved, dry, missing):
     env = {"MEDIUM_VERITY_HOOK": "/absent/hook"}
     if missing == "fsverity":
         (tmp / "bin/fsverity").unlink()
-        if shutil.which("fsverity"):
-            pytest.skip("this host has fsverity")
-        env = {}
+        env = {"PATH": f"{tmp / 'bin'}:{_host_tools_without(tmp, 'fsverity')}"}
     done, calls = run(*dry, "/dev/vdb", **env)
-    assert done.returncode == 2 and ("/absent/hook" if env else "fsverity") in done.stderr, done.stderr
+    message = "/absent/hook" if missing == "hook" else "no fsverity"
+    assert done.returncode == 2 and message in done.stderr, done.stderr
     assert writes(calls) == []
 
 

@@ -16,7 +16,10 @@
 # enable it on every object in <root>/composefs/objects, then turn the optional
 # karg "composefs=?<digest>" or "composefs.digest=?<digest>" of each boot entry
 # into the strict form, so the installed boot refuses an unverified object.
-# Roots without a composefs repository (ostree cells) are skipped.
+# Unless composefs is required, a root with no repository or no entry with the
+# karg (ostree cells) is skipped.
+#
+# No published cell reaches this hook: composefs cells use systemd-boot and ext4.
 #
 # An object is named by its sha512 fs-verity digest with 4 KiB blocks
 # (objects/ab/cdef… is abcdef…). Verity cannot be disabled on a file, so the
@@ -40,9 +43,6 @@ esp="${MEDIUM_FINISH_ESP:-}"
 [[ -n "${root}" && -n "${esp}" ]] || skip "MEDIUM_FINISH_ROOT/ESP unset"
 objects="${root}/composefs/objects"
 [[ -d "${objects}" ]] || skip "no composefs repository"
-[[ "${dry}" = 1 ]] || command -v fsverity >/dev/null ||
-	die "no fsverity command (package fsverity-utils)"
-
 # The entries come first: without one, do not change any object. GRUB layouts
 # keep them on /boot, systemd-boot layouts on the ESP.
 entries=()
@@ -53,7 +53,10 @@ for entry in "${root}"/boot/loader/entries/*.conf "${esp}"/loader/entries/*.conf
 	[[ "${options}" =~ [[:space:]]composefs(\.digest)?= ]] || continue
 	entries+=("${entry}")
 done
-((${#entries[@]})) || die "no boot entry has a composefs karg"
+# An ostree root can have a repository too (bootc unified storage).
+((${#entries[@]})) || skip "no boot entry has a composefs karg"
+[[ "${dry}" = 1 ]] || command -v fsverity >/dev/null ||
+	die "no fsverity command (package fsverity-utils)"
 
 # A file, not <(find): the status of find must stop the hook.
 list="$(mktemp)"

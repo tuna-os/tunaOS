@@ -344,7 +344,11 @@ commands and writes to no disk. It does these steps:
    enrols nothing: the caller prepares the volume before `Run`.
 4. Remove `EFI/tunaos-live` from the target ESP.
 5. Fail if no boot entry names the new root and the LUKS volume.
-6. Run `post.d/30-medium-composefs-verity`. It does nothing on an ostree root.
+6. Run `post.d/30-medium-composefs-verity`. This step is unproven (tested with
+   a stub only), and no published cell can reach it: every composefs cell is
+   ext4, so it has no btrfs seed, and uses systemd-boot, so it has no separate
+   `/boot` and this script refuses it (`cells.md`). It does nothing on an ostree
+   root, also one that has `composefs/objects` (bootc unified storage).
    On a composefs root it checks each object against its sha512 name, enables
    fs-verity and makes the `composefs=?` or `composefs.digest=?` karg strict, in
    the entries of `/boot` and of the ESP. A session that booted composefs fails

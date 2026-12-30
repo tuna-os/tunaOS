@@ -964,7 +964,7 @@ verity() {
 
 @test "30-medium-composefs-verity refuses no entry, no object, a foreign file and a failed find" {
   verity_tree esp/loader/entries 'root=UUID=x'
-  verity
+  verity MEDIUM_VERITY_REQUIRED=1
   [ "$status" -ne 0 ]
   [[ "$output" == *"no boot entry"* ]]
   [ ! -e "${T}/calls" ]
@@ -990,12 +990,30 @@ verity() {
 }
 
 @test "30-medium-composefs-verity refuses a session with no fsverity" {
-  command -v fsverity && skip "this host has fsverity"
   verity_tree esp/loader/entries 'composefs=?abc'
   rm "${T}/bin/fsverity"
-  verity
+  # Only the tools of the hook: the host may have its own fsverity.
+  mkdir "${T}/host"
+  for tool in find grep mktemp rm sed tr; do
+    ln -s "$(command -v "${tool}")" "${T}/host/${tool}"
+  done
+  verity PATH="${T}/bin:${T}/host"
   [ "$status" -ne 0 ]
   [[ "$output" == *"fsverity-utils"* ]]
+  grep -qF 'composefs=?abc' "${ENTRY}"
+}
+
+@test "30-medium-composefs-verity skips an ostree root that has a composefs repository" {
+  verity_tree root/boot/loader/entries 'root=UUID=x ostree=/x'
+  # No fsverity: an ostree session does not need it.
+  rm "${T}/bin/fsverity"
+  mkdir "${T}/host"
+  for tool in find grep mktemp rm sed tr; do
+    ln -s "$(command -v "${tool}")" "${T}/host/${tool}"
+  done
+  verity PATH="${T}/bin:${T}/host"
+  [ "$status" -eq 0 ] || { echo "$output" >&2; false; }
+  [[ "$output" == *"no boot entry has a composefs karg, nothing to do"* ]]
 }
 
 @test "30-medium-composefs-verity changes nothing in either dry run" {
