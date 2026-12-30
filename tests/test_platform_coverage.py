@@ -102,10 +102,12 @@ class TestRenderedPolicy(unittest.TestCase):
         self.assertIn("**U:**", block)
         self.assertIn("no release or maintenance commitment", block)
 
-    def test_apple_policy_is_gnome_only_without_a_parity_date(self):
-        block = gpc.build(fixture())
-        self.assertIn("GNOME is the only Apple Silicon target for a desktop now", block)
-        self.assertIn("no parity date or release commitment", block)
+    def test_apple_cell_count_follows_the_enabled_flavors(self):
+        config = fixture()
+        self.assertIn("**1 active experimental desktop cell(s)**", gpc.build(config))
+        config["variants"][0]["flavors"].append(
+            {"id": "kde-asahi", "build_image": True, "platforms": ["linux/arm64"]})
+        self.assertIn("**2 active experimental desktop cell(s)**", gpc.build(config))
 
     def test_committed_roadmap_block_is_current(self):
         text = (ROOT / "ROADMAP.md").read_text(encoding="utf-8")

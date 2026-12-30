@@ -1,5 +1,5 @@
 {
-  "coverageDigest": "sha256:a2d19276b7cf93b5c68ecbe1d379b13cacb5c02764258d5ba90cfa9a942f73c1",
+  "coverageDigest": "sha256:9fbc99842fc2e5e7da3987650f0bc1850a9175ce04dbfb62e012f87421b1f0cb",
   "kind": "required-targets",
   "schemaVersion": 1,
   "targets": [
@@ -1084,6 +1084,20 @@
     {
       "publication": {
         "repository": "ghcr.io/tuna-os/bonito",
+        "tag": "cosmic-asahi"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "armv8-a",
+        "flavor": "cosmic-asahi",
+        "hardwareScope": "apple-silicon",
+        "platform": "linux/arm64",
+        "variant": "bonito"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/bonito",
         "tag": "cosmic-nvidia"
       },
       "required": true,
@@ -1238,6 +1252,20 @@
     {
       "publication": {
         "repository": "ghcr.io/tuna-os/bonito",
+        "tag": "kde-asahi"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "armv8-a",
+        "flavor": "kde-asahi",
+        "hardwareScope": "apple-silicon",
+        "platform": "linux/arm64",
+        "variant": "bonito"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/bonito",
         "tag": "kde-nvidia"
       },
       "required": true,
@@ -1273,6 +1301,20 @@
         "cpuBaseline": "armv8-a",
         "flavor": "niri",
         "hardwareScope": "generic",
+        "platform": "linux/arm64",
+        "variant": "bonito"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/bonito",
+        "tag": "niri-asahi"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "armv8-a",
+        "flavor": "niri-asahi",
+        "hardwareScope": "apple-silicon",
         "platform": "linux/arm64",
         "variant": "bonito"
       }
@@ -1343,6 +1385,20 @@
         "cpuBaseline": "armv8-a",
         "flavor": "xfce",
         "hardwareScope": "generic",
+        "platform": "linux/arm64",
+        "variant": "bonito"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/bonito",
+        "tag": "xfce-asahi"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "armv8-a",
+        "flavor": "xfce-asahi",
+        "hardwareScope": "apple-silicon",
         "platform": "linux/arm64",
         "variant": "bonito"
       }

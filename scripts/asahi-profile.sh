@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Print the verify-asahi-image.sh profile for an Apple Silicon image ref: the
-# asahi_stack that tunaos.toml gives the variant's gnome-asahi flavor, else
-# "asahi". The variant is the repository name, or an alias of it.
+# asahi_stack that tunaos.toml gives the variant's -asahi flavors, else
+# "asahi". The variant is the repository name, or an alias of it. All the
+# desktops of one variant use one stack, so the tag is not read.
 #
 # Usage: asahi-profile.sh <image-ref>
 set -euo pipefail
@@ -23,8 +24,8 @@ for variant_id, variant in tunaos_config.load()["variants"].items():
     if name not in (variant_id, variant.get("publish_name"), *variant.get("aliases", [])):
         continue
     for flavor in variant["flavors"]:
-        if flavor["id"] == "gnome-asahi":
-            print(flavor.get("asahi_stack", "asahi"))
+        if flavor["id"].endswith("-asahi") and "asahi_stack" in flavor:
+            print(flavor["asahi_stack"])
             sys.exit(0)
 print("asahi")
 PY
