@@ -41,7 +41,7 @@ STOCK_SCHEDULES = {
     "marlin": "50 2 * * *",
     "bonito": "20 3 * * *",
     "flounder": "50 3 * * *",
-    "guppy": "20 6 * * 2",
+    "guppy": "35 2 * * 2",
     "yellowfin": "20 9 * * *",
     "sailfin": "50 9 * * *",
     "grouper": "20 10 * * *",

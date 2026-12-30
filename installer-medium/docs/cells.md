@@ -9,7 +9,7 @@ each row. The digest is the image the probe inputs came from
 
 - Promoted (nightly): 9
 - Supported, not promoted (dispatch by cell name): 127
-- Unverified (no medium until a change removes the reason): 14
+- Unverified (no medium until a change removes the reason): 15
 - No medium (headless flavors): 25
 
 | Cell | Frontend | Installer | Filesystem | Bootloader | Backend | Secure Boot | Arch | Status | Evidence or reason |
@@ -98,6 +98,7 @@ each row. The digest is the image the probe inputs came from
 | `guppy:kde` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `0a4fa9b68ee5` read 2026-11-25 |
 | `guppy:xfce` | xfce | org.tunaos.InstallerXfce | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `54c8e0bad5b5` read 2026-11-25 |
 | `guppy:tuna` | tuna | gnome-setup | - | - | - | - | amd64 | unverified | image not published: ghcr.io/tuna-os/guppy:tuna answered HTTP 404 |
+| `guppy:pantheon` | pantheon | gnome-setup | - | - | - | - | amd64 | unverified | image not published: ghcr.io/tuna-os/guppy:pantheon answered HTTP 404 |
 | `bonito-rawhide:tuna` | tuna | gnome-setup | btrfs | grub | ostree | distro-chain | amd64 | supported | `428bcc83e285` read 2026-11-25 |
 | `bonito-rawhide:gnome` | gnome | gnome-setup | btrfs | grub | ostree | distro-chain | amd64 | supported | `da8b6511ecd5` read 2026-11-25 |
 | `bonito-rawhide:cosmic` | cosmic | org.tunaos.InstallerCosmic | btrfs | grub | ostree | distro-chain | amd64 | supported | `51ae8912fdbe` read 2026-11-25 |

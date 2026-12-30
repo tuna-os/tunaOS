@@ -531,6 +531,11 @@
   },
   {
     "variant": "guppy",
+    "flavor": "pantheon",
+    "arch": "x86_64"
+  },
+  {
+    "variant": "guppy",
     "flavor": "tuna",
     "arch": "x86_64"
   },

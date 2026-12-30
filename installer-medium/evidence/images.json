@@ -1602,6 +1602,12 @@
    }
   },
   {
+   "cell": "guppy:pantheon",
+   "image": "ghcr.io/tuna-os/guppy:pantheon",
+   "read": "2026-12-30",
+   "unverified": "image not published: ghcr.io/tuna-os/guppy:pantheon answered HTTP 404"
+  },
+  {
    "cell": "guppy:tuna",
    "image": "ghcr.io/tuna-os/guppy:tuna",
    "read": "2026-11-25",
