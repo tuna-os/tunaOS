@@ -13,7 +13,6 @@ from datetime import UTC, date, datetime
 import importlib.util
 import json
 from pathlib import Path
-import json
 import os
 import re
 import subprocess
@@ -447,6 +446,18 @@ def test_lifecycle_without_a_scheduled_run_holds_an_expected_cell():
     assert ps.lifecycle_gate(cell(), None) == (
         False, ("lifecycle: amd64, arm64 not tested (no completed scheduled "
                 "bootc-lifecycle.yml run)"))
+
+
+def test_the_summary_note_without_a_scheduled_run_reports_the_hold(monkeypatch):
+    """The note heads the rows that the gate decided, so it must agree with them."""
+    monkeypatch.setattr(ps, "blocker_issues", lambda _repo: [])
+    monkeypatch.setattr(ps, "latest_sweep", lambda _repo, _wanted: ps.Sweep({}))
+    monkeypatch.setattr(ps, "latest_lifecycle", lambda _repo: None)
+    facts, notes = ps.gather_facts("tuna-os/tunaOS", [cell()])
+    assert not ps.lifecycle_gate(cell(), facts.lifecycle)[0]
+    note = notes[ps.LIFECYCLE_WORKFLOW]
+    assert "hold" in note
+    assert "n/a" not in note
 
 
 @pytest.mark.parametrize("variant, flavor", [

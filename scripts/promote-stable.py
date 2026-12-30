@@ -827,7 +827,7 @@ def gather_facts(repo: str, cells: list[Cell]) -> tuple[Facts, dict[str, str]]:
     try:
         lifecycle = latest_lifecycle(repo)
         lifecycle_note = (f"scheduled run {lifecycle.run_id} ({lifecycle.day})" if lifecycle
-                          else "no completed scheduled run; every cell is n/a")
+                          else "no completed scheduled run; every cell in its matrix holds")
     except FactError as exc:
         lifecycle_error = f"lookup failed ({exc})"
         lifecycle_note = f"{lifecycle_error}; every cell holds"
