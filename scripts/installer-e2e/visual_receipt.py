@@ -119,8 +119,9 @@ def collect(cell, boot, root, shot, *, medium, booted, baseline, evidence,
             unlock=None, greeter_wait=None, sleep=time.sleep, clock=time.monotonic):
     """Capture wallpaper, About and greeter, then write <boot>-visual-receipt.json.
 
-    The greeter needs `unlock` (answer a disk prompt) and `greeter_wait` (the
-    answer of wait_for_greeter). Without both it is not-run.
+    The greeter needs `unlock` (answer a disk prompt; true when a TPM lane
+    asked) and `greeter_wait` (the answer of wait_for_greeter). Without both it
+    is not-run.
     """
     ic = checkpoints()
     assets = ic.journey_assets(cell.split(":")[0])
@@ -143,7 +144,8 @@ def collect(cell, boot, root, shot, *, medium, booted, baseline, evidence,
     def surface(name, words, alive=lambda: None, stale=()):
         """(outcome, detail): capture until the frame passes, shows failure text or time runs out."""
         deadline = clock() + PAINT_DEADLINE
-        record = tries[name] = {"attempts": 0}
+        record = tries.setdefault(name, {})
+        record["attempts"] = 0
         while True:
             record["attempts"] += 1
             alive()
@@ -213,7 +215,8 @@ def collect(cell, boot, root, shot, *, medium, booted, baseline, evidence,
         deadline = clock() + REBOOT_DEADLINE
         while clock() < deadline:
             sleep(PAINT_POLL)
-            unlock()
+            if unlock():
+                tries.setdefault("greeter", {})["disk-passphrase-asked"] = True
             rc, out = root(BOOT_ID, timeout=30)
             if rc == 0 and out.strip() not in ("", before):
                 return out.strip()
@@ -229,15 +232,17 @@ def collect(cell, boot, root, shot, *, medium, booted, baseline, evidence,
         if not user:
             return "blocked", f"the account {E2E_USER} has no display name"
         fresh = restart()
+        tries.setdefault("greeter", {})["boot_id"] = fresh
         wait = greeter_wait()
         if not wait["ready"]:
-            return "blocked", f"no greeter after {wait['seconds']} s"
+            why = "a first-boot wizard holds seat0" if wait["wizard"] else "no greeter appeared"
+            return "blocked", f"{why} after {wait['seconds']} s; seat0 user: {wait['seat0-user'] or 'nobody'}"
         if not wait["greeter"]:
             return "not-run", "seat0 has a session and no greeter: there is no pre-auth screen"
         outcome, detail = surface("greeter", {"displayed-user": user},
                                   stale=seen.get("wallpaper", set()) | seen.get("about", set()))
         digest = booted_now()
-        tries["greeter"].update(boot_id=fresh, booted_digest=digest)
+        tries["greeter"]["booted_digest"] = digest
         if boot_id() != fresh:
             return "failed", "the guest restarted during the greeter capture"
         if digest != booted:
@@ -295,7 +300,7 @@ def collect(cell, boot, root, shot, *, medium, booted, baseline, evidence,
         "checkpoints_sha256": ic.file_digest(ic.__file__),
         "contract_sha256": ic.file_digest(str(SPEC)),
         "config_sha256": ic.file_digest(str(REPO / "tunaos.toml")),
-        "assets_sha256": {k: ic.file_digest(str(REPO / assets[k])) for k in ("about", "wallpaper")},
+        "assets_sha256": {k: ic.file_digest(str(REPO / assets[k])) for k in ("about", "wallpaper", "mark")},
         "assertions": rows,
         "outcome": "failed" if "failed" in outcomes else
                    "passed" if outcomes == {"passed"} else "not-run",

@@ -403,10 +403,15 @@ the hashes of the harness, contract, config, assets and judged frames.
 
 The greeter comes last. The harness restarts the installed system, answers the
 disk prompt if there is one, and takes the frame when seat0 has a greeter. It
-types no login, changes no setting and ends no session. A seat without a greeter
-is `not-run`. A wrong mark, a missing account name or another digest is
-`failed`. Stage 7 starts from this new boot, so a guest that does not come back
-also fails stage 7.
+types no login, changes no setting and ends no session. A seat with a session and
+no greeter is `not-run`. A seat that gets no greeter in time, or that a
+first-boot wizard holds, is `blocked`. A wrong mark, a frame without the
+account's name or another digest is `failed`. Stage 7 starts from this new boot,
+so a guest that does not come back also fails stage 7.
+
+This restart keeps its own recovery-key state, so stage 7 can still type the key.
+On a TPM lane, a passphrase prompt here is recorded as `disk-passphrase-asked`
+and printed as a warning. It changes no verdict.
 
 Each surface gets captures for up to 120 seconds. Failure text on the screen is
 `failed` at once. A surface that never paints, or an empty OCR transcript, is

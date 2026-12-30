@@ -4663,9 +4663,9 @@ class SwitchGuest:
         self.pictures.setdefault(Path(ppm).stem.removeprefix("usb-"), self.up())
 
 
-def run_stage_7(monkeypatch, tmp_path, seat, cell="example:none"):
+def run_stage_7(monkeypatch, tmp_path, seat, cell="example:none", guest_type=SwitchGuest, **overrides):
     """Run every stage on a fake guest: (guest, exit code, the stage 7 record)."""
-    guest = SwitchGuest(seat)
+    guest = guest_type(seat)
     clock = {**vars(time), "monotonic": lambda: guest.now, "sleep": guest.sleep}
     monkeypatch.setattr(run_e2e, "time", types.SimpleNamespace(**clock))
     monkeypatch.setattr(run_e2e, "Qmp", lambda _sock: guest)
@@ -4686,6 +4686,7 @@ def run_stage_7(monkeypatch, tmp_path, seat, cell="example:none"):
         work=tmp_path, virgl=False, tpm=False, no_atspi=False, ssh_port=2222, ssh_key="id",
         cell=cell, filesystem="xfs", baseline="", candidate=guest.CANDIDATE,
         medium=tmp_path / "medium.iso")
+    vars(args).update(overrides)
     code = run_e2e._run_stages(args, "usb", tmp_path, tmp_path, lambda: None, [], {})
     stages_seen = json.loads((tmp_path / "usb-stages.json").read_text())["stages"]
     assert stages_seen[-1]["id"] == "switch-rollback"
@@ -4855,6 +4856,58 @@ def test_the_visual_receipt_follows_the_first_run_picture(monkeypatch, tmp_path,
         return
     assert receipts == [("receipt", cell, "usb", SwitchGuest.BASELINE, "boot-0")]
     assert calls.index("first-run") < calls.index(receipts[0])
+
+
+class TpmSwitchGuest(SwitchGuest):
+    """The TPM does not open the disk on the boot after `bootc switch`."""
+
+    def __init__(self, seat):
+        super().__init__(seat)
+        self.locked, self.typed = False, []
+
+    def ssh_run(self, port, key, command, user="liveuser", timeout=120):
+        if command.startswith("cat /proc/sys/kernel/random/boot_id") and self.locked:
+            return 1, ""
+        if command == "systemctl reboot":
+            self.locked = self.boot == 0
+        return super().ssh_run(port, key, command, user, timeout)
+
+    def type_line(self, text):
+        self.typed.append(text)
+        self.locked = False
+
+
+def test_a_disk_prompt_on_the_greeter_restart_leaves_stage_7_its_key(monkeypatch, tmp_path):
+    """#4103: the restart of the visual receipt has its own recovery-key state."""
+    clock = []
+
+    def record(*_args, **kwargs):
+        unlock = kwargs["unlock"]
+        assert not unlock()  # inside the grace of the TPM
+        clock[0].sleep(run_e2e.TPM_GRACE)
+        assert unlock()  # the prompt: the key is typed
+        return {"outcome": "not-run"}
+
+    def guest_type(seat):
+        clock.append(TpmSwitchGuest(seat))
+        return clock[0]
+
+    monkeypatch.setattr(run_e2e.visual_receipt, "record", record)
+    monkeypatch.setattr(run_e2e, "disk_prompt_on_screen", lambda *_a: True)
+    monkeypatch.setattr(run_e2e, "recovery_key_opens_the_disk", lambda _args: None)
+    monkeypatch.setattr(run_e2e, "missing_shell", lambda *_a: [])
+    monkeypatch.setattr(run_e2e, "picture_verdict", lambda *_a: (True, {}))
+    guest, code, switch = run_stage_7(
+        monkeypatch, tmp_path, lambda _boot, _up: SwitchGuest.GREETER, cell="yellowfin:gnome",
+        guest_type=guest_type, tpm=True, recovery_key="the-key")
+    assert guest.typed == ["the-key", "the-key"]
+    assert code == 0 and switch["status"] == "pass"
+    assert switch["disk-passphrase-asked"] is True
+    stages = json.loads((tmp_path / "usb-stages.json").read_text())["stages"]
+    desktop = next(s for s in stages if s["id"] == "desktop-status")
+    assert desktop["visual-receipt"]["disk-passphrase-asked"] is True
+    warnings = evidence_checks.judge("yellowfin:gnome", stages, known=[])["warnings"]
+    assert any(w.startswith("desktop-status:") and "passphrase" in w for w in warnings)
 
 
 # ohio:tuna, run 50838111534: GDM took the seat after the login (#6047).

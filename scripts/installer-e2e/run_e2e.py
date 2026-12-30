@@ -1334,6 +1334,22 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
             return
         type_passphrase()
 
+    # The greeter restart of the visual receipt has its own fallback: a key
+    # that it types must still be there for stage 7.
+    receipt_tpm = []
+
+    def receipt_unlock():
+        """unlock() for that restart; True when a TPM lane asked for the passphrase."""
+        if not args.tpm:
+            type_passphrase()
+            return False
+        if not receipt_tpm:
+            keys = getattr(args, "recovery_key_candidates", None) or [getattr(args, "recovery_key", None)]
+            receipt_tpm.append(TpmFallback(keys, time.monotonic()))
+        if receipt_tpm[0].step(qmp, shots / f"{boot}-unlock-probe.ppm", time.monotonic()):
+            shot(f"unlock-receipt-recovery-key-{receipt_tpm[0].typed}")
+        return receipt_tpm[0].asked
+
     # sshd answers before the session starts: wait for the stamp.
     deadline = time.monotonic() + getattr(args, "stamp_timeout", STAMP_TIMEOUT)
     while True:
@@ -1607,9 +1623,12 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
     if desktop and visual_receipt.wanted(args.cell):
         result["visual-receipt"] = visual_receipt.record(
             args.cell, boot, root, shot, medium=args.medium, booted=digest,
-            baseline=args.baseline, evidence=evidence, unlock=unlock,
+            baseline=args.baseline, evidence=evidence, unlock=receipt_unlock,
             greeter_wait=lambda: wait_for_greeter(args, timeout=SWITCH_GREETER_TIMEOUT),
         )
+        # Kept here too: a receipt that could not be written must not lose it.
+        if receipt_tpm and receipt_tpm[0].asked:
+            result["visual-receipt"]["disk-passphrase-asked"] = True
     # Stage 7: bootc switch plus rollback (Utah phase rules).
     if not args.candidate:
         stage_results.append(
