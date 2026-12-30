@@ -1155,6 +1155,7 @@ def journey_assets(variant):
         raise ValueError("canonical splash frame declaration unavailable or inconsistent")
     return {
         "variant": variant, "project": config["project"]["id"],
+        "project_name": config["project"]["name"],
         "display_name": (canonical.get("publish_name") or variant).capitalize(),
         "os_variant": canonical.get("publish_name") or variant,
         "theme": theme,
@@ -1222,10 +1223,19 @@ def splash_consumer(observe, assets):
     if assets["splash_frame_count"] > 1:
         paths.append(assets["splash_motion"].removeprefix("system_files/"))
     for path in paths:
-        expected = InstalledJourney.digest(os.path.join(REPO_ROOT, "system_files", path))
+        source = os.path.join(REPO_ROOT, "system_files", path)
+        expected = {InstalledJourney.digest(source)}
+        if path.endswith(".plymouth"):
+            # The image build runs dracut before 90-image-info.sh fills the
+            # identity token, so its initramfs holds the source bytes. A later
+            # dracut run (installer-medium/Containerfile.live) copies the
+            # filled file (run 52775386550).
+            with open(source, "rb") as stream:
+                filled = stream.read().replace(b"@TUNAOS_PROJECT_NAME@", assets["project_name"].encode())
+            expected.add(hashlib.sha256(filled).hexdigest())
         actual = embedded_digest(path)
-        if actual != expected:
-            raise ValueError(f"built initramfs canonical asset mismatch: {path}")
+        if actual not in expected:
+            raise ValueError(f"built initramfs canonical asset mismatch: {path} (sha256 {actual[:16]})")
         evidence["files"][path] = actual
     listing = observe("bash -c '" + INITRAMFS + "lsinitrd \"$img\"'")
     plugins = re.findall(r"(?:^|\s)(/?usr/lib(?:64)?/plymouth/script\.so)\s*$", listing, re.M)
