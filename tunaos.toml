@@ -47,11 +47,12 @@ btrfs_cells = [
   "bonito:cosmic", # LUKS E2E run 51904829051
   "bonito:xfce", # LUKS E2E run 51929141194
   "hummingbird:gnome", # LUKS E2E run 52088127155
+  "hummingbird:cosmic", # LUKS E2E run 52629199819
 ]
 # Static check of hummingbird and wahoo (tunaOS#6331, 2026-12-26). Neither base
 # lacks btrfs, so no block reason is recorded; each cell joins the list only after
 # its own `luks-e2e.yml allow_btrfs=true` run is green and shows a btrfs root
-# (hummingbird:gnome has; the other cells have not). luks-e2e.yml skips `base`
+# (hummingbird:gnome and hummingbird:cosmic are proven; no wahoo cell is). luks-e2e.yml skips `base`
 # and cells with luks_e2e = false, so hummingbird:tuna and wahoo:tuna cannot be
 # dispatched there and stay xfs.
 #   hummingbird  kernel 7.3.10-200.fc44 (pinned bootc-os): CONFIG_BTRFS_FS=y, so

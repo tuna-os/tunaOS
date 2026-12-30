@@ -137,7 +137,7 @@ def harness_opt_in(iso, env):
         ("bonito-rawhide", "gnome", "", "0"),
         ("albacore", "gnome", "", "0"),
         ("hummingbird", "gnome", "", "1"),
-        ("hummingbird", "cosmic", "", "0"),
+        ("hummingbird", "cosmic", "", "1"),
         ("wahoo", "gnome", "", "0"),
     ],
 )
