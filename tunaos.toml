@@ -7605,6 +7605,10 @@ gpg_fingerprint = "A2A6AE245C8B2FC3A5CCCC5487283E7A6DFC22BC"
 # root as "root" (rd.luks.name=<uuid>=root, not rd.luks.uuid=). bootc removes
 # root= from a systemd-boot composefs entry on update, and a second mapper name
 # then stopped the boot after `bootc switch` (tromso:kde, #5780).
+# 17cc4b67 (branch claude/sysinstall-no-tpm-secure-boot-off, stacked on
+# 4d101ccc) seals no TPM key in SysInstall Run with Secure Boot off
+# (tuna-os/ohio#590). gnome-setup patch 0013 asks for the passphrase there, so
+# the two move together.
 # Move it with a reviewed bump, never to a branch name.
 # systemd_ref is a pinned systemd main commit: the Varlink sysinstall API
 # needs post-262, and encrypted-root support reached main in systemd#44337
@@ -7618,7 +7622,7 @@ schema_version = 2
 systemd_repo = "https://github.com/systemd/systemd.git"
 systemd_ref = "5371d8fe424c2183db505f570c9465691b9da489"
 fisherman_repo = "https://github.com/tuna-os/installer.git"
-fisherman_ref = "4d101ccc507a2af638e30a23e5dbdc6aabfc06f8"
+fisherman_ref = "17cc4b67f726086c9db2e87354f3453a9ce2bf52"
 chunk_bytes = 134217728
 headless = ["base"]
 
