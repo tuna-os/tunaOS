@@ -1,0 +1,18 @@
+[Unit]
+Description=Sync m1n1 boot.bin with deployed boot components (Asahi/bootc)
+Documentation=https://github.com/tuna-os/bootc-installer-asahi
+# The script gates on the Apple device tree. No ConditionKernelVersion= here: it
+# matches the whole release string, so "asahi" never matched one (#6132).
+# Needs the ESP mounted and the OS fully deployed.
+After=local-fs.target boot-efi.mount
+RequiresMountsFor=/boot/efi
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/asahi-bootbin-sync
+# boot.bin writes must survive; don't let a mid-write kill corrupt the ESP.
+KillMode=none
+TimeoutStartSec=120
+
+[Install]
+WantedBy=multi-user.target
