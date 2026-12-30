@@ -130,11 +130,17 @@ laptop on 2026-12-30. No TunaOS image was booted there.
 
 | Requirement | State in `bonito:gnome-x13s` |
 |---|---|
-| `CONFIG_UDMABUF`, for camera pictures | In `require.kconfig`. The camera is unproven, also with the option on |
+| A DMA buffer source that desktop apps can open (udmabuf or the system DMA heap), for camera pictures | `CONFIG_UDMABUF` is in `require.kconfig`. The camera is unproven on this image |
 | Do not wait for a TPM (`systemd.tpm2_wait=0`) or a `persist` partition | Not handled; unproven whether this image waits |
 | Set a Bluetooth address; the chip has none | Not handled |
 | Start the audio DSP for sound and battery status, without losing a USB root disk (the disk disconnected for about 2 seconds) | Unproven |
 | Suspend and wake | Failed on Ohio, cause unknown; the test skipped the normal sleep steps |
+
+For the camera, Ohio's kernel has no udmabuf. There, loading the
+`system_heap` module and giving desktop apps access to it gave a picture at
+30 frames per second (not yet tried after a restart). This image takes the
+udmabuf path instead: systemd's `70-uaccess.rules` grants `/dev/udmabuf` to
+the logged-in user and has no such rule for `/dev/dma_heap`.
 
 ## Stock Fedora payload measured before admission
 

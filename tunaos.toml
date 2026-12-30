@@ -7044,7 +7044,9 @@ select = "auto"
 [hardware.x13s.require]
 # SoC, display, keyboard and touchpad, NVMe, USB-C, Wi-Fi, Bluetooth, audio,
 # battery, camera. A missing one fails the build. UDMABUF is for the camera:
-# libcamera's software ISP gave no usable picture on a real X13s without it.
+# libcamera's software ISP needs udmabuf or a DMA system heap. Require udmabuf,
+# because systemd's udev rules give the desktop user access to it and not to
+# /dev/dma_heap.
 kconfig = [
   "CONFIG_ARCH_QCOM", "CONFIG_ARM_QCOM_CPUFREQ_HW", "CONFIG_ATH11K_PCI",
   "CONFIG_BATTERY_QCOM_BATTMGR", "CONFIG_BLK_DEV_NVME", "CONFIG_BT_HCIUART_QCA",
