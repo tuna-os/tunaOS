@@ -33,8 +33,7 @@ No package sets `TARGET`, so the argument is the output file on every family.
 | openSUSE `home:mrkcee` | `update-m1n1` 20261205-1.1 | template for `/etc/sysconfig/update-m1n1` | unset | `/boot/dtb/apple/*` |
 | Asahi ALARM | `asahi-scripts` 20261212-1 | none shipped | unset | `/lib/modules/*-ARCH/dtbs/*.dtb` |
 | Debian trixie | `asahi-scripts` 20250130-3+deb13u2 | none shipped | unset | `/usr/lib/linux-image-*asahi*/apple/*.dtb` |
-
-The Ubuntu path (`ubuntu-kernel.sh`) does not install the service.
+| Ubuntu | `asahi-scripts` 20250713-1ubuntu1 | none shipped (`/etc/default/update-m1n1` is read if present) | unset | newest `/lib/firmware/*/device-tree`, expanded to `apple/t6*.dtb` and `apple/t81*.dtb` |
 
 ## Fix
 

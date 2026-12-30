@@ -23,7 +23,8 @@ for c in "$root/boot/efi" "$root/efi" "$root/boot"; do
 	[ -d "$c/m1n1" ] && ESP="$c" && break
 done
 [ -n "$ESP" ] || {
-	echo "asahi-bootbin-sync: no ESP with m1n1/ found; skipping"; exit 0
+	echo "asahi-bootbin-sync: no ESP with m1n1/ found; skipping"
+	exit 0
 }
 
 # Content stamp over everything update-m1n1 would concatenate.
@@ -37,7 +38,8 @@ for c in "$root"/usr/share/uboot/apple_m1/u-boot-nodtb.bin "$root"/usr/lib/u-boo
 done
 kver=$(find "$root/usr/lib/modules" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort -V | tail -1)
 [ -n "$m1n1_bin" ] && [ -n "$uboot_bin" ] || {
-	echo "asahi-bootbin-sync: m1n1/u-boot payloads not in image; skipping"; exit 0
+	echo "asahi-bootbin-sync: m1n1/u-boot payloads not in image; skipping"
+	exit 0
 }
 
 stamp=$({
