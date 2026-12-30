@@ -56,10 +56,9 @@ EXEMPT = {
     ("Containerfile.gentoo", "${BASE_IMAGE}"): VARIANT_BASE,
     ("Containerfile.opensuse", "${BASE_IMAGE}"): VARIANT_BASE,
     ("Containerfile.wolfi", "${BASE_IMAGE}"): VARIANT_BASE,
-    ("build_scripts/asahi/Containerfile.aurora-trial", "quay.io/fedora/fedora-bootc:45"): (
-        "Quay deletes replaced digests (#6500); an unpublished trial image"
-    ),
     ("build_scripts/asahi/Containerfile.aurora-trial-sid", "${BASE_IMAGE}"): VARIANT_BASE,
+    ("build_scripts/asahi/Containerfile.aurora-trial", "${BASE_IMAGE}"):
+        "quay.io deletes old digests of this pre-release tag within days, and the image is never published",
     ("Containerfile.overlay", "${BASE_IMAGE}"): "the parent image this project built",
     ("Containerfile.custom", "${BASE_IMAGE}"): "the image the person running build-custom names",
     ("Containerfile.final", "${RECHUNKED_BASE}"): "the image the same build just rechunked",

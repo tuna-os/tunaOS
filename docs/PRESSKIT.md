@@ -63,8 +63,8 @@ This table tracks the canonical table in [ROADMAP.md](../ROADMAP.md).
 
 | Variant | Base | Status |
 |---|---|---|
-| Yellowfin | AlmaLinux Kitten 10 | Mature |
-| Albacore | AlmaLinux 10 | Mature |
+| Yellowfin | AlmaLinux Kitten 10 | Beta |
+| Albacore | AlmaLinux 10 | Beta |
 | Skipjack | CentOS Stream 10 | Beta |
 | Bonito / Bonito Rawhide | Fedora 44 / Rawhide | Beta |
 | Sailfin | openSUSE Tumbleweed (rolling) | Beta |

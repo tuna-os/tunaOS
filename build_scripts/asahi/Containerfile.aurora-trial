@@ -4,10 +4,11 @@
 #
 # The context is build_scripts/. The mounts match Containerfile.overlay.
 #
-# A tag, not a digest (tunaOS#6500): Quay deletes replaced fedora-bootc
-# manifests, and the pull of a deleted digest fails the trial on every PR.
-# renovate.json stops Renovate from pinning it.
-FROM quay.io/fedora/fedora-bootc:45
+# A tag, not a digest (tunaOS#6500): quay.io deletes the old digests of this tag
+# within days, and each deletion turned this trial red on every pull request that
+# runs it. renovate.json stops Renovate from pinning it.
+ARG BASE_IMAGE=quay.io/fedora/fedora-bootc:45
+FROM ${BASE_IMAGE}
 
 ARG ASAHI_STACK
 
