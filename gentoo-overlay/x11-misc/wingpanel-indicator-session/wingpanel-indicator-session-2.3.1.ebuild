@@ -16,7 +16,7 @@ KEYWORDS="~amd64"
 
 DEPEND="
 	<dev-libs/granite-7:0
-	gui-libs/libhandy:1
+	gui-libs/libhandy:1[vala]
 	sys-apps/accountsservice
 	x11-libs/gtk+:3
 	x11-misc/wingpanel

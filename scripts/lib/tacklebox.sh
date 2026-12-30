@@ -33,6 +33,21 @@ tunaos_run_tacklebox() {
 		return 2
 	}
 
+	# Without --verbose tacklebox's runner.DefaultRun discards the squash
+	# script's stdout, so `selinux-pseudo failed`, `mksquashfs -pf rejected`
+	# and `selinux pseudo file:` never reach the log and the reason a live root
+	# is unlabelled cannot be read (failure-catalog row 277, run 51741469765).
+	# `tacklebox build --verbose` exists at the pins d5324fb and 2f57899. On by
+	# default in GitHub Actions, off elsewhere; 0 or 1 only. Only an unset
+	# knob takes the default; an empty value is rejected.
+	local verbose_default=0
+	[[ "${GITHUB_ACTIONS:-}" == "true" ]] && verbose_default=1
+	local tacklebox_verbose="${TUNAOS_TACKLEBOX_VERBOSE-$verbose_default}"
+	[[ "$tacklebox_verbose" =~ ^[01]$ ]] || {
+		echo "ERROR: TUNAOS_TACKLEBOX_VERBOSE must be 0 or 1 (got '${tacklebox_verbose}')" >&2
+		return 2
+	}
+
 	local tacklebox_image="${TACKLEBOX_IMAGE:-ghcr.io/tuna-os/tacklebox:latest}"
 	local from_source="${TACKLEBOX_FROM_SOURCE:-0}"
 
@@ -92,8 +107,13 @@ tunaos_run_tacklebox() {
 	if [[ "$from_source" == "1" ]]; then
 		# Pin the source SHA so CI doesn't silently track a moving HEAD.
 		local sha cache bin
-		sha="${TACKLEBOX_SHA:-$(grep '^\s*tacklebox:' image-versions.yaml 2>/dev/null | sed 's/.*"\(.*\)".*/\1/')}"
-		sha="${sha:-3b4598273efb2f71d17515947e442f0e6b26a6c5}"
+		# Read the pin relative to this file, not the working directory, and
+		# keep no literal fallback: it goes stale behind the pin (tunaOS#6242).
+		sha="${TACKLEBOX_SHA:-$(grep '^\s*tacklebox:' "$(dirname "${BASH_SOURCE[0]}")/../../image-versions.yaml" | sed 's/.*"\(.*\)".*/\1/' || true)}"
+		[[ -n "$sha" ]] || {
+			echo "ERROR: no tacklebox pin in image-versions.yaml and TACKLEBOX_SHA is unset" >&2
+			return 1
+		}
 		cache="${TACKLEBOX_CACHE:-/var/cache/tunaos/tacklebox}"
 		bin="${cache}/tacklebox"
 
@@ -172,7 +192,9 @@ tunaos_run_tacklebox() {
 	local -a build_cmd=("${tb[@]}" build "$(realpath "$recipe_file")"
 	--iso "$(realpath "$iso_out")"
 	--output-base "$(realpath "$out_dir")"
-	--yes "$@")
+	--yes)
+	[[ "$tacklebox_verbose" == "1" ]] && build_cmd+=(--verbose)
+	build_cmd+=("$@")
 
 	echo "==> Running tacklebox with a ${timeout_seconds}s deadline" >&2
 	if timeout --foreground --kill-after=120 "$timeout_seconds" "${build_cmd[@]}"; then
@@ -219,7 +241,9 @@ tunaos_run_tacklebox_reported() {
 	) >>"$log" 2>&1
 	rc=$?
 	# Reap the sentinel first: tail --pid counts a zombie as alive.
-	kill "$sentinel"
+	# SIGKILL: a fast runner gets here before the child has exec'd tail, and a
+	# SIGTERM then runs the caller's EXIT trap in it and does not stop it.
+	kill -KILL "$sentinel"
 	wait "$sentinel" 2>/dev/null
 	wait "$stream"
 	((errexit)) && set -e

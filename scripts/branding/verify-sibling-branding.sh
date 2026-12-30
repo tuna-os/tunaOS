@@ -138,10 +138,17 @@ check_fastfetch() {
 	out="$(HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_CONFIG_DIRS="${R}/etc/xdg" \
 		fastfetch --pipe -l none 2>&1 || true)"
 	rm -rf "$home"
-	if [[ "$out" == *"${SIBLING_NAME}"*"part of ${TUNAOS_PROJECT_NAME}, built on ${SIBLING_BASE}"* ]]; then
-		pass fastfetch "names ${SIBLING_NAME}, part of ${TUNAOS_PROJECT_NAME}"
+	# Two lines, as render-sibling-branding.py writes the config: the `system`
+	# module names the sibling and the project, `built on` names the base.
+	local system base
+	system="$(sed -n 's/^system[[:space:]][[:space:]]*//p' <<<"$out" | sed 's/[[:space:]]*$//')"
+	base="$(sed -n 's/^built on[[:space:]][[:space:]]*//p' <<<"$out" | sed 's/[[:space:]]*$//')"
+	if [[ "$system" != *"${SIBLING_NAME}"*"part of ${TUNAOS_PROJECT_NAME}" ]]; then
+		fail fastfetch "the 'system' line does not name '${SIBLING_NAME}' and 'part of ${TUNAOS_PROJECT_NAME}': '${system}'"
+	elif [[ "$base" != "$SIBLING_BASE" ]]; then
+		fail fastfetch "the 'built on' line is '${base}', want '${SIBLING_BASE}'"
 	else
-		fail fastfetch "output does not name '${SIBLING_NAME}' and 'part of ${TUNAOS_PROJECT_NAME}': $(printf '%s' "$out" | grep -m1 -i 'part of\|system' | tr -d '\033')"
+		pass fastfetch "names ${SIBLING_NAME}, part of ${TUNAOS_PROJECT_NAME}, built on ${SIBLING_BASE}"
 	fi
 }
 

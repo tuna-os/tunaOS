@@ -1,5 +1,5 @@
 {
-  "coverageDigest": "sha256:2cde5f9a502efc1be2ca8631a08bcf72c940381323c013782bfc3fb354e20006",
+  "coverageDigest": "sha256:9fbc99842fc2e5e7da3987650f0bc1850a9175ce04dbfb62e012f87421b1f0cb",
   "kind": "required-targets",
   "schemaVersion": 1,
   "targets": [
@@ -292,6 +292,20 @@
       "target": {
         "cpuBaseline": "x86-64-v3",
         "flavor": "gnome-nvidia",
+        "hardwareScope": "generic",
+        "platform": "linux/amd64",
+        "variant": "albacore"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/albacore",
+        "tag": "gnome-nvidia-hwe"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "x86-64-v3",
+        "flavor": "gnome-nvidia-hwe",
         "hardwareScope": "generic",
         "platform": "linux/amd64",
         "variant": "albacore"
@@ -2014,6 +2028,34 @@
       "target": {
         "cpuBaseline": "armv8-a",
         "flavor": "kde",
+        "hardwareScope": "generic",
+        "platform": "linux/arm64",
+        "variant": "guppy"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/guppy",
+        "tag": "pantheon"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "x86-64",
+        "flavor": "pantheon",
+        "hardwareScope": "generic",
+        "platform": "linux/amd64",
+        "variant": "guppy"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/guppy",
+        "tag": "pantheon"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "armv8-a",
+        "flavor": "pantheon",
         "hardwareScope": "generic",
         "platform": "linux/arm64",
         "variant": "guppy"

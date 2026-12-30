@@ -66,7 +66,8 @@ def _image(root: Path) -> None:
     # The xinitrc records the environment that the session starts with.
     _exe(
         root / "etc/xdg/xfce4/xinitrc",
-        '#!/bin/sh\nenv > "$XINITRC_RECORD"\n',
+        # Like the 4.21.0 xinitrc, it names XFCE4_SESSION_COMPOSITOR (#5126).
+        '#!/bin/sh\n: "$XFCE4_SESSION_COMPOSITOR"\nenv > "$XINITRC_RECORD"\n',
     )
 
 

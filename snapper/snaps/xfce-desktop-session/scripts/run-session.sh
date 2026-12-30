@@ -62,5 +62,13 @@ if [ ! -f "$labwc_dir/environment" ]; then
 fi
 
 echo "xfce-desktop-session: starting labwc + xfce4-session (uid $(id -u), runtime ${XDG_RUNTIME_DIR:-unset})"
+# libseat logs nothing when it cannot read the session or connect to the system
+# bus: labwc only says "failed to open seat: Permission denied" (run
+# 52425515838, #5608). Try both here, so the journal names the one refused.
+head -c 0 "/run/systemd/sessions/${XDG_SESSION_ID:-unset}" ||
+	echo "xfce-desktop-session: cannot read session ${XDG_SESSION_ID:-unset}" >&2
+dbus-send --system --print-reply --dest=org.freedesktop.login1 /org/freedesktop/login1 \
+	org.freedesktop.login1.Manager.GetSession "string:${XDG_SESSION_ID:-unset}" >/dev/null ||
+	echo "xfce-desktop-session: cannot ask logind over the system bus" >&2
 exec dbus-run-session --config-file="$SNAP/usr/share/xfce-desktop-session/session.conf" -- \
 	labwc --config-dir "$labwc_dir" --config "$labwc_dir/rc.xml" --session xfce4-session

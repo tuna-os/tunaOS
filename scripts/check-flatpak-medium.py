@@ -8,10 +8,14 @@ The baked set is read from a preinstall.d directory, or from a list of app IDs.
     check-flatpak-medium.py --desktop gnome --preinstall-dir <root>/usr/share/flatpak/preinstall.d
     check-flatpak-medium.py --desktop kde --app io.github.kolunmi.Bazaar --app org.mozilla.firefox
     check-flatpak-medium.py --desktop gnome --store <root>/var/lib/flatpak
+    check-flatpak-medium.py --desktop gnome --store <root>/var/lib/flatpak --absent org.tunaos.letters
 
 --store reads what is deployed in a Flatpak installation directory
 (`flatpak list --app` with FLATPAK_SYSTEM_DIR): the check of a baked medium
 must use it, because --app only echoes a list the caller already holds.
+
+--absent APP_ID (repeatable) removes a declared app from the expected set: an
+arm64 medium leaves out the apps the remote publishes for no aarch64 build.
 
 Exit 0 when equal. Exit 1 with a diff naming each missing, extra and
 wrong-branch app. Exit 2 on bad input. Runtime sections (IsRuntime=true) are
@@ -134,6 +138,10 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--policy", type=Path, default=DEFAULT_POLICY, help="the generated flatpak-preinstall.tsv")
     # The native installer frontend is a Flatpak in the same store, pinned by
     # installer-medium/frontends/<desktop>/pin.env, not by tunaos.toml.
+    # An arm64 medium leaves out the apps its remote publishes for no aarch64
+    # build (bake-flatpaks.sh); each one is named here and only that one is excused.
+    parser.add_argument("--absent", action="append", default=[], metavar="APP_ID",
+                        help="a declared app the medium leaves out on purpose (repeatable)")
     parser.add_argument("--installer", help="the cell's installer app ID; left out of the comparison")
     args = parser.parse_args(argv)
     try:
@@ -147,6 +155,8 @@ def main(argv: list[str]) -> int:
     except InputError as err:
         print(f"check-flatpak-medium: {err}", file=sys.stderr)
         return 2
+    for app in args.absent:
+        expected.pop(app, None)
     if args.installer:
         baked.pop(args.installer, None)
     problems = diff(expected, baked)

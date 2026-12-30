@@ -53,6 +53,8 @@ Stage 4:  gnome-nvidia-hwe                              (layer on gnome-hwe)
 | `reusable-build-artifacts.yml` | ISO/QCOW2 generation |
 | `promote-stable.yml` | RFC 018 `:testing` → `:stable` promotion. Daily at 06:00 UTC, it moves the bare tags of each cell to a soaked `:testing` image (see [Stable promotion](#stable-promotion)) |
 
+`negativo17-outage-proof.yml` (dispatch and weekly, read-only, pushes nothing) builds `yellowfin:base` and then `yellowfin:base-nvidia` on that local base, and the same two for `bonito`, with `SIMULATE_NEGATIVO17_OUTAGE=1`. The switch makes `scripts/build-image-inner.sh` pass `--add-host negativo17.org:127.0.0.1 --no-cache`, so curl is refused in every RUN step (tunaOS#6060). Each job fails unless the log shows the tunaOS-copy `nvidia-driver-selinux` warning, `ffmpeg -decoders` lists `h264` and `hevc`, and `rpm -q nvidia-driver-selinux` succeeds. The yellowfin job also needs the RPM Fusion codec warning (Fedora's Bonito takes RPM Fusion codecs with or without the outage). The EL10 images read the policy from `nvidia-driver-selinux-el10`; Bonito (Fedora 44) reads `nvidia-driver-selinux-fc44` (both pinned in `image-versions.yaml`, chosen by `scripts/build-image-inner.sh` like the akmods stream, so the fc44 copy is also mounted on an HWE overlay). The job proves only the cells it builds: yellowfin and bonito (Fedora 44) `base` and `base-nvidia`. **Unproven:** the EL10 HWE NVIDIA overlays (yellowfin, albacore and skipjack `*-hwe`, albacore `gnome-nvidia-hwe`) and the NVIDIA flavors of `bonito-rawhide`. The EL10 HWE overlays take the Fedora 44 akmods bundle on an EL10 base with no Fedora repos. `bonito-rawhide` takes the same bundle on `fedora-bootc:rawhide`, whose `VERSION_ID` is above 44. The EGL libraries and the fc44 policy's dependencies are measured for Fedora 44 only, so `20-nvidia.sh` takes the signed fc44 copy only when `/etc/os-release` says `ID=fedora` and `VERSION_ID` equals the bundle's release. Both unproven bases still stop while negativo17.org is down. **Not yet run:** dispatch it after merge. The switch is off by default and leaves the build command unchanged.
+
 ---
 
 ## How a Build Works
@@ -104,7 +106,7 @@ For release `v2026.10.31-23e47c51`, the measured legacy bundle deployment is
 `1d6a03929950bd8b51fea16f8fccd247b8ead6ae515768003882f69e06df7168`.
 The GNOME OCI export has a different commit, beginning `5c285`; do not use it
 as the expected legacy deployment. See the
-[identity checks](ci-troubleshooting/failure-catalog.md#gnome-bundle-revision-differs-from-the-oci-catalog).
+[identity checks](ci-troubleshooting/failures/legacy-gnome-bundle-revision-differs-from-the-oci-catalog.md).
 
 A successful dispatch or base-binding check does not prove frontend adoption.
 A native window render and a remote Flatpak install without launch do not
@@ -126,10 +128,10 @@ The soak starts at the end of the dated day. Thus a digest dated D with a 3-day 
 | Gate | Holds the cell when |
 |---|---|
 | release-blocker | An open issue with the `release-blocker` label names the cell in its title (`albacore:gnome` or `bonito:kde-rawhide`), or has the label `variant/<variant>`. |
-| desktop contract | The newest default-branch `desktop-contract-sweep.yml` result for the cell (artifact `desktop-contract-baseline`, `all.json`) is not `pass`, is missing, or did not run after the candidate's dated entry into testing. Same-day results do not prove ordering. A `-hwe`, `-nvidia` or other derived flavor uses its desktop's result. A flavor without a swept desktop (`base`, `tuna`) is `n/a`. |
+| desktop contract | The newest default-branch `desktop-contract-sweep.yml` result for the cell (artifact `desktop-contract-baseline`, `all.json`; the sweep reads the `:testing` ring) is not `pass`, is missing, or did not run after the candidate's dated entry into testing. Same-day results do not prove ordering. A `-hwe`, `-nvidia` or other derived flavor uses its desktop's result. A flavor without a swept desktop (`base`, `tuna`) is `n/a`. |
 | Soak-After | A commit between a known stable revision and the candidate revision has a `Soak-After: <N>d` trailer, and the candidate is younger than the largest N. Promotion also holds when no stable revision can define that range. |
 
-The revision is `org.opencontainers.image.revision`. If that label is missing, the script uses `org.opencontainers.image.version`, which `Containerfile.final` sets to the short build commit. The workflow reads the commit range from a full-history checkout. A cell is held if the script cannot read a fact. The run stays green when it holds cells. The workflow resolves the registry and namespace through `scripts/publish-destination.sh`, including `[build.publish]` settings.
+The revision is `org.opencontainers.image.revision`. If that label is missing, the script uses `org.opencontainers.image.version`, which `Containerfile.final` sets to the short build commit. The workflow reads the commit range from a full-history checkout. A cell is held if the script cannot read a fact. The run stays green when gates hold cells. It fails when the release-blocker or lifecycle lookup fails after 3 attempts, because then no cell can be promoted. The workflow resolves the registry and namespace through `scripts/publish-destination.sh`, including `[build.publish]` settings.
 
 **How to read the output.** The log and the job summary have one row for each cell:
 
@@ -175,8 +177,8 @@ The soak starts at the end of the dated day. Thus a digest dated D with a 3-day 
 | Gate | Holds the cell when |
 |---|---|
 | release-blocker | An open issue with the `release-blocker` label names the cell in its title (`albacore:gnome` or `bonito:kde-rawhide`), or has the label `variant/<variant>`. |
-| desktop contract | The newest `desktop-contract-sweep.yml` result for the cell (artifact `desktop-contract-baseline`, `all.json`) is not `pass`, is missing, or is older than the candidate. A `-hwe`, `-nvidia` or other derived flavor uses its desktop's result. A flavor without a swept desktop (`base`, `tuna`) is `n/a`. |
-| lifecycle | A job for the cell (`variant:flavor (arch)`) failed or timed out in the newest completed scheduled `bootc-lifecycle.yml` run. That workflow checks the published bare tag, which is the current `:stable` image, not the candidate. A cell that the run did not check (the beta lane) is `n/a`. |
+| desktop contract | The newest `desktop-contract-sweep.yml` result for the cell (artifact `desktop-contract-baseline`, `all.json`; the sweep reads the `:testing` ring) is not `pass`, is missing, or is older than the candidate. A `-hwe`, `-nvidia` or other derived flavor uses its desktop's result. A flavor without a swept desktop (`base`, `tuna`) is `n/a`. |
+| lifecycle | A job for the cell (`variant:flavor (arch)`) failed or timed out in the newest completed scheduled `bootc-lifecycle.yml` run. That workflow checks the published bare tag, which is the current `:stable` image, not the candidate. A cell that the run did not check (the beta lane) is `n/a`. A job for an architecture that the candidate has and `:stable` lacks does not hold the cell. |
 | Soak-After | A commit between the stable revision and the candidate revision has a `Soak-After: <N>d` trailer, and the candidate is younger than the largest N. |
 
 The revision is `org.opencontainers.image.revision`. `scripts/build-image-inner.sh` sets it to the full build commit on the primary build and on the `Containerfile.final` build. CI sets it to the PR head commit on a pull request, and to `github.sha` for other events. An image from before this label has only `org.opencontainers.image.version`, which `Containerfile.final` sets to the short build commit. The script uses that label if the revision is missing.
@@ -222,6 +224,8 @@ Add `Soak-After: 7d` when a change can break a boot or an update:
 | `build-sailfin.yml`, `build-yellowfin.yml`, `build-skipjack.yml` | Stay daily | The issue asked for fewer runs only until these variants are green. When the decision was made, [MATRIX-STATUS.md](MATRIX-STATUS.md) showed nearly all of their desktop cells green. One failed flavor makes a run red while the other flavors still publish. |
 | `desktop-contract-sweep.yml` | Stays daily | Its criteria have `freshness_sla_days: 2` in `.github/green-criteria.yml`. Stable promotion also needs a sweep result from after the candidate entered `:testing`. |
 | `daily-verify.yml` | Manual only | It pulled three images each day that the sweep also covers. The sweep now runs the same checks on each image that it pulls. |
+
+The sweep reads the `:<flavor>-testing` tag of each cell (`flounder:gnome-sid-testing` for a suffixed variant), not the bare `:stable` tag. That ring supplies the promotion candidates, so a broken `:stable` image cannot hold its own fix ([#5858](https://github.com/tuna-os/tunaOS/issues/5858)). The result describes the newest `:testing` image, which can be newer than the soaked candidate.
 
 The sweep records these checks in `bootc_status` and `bootc_reason` in `result.json` and `all.json`:
 
@@ -340,9 +344,9 @@ The gate does not show that the board works. Hardware results go in [X13S-SUPPOR
 This is a probe, not a gate. It publishes nothing, and Promote does not wait for it.
 
 - **A pass proves:** this digest installs to a disk, and the disk boots to a login prompt on the serial console.
-- **A pass does not prove:** a rendered desktop, or any stage of the seven-stage installer test. The verdict also gives the desktop contract marker (`ok`, `fail`, `waived` or `absent`), for information only. The machine has no DRM render node, which COSMIC and niri need. The contract unit has a limit of 90 seconds, and emulation can be slower.
+- **A pass does not prove:** a rendered desktop, or any stage of the seven-stage installer test. The verdict also gives the desktop contract marker (`ok`, `fail`, `waived` or `absent`). The script judges it only with `REQUIRE_CONTRACT=1`. Scheduled and manual runs set it: `fail` or `absent` then fails the job with `stage` `contract`, and `ok` or `waived` passes. A pull request run reports the marker only, because it reads published images and not the diff. The script waits 420 seconds for the marker after the login prompt. The machine has no DRM render node, which COSMIC and niri need. The contract unit has a start limit, and emulation can be slower. The limit was 90 seconds in the images of run 51691671265 and is 300 seconds in images that `install-desktop.sh` builds now.
 
-Status, from run 51691671265 (all six flavors, ring `testing`, TCG emulation): on arm64, the boot of marlin to a serial login prompt is **proven** for gnome, kde, cosmic, niri, xfce and tuna. The result holds only for these digests. In the earlier run 51595425357, the kernel stopped with an Oops after switch root for cosmic (row 263 of the [failure catalog](ci-troubleshooting/failure-catalog.md)). The cosmic digest is the same in both runs.
+Status, from run 51691671265 (all six flavors, ring `testing`, TCG emulation): on arm64, the boot of marlin to a serial login prompt is **proven** for gnome, kde, cosmic, niri, xfce and tuna. The result holds only for these digests. In the earlier run 51595425357, the kernel stopped with an Oops after switch root for cosmic (row 263 of the [failure catalog](ci-troubleshooting/failures/row-263-the-arm64-boot-probe-reports-stage-boot-login-false.md)). The cosmic digest is the same in both runs.
 
 | Flavor | Boot to login prompt | `contract_marker` | Image digest |
 |---|---|---|---|
@@ -350,12 +354,12 @@ Status, from run 51691671265 (all six flavors, ring `testing`, TCG emulation): o
 | kde | proven | `ok` | `sha256:c429e3a6ee17c7f578ce78eef66cd3466bd1e4229393d123aaa6ffa234368958` |
 | niri | proven | `ok` | `sha256:f7bcf6c4c28605469cf33c9ff9f185c9c8fe519b773a2145f1ba92f1e6e25d0d` |
 | xfce | proven | `ok` | `sha256:7ed2d260f0a2a8452576f8b6e20fc08b088a19d8b6b80e9d0505272d8b0db0ac` |
-| tuna | proven | `absent` | `sha256:e76befe46e729a8a3dfa9efc8fce86c9db39e59b4fb2f573cdcb71e7c3a137de` |
+| tuna | proven | `absent` ([row 280](ci-troubleshooting/failures/row-280-the-arm64-boot-probe-reports-contract-marker-absent.md)) | `sha256:e76befe46e729a8a3dfa9efc8fce86c9db39e59b4fb2f573cdcb71e7c3a137de` |
 | cosmic | proven | `ok` | `sha256:2ba1e1edf7c2d63663bbdfc79c19c437bf7aadb197e41ed9c44794620c23b600` |
 
-The rendered desktop is **unproven** for all six flavors. The arm64 installer test is **not run**: the installer matrix (`scripts/installer-e2e/matrix.py`) has no arm64 lane.
+The rendered desktop is **unproven** for all six flavors. The arm64 installer test is **not run**. `image-installer.yml` has a dispatch-only `arm64` input (#6221) that runs only `marlin:gnome` on `ubuntu-24.04-arm`: it resolves the cell with `matrix.py --arch arm64`, builds the medium and publishes nothing. Its first run, 51992376727, stopped at the Flatpak bake with `error: Nothing matches org.tunaos.letters in remote flatpark`, because FlatPark publishes no aarch64 build of `org.tunaos.letters`. When the build arch is not x86_64, `installer-medium/flatpak/bake-flatpaks.sh` now checks each ref with `flatpak remote-info` first. It leaves out an app that its remote does not publish for that arch, prints a `::warning::` line and passes the app to `scripts/check-flatpak-medium.py --absent`, so the check still fails on any other missing or extra app. This matches `flatpak preinstall` in the image, which skips a ref that no remote carries. On x86_64 every declared ref stays mandatory. The `marlin:gnome` arm64 medium build is **proven** by run 52440686121 (2026-12-29, `main`, `arm64=true`, `publish=false`): it built `medium.iso` and left out the four Flatpaks with no aarch64 build (`org.tunaos.compass`, `org.tunaos.decks`, `org.tunaos.tables` and `org.tunaos.letters`). That run ran no stage. The job now also runs the seven stages with `run_e2e.py --arch arm64`: `qemu-system-aarch64` on the `virt` machine with AAVMF and a software TPM, TCG emulation, the USB lane only and an ext4 root. It waits up to 2400 s for SSH and 1800 s for the frontend. Secure Boot and virgl are not supported on arm64. No run of this e2e lane is recorded, so all seven stages are **not run**. The other five marlin desktops are **not run**; the job takes `marlin:gnome` only, until one run shows how long the stages take under TCG.
 
-The earlier run 51493718372 failed for all six flavors, because the root filesystem used fs-verity and the Arch Linux ARM kernel does not support it. The arm64 image now selects xfs (row 249 of the [failure catalog](ci-troubleshooting/failure-catalog.md)).
+The earlier run 51493718372 failed for all six flavors, because the root filesystem used fs-verity and the Arch Linux ARM kernel does not support it. The arm64 image now selects xfs (row 249 of the [failure catalog](ci-troubleshooting/failures/row-249-an-installed-marlin-arm64-image-stops-in-the-initramfs.md)).
 
 #### Aurora trial
 
@@ -458,6 +462,18 @@ self-hosted runners. The buildah layer cache in GHCR stays as the shared
 cache. A local registry cache on bihar is the follow-up. See
 [local-cache-bihar.md](https://github.com/tuna-os/ci/blob/main/docs/local-cache-bihar.md)
 in tuna-os/ci.
+
+#### Per-slot DNF package cache (yellowfin pilot, #5878)
+
+`tuna-ci-bihar` runner pods expose a per-slot host directory in `CI_DNF_CACHEDIR`. `.github/workflows/reusable-build-image.yml` preserves `CI_DNF_CACHEDIR` across `sudo --preserve-env`. When `VARIANT=yellowfin` and `CI_DNF_CACHEDIR` is non-empty, `scripts/build-image-inner.sh`:
+
+1. Rejects relative paths and `/` or `/var` paths (`readlink -m`), creates the host directory if absent, and bind-mounts `${CI_DNF_CACHEDIR}:/run/ci-dnf-cache` on the primary build only (not `Containerfile.final`). Mounting outside `/var` avoids `bootc` and `build_scripts/99-cleanup.sh` wipes, and using a fixed container mount path avoids varying Containerfile layer keys across slots.
+2. In the container, `build_scripts/lib.sh` checks both that `/run/ci-dnf-cache` (or `TUNAOS_CI_DNF_CACHEDIR`, stripping any trailing `/` unless `/`) is a directory and that it appears as an active mountpoint in `/proc/self/mountinfo` (or `TUNAOS_CI_DNF_MOUNTINFO` in tests) before prepending `build_scripts/ci-dnf-bin` to `PATH`. `build_scripts/ci-dnf-bin/dnf` enforces the same `/proc/self/mountinfo` mountpoint check (passing through unchanged if the directory is absent or unmounted, e.g. an empty `/run/ci-dnf-cache` left in a `SKIP_RECHUNK=1` image), and otherwise injects `--setopt=cachedir=/run/ci-dnf-cache --setopt=keepcache=1` when calling the real `dnf`, except for `dnf clean all` and `dnf clean packages` (found among the positionals, so `dnf -y --enablerepo foo clean all` is covered too; `build_scripts/99-cleanup.sh` runs `clean all`) and `--version` / `-h` / `--help`. `build_scripts_hash` includes `build_scripts/ci-dnf-bin/dnf`.
+3. During Pass 2 rechunk, `scripts/build-image-inner.sh` sets `CHUNKAH_EXTRA_PRUNE="--prune /run/ci-dnf-cache"` on `podman run` so `chunkah` excludes the mountpoint on both rpmdb and non-rpmdb branches.
+
+When `CI_DNF_CACHEDIR` is unset (hosted builds) or `VARIANT` is not `yellowfin`, no `--volume`, wrapper flags, or `chunkah` prune flag are added.
+
+**Unproven in CI:** no `yellowfin` build on `tuna-ci-bihar` with `CI_DNF_CACHEDIR` set has run yet, so cache population/reuse and whether `buildah` leaves an empty `/run/ci-dnf-cache` directory on `SKIP_RECHUNK=1` builds remain unproven (`tests/test_yellowfin_bihar_dnf_cache.py` exercises the wiring with tool stubs).
 
 ---
 

@@ -30,4 +30,7 @@ if [ -s "$fc" ]; then
 fi
 
 echo "tuna-desktop-session: starting tuna-session (uid $(id -u), runtime ${XDG_RUNTIME_DIR:-unset})"
-exec dbus-run-session --config-file="$SNAP/usr/share/tuna-desktop-session/session.conf" -- tuna-session
+# The compositor names its socket tuna-nested-<pid> by default. snapd lets a
+# confined app reach only wayland-<number> (#6005).
+exec dbus-run-session --config-file="$SNAP/usr/share/tuna-desktop-session/session.conf" -- \
+	tuna-session --socket wayland-0

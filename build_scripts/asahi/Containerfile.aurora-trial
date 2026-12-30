@@ -3,7 +3,7 @@
 # publishes it. The production Asahi build is Containerfile.overlay.
 #
 # The context is build_scripts/. The mounts match Containerfile.overlay.
-FROM quay.io/fedora/fedora-bootc:45@sha256:338050e7ee6a4bbe6d04814b09e8f9f66f08e213213eb4a35eea9bf759f4c9a7
+FROM quay.io/fedora/fedora-bootc:45@sha256:84d3b4c6a7420f123f4c233fd468dc66fc9a9f0def243b7ea37c711b8e48dc82
 
 ARG ASAHI_STACK
 

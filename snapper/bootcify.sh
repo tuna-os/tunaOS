@@ -280,6 +280,19 @@ EOF
 	done
 fi
 
+# ── Display of the store apps ────────────────────────────────────────────────
+# The base's session wrapper links /run/user/<uid>/wayland-0 to a socket of the
+# same name in the session snap's directory. Not every compositor uses that
+# name; snapper-link-wayland links the socket that the session makes (#6005).
+# The wrapper execs the session, so $$ is the session's process.
+wrapper=/usr/bin/core-desktop-session-wrapper.sh
+grep -qxF 'ln -sf "snap.$snap_name/wayland-0" $XDG_RUNTIME_DIR/wayland-0' "$wrapper"
+sed -i '/^ln -sf "snap\.$snap_name\/wayland-0" /a\
+wayland_marker="$(mktemp "$XDG_RUNTIME_DIR/.snapper-wayland.XXXXXX")"\
+/usr/libexec/snapper-link-wayland "$XDG_RUNTIME_DIR" "$snap_name" "$$" "$wayland_marker" \&' "$wrapper"
+grep -q '^/usr/libexec/snapper-link-wayland .* &$' "$wrapper"
+tail -8 "$wrapper"
+
 # ── KDE accent ───────────────────────────────────────────────────────────────
 # Plasma reads /etc/xdg/kdeglobals through XDG_CONFIG_DIRS; the accent comes
 # from the config (snapper/branding.py).
@@ -323,7 +336,8 @@ if [ "$VARIANT" = gate ]; then
 	printf '[[registry]]\nlocation = "10.0.2.2:5000"\ninsecure = true\n' \
 		>/etc/containers/registries.conf.d/90-snapper-lifecycle.conf
 else
-	rm -f /usr/libexec/snapper-report /usr/lib/systemd/system/snapper-report.service \
+	rm -f /usr/libexec/snapper-report /usr/libexec/snapper-session-denials \
+		/usr/lib/systemd/system/snapper-report.service \
 		/usr/lib/systemd/system/snapper-report.timer
 	if grep -q '^gate:' /etc/passwd /var/lib/extrausers/passwd 2>/dev/null; then
 		echo "release image must not carry the gate account" >&2

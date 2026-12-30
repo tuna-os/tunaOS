@@ -14,9 +14,9 @@ annotation difference that #4474 attributed to the push comes from Promote's
 ``skopeo copy --all``. Promote signs the index it writes
 (tests/regressions/test_issue_4831_every_promoted_index_is_signed.py).
 
-These tests check the workflow text and run the Push Manifest step under
-stub ``podman`` and ``skopeo`` binaries. The stub digests deliberately
-differ.
+These tests check that the Push Manifest step calls
+``scripts/push-candidate-manifest.sh`` and run that script under stub
+``podman`` and ``skopeo`` binaries. The stub digests deliberately differ.
 
 The read-back hashes the raw index (``skopeo inspect --raw`` then
 ``skopeo manifest-digest``). Plain ``skopeo inspect`` first picks the
@@ -26,7 +26,7 @@ index for architecture amd64" (bonito:gnome-x13s, Build Bonito run
 44786342148). The skopeo stub serves such an index.
 
 Falsification: behavioural -- restore ``skopeo inspect --format
-'{{.Digest}}'`` in the Push Manifest step and
+'{{.Digest}}'`` in scripts/push-candidate-manifest.sh and
 test_step_outputs_the_served_digest_not_the_local_one fails, because the
 stub refuses a platform-resolving inspect as skopeo does on an arm64-only
 index.
@@ -44,6 +44,7 @@ yaml = pytest.importorskip("yaml")
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/reusable-build-image.yml"
+SCRIPT = ROOT / "scripts/push-candidate-manifest.sh"
 
 LOCAL_DIGEST = "sha256:" + "1" * 64
 SERVED_DIGEST = "sha256:" + "2" * 64
@@ -85,8 +86,16 @@ def _step(job, name):
     return next(s for s in job["steps"] if s.get("name") == name)
 
 
-def test_push_manifest_reads_the_served_digest_back(manifest_job):
-    body = _step(manifest_job, "Push Manifest")["run"]
+def test_push_manifest_step_calls_the_script(manifest_job):
+    step = _step(manifest_job, "Push Manifest")
+    assert step["run"] == "scripts/push-candidate-manifest.sh"
+    assert step["id"] == "push_manifest"
+    assert step["if"] == "github.event_name != 'pull_request'"
+    assert os.access(SCRIPT, os.X_OK), "the step runs the script directly"
+
+
+def test_push_manifest_reads_the_served_digest_back():
+    body = SCRIPT.read_text(encoding="utf-8")
     assert "skopeo inspect" in body, (
         "the Push Manifest step never reads the pushed tag back from the "
         "registry, so outputs.digest is the local (unsigned) digest again"
@@ -110,8 +119,7 @@ def test_outputs_digest_still_comes_from_push_manifest(manifest_job):
     assert manifest_job["outputs"]["digest"] == "${{ steps.push_manifest.outputs.DIGEST }}"
 
 
-def test_step_outputs_the_served_digest_not_the_local_one(manifest_job, tmp_path):
-    body = _step(manifest_job, "Push Manifest")["run"]
+def test_step_outputs_the_served_digest_not_the_local_one(tmp_path):
     bindir = tmp_path / "bin"
     bindir.mkdir()
     for name, stub in (("podman", STUB_PODMAN), ("skopeo", STUB_SKOPEO)):
@@ -133,7 +141,7 @@ def test_step_outputs_the_served_digest_not_the_local_one(manifest_job, tmp_path
     digestfile.unlink(missing_ok=True)
     try:
         proc = subprocess.run(
-            ["bash", "-e", "-c", body],
+            [str(SCRIPT)],
             capture_output=True,
             text=True,
             env=env,

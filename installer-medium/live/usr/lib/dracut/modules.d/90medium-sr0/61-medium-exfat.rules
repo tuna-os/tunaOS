@@ -1,0 +1,6 @@
+# Apart from 61-medium-sr0.rules, which Icefish's initrd reads: it has no
+# medium-exfat@ unit (icefish/modules/medium-live.nix).
+# A Ventoy disk: the medium is an ISO file on exFAT, or a device that Ventoy's
+# own initrd hook maps. medium-exfat.sh acts only while the root is missing.
+ACTION!="remove", SUBSYSTEM=="block", KERNEL!="loop*", ENV{ID_FS_TYPE}=="exfat", TAG+="systemd", ENV{SYSTEMD_WANTS}+="medium-exfat@%k.service"
+ACTION!="remove", SUBSYSTEM=="block", KERNEL=="dm-*", ATTR{dm/name}=="ventoy", TAG+="systemd", ENV{SYSTEMD_WANTS}+="medium-exfat@%k.service"

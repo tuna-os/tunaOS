@@ -342,9 +342,12 @@ checkpoints:
     forbid: *crash_text
     regions:
       - id: canonical-lettermark
-        box: [0.3, 0.82, 0.4, 0.15]
+        # Replaced with GDM's geometry for this lettermark: native size,
+        # centred, 44 px above the bottom. It differs with the variant's name.
+        box: [0.282, 0.7925, 0.436, 0.1525]
         artwork:
           asset: system_files/usr/share/tunaos/lettermarks/{variant}.svg
+          background: "#222226"
           max_distance: 8
       - id: displayed-user
         box: [0.3, 0.35, 0.4, 0.4]
@@ -382,14 +385,16 @@ checkpoints:
     regions:
       - id: product-name
         box: [0.3, 0.4, 0.6, 0.5]
-        keywords: ["__installed_product__"]
-      - id: os-version
-        box: [0.3, 0.4, 0.6, 0.5]
-        keywords: ["__installed_version__"]
+        # The installed PRETTY_NAME (about_contract). It carries the version
+        # only where the image puts one there.
+        keywords: ["__installed_pretty_name__"]
       - id: canonical-mark
-        box: [0.48, 0.16, 0.2, 0.25]
+        # GNOME 50 About: the 128x128 mark at its own size, centred in the
+        # content pane, on the light Adwaita window colour.
+        box: [0.5453125, 0.2075, 0.1, 0.16]
         artwork:
           asset: system_files/usr/share/tunaos/logos/{variant}.svg
+          background: "#fafafb"
           max_distance: 8
 
   - id: visual-splash

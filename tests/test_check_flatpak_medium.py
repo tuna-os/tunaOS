@@ -158,3 +158,39 @@ def test_the_cell_installer_app_is_not_a_policy_app(tmp_path, monkeypatch):
     monkeypatch.setattr(checker, "baked_from_store", lambda store: {
         **{app: "stable" for app in COMMON}, "org.tunaos.InstallerXfce": "master", "org.example.Extra": "stable"})
     assert checker.main([*args, "--installer", "org.tunaos.InstallerXfce"]) == 1
+
+
+def test_an_absent_app_may_be_missing_from_the_store(tmp_path, monkeypatch):
+    # arm64 medium, run 51992376727: FlatPark publishes no aarch64 build of
+    # org.tunaos.letters, so the bake leaves it out and names it with --absent.
+    pol = tmp_path / "policy.tsv"
+    pol.write_text(TSV + "*\torg.tunaos.letters\tmaster\tflatpark\n")
+    monkeypatch.setattr(checker, "baked_from_store", lambda store: {app: "stable" for app in COMMON})
+    store = tmp_path / "flatpak"
+    store.mkdir()
+    args = ["--desktop", "kde", "--policy", str(pol), "--store", str(store)]
+    assert checker.main(args) == 1
+    assert checker.main([*args, "--absent", "org.tunaos.letters"]) == 0
+
+
+def test_absent_excuses_only_the_named_app(tmp_path, monkeypatch):
+    pol = tmp_path / "policy.tsv"
+    pol.write_text(TSV + "*\torg.tunaos.letters\tmaster\tflatpark\n")
+    # Another declared app is missing too: still a failure.
+    monkeypatch.setattr(checker, "baked_from_store", lambda store: {COMMON[0]: "stable"})
+    store = tmp_path / "flatpak"
+    store.mkdir()
+    args = ["--desktop", "kde", "--policy", str(pol), "--store", str(store), "--absent", "org.tunaos.letters"]
+    assert checker.main(args) == 1
+    # The declared apps are all there, but an undeclared one still fails.
+    monkeypatch.setattr(checker, "baked_from_store", lambda store: {
+        **{app: "stable" for app in COMMON}, "org.example.Extra": "stable"})
+    assert checker.main(args) == 1
+
+
+def test_absent_is_repeatable_and_works_from_the_command_line(tmp_path):
+    pol = tmp_path / "policy.tsv"
+    pol.write_text(TSV + "*\torg.tunaos.letters\tmaster\tflatpark\n")
+    base = ["--desktop", "kde", "--policy", str(pol), "--app", COMMON[0]]
+    assert run(*base).returncode == 1
+    assert run(*base, "--absent", "org.tunaos.letters", "--absent", COMMON[1]).returncode == 0

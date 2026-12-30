@@ -204,6 +204,11 @@ def judge(cell, stages, known=None):
             f"locale -a lists {language.get('utf8-locales')} UTF-8 locales"
         )
 
+    if (installed.get("visual-receipt") or {}).get("disk-passphrase-asked"):
+        warnings.append(
+            "desktop-status: on the restart for the greeter picture, a TPM lane "
+            "asked for the disk passphrase"
+        )
     if by_id.get("switch-rollback", {}).get("disk-passphrase-asked"):
         warnings.append(
             "switch-rollback: the TPM opened the disk on the first boot, "

@@ -1,0 +1,15 @@
+{
+  "desktops": {
+    "kde": {
+      "packages": {
+        "apt": {
+          "repos": [
+            {
+              "condition": "debian-trixie"
+            }
+          ]
+        }
+      }
+    }
+  }
+}
