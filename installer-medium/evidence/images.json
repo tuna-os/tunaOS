@@ -2687,7 +2687,7 @@
    "probe": {
     "bootloader": "grub2",
     "composeFsBackend": "false",
-    "filesystem": "btrfs"
+    "filesystem": "xfs"
    }
   },
   {
@@ -2713,7 +2713,7 @@
    "probe": {
     "bootloader": "grub2",
     "composeFsBackend": "false",
-    "filesystem": "btrfs"
+    "filesystem": "xfs"
    }
   },
   {
@@ -2739,7 +2739,7 @@
    "probe": {
     "bootloader": "grub2",
     "composeFsBackend": "false",
-    "filesystem": "btrfs"
+    "filesystem": "xfs"
    }
   },
   {
@@ -2765,7 +2765,7 @@
    "probe": {
     "bootloader": "grub2",
     "composeFsBackend": "false",
-    "filesystem": "btrfs"
+    "filesystem": "xfs"
    }
   },
   {
