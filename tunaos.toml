@@ -1435,8 +1435,8 @@ build_qcow2 = false
 [[variants.skipjack.flavors]]
 # tunaOS#639 re-enabled this cell once the gnome-shell-49 vs
 # gnome-shell-common-48 file conflict was fixed upstream
-# (tuna-os/tunaos-packages#23). That fix held. What stops the cell now is
-# unrelated to that; its history is described below.
+# (tuna-os/tunaos-packages#23). That fix held. The cell was later turned off
+# for an unrelated reason, described below.
 id = "gnome-nvidia-hwe"
 # Built because the same fix passed albacore's Gate boot (build-albacore.yml
 # run 52773504100, tunaOS#2518). This cell has not had its own Gate boot. If

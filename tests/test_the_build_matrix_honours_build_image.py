@@ -116,3 +116,17 @@ def test_the_filtered_matrix_is_the_cell_count_we_publish():
         f"the matrix builds {built} flavors; the published cell count is 166. "
         "If the matrix legitimately changed size, update docs/MATRIX-STATUS.md, "
         "the README and this number together.")
+
+
+@pytest.mark.parametrize("doc,pattern", [
+    ("README.md", r"matrix now has (\d+)"),
+    ("docs/MATRIX-STATUS.md", r"matrix now has (\d+)"),
+    ("docs/DEVELOPER-GUIDE.md", r"The build matrix: (\d+) cells"),
+    ("docs/DEVELOPER-GUIDE.md", r"there are (\d+) of them"),
+])
+def test_the_hand_written_cell_counts_match_the_config(doc, pattern):
+    """No generator owns these sentences, so a cell change leaves them stale."""
+    built = sum(1 for v in _config()["variants"]
+                for f in v["flavors"] if f.get("build_image"))
+    found = re.findall(pattern, (ROOT / doc).read_text(encoding="utf-8"))
+    assert found == [str(built)], f"{doc} says {found}, the config builds {built}"
