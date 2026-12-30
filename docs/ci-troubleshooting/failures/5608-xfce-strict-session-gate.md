@@ -21,7 +21,8 @@ area: "boot"
 
 The session wrapper had started labwc (`xfce-desktop-session: starting labwc +
 xfce4-session`), so `xfce4-panel`, the process the gate waits for, never ran.
-The other five desktops (devmode) passed the same run.
+The gnome, cosmic, niri, pantheon and tuna gates passed in the same run. GNOME
+uses the upstream `strict` recipe; the other four are `devmode`.
 
 ## Cause
 
@@ -45,6 +46,13 @@ active`, and still ends with:
 
 The report's `apparmor session denials` section is empty, and `serial.log` has
 no `DENIED` line that names the Xfce snap. The cause of this error is not known.
+
+libseat 0.9 `logind_open_seat()` returns without a log line when
+`sd_session_get_seat` or `sd_bus_default_system` fails; its other failures log a
+message, and none is in the journal. So one of those two calls is the likely
+source. `run-session.sh` now reads the session file and calls logind over the
+system bus before labwc: look for `xfce-desktop-session: cannot` in
+`serial.log` of the next run.
 
 Not measured: whether labwc is then denied `/dev/shm/wlroots-XXXXXX` (wlroots
 `util/shm.c`). No run got that far, so no snapd rule for it is carried. Add one

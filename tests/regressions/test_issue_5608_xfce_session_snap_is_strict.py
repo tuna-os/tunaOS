@@ -219,3 +219,36 @@ def test_the_gate_and_the_report_run_these_scripts():
     assert boot.index("check-session-denials") < boot.index("boot gate passed")
     report = REPORT.read_text(encoding="utf-8")
     assert "/usr/libexec/snapper-session-denials" in report
+
+
+def test_the_session_reports_the_seat_calls_libseat_makes_silently(tmp_path):
+    # libseat logs nothing when reading the session or connecting to the system
+    # bus fails (run 52425515838), so the session script tries both first. Both
+    # fail here, and the session must still start.
+    snap = tmp_path / "snap"
+    data = snap / "usr" / "share" / "xfce4" / "labwc"
+    data.mkdir(parents=True)
+    (data / "labwc-rc.xml").write_text("<labwc_config/>\n", encoding="utf-8")
+    (data / "labwc-environment").write_text("\n", encoding="utf-8")
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    for name, body in {
+        "dbus-send": 'echo "dbus-send $*: Permission denied" >&2; exit 1',
+        "dbus-run-session": "echo session-started",
+        "xdg-user-dirs-update": "exit 0",
+    }.items():
+        (stubs / name).write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
+        (stubs / name).chmod(0o755)
+    env = {"PATH": f"{stubs}:/usr/bin:/bin", "SNAP": str(snap)}
+    for var in ("CONFIG", "CACHE", "DATA", "STATE"):
+        env[f"XDG_{var}_HOME"] = str(tmp_path / var.lower())
+    env["XDG_SESSION_ID"] = "no-such-session"
+    script = SNAPS / SESSION / "scripts" / "run-session.sh"
+    out = subprocess.run(["sh", str(script)], env=env, capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    assert "session-started" in out.stdout
+    # The session file read, with its error.
+    assert "/run/systemd/sessions/no-such-session" in out.stderr
+    # The system bus call, with its error.
+    assert "org.freedesktop.login1.Manager.GetSession string:no-such-session" in out.stderr
+    assert "Permission denied" in out.stderr

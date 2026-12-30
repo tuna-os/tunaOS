@@ -465,7 +465,7 @@ Status of each desktop:
 
 | Desktop | Snap | Payload | Status |
 | :--- | :--- | :--- | :--- |
-| Xfce | `xfce-desktop-session` | Xfce 4.20 and `labwc` from the Ubuntu 26.04 archive | Proven: the boot gate, the lifecycle test and the live boot pass (run 48433508870). The picture shows the panel, the desktop icons and the dock. There is no wallpaper. |
+| Xfce | `xfce-desktop-session` | Xfce 4.20 and `labwc` from the Ubuntu 26.04 archive | Unproven as a `strict` snap: the session does not start (run 52425515838). The earlier `devmode` snap passed the boot gate, the lifecycle test and the live boot (run 48433508870); its picture shows the panel, the desktop icons and the dock, with no wallpaper. |
 | Niri | `niri-desktop-session` | niri 26.04, built with `cargo` from the upstream tag (Ubuntu 26.04 does not ship it), and `waybar`, `fuzzel` and `foot` from the archive | The boot gate, the lifecycle test and the live boot pass (run 48433508870). They check the compositor process. niri skips software EGL renderers, so a runner without a GPU shows no display, as in the Icefish job without a GPU. Display: unproven. |
 | COSMIC | `cosmic-desktop-session` | COSMIC 1.12, the packages that System76 builds for Ubuntu 26.04 from the pop-os `debian/` packaging (`apt.pop-os.org/release`, suite `resolute`) | Proven: the boot gate, the lifecycle test and the live boot pass (runs 48401106450 and 48433508870). The picture shows the panel and the dock. |
 | Tuna | `tuna-desktop-session` | `tuna-desktop` 1.0.0~beta.3, which the package factory builds for Ubuntu 26.04 (the `ubuntu` apt repository of the `tuna` desktop in `tunaos.toml`) | Proven: the boot gate, the lifecycle test and the live boot pass (runs 48401106450 and 48433508870). The picture shows the shell overview. |
@@ -490,6 +490,8 @@ Limits of the first in-house snaps:
 - The strict Xfce session does not start yet. Run 52425515838, with the plug
   connected, still logged `Backend 'logind' failed to open seat: Permission
   denied`, with no denial line of the session snap. The cause is not known.
+  libseat is silent when it cannot read the session file or connect to the
+  system bus, so `run-session.sh` now tries both and logs a refusal.
 - labwc may also need write access to `/dev/shm/wlroots-*` (wlroots
   `util/shm.c`). No run has shown that denial, so no snapd patch grants it.
 - The boot gate fails on a strict session's AppArmor denials. `snapper-report`
