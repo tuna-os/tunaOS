@@ -387,7 +387,7 @@ sed -i 's@ nvidia @ i915 amdgpu nvidia sr_mod cdrom virtio_blk @g' /usr/lib/drac
 
 # Do NOT add `--filesystems` here. It is not the fix, and it breaks the build.
 #
-# The three EL10 *-nvidia-hwe cells boot to an emergency shell on
+# The three EL10 *-nvidia-hwe cells booted to an emergency shell on
 # "mount: /sysroot: unknown filesystem type 'xfs'" (albacore run 34745445506,
 # yellowfin run 34738897386). `-hwe` picks the coreos-stable akmods bundle, so
 # the kernel swap puts a Fedora kernel under EL10 userspace. The first reading

@@ -19,4 +19,4 @@ area: "workflow"
 
 **Fix:** When a Fedora akmods bundle goes onto a non-Fedora base, `20-nvidia.sh` skips `xorg-x11-nvidia` and `nvidia-xconfig`. Bonito and the `centos-10` cells do not change. Test: `tests/bats/test_nvidia_overlay.bats`.
 
-**Not yet run:** the rebuilt image and its Gate boot. Nothing shows yet that the image builds, or that it mounts `/sysroot`.
+**Verified:** `build-albacore.yml` run 52773504100 built the image and passed its Gate boot.
