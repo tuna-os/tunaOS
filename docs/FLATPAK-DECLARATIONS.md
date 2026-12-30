@@ -147,34 +147,61 @@ and they are unproven. arm64 is not run.
 The installer e2e run records the live session's `rpak` and Flatpak facts in its
 `live-boot` record. That record is report-only: the stage can pass without `rpak`.
 
-`image-installer.yml` run 51865366275 built a `yellowfin:gnome` medium and booted
-it on amd64 as a CD-ROM and as a USB disk, with the offline flag set. **The run
-FAILED at stage 7 `switch-rollback` on both** (no greeter after the switch). It is
-not a green cell, and it is no evidence for promotion.
+`image-installer.yml` run 52745536006 on `main` built a `yellowfin:gnome` medium
+and booted it on amd64 as a CD-ROM and as a USB disk, with the offline flag set.
+**The run's overall result is FAILURE: stage 7 `switch-rollback` failed on both
+media.** It is not a green cell, and it is no evidence for promotion.
 
 | On the live session | CD-ROM | USB |
 |---|---|---|
 | `rpak` command | not found | not found |
+| `rpak` version | none | none |
 | `rpak` contract file | not present | not present |
 | Flatpak engine | 1.18.4 | 1.18.4 |
 | `flathub` system remote (`https://dl.flathub.org/repo/`) | present | present |
 | `flatpark` system remote (`https://dl.flatpark.org/`) | present | present |
-| Stages 1 to 6, including `install` | pass | pass |
-| Stage 7 `switch-rollback` | fail | fail |
+
+| Stage | CD-ROM | USB |
+|---|---|---|
+| 1 `live-boot` | pass | pass |
+| 2 `installer-pages` | pass | pass |
+| 3 `install` | pass | pass |
+| 4 `unlock` | pass | pass |
+| 5 `first-boot-setup` | pass | pass |
+| 6 `desktop-status` | pass | pass |
+| 7 `switch-rollback` | fail | fail |
 
 - **Live ISO contents: unproven.** Neither medium has `rpak`.
 - **Offline install: proven for this cell.** The `install` stage passed on both.
   This covers installation of a medium that has no `rpak`. It does not cover a
   `--no-pull` redeploy of an app after cleanup.
+- **Switch and rollback: unproven.** On both media, `bootc switch` to
+  `yellowfin@sha256:ab03e74eed8605245b5c69af6ea85d92e55608e3680debce899225f5e4d9640e`
+  ended with `error: Switching: Switching (ostree): Pulling: Importing: Writing
+  merged filesystem to mtree: Writing content object: Setting xattrs:
+  fsetxattr(security.selinux): Invalid argument`. Rollback was not run.
+  [#6284](https://github.com/tuna-os/tunaOS/issues/6284) tracks this failure.
+- The visual receipt, which does not gate a stage, also failed on both media
+  (`about` and `greeter`; `splash` not run).
 
-The medium is built from the `yellowfin:gnome` ref. The evidence does not record
-the digest of that image, so it does not show why `rpak` is absent. To prove the
-live ISO contents, a run must show `rpak` on both media.
+**Why `rpak` is absent:** the medium is built from the
+`ghcr.io/tuna-os/yellowfin:gnome` ref. The installed system on both media reports
+image version `2e9eb48`, the commit label that `Containerfile.final` sets. That
+commit is older than the `rpak` merge `8dcb27067`, so the published image
+predates `rpak`. The evidence does not record the digest of that source image.
+It records the medium's own build
+(`sha256:9e01326431ae97c87eaf253d7afd1810ba7a7a8e71d9f1a7c25b3b57d29a367c`) and
+the `:gnome-testing` baseline
+(`sha256:9712c45eca2495acae11031bb523f04c2a6a2ccd55f46d48f9ce024de1144763`).
+To prove the live ISO contents, a run must show `rpak` on both media.
 
 The pictures `1-live-boot`, `4-done`, `6-desktop-status` and `7-failed` of both
 media were opened. They show the installer, "Installation Complete", the
-installed desktop, and then no greeter. They are in the run's artifact
-`image-installer-yellowfin-gnome`, which GitHub keeps for 7 days.
+installed desktop, and then the greeter after the failed switch. They are in the
+run's artifact `image-installer-yellowfin-gnome`, which GitHub keeps for 7 days.
+
+The earlier run 51865366275 also had no `rpak` on either medium, and also failed
+at stage 7.
 
 ## Generated files and checks
 
