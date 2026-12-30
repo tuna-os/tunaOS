@@ -4,10 +4,17 @@
 # Runs only with tunaos.live on the kernel command line. The root is a tmpfs
 # overlay (medium-live-root.service in the initrd), so everything written here
 # (the live account, its autologin) exists only in RAM and never reaches the
-# medium, which is what the installer copies. Ported from Utah's
+# medium, which is what the installer copies. A btrfs seed medium has no such
+# overlay: its live root can move to the disk, so medium-live-undo records what
+# this script changes, and the first start from the disk undoes it. Ported from Utah's
 # utah-live-setup; the installer autostart itself is the frontend session's
 # file, not this script's.
 set -euo pipefail
+
+# medium-seed-zram writes this file in the initrd of a seed medium.
+seed=0
+[[ ! -s /run/medium-seed-zram ]] || seed=1
+[[ "${seed}" = 0 ]] || /usr/libexec/medium-live-undo snapshot
 
 user=liveuser
 home=/var/home/${user}
@@ -222,3 +229,7 @@ for hook in /usr/lib/medium-live/live-setup.d/*; do
 	echo "medium-live-setup: ${hook}"
 	"${hook}" "${user}"
 done
+
+# Last: every hook above has made its changes. medium-migrate-btrfs refuses to
+# move a system without this record.
+[[ "${seed}" = 0 ]] || /usr/libexec/medium-live-undo record

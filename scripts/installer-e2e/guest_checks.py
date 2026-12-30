@@ -447,6 +447,13 @@ def reboot_probe(marker):
         # A copy in another directory: the live /var was not the installed one.
         "echo '@@ marker-found'; t 20 find /sysroot/ostree/deploy -maxdepth 6 -name \"${m##*/}\" -print | head -n 5; "
         "echo '@@ user'; t 5 id; "
+        # medium-live-undo must have removed the live session (tunaOS#4908).
+        "echo '@@ live-left'; grep -lE '^liveuser:' /etc/passwd /etc/shadow /etc/group 2>/dev/null; "
+        "grep -rlsw liveuser /etc --exclude='*-'; "
+        "for f in /etc/sudoers.d/medium-live /var/home/liveuser /var/lib/medium-live/undo; do "
+        '[ ! -e "$f" ] || echo "$f"; done; '
+        "echo '@@ live-undo'; t 5 systemctl show -p Result --value medium-live-undo.service; "
+        "t 10 journalctl -b --no-pager -o cat -u medium-live-undo.service | tail -n 30; "
         "echo '@@ path'; echo \"$PATH\"; "
         "echo '@@ selinux'; if command -v getenforce >/dev/null; then t 5 getenforce; else echo 'no getenforce'; fi; "
         "echo '@@ mounts'; for p in /sysroot /var /var/tmp; do "
@@ -524,6 +531,11 @@ def seed_reboot_problems(facts, migrated):
     luks = migrated.get("luks-uuid")
     if not (luks and chain and "crypt" in chain[0] and any(c[-2:] == ["crypto_LUKS", luks] for c in chain)):
         problems.append(f"the root is not on the LUKS volume {luks or '(no UUID read)'} of the migration")
+    left = facts.get("live-left")
+    if left is None:
+        problems.append("the leftovers of the live session were not read")
+    elif left:
+        problems.append(f"the live session is still on the disk: {', '.join(dict.fromkeys(left.split(chr(10))))}")
     if not facts.get("boot-id") or facts["boot-id"] == migrated.get("boot-id-before"):
         problems.append(f"the boot_id does not show a restart: {facts.get('boot-id') or 'none'}")
     if not facts.get("sha") or facts["sha"] != migrated.get("sha-before"):
