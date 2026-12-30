@@ -17,8 +17,9 @@
 # Exit status: 2 this session cannot migrate, 3 the target is refused, 1 a
 # btrfs step failed. "step: NAME" lines on stdout are the interface that
 # medium-migrate-varlink reads.
-# Env: MIGRATE_DRY_RUN=1 prints the commands. MIGRATE_CMDLINE, MIGRATE_RUN and
-# MIGRATE_SYS_BLOCK replace /proc/cmdline, /run and /sys/class/block in tests.
+# Env: MIGRATE_DRY_RUN=1 prints the commands. MIGRATE_CMDLINE, MIGRATE_RUN,
+# MIGRATE_SYS_BLOCK and MIGRATE_UNDO replace /proc/cmdline, /run,
+# /sys/class/block and /var/lib/medium-live/undo in tests.
 set -euo pipefail
 
 check=0
@@ -54,6 +55,10 @@ check_session() {
 	grep -qw tunaos.live "${MIGRATE_CMDLINE:-/proc/cmdline}" || refuse 2 "not live media"
 	[ -n "$zram" ] && [ -n "$seed" ] || refuse 2 "the live root is not a btrfs seed with a zram sprout"
 	[ "$(findmnt -n -o FSTYPE -T "$mnt")" = btrfs ] || refuse 2 "$mnt is not on the btrfs live root"
+	# Without the record the live account, which has no password, would stay on
+	# the installed disk (medium-live-undo).
+	[ -e "${MIGRATE_UNDO:-/var/lib/medium-live/undo}/complete" ] ||
+		refuse 2 "medium-live-undo has no record of what the live session changed"
 }
 
 # A Ventoy boot: the seed is on a loop device over an ISO file, or over a mapped
