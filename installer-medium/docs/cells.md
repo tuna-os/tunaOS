@@ -9,7 +9,7 @@ each row. The digest is the image the probe inputs came from
 
 - Promoted (nightly): 9
 - Supported, not promoted (dispatch by cell name): 127
-- Unverified (no medium until a change removes the reason): 14
+- Unverified (no medium until a change removes the reason): 15
 - No medium (headless flavors): 25
 
 | Cell | Frontend | Installer | Filesystem | Bootloader | Backend | Secure Boot | Arch | Status | Evidence or reason |
@@ -41,7 +41,7 @@ each row. The digest is the image the probe inputs came from
 | `albacore:gnome-hwe` | gnome | gnome-setup | xfs | grub | ostree | distro-chain | amd64 | supported | `e1cd1b73ce07` read 2026-11-25 |
 | `albacore:gnome-asahi` | gnome | gnome-setup | xfs | - | - | - | arm64 | unverified | not built: build_image is false in tunaos.toml |
 | `albacore:gnome-nvidia` | gnome | gnome-setup | xfs | grub | ostree | distro-chain | amd64 | supported | `913e015edc7c` read 2026-11-25 |
-| `albacore:gnome-nvidia-hwe` | gnome | gnome-setup | xfs | - | - | - | amd64 | unverified | not built: build_image is false in tunaos.toml |
+| `albacore:gnome-nvidia-hwe` | gnome | gnome-setup | xfs | - | - | - | amd64 | unverified | trial cell of tunaOS#2518: no Gate boot has passed sysroot.mount; scan after the first rebuild |
 | `albacore:cosmic-hwe` | cosmic | org.tunaos.InstallerCosmic | xfs | grub | ostree | distro-chain | amd64 | supported | `531d6ca1f0e5` read 2026-11-25 |
 | `albacore:cosmic-nvidia` | cosmic | org.tunaos.InstallerCosmic | xfs | grub | ostree | distro-chain | amd64 | supported | `5595d170c46f` read 2026-11-25 |
 | `albacore:kde-hwe` | kde | org.tunaos.InstallerKde | xfs | grub | ostree | distro-chain | amd64 | supported | `dc0038c52fe0` read 2026-11-25 |
@@ -85,9 +85,9 @@ each row. The digest is the image the probe inputs came from
 | `bonito:kde-nvidia` | kde | org.tunaos.InstallerKde | btrfs | grub | ostree | distro-chain | amd64 | supported | `bc636a4551ce` read 2026-11-25 |
 | `bonito:niri-nvidia` | niri | org.tunaos.InstallerNiri | btrfs | grub | ostree | distro-chain | amd64 | supported | `91fb4893add5` read 2026-11-25 |
 | `bonito:xfce-nvidia` | xfce | org.tunaos.InstallerXfce | btrfs | grub | ostree | distro-chain | amd64 | supported | `f99b0ee4f3e9` read 2026-11-25 |
-| `hummingbird:gnome` | gnome | gnome-setup | xfs | grub | ostree | distro-chain | amd64 | supported | `39140db0d625` read 2026-11-25 |
-| `hummingbird:cosmic` | cosmic | org.tunaos.InstallerCosmic | xfs | grub | ostree | distro-chain | amd64 | supported | `ede5242ee8e2` read 2026-11-25 |
-| `hummingbird:tuna` | tuna | gnome-setup | xfs | grub | ostree | distro-chain | amd64 | supported | `325993eb7ffd` read 2026-11-25 |
+| `hummingbird:gnome` | gnome | gnome-setup | btrfs | grub | ostree | distro-chain | amd64 | supported | `39140db0d625` read 2026-11-25 |
+| `hummingbird:cosmic` | cosmic | org.tunaos.InstallerCosmic | btrfs | grub | ostree | distro-chain | amd64 | supported | `ede5242ee8e2` read 2026-11-25 |
+| `hummingbird:tuna` | tuna | gnome-setup | btrfs | grub | ostree | distro-chain | amd64 | supported | `325993eb7ffd` read 2026-11-25 |
 | `sailfin:gnome` | gnome | gnome-setup | ext4 | systemd-boot | composefs | distro-chain | amd64 | supported | `98c017794d64` read 2026-11-25 |
 | `sailfin:kde` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | distro-chain | amd64 | supported | `b21a90192237` read 2026-11-25 |
 | `sailfin:niri` | niri | org.tunaos.InstallerNiri | ext4 | systemd-boot | composefs | distro-chain | amd64 | supported | `c83181f01f0d` read 2026-11-25 |
@@ -98,6 +98,7 @@ each row. The digest is the image the probe inputs came from
 | `guppy:kde` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `0a4fa9b68ee5` read 2026-11-25 |
 | `guppy:xfce` | xfce | org.tunaos.InstallerXfce | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `54c8e0bad5b5` read 2026-11-25 |
 | `guppy:tuna` | tuna | gnome-setup | - | - | - | - | amd64 | unverified | image not published: ghcr.io/tuna-os/guppy:tuna answered HTTP 404 |
+| `guppy:pantheon` | pantheon | gnome-setup | - | - | - | - | amd64 | unverified | image not published: ghcr.io/tuna-os/guppy:pantheon answered HTTP 404 |
 | `bonito-rawhide:tuna` | tuna | gnome-setup | btrfs | grub | ostree | distro-chain | amd64 | supported | `428bcc83e285` read 2026-11-25 |
 | `bonito-rawhide:gnome` | gnome | gnome-setup | btrfs | grub | ostree | distro-chain | amd64 | supported | `da8b6511ecd5` read 2026-11-25 |
 | `bonito-rawhide:cosmic` | cosmic | org.tunaos.InstallerCosmic | btrfs | grub | ostree | distro-chain | amd64 | supported | `51ae8912fdbe` read 2026-11-25 |

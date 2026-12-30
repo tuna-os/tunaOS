@@ -1,4 +1,4 @@
-"""`*-nvidia-hwe` stays undeclared on the EL10 family until it can boot.
+"""`*-nvidia-hwe` stays undeclared on yellowfin and skipjack until it can boot.
 
 The three EL10 variants — albacore, yellowfin, skipjack — each declared
 `gnome-nvidia-hwe`, and all three built it, signed it, passed its desktop
@@ -25,7 +25,9 @@ So the flavor is declared but not built, the way tunaOS#2492 handled
 sailfin:gnome-asahi. These tests hold that state: the cell stays off until
 someone changes it deliberately, and the evidence for why stays with it.
 
-tunaOS#2518 tracks getting it back.
+tunaOS#2518 tracks getting it back. albacore is the one cell built again, as
+the trial whose Gate boot must pass sysroot.mount; yellowfin and skipjack stay
+off until albacore is green.
 """
 
 import unittest
@@ -36,6 +38,11 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / ".github/build-config.yml"
 EL10_FAMILY = ("albacore", "yellowfin", "skipjack")
+# albacore is the one cell tunaOS#2518 let back in: the maintainer approved
+# building it so the Gate boot is the evidence that sysroot.mount works. The
+# other two follow in a separate change once albacore's boot is green.
+TRIAL = ("albacore",)
+HELD = tuple(v for v in EL10_FAMILY if v not in TRIAL)
 
 
 def _variants():
@@ -54,8 +61,18 @@ class TheFlavorIsDeclaredButNotBuilt(unittest.TestCase):
                 ids = [f["id"] for f in self.variants[variant]["flavors"]]
                 self.assertIn("gnome-nvidia-hwe", ids)
 
-    def test_none_of_them_build_it(self):
-        for variant in EL10_FAMILY:
+    def test_the_trial_cell_builds_it(self):
+        for variant in TRIAL:
+            with self.subTest(variant=variant):
+                flavor = next(f for f in self.variants[variant]["flavors"]
+                              if f["id"] == "gnome-nvidia-hwe")
+                self.assertTrue(
+                    flavor.get("build_image"),
+                    f"{variant}:gnome-nvidia-hwe is the approved trial cell "
+                    "(tunaOS#2518); its Gate boot is the sysroot.mount evidence.")
+
+    def test_the_others_do_not_build_it(self):
+        for variant in HELD:
             with self.subTest(variant=variant):
                 flavor = next(f for f in self.variants[variant]["flavors"]
                               if f["id"] == "gnome-nvidia-hwe")
@@ -81,9 +98,12 @@ class TheCellsAreGoneFromTheDenominator(unittest.TestCase):
             for v in _variants().values() for f in v["flavors"]
             if f.get("build_image")
         }
-        for variant in EL10_FAMILY:
+        for variant in HELD:
             with self.subTest(variant=variant):
                 self.assertNotIn(f"{variant}:gnome-nvidia-hwe", built)
+        for variant in TRIAL:
+            with self.subTest(variant=variant):
+                self.assertIn(f"{variant}:gnome-nvidia-hwe", built)
 
     def test_the_iso_group_drops_it_on_its_own(self):
         # scripts/build-iso-group.sh intersects each group's flavors with the

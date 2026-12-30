@@ -57,8 +57,13 @@ def test_the_docs_rule_is_present() -> None:
 
 
 def test_troubleshooting_rows_are_uniquely_numbered() -> None:
-    """Two rows sharing a number means one of them cannot be cited."""
+    """Two rows sharing a number means one of them cannot be cited.
+
+    The rows of the old failure-catalog.md table are files in failures/ that
+    carry their number as `legacy_row`.
+    """
     rows = re.findall(r"^\| (\d+) \|", "\n".join(p.read_text() for p in sorted(TROUBLESHOOTING.glob("*.md"))), re.M)
+    rows += re.findall(r"^legacy_row: (\d+)$", "\n".join(p.read_text() for p in sorted((TROUBLESHOOTING / "failures").glob("*.md"))), re.M)
     assert rows, "no numbered rows found"
     assert len(rows) == len(set(rows)), "duplicate troubleshooting row numbers"
 

@@ -414,9 +414,10 @@ jobs:
           # IMAGE_REGISTRY: without it a fork's image was stamped with the
           # tuna-os vendor and image-ref while being pushed to the fork.
           rc=0
-          sudo --preserve-env=BUILDAH_CACHE_FLAGS,SKIP_RECHUNK,PUBLIC_IMAGE_NAME,IMAGE_REGISTRY,SOURCE_REVISION \
+          sudo --preserve-env=BUILDAH_CACHE_FLAGS,SKIP_RECHUNK,PUBLIC_IMAGE_NAME,IMAGE_REGISTRY,SOURCE_REVISION,CI_DNF_CACHEDIR \
             timeout --kill-after=60s "${BUILD_BOUND_MINUTES}m" \
-            "$just" build "${IMAGE_VARIANT}" "${FLAVOR}" "${PLATFORM}" 1 "${DEFAULT_TAG}" "${CHAIN_BASE_IMAGE}" || rc=$?
+            "$just" build "${IMAGE_VARIANT}" "${FLAVOR}" "${PLATFORM}" 1 "${DEFAULT_TAG}" "${CHAIN_BASE_IMAGE}" \
+            2>&1 | tee "${RUNNER_TEMP}/build-image.log" || rc=$?
           echo "BUILD_SECONDS=$(( $(date +%s) - build_start ))" >> "$GITHUB_ENV"
           if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
             echo "::error title=Build hit its wall-clock bound::${IMAGE_VARIANT}:${DEFAULT_TAG} (${PLATFORM}) was still running after ${BUILD_BOUND_MINUTES} minutes and was killed. This is a clock, not a stall detector: the last line of build output above says whether it was wedged or merely slow."
@@ -444,37 +445,17 @@ jobs:
 
 
       # The desktop contract on the image this job just built, before the boot
-      # gate spends its minutes. Same invocation as the verify_desktop job below,
-      # which runs it on the pushed -testing tag; a pull request pushes nothing,
+      # gate spends its minutes. Same script as the verify_desktop job below,
+      # which runs it on the pushed -candidate image; a pull request pushes nothing,
       # so it reads the local image. Opt-in: only the TUNA-2 canary cells set it.
       - name: Desktop contract (PR gate)
         if: github.event_name == 'pull_request' && inputs.pr-desktop-contract && contains(matrix.platform, 'amd64')
         shell: bash
         env:
-          IMAGE_VARIANT: ${{ inputs.image-variant }}
-          DEFAULT_TAG: ${{ inputs.default-tag }}
+          TEST_IMAGE: localhost/${{ inputs.image-variant }}:${{ inputs.default-tag }}
           FLAVOR: ${{ inputs.flavor }}
-        run: |
-          set -euo pipefail
-          DESKTOP="${FLAVOR}"
-          for _suffix in -nvidia-hwe -nvidia -hwe -cachyos -asahi -zfs; do
-            if [[ "$DESKTOP" == *"$_suffix" ]]; then
-              DESKTOP="${DESKTOP%"$_suffix"}"
-              break
-            fi
-          done
-          is_hb=false
-          [[ "${IMAGE_VARIANT}" == hummingbird* ]] && is_hb=true
-          is_eln=false
-          [[ "${IMAGE_VARIANT}" == wahoo* ]] && is_eln=true
-          is_ubuntu=false
-          [[ "${IMAGE_VARIANT}" == grouper* || "${IMAGE_VARIANT}" == stingray* || "${IMAGE_VARIANT}" == gurnard* ]] && is_ubuntu=true
-          sudo podman run --rm \
-            -v "$PWD/build_scripts/checks/verify-desktop-experience.sh:/vde.sh:z" \
-            -e IS_HUMMINGBIRD="$is_hb" \
-            -e IS_ELN="$is_eln" \
-            -e IS_UBUNTU="$is_ubuntu" \
-            --entrypoint /bin/bash "localhost/${IMAGE_VARIANT}:${DEFAULT_TAG}" /vde.sh "${DESKTOP}"
+          IMAGE_VARIANT: ${{ inputs.image-variant }}
+        run: scripts/verify-desktop-contract.sh
 
       - name: Enable KVM for verification
         if: env.SELF_HOSTED != 'true' && github.event_name == 'pull_request' && contains(matrix.platform, 'amd64') && inputs.pr-boot-verify
@@ -681,62 +662,7 @@ jobs:
           DEFAULT_TAG: ${{ inputs.default-tag }}
           SAFE_PLATFORM: ${{ matrix.safeplatform }}
           IMAGE_DIGEST: ${{ steps.push.outputs.remote_image_digest }}
-        run: |
-          set -euo pipefail
-          REF="${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}-${SAFE_PLATFORM}"
-          OUT="packages-${IMAGE_NAME}-${DEFAULT_TAG}-${SAFE_PLATFORM}.txt"
-
-          # The image is already in local storage from the push step, so this
-          # runs against local layers rather than pulling anything back.
-          # Every TunaOS base is covered: rpm (yellowfin/bonito/skipjack/
-          # albacore/sailfin), dpkg (flounder/grouper), pacman (marlin),
-          # portage (guppy).
-          #
-          # The dpkg format is `\${Package}`, escaped: the script below runs
-          # under the image's `sh`, which expands `"${Package}"` to empty
-          # inside double quotes. Unescaped, dpkg-query printed one tab per
-          # package, `sort -u` left 1 line, and every apt image published
-          # the marker below although its DB was present (tunaOS#5643).
-          sudo podman run --rm --entrypoint sh "$REF" -c '
-            if   command -v rpm        >/dev/null 2>&1; then rpm -qa --qf "%{NAME}\t%{VERSION}-%{RELEASE}\n"
-            elif command -v dpkg-query >/dev/null 2>&1; then dpkg-query -W -f "\${Package}\t\${Version}\n"
-            elif command -v pacman     >/dev/null 2>&1; then pacman -Q | tr " " "\t"
-            elif command -v qlist      >/dev/null 2>&1; then qlist -ICv
-            else echo "UNKNOWN-PACKAGE-MANAGER" >&2; exit 1
-            fi' | LC_ALL=C sort -u > "$OUT"
-
-          # An empty manifest is worse than none: it reads as "this edition has
-          # no packages" and would make a parity diff show everything missing.
-          #
-          # A bootc /var wipe takes any package DB kept under /var
-          # (tuna-os/tunaos-packages#135). The apt bases relocate theirs to
-          # /usr/lib/sysimage/dpkg (Containerfile.debian, bootc/mount-system.sh)
-          # and link /var/lib/dpkg to it, so a marker from an apt image now
-          # means a broken query, not a missing DB (tunaOS#5643).
-          COUNT=$(wc -l < "$OUT")
-          if [ "$COUNT" -lt 20 ]; then
-            echo "::warning::${REF} reported only ${COUNT} packages — the package database is likely absent (see tunaos-packages#135). Publishing a marker instead of an empty manifest."
-            printf '# NO PACKAGE DATABASE IN IMAGE\n# %s\n# see https://github.com/tuna-os/tunaos-packages/issues/135\n' "$REF" > "$OUT"
-          fi
-
-          echo "${COUNT} packages recorded for ${REF}"
-          head -3 "$OUT"
-
-          # oras is already used elsewhere in this pipeline for toolchain
-          # payloads. The .packages suffix keeps it out of the image tag
-          # namespace while staying trivially discoverable.
-          command -v oras >/dev/null 2>&1 || .github/scripts/install-oras.sh 1.2.0 amd64
-          # io.tunaos.image.digest names the pushed platform image these
-          # packages were read from, so scripts/package-parity.sh can record
-          # which image its verdict describes (tunaOS#3381).
-          annotation=()
-          if [[ "${IMAGE_DIGEST}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-            annotation=(--annotation "io.tunaos.image.digest=${IMAGE_DIGEST}")
-          fi
-          oras push "${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}-${SAFE_PLATFORM}.packages" \
-            --artifact-type application/vnd.tunaos.packages.v1 \
-            "${annotation[@]}" \
-            "${OUT}:text/plain"
+        run: scripts/publish-package-manifest.sh
 
       - name: Upload package manifest
         if: github.event_name != 'pull_request'
@@ -831,36 +757,7 @@ jobs:
           IMAGE_NAME: ${{ env.IMAGE_NAME }}
           DEFAULT_TAG: ${{ inputs.default-tag }}
           SAFE_PLATFORM: ${{ matrix.safeplatform }}
-        run: |
-          set -euo pipefail
-          IMAGE="${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}-${SAFE_PLATFORM}"
-          OUT="sbom-${IMAGE_NAME}-${DEFAULT_TAG}-${SAFE_PLATFORM}.spdx.json"
-          MANIFEST="packages-${IMAGE_NAME}-${DEFAULT_TAG}-${SAFE_PLATFORM}.txt"
-
-          # `Publish package manifest` is itself continue-on-error, and an
-          # image with no package database publishes only a marker. Either
-          # way there is nothing to fall back to, and saying so beats
-          # emitting a document that claims the image is empty.
-          if [ ! -s "$MANIFEST" ]; then
-            echo "::warning::no package manifest for ${IMAGE} -- cannot synthesize an SBOM"
-            exit 1
-          fi
-
-          # The document names its organization and namespace from tunaos.toml
-          # [project] (name, website), through the generated identity adapter.
-          # shellcheck source=build_scripts/lib/identity.env
-          source build_scripts/lib/identity.env
-          python3 scripts/packages_to_spdx.py \
-            --manifest "$MANIFEST" --output "$OUT" --image "$IMAGE" \
-            --organization "${TUNAOS_PROJECT_NAME}" \
-            --namespace-base "${TUNAOS_WEBSITE}/spdxdocs"
-
-          # Same two checks the scan path is held to: a consumer cannot tell
-          # which path produced the file, so neither can ship a weaker one.
-          jq -e '.spdxVersion | startswith("SPDX-")' "$OUT" >/dev/null
-          jq -e '(.packages // []) | length > 0' "$OUT" >/dev/null
-
-          echo "::notice::SBOM for ${IMAGE} derived from the package manifest ($(jq '.packages | length' "$OUT") packages); syft did not complete."
+        run: scripts/synthesize-sbom-from-manifest.sh
 
       - name: Upload SBOM
         # Step outcomes, not the job status: both producers are
@@ -967,6 +864,26 @@ jobs:
           path: |
             /tmp/outputs/digests/*.txt
             /tmp/outputs/digests/*.ref
+
+      # #2518: a failed build stopped before any post-build report, so say why
+      # at the end of the job log and in one annotation. Keep this step last.
+      - name: Explain the failed image build
+        if: failure() && steps.build-image.outcome == 'failure'
+        shell: bash
+        run: |
+          log="${RUNNER_TEMP}/build-image.log"
+          [ -f "$log" ] || { echo "no build log at ${log}"; exit 0; }
+          # `set -x` trace lines start with "+" and quote error text that never ran.
+          clean() { grep -av '^+' "$log" | tr -d '\r' | cut -c1-300 || true; }
+          errors=$(clean | grep -aE '^Error|ERROR|error:|Problem:|nothing provides|conflicting requests|dracut\[E\]|FAILED' | tail -n 20 | tail -c 2000 || true)
+          last=$(clean | tail -n 25 | tail -c 2000)
+          excerpt=$(printf -- '--- error lines ---\n%s\n--- last lines ---\n%s' "$errors" "$last")
+          printf '%s\n' "$excerpt"
+          excerpt=${excerpt//'%'/%25}
+          excerpt=${excerpt//$'\r'/%0D}
+          excerpt=${excerpt//$'\n'/%0A}
+          echo "::error title=Image build failed::${excerpt}"
+
   manifest:
     name: Manifest
     # RFC 016 decision 3: see build_push. Same expression in every job that
@@ -1030,6 +947,8 @@ jobs:
       MAJOR_VERSION: ${{ inputs.major-version }}
       PLATFORMS: ${{ inputs.platforms }}
     steps:
+      # Stays inline and before Checkout: wolfi-base has no libstdc++.so.6,
+      # which actions/checkout's node24 needs, and no git (run 51980326761).
       - name: Install dependencies
         run: |
           # Retry the install, because apk.cgr.dev sometimes refuses a single
@@ -1249,48 +1168,7 @@ jobs:
         env:
           DIGESTS_JSON: ${{ steps.load-outputs.outputs.DIGESTS_JSON }}
           IMAGE_VARIANT: "${{ inputs.image-variant }}"
-        run: |
-          set -e
-
-          # Expected platforms = what this flavor actually declares. The
-          # build matrix resolves per-flavor platform overrides into
-          # inputs.platforms (gnome-asahi is arm64-only; judging it against
-          # the variant's amd64+arm64 list made Promote silently skip
-          # forever). Fall back to the variant list only if the input is
-          # somehow empty. PR builds force amd64 here but never promote.
-          DEFAULT_PLATFORMS="${PLATFORMS}"
-          if [ -z "$DEFAULT_PLATFORMS" ]; then
-            # Use strenv() for robust environment variable access in yq
-            DEFAULT_PLATFORMS=$(yq -r '.variants[] | select(.id == strenv(IMAGE_VARIANT)) | .platforms | join(",")' .github/build-config.yml)
-          fi
-          if [ -z "$DEFAULT_PLATFORMS" ]; then
-            echo "Unknown variant: ${IMAGE_VARIANT}"
-            DEFAULT_PLATFORMS="linux/arm64,linux/amd64"
-          fi
-
-          echo "Variant: ${IMAGE_VARIANT}"
-          echo "Default platforms for this variant: ${DEFAULT_PLATFORMS}"
-
-          # Parse expected platforms (use default platforms, not input platforms)
-          expected_platforms=()
-          IFS=',' read -r -a expected_platforms <<< "${DEFAULT_PLATFORMS}"
-
-          # Check if all expected platforms have digests
-          all_platforms_built="true"
-          for platform_original in "${expected_platforms[@]}"; do
-            platform_key="${platform_original//\//-}"
-            digest="$(echo "${DIGESTS_JSON}" | jq -r --arg key "${platform_key}" '.[$key]')"
-
-            if [ "$digest" == "null" ] || [ -z "$digest" ]; then
-              echo "Missing platform: ${platform_original} (key: ${platform_key})"
-              all_platforms_built="false"
-            else
-              echo "Found platform: ${platform_original} (key: ${platform_key})"
-            fi
-          done
-
-          echo "All default platforms built: ${all_platforms_built}"
-          echo "all_platforms_built=${all_platforms_built}" >> "${GITHUB_OUTPUT}"
+        run: scripts/check-platform-completeness.sh
 
       - name: Create Manifest
         if: ${{ inputs.publish }}
@@ -1310,44 +1188,7 @@ jobs:
           DIGESTS_JSON: ${{ steps.load-outputs.outputs.DIGESTS_JSON }} # Already confirmed valid JSON
           LABELS: ${{ steps.metadata.outputs.labels }}
           PLATFORMS: "${{ inputs.platforms }}"
-        run: |
-          set -e # Ensure script exits on error
-
-          # Turn the comma separated inputs.platforms string into a list
-          platforms=()
-          IFS=',' read -r -a platforms <<< "${PLATFORMS}"
-
-          for platform_original in "${platforms[@]}"; do
-            platform_key_for_lookup="${platform_original//\//-}"
-
-            digest="$(echo "${DIGESTS_JSON}" | jq -r --arg key "${platform_key_for_lookup}" '.[$key]')"
-
-            # A platform with no digest means that leg failed. Skip it rather
-            # than aborting: the manifest is still useful to every stage that
-            # builds on the platforms that DID publish, and the bare tag is
-            # withheld anyway because `Check Platform Completeness` has already
-            # set all_platforms_built=false (tuna-os/tunaOS#1729).
-            if [ "$digest" == "null" ] || [ -z "$digest" ]; then
-              echo "::warning::No digest for platform ${platform_original} (key: ${platform_key_for_lookup}); omitting it from the manifest. The bare tag will not be promoted."
-              continue
-            fi
-
-            # os/arch[/variant] -> OCI platform fields, parsed as
-            # scripts/lib/platform-digest.sh does. linux/amd64/v2 must land as
-            # architecture amd64 + variant v2: passing "amd64/v2" as --arch
-            # published an architecture no spec-following client can match,
-            # and the v2 image config carries no variant for podman to copy.
-            IFS=/ read -r platform_os platform_arch platform_variant <<<"${platform_original}"
-            platform_flags=(--os "${platform_os}" --arch "${platform_arch}")
-            [[ -z "${platform_variant}" ]] || platform_flags+=(--variant "${platform_variant}")
-            podman manifest add "${MANIFEST}" "docker://${IMAGE_REGISTRY}/${IMAGE_NAME}@${digest}" "${platform_flags[@]}"
-          done
-
-          # Apply the labels to the manifest (separated by newlines)
-          while IFS= read -r label; do
-            echo "Applying label ${label} to manifest"
-            podman manifest annotate --index --annotation "$label" "${MANIFEST}"
-          done <<< "${LABELS}"
+        run: scripts/populate-manifest.sh
 
       - name: Login to GitHub Container Registry
         if: ${{ inputs.publish }}
@@ -1375,59 +1216,7 @@ jobs:
           TAGS: ${{ steps.metadata.outputs.tags }}
           IMAGE_REGISTRY: ${{ env.IMAGE_REGISTRY }}
           IMAGE_NAME: ${{ env.IMAGE_NAME }}
-        run: |
-          # Push every tag under a -candidate suffix (RFC 018). The testing ring
-          # (:<flavor>-testing) and the bare tags users pull are only written
-          # by the promote job after the gates pass — a broken image can land
-          # in GHCR as :<flavor>-candidate but never as :<flavor>-testing or
-          # :<flavor>.
-          while IFS= read -r tag; do
-            # GHCR does not support multi-range blob requests (returns 501),
-            # which makes zstd:chunked pulls hard-fail on podman versions
-            # that lack a fallback path (tuna-os/tunaos#579).
-            podman manifest push --all=false --digestfile=/tmp/digestfile \
-              --compression-format=zstd \
-              --compression-level=3 \
-              --force-compression \
-              "$MANIFEST" "$IMAGE_REGISTRY/$IMAGE_NAME:${tag}-candidate"
-          done <<< "$TAGS"
-
-          # Output the digest GHCR serves for the -candidate tag pushed above:
-          # that is the index the gates test and Promote copies. Read the
-          # pushed tag, never :<tag>-testing -- only Promote writes the testing
-          # ring, so before Promote it still names the PREVIOUS promotion.
-          # Build Marlin run 44720498099 (tuna, 2026-11-20) read -testing back
-          # as sha256:f99f966b..., yesterday's index, and Sign re-signed it
-          # while the candidate it had just pushed, sha256:cc3ed762..., was
-          # left unsigned (tunaOS#4831). The digest the bare tag ends up with
-          # differs again (skopeo copy --all adds annotations); Promote signs
-          # that one itself.
-          #
-          # Hash the raw index (--raw + manifest-digest), not `inspect
-          # --format '{{.Digest}}'`: without --raw skopeo first picks the
-          # instance for the runner's platform, and an index with no
-          # linux/amd64 entry has none, so every arm64-only flavor failed here
-          # ("no image found in image index for architecture amd64";
-          # bonito:gnome-x13s, Build Bonito run 44786342148).
-          DIGEST=""
-          served_index="$(mktemp)"
-          for attempt in 1 2 3; do
-            skopeo inspect --raw \
-              "docker://${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}-candidate" > "$served_index" 2>/dev/null \
-              && DIGEST="$(skopeo manifest-digest "$served_index")" \
-              && [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] && break
-            DIGEST=""
-            [ "$attempt" -lt 3 ] && sleep $((attempt * 5))
-          done
-          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || {
-            echo "::error::could not resolve the pushed ${DEFAULT_TAG}-candidate digest from ${IMAGE_REGISTRY}; refusing to output the local digestfile digest, which Sign would sign instead of the published bytes."
-            exit 1
-          }
-          if [ "$(cat /tmp/digestfile)" != "$DIGEST" ]; then
-            echo "::warning::served ${DEFAULT_TAG}-candidate digest $DIGEST differs from local digestfile digest $(cat /tmp/digestfile); signing the served bytes."
-          fi
-          echo "DIGEST=$DIGEST" >> $GITHUB_OUTPUT
-          echo "IMAGE=$IMAGE_REGISTRY/$IMAGE_NAME" >> $GITHUB_OUTPUT
+        run: scripts/push-candidate-manifest.sh
 
   # Sign the immutable platform manifests and the final multi-arch index with
   # GitHub's OIDC identity. Fulcio issues an ephemeral certificate and Rekor
@@ -1684,30 +1473,9 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm || true
 
-      # Do NOT apt-install podman on a runner that already has one. Newer
-      # ubuntu-latest images ship podman under /usr/local (its units land in
-      # /usr/local/lib/systemd/system), which dpkg knows nothing about, so
-      # `apt-get install podman` happily adds Ubuntu's podman 4.9.3 on top of
-      # it. sudo's secure_path then prefers /usr/local/bin/podman while the
-      # apt-installed conmon/OCI-runtime bits win elsewhere, and the mixed
-      # stack cannot start a container at all:
-      #
-      #   Error: OCI runtime error: crun: unknown version specified
-      #
-      # That killed sailfin niri's Gate in run 30594521039 while kde/xfce/gnome
-      # passed in the same run, purely because their runners already had podman
-      # apt-installed, making the install a no-op. It looks like a flake and is
-      # not: it fires whenever a job lands on the newer image.
+      # podman probe rationale (run 30594521039) lives in the script.
       - name: Install dependencies
-        run: |
-          sudo apt-get update
-          pkgs=(just jq qemu-system-x86 qemu-utils ovmf socat imagemagick ffmpeg)
-          if sudo sh -c 'command -v podman' >/dev/null 2>&1; then
-            echo "podman already present: $(sudo sh -c 'command -v podman') ($(sudo podman --version))"
-          else
-            pkgs+=(podman)
-          fi
-          sudo apt-get install -y "${pkgs[@]}"
+        run: scripts/install-boot-gate-deps.sh
 
       # This runs before the candidate image is touched. A missing render node,
       # KVM, or QEMU GL backend is runner infrastructure, not a desktop boot
@@ -1865,20 +1633,7 @@ jobs:
         id: branding
         if: ${{ !cancelled() && (steps.boot.outcome == 'success' || steps.boot.outcome == 'failure' || steps.boot_virgl.outcome == 'success' || steps.boot_virgl.outcome == 'failure') }}
         shell: bash
-        run: |
-          verdict="$(head -n1 verify-out/branding-verdict.txt 2>/dev/null || true)"
-          if [[ ! "$verdict" =~ ^status=(ok|fail|absent)\ failed=[A-Za-z0-9.,_-]+$ ]]; then
-            verdict="status=absent failed=-"
-          fi
-          echo "verdict=${verdict}" >> "$GITHUB_OUTPUT"
-          {
-            echo "### Runtime branding — ${verdict}"
-            if [[ -f verify-out/branding-report.json ]]; then
-              echo '```json'
-              cat verify-out/branding-report.json
-              echo '```'
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
+        run: scripts/read-branding-verdict.sh
 
       - name: "branding: ${{ steps.branding.outputs.verdict }}"
         if: ${{ !cancelled() && steps.branding.outputs.verdict != '' }}
@@ -1893,16 +1648,7 @@ jobs:
         env:
           IMAGE_VARIANT: ${{ inputs.image-variant }}
           FLAVOR: ${{ inputs.flavor }}
-        run: |
-          # Flavor -> desktop from [flavor_metadata], shared with scripts/boot-gate.sh.
-          source scripts/lib/flavor-desktop.sh
-          DESKTOP="$(tunaos_desktop_flavor "$FLAVOR")"
-          echo "### 🧪 Tier-1 Functional Checks (advisory) — ${IMAGE_VARIANT}:${FLAVOR} (${DESKTOP})" >> "$GITHUB_STEP_SUMMARY"
-          if grep -q "TUNAOS_DESKTOP_CONTRACT_OK" verify-out/serial.log 2>/dev/null; then
-            echo "Desktop experience contract: PASS" >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "Desktop experience contract: UNVERIFIED / FAIL" >> "$GITHUB_STEP_SUMMARY"
-          fi
+        run: scripts/verify-boot-tier1-checks.sh
 
       - name: Collect evidence
         if: always()
@@ -1934,6 +1680,7 @@ jobs:
             verify-out/runner-capability.txt
             verify-out/branding-report.json
             verify-out/branding-verdict.txt
+            verify-out/gdm-greeter-processes.txt
             verify-out/*.png
             verify-out/timelapse.webm
             verify-out/corral/result.json
@@ -2092,48 +1839,7 @@ jobs:
           TEST_IMAGE: ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.DEFAULT_TAG }}-candidate
           FLAVOR: ${{ inputs.flavor }}
           IMAGE_VARIANT: ${{ inputs.image-variant }}
-        run: |
-          set -euo pipefail
-          # Flavor -> desktop from [flavor_metadata], shared with scripts/boot-gate.sh.
-          source scripts/lib/flavor-desktop.sh
-          DESKTOP="$(tunaos_desktop_flavor "$FLAVOR")"
-
-          is_hb=false
-          [[ "${IMAGE_VARIANT}" == hummingbird* ]] && is_hb=true
-          # IS_ELN matters here for the same reason IS_HUMMINGBIRD does: the
-          # contract reads it to decide whether a finding is a packaging
-          # mistake or a measured property of the upstream compose.
-          #
-          # At build time install-desktop.sh sources lib.sh, which derives
-          # IS_ELN from BASE_IMAGE, so the script's ELN branch fires and wahoo
-          # builds. This job runs the SAME script standalone in a container and
-          # passed only IS_HUMMINGBIRD, so IS_ELN defaulted to false, the
-          # branch could not fire, and the script exited 1 on a gap it is
-          # written to name and allow:
-          #
-          #   ffmpeg cannot decode h264 — a free/crippled libavcodec is installed
-          #
-          # That is wahoo's documented ELN codec gap (README calls the variant
-          # "no codecs"; tests/bats/test_eln_codec_gap.bats pins the exemption
-          # as ELN-only and loud). It cost wahoo its gnome, cosmic and kde
-          # cells: Desktop contract failed, so Promote was skipped, so `builds`
-          # read not-green for three images that built and pushed (run
-          # 34609709028). Nothing was wrong with the images.
-          #
-          # Derived from the variant id the same way is_hb is, rather than
-          # re-deriving from BASE_IMAGE, so the two stay one line apart and
-          # neither can drift from the other.
-          is_eln=false
-          [[ "${IMAGE_VARIANT}" == wahoo* ]] && is_eln=true
-          is_ubuntu=false
-          [[ "${IMAGE_VARIANT}" == grouper* || "${IMAGE_VARIANT}" == stingray* || "${IMAGE_VARIANT}" == gurnard* ]] && is_ubuntu=true
-
-          sudo podman run --rm \
-            -v "$PWD/build_scripts/checks/verify-desktop-experience.sh:/vde.sh:z" \
-            -e IS_HUMMINGBIRD="$is_hb" \
-            -e IS_ELN="$is_eln" \
-            -e IS_UBUNTU="$is_ubuntu" \
-            --entrypoint /bin/bash "${TEST_IMAGE}" /vde.sh "${DESKTOP}"
+        run: scripts/verify-desktop-contract.sh
 
       # Runs after a failed desktop check too: the two are separate green
       # criteria (desktop, no_silent_omissions) and each needs its own verdict.
@@ -2372,157 +2078,7 @@ jobs:
           CANDIDATE_DIGEST: ${{ needs.manifest.outputs.digest }}
           INPUT_PLATFORMS: ${{ inputs.platforms }}
           MAX_RETRIES: 4
-        run: |
-          set -ex
-          # Promote the verified -candidate manifest to the testing ring
-          # (:<flavor>-testing) and the dated soak/rollback tags. This is the
-          # ONLY place :<flavor>-testing and the dated tags are written.
-          #
-          # RFC 018 phase 3: the bare tags (:<flavor>, :<flavor>-<arch> and
-          # <alias>:<flavor>) are the stable ring. promote-stable.yml moves
-          # them to a dated tag once it has soaked. Promote writes them only
-          # to bootstrap a cell whose bare :<flavor> tag does not exist yet,
-          # so a new cell can be installed before its first soak ends.
-          [[ "${CANDIDATE_DIGEST}" =~ ^sha256:[0-9a-f]{64}$ ]] || {
-            echo "::error::the Manifest job gave no index digest; refusing to promote a tag."
-            exit 1
-          }
-          SOURCE_IMAGE="${IMAGE_REGISTRY}/${IMAGE_NAME}@${CANDIDATE_DIGEST}"
-
-          DATE_TAG="$(date +%Y%m%d)"
-
-          # Every promotion below is a blob-for-blob re-upload to GHCR, and
-          # GHCR drops upload sessions under load: run 31891742138 (gurnard)
-          # failed the whole Promote job on
-          #   writing blob: uploading layer to https://ghcr.io/v2/tuna-os/elementary/
-          #   blobs/upload/2.fbd191d4-...: blob upload unknown
-          # on the *sixth* copy, after five had already succeeded. Under
-          # `set -e` that leaves the flavor half-promoted -- the canonical
-          # tags written, one alias missing -- and the run red for a fault
-          # that clears on the next attempt.
-          #
-          # The rest of this workflow already retries the two other network
-          # legs (base pull, GHCR push); the promotion copies were the one
-          # bare path left. skopeo copy to the same destination is idempotent,
-          # so a retry after a partial upload is safe: blobs that landed are
-          # skipped by digest and only the failed one is re-sent.
-          # Every copy records the index digest it wrote in ${PUBLISHED_DIR}:
-          # copy --all rewrites the index (see "Sign the promoted index"), so
-          # the signing step signs each recorded <repo>@<digest>, never the
-          # -candidate digest. A fresh directory, not a mktemp file: Ubuntu
-          # 24.04 sets fs.protected_regular=2, so root (sudo skopeo) may not
-          # open a runner-owned file in sticky /tmp, fails "Failed to write
-          # digest ... permission denied" after the tag is already written,
-          # and copy_retry fails Promote.
-          PUBLISHED_DIR="$(mktemp -d)"
-          COPIES=0
-          COPIED_DIGEST=""
-          copy_retry() {
-            local dest="$1" i digestfile
-            COPIES=$((COPIES + 1))
-            digestfile="${PUBLISHED_DIR}/${COPIES}.digest"
-            for i in $(seq "${MAX_RETRIES}"); do
-              if sudo skopeo copy --all --digestfile "${digestfile}" "docker://${SOURCE_IMAGE}" "docker://${dest}"; then
-                COPIED_DIGEST="$(sudo cat "${digestfile}")"
-                if [[ ! "${COPIED_DIGEST}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-                  echo "::error::promotion copy to ${dest} recorded no index digest."
-                  return 1
-                fi
-                echo "${dest%:*}@${COPIED_DIGEST}" >> "${PUBLISHED_DIR}/refs"
-                return 0
-              fi
-              if [ "$i" -lt "${MAX_RETRIES}" ]; then
-                echo "::warning::promotion copy to ${dest} failed (attempt ${i}/${MAX_RETRIES}); retrying in $((i * 15))s..."
-                sleep $((i * 15))
-              fi
-            done
-            echo "::error::promotion copy to ${dest} failed after ${MAX_RETRIES} attempts."
-            return 1
-          }
-
-          # Exit 0 when the bare tag is absent from the registry, 1 when it
-          # exists. A read that keeps failing for any other reason also
-          # returns 1: an unreadable stable tag is never overwritten.
-          bare_tag_missing() {
-            local ref="$1" i err
-            for i in $(seq "${MAX_RETRIES}"); do
-              if err="$(sudo skopeo inspect --raw "docker://${ref}" 2>&1 >/dev/null)"; then
-                return 1
-              fi
-              if grep -qiE 'manifest unknown|not found' <<< "${err}"; then
-                return 0
-              fi
-              if [ "$i" -lt "${MAX_RETRIES}" ]; then
-                sleep $((i * 15))
-              fi
-            done
-            echo "::warning::cannot read ${ref} after ${MAX_RETRIES} attempts; the stable tags are not bootstrapped."
-            return 1
-          }
-
-          if [ "${ALL_PLATFORMS_BUILT}" = "true" ]; then
-            echo "All default platforms built and boot gate passed - promoting to :testing"
-
-            BOOTSTRAP=false
-            if bare_tag_missing "${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}"; then
-              BOOTSTRAP=true
-              echo "::notice::${IMAGE_NAME}:${DEFAULT_TAG} does not exist yet; bootstrapping the stable tags with this image (RFC 018)."
-            fi
-
-            # Testing ring + flavor-date: the date records when this digest
-            # entered :testing and is the stable-promotion soak clock.
-            copy_retry "${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}-testing"
-            echo "testing_index_digest=${COPIED_DIGEST}" >> "$GITHUB_OUTPUT"
-            echo "testing_promoted=true" >> "$GITHUB_OUTPUT"
-            copy_retry "${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}-${DATE_TAG}"
-            if [ "${BOOTSTRAP}" = "true" ]; then
-              # The digest it recorded is the index the live overlay must
-              # bind to; the tag itself can move again before anyone reads it.
-              copy_retry "${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}"
-              echo "index_digest=${COPIED_DIGEST}" >> "$GITHUB_OUTPUT"
-              echo "promoted=true" >> "$GITHUB_OUTPUT"
-            fi
-
-            # Tag each platform with flavor-arch and flavor-arch-date
-            IFS=',' read -r -a PLATFORMS <<< "${INPUT_PLATFORMS}"
-            for platform in "${PLATFORMS[@]}"; do
-              arch="${platform#linux/}"
-              arch="${arch//\//-}"
-              copy_retry "${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}-${arch}-${DATE_TAG}"
-              if [ "${BOOTSTRAP}" = "true" ]; then
-                copy_retry "${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}-${arch}"
-              fi
-            done
-
-            # Friendly aliases: the same digest under a name users can guess
-            # without knowing the fish names (grouper -> ubuntu, and so on).
-            # Deliberately inside the ALL_PLATFORMS_BUILT branch and after the
-            # canonical tags: an alias must never be the reason an unverified
-            # image looks published, and must never be the only tag written.
-            if [ -n "${IMAGE_ALIASES}" ]; then
-              IFS=',' read -r -a ALIASES <<< "${IMAGE_ALIASES}"
-              for alias_name in "${ALIASES[@]}"; do
-                alias_name="$(echo "${alias_name}" | tr -d '[:space:]')"
-                [ -n "${alias_name}" ] || continue
-                echo "Publishing alias ${alias_name}:${DEFAULT_TAG}-${DATE_TAG}"
-                copy_retry "${IMAGE_REGISTRY}/${alias_name}:${DEFAULT_TAG}-${DATE_TAG}"
-                if [ "${BOOTSTRAP}" = "true" ]; then
-                  copy_retry "${IMAGE_REGISTRY}/${alias_name}:${DEFAULT_TAG}"
-                fi
-              done
-            fi
-
-            # One line per distinct <repo>@<digest> any copy above wrote.
-            {
-              echo "published_refs<<PUBLISHED_REFS_EOF"
-              sort -u "${PUBLISHED_DIR}/refs"
-              echo "PUBLISHED_REFS_EOF"
-            } >> "$GITHUB_OUTPUT"
-            echo "tag=${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}" >> $GITHUB_OUTPUT
-          else
-            echo "Not all default platforms built - nothing promoted to :testing"
-            echo "tag=${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}" >> $GITHUB_OUTPUT
-          fi
+        run: scripts/promote-tags.sh
 
       # skopeo copy --all rewrites the index it promotes: it adds the
       # io.github.containers.compression.zstd annotation to each manifest

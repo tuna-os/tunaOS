@@ -141,7 +141,7 @@ ABI-skewed: the `GLIBC_2.44` row above shows that skew already. Do not add one.
 
 Until then, the Gate stops the publication of the empty image. The status
 page must report that as red. It must not report it as untested (see
-`docs/ci-troubleshooting/failure-catalog.md` row 44).
+`docs/ci-troubleshooting/failures/row-044-*.md`, row 44 of the old catalog).
 
 ### COSMIC reads utah-packages as a gap filler (measured 2026-12-01)
 

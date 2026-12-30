@@ -42,6 +42,13 @@ Usage:
                          [--json FILE] [--sheet FILE] [--strict]
                          [--evidence-class CLASS] [--image-digest DIGEST]
                          [--retry]
+  install-checkpoints.py <evidence-dir> --redact-logs
+
+The second form only rewrites the harness's text logs without their secrets,
+before they are uploaded (redact_logs()).
+
+The media digest in the summary's `binding` is TUNAOS_E2E_MEDIA_SHA256, which
+scripts/iso-e2e.sh sets from the ISO it boots.
 
 Exit: number of enforced failures (0 = the pipeline looked right on screen).
       77 if OCR is unavailable and --strict was given, or if there was no
@@ -49,7 +56,7 @@ Exit: number of enforced failures (0 = the pipeline looked right on screen).
          (outcome "not-run": tesseract or ImageMagick missing) — a missing
          dependency is never reported as a pass.
       78 if the contract is not a valid schema_version 1 document, or the
-         declared evidence class or image digest is refused.
+         declared evidence class, image digest or media digest is refused.
 
 Every checkpoint in the JSON summary carries an `outcome` (passed, failed,
 blocked, not-run, unsupported or flaky — see classify() and conclude())
@@ -66,6 +73,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from xml.etree import ElementTree
 import socket
 import time
 import uuid
@@ -109,6 +117,12 @@ EVIDENCE_CLASSES = ("unclassified", "fixture", "modified-canary",
 SHIPPED_CLASSES = ("published-image", "installed-media")
 EVIDENCE_CLASS_ENV = "TUNAOS_EVIDENCE_CLASS"
 IMAGE_DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+# The ISO the run booted, as sha256sum prints it.
+MEDIA_DIGEST_ENV = "TUNAOS_E2E_MEDIA_SHA256"
+MEDIA_DIGEST = re.compile(r"[0-9a-f]{64}")
+# The text files luks-e2e.yml uploads, beside its visual-journey.*/*.log.
+UPLOADED_LOGS = ("serial.log", "live-serial.log", "installed-serial.log",
+                 "luks-evidence.log")
 
 # Per-checkpoint outcomes in the JSON summary, as classify() returns them:
 #   passed       every assertion that applies ran and held
@@ -351,6 +365,40 @@ def redact(value):
             value = re.sub(re.escape(secret), REDACTED, value,
                            flags=re.IGNORECASE)
     return value
+
+
+def redact_logs(outdir):
+    """Rewrite the uploaded text logs under `outdir` through redact(), keeping
+    every other byte. A log that cannot be rewritten is removed, so that it is
+    not uploaded. Symlinks are not followed. Returns how many logs could be
+    neither rewritten nor removed."""
+    base = glob.escape(outdir)
+    journeys = [d for d in glob.glob(os.path.join(base, "visual-journey.*"))
+                if os.path.isdir(d) and not os.path.islink(d)]
+    paths = set()
+    for directory in [outdir, *journeys]:
+        paths.update(os.path.join(directory, name) for name in UPLOADED_LOGS)
+    for directory in journeys:
+        paths.update(glob.glob(os.path.join(glob.escape(directory), "*.log")))
+    left = 0
+    for path in sorted(paths):
+        if os.path.islink(path) or not os.path.isfile(path):
+            continue
+        try:
+            with open(path, "rb") as stream:
+                text = stream.read().decode("utf-8", "surrogateescape")
+            clean = redact(text)
+            if clean != text:
+                with open(path, "wb") as stream:
+                    stream.write(clean.encode("utf-8", "surrogateescape"))
+        except (OSError, MemoryError) as exc:
+            print(f"cannot redact {path}, removing it: {type(exc).__name__}",
+                  file=sys.stderr)
+            try:
+                os.remove(path)
+            except OSError:
+                left += 1
+    return left
 
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -1119,17 +1167,104 @@ def journey_assets(variant):
     }
 
 
+def about_contract(release, display_name):
+    """What About must show for this installed os-release: (problem, words, version).
+
+    GNOME shows PRETTY_NAME, which must name the canonical variant of
+    tunaos.toml. VERSION_ID is on that page only when PRETTY_NAME carries it as
+    a word of its own. `problem` is None or (outcome, detail).
+    """
+    empty = [key for key in ("NAME", "PRETTY_NAME", "VERSION_ID")
+             if not str(release.get(key) or "").strip()]
+    if empty:
+        return ("blocked", f"os-release has an empty {', '.join(empty)}"), None, None
+    pretty, version = release["PRETTY_NAME"].strip(), release["VERSION_ID"].strip()
+    words = [word for word in re.split(r"[\s()\[\],]+", pretty) if word]
+    if not words or words[0] != display_name:
+        return ("failed", f"PRETTY_NAME {pretty!r} does not name the variant {display_name!r}"), None, None
+    shown = version in words[1:]
+    return None, {"product-name": pretty}, {
+        "version_id": version,
+        "asserted_on_about": shown,
+        "note": ("PRETTY_NAME carries VERSION_ID, so About must show it" if shown else
+                 "PRETTY_NAME has no VERSION_ID: the About page does not show it; not verified"),
+    }
+
+
+# The booted initramfs: bootc keeps it beside the kernel modules, not in /boot.
+INITRAMFS = ("img=/boot/initramfs-$(uname -r).img; "
+             "[ -e \"$img\" ] || img=/usr/lib/modules/$(uname -r)/initramfs.img; ")
+
+
+def splash_consumer(observe, assets):
+    """The selected Plymouth theme, and its bytes in the built initramfs.
+
+    `observe` runs one command in the installed guest. ValueError is a wrong
+    theme or wrong bytes; any error of `observe` is an unreadable guest.
+    """
+    def embedded_digest(path):
+        return observe("bash -o pipefail -c '" + INITRAMFS
+                       + f"lsinitrd -f {path} \"$img\" | sha256sum'").split()[0]
+
+    theme = assets["theme"]
+    selected = observe("plymouth-set-default-theme")
+    if selected != theme:
+        raise ValueError("selected Plymouth theme differs from canonical config")
+    evidence = {"selected_theme": selected, "files": {}}
+    evidence["initramfs_sha256"] = observe(
+        "bash -c '" + INITRAMFS + "sha256sum \"$img\"'").split()[0]
+    evidence["kernel"] = observe("uname -r")
+    paths = [
+        f"usr/share/plymouth/themes/{theme}/{theme}.plymouth",
+        f"usr/share/plymouth/themes/{theme}/{theme}.script",
+        assets["splash"].removeprefix("system_files/"),
+    ]
+    if assets["splash_frame_count"] > 1:
+        paths.append(assets["splash_motion"].removeprefix("system_files/"))
+    for path in paths:
+        expected = InstalledJourney.digest(os.path.join(REPO_ROOT, "system_files", path))
+        actual = embedded_digest(path)
+        if actual != expected:
+            raise ValueError(f"built initramfs canonical asset mismatch: {path}")
+        evidence["files"][path] = actual
+    listing = observe("bash -c '" + INITRAMFS + "lsinitrd \"$img\"'")
+    plugins = re.findall(r"(?:^|\s)(/?usr/lib(?:64)?/plymouth/script\.so)\s*$", listing, re.M)
+    if not plugins:
+        raise ValueError("built initramfs selected script plugin unavailable")
+    plugin = plugins[0].lstrip("/")
+    embedded = embedded_digest(plugin)
+    if embedded != observe(f"sha256sum /{plugin}").split()[0]:
+        raise ValueError("built initramfs plugin bytes differ from installed image")
+    evidence["plugin"] = {"path": plugin, "sha256": embedded}
+    return evidence
+
+
+def _native_size(path):
+    """(width, height) a shipped asset declares."""
+    if path.endswith(".svg"):
+        root = ElementTree.parse(path).getroot()
+        return float(root.get("width")), float(root.get("height"))
+    with _pil_image().open(path) as img:
+        return img.size
+
+
 def journey_geometry(cp, assets, frames):
-    """Native-centered Plymouth and GNOME's configured zoom, not stretched assets."""
+    """Native-centered Plymouth and GDM art and GNOME's configured zoom, not stretched assets."""
     image_mod = _pil_image()
-    if image_mod is None or not frames or cp["id"] not in ("visual-splash", "visual-wallpaper"):
+    role = {"visual-splash": "splash", "visual-wallpaper": "wallpaper",
+            "visual-greeter": "mark"}.get(cp["id"])
+    if image_mod is None or not frames or role is None:
         return
-    role = "splash" if cp["id"] == "visual-splash" else "wallpaper"
-    with image_mod.open(frames[0]) as frame, image_mod.open(
-            os.path.join(REPO_ROOT, assets[role])) as asset:
+    with image_mod.open(frames[0]) as frame:
         fw, fh = frame.size
-        aw, ah = asset.size
+    aw, ah = _native_size(os.path.join(REPO_ROOT, assets[role]))
     region = cp["regions"][0]
+    if role == "mark":
+        # GDM's login-screen logo. 44 px measured at 1280x800, GNOME 50.
+        if aw > fw or ah + 44 > fh:
+            raise ValueError("canonical lettermark exceeds captured mode")
+        region["box"] = [(fw - aw) / (2 * fw), (fh - 44 - ah) / fh, aw / fw, ah / fh]
+        return
     if role == "splash":
         if aw > fw or ah > fh:
             raise ValueError("canonical splash asset exceeds captured mode")
@@ -1141,6 +1276,48 @@ def journey_geometry(cp, assets, frames):
         region["artwork"]["asset_box"] = [
             left, top + 0.08 * visible_h / ah,
             visible_w / aw, 0.92 * visible_h / ah]
+
+
+def file_digest(path):
+    """The sha256 of a file, or None where it cannot be read."""
+    try:
+        return InstalledJourney.digest(path)
+    except OSError:
+        return None
+
+
+def journey_state(receipt):
+    """Boot, session and cleanup of a run. Only the visual journey observes
+    them; without its receipt they are not-run."""
+    outcomes = {row.get("id"): row.get("outcome")
+                for row in (receipt or {}).get("assertions", [])}
+    return {"boot": (receipt or {}).get("boot_id") or "not-run",
+            "session": outcomes.get("authenticated-gnome-session") or "not-run",
+            "cleanup": outcomes.get("owned-process-cleanup") or "not-run"}
+
+
+def run_binding(spec_path, receipt):
+    """What this run can know about its inputs. A value that is not known is
+    None; nothing here authenticates one or changes an outcome."""
+    try:
+        source = subprocess.run(
+            ["git", "-C", REPO_ROOT, "rev-parse", "HEAD"], check=True,
+            capture_output=True, text=True, timeout=5).stdout.strip() or None
+    except (OSError, subprocess.SubprocessError):
+        source = None
+    return {
+        "source": source,
+        "harness_sha256": file_digest(__file__),
+        "contract_sha256": file_digest(spec_path),
+        "iso_e2e_sha256": file_digest(os.path.join(REPO_ROOT, "scripts", "iso-e2e.sh")),
+        "config_sha256": file_digest(os.path.join(REPO_ROOT, "tunaos.toml")),
+        "run_id": os.environ.get("GITHUB_RUN_ID") or None,
+        "attempt": os.environ.get("GITHUB_RUN_ATTEMPT") or None,
+        "media_sha256": (os.environ.get(MEDIA_DIGEST_ENV)
+                         or (receipt or {}).get("iso_sha256") or None),
+        "frame_sha256": {},
+        **journey_state(receipt),
+    }
 
 
 class InstalledJourney:
@@ -1222,6 +1399,7 @@ class InstalledJourney:
             with open(summary_path) as stream:
                 summary = json.load(stream)
             summary["visual_journey"] = self.receipt
+            summary.setdefault("binding", {}).update(journey_state(self.receipt))
             for assertion in self.receipt["assertions"]:
                 desc = f"visual journey {assertion['id']}"
                 if any(row["desc"] == desc for row in summary["assertions"]):
@@ -1474,7 +1652,8 @@ class InstalledJourney:
             self.receipt["image_repository"] = repository
             self.receipt["platform"] = selected[0]["platform"]
             self.receipt.update(platform_digest=actual, index_digest=index,
-                                iso_sha256=self.digest(os.environ["TUNAOS_VISUAL_ISO"]))
+                                iso_sha256=(os.environ.get(MEDIA_DIGEST_ENV) or
+                                            self.digest(os.environ["TUNAOS_VISUAL_ISO"])))
             return fields
 
         def greeter():
@@ -1535,48 +1714,12 @@ class InstalledJourney:
         def splash():
             if not find_frames(self.root, "visual-splash"):
                 raise FileNotFoundError("actual early-boot frame unavailable; splash not run")
-            theme = self.assets["theme"]
-            selected = self.observe_state("plymouth-set-default-theme")
-            if selected != theme:
-                raise ValueError("selected Plymouth theme differs from canonical config")
-            evidence = {"selected_theme": selected, "files": {}}
-            evidence["initramfs_sha256"] = self.observe_state(
-                "sha256sum /boot/initramfs-$(uname -r).img").split()[0]
-            evidence["kernel"] = self.observe_state("uname -r")
+            evidence = splash_consumer(self.observe_state, self.assets)
             path = find_frames(self.root, "visual-splash")[0]
             evidence["frame_sha256"] = self.digest(path)
             self.receipt["operations"].append({
                 "operation": "capture", "label": "visual-splash",
                 "sha256": self.digest(path), "source": "pre-unlock-boot-frame"})
-            paths = [
-                f"usr/share/plymouth/themes/{theme}/{theme}.plymouth",
-                f"usr/share/plymouth/themes/{theme}/{theme}.script",
-                self.assets["splash"].removeprefix("system_files/"),
-            ]
-            if self.assets["splash_frame_count"] > 1:
-                paths.append(self.assets["splash_motion"].removeprefix("system_files/"))
-            for path in paths:
-                source = os.path.join(REPO_ROOT, "system_files", path)
-                expected = self.digest(source)
-                actual = self.observe_state(
-                    "bash -o pipefail -c 'img=/boot/initramfs-$(uname -r).img; "
-                    f"lsinitrd -f {path} \"$img\" | sha256sum'").split()[0]
-                if actual != expected:
-                    raise ValueError(f"built initramfs canonical asset mismatch: {path}")
-                evidence["files"][path] = actual
-            listing = self.observe_state("lsinitrd /boot/initramfs-$(uname -r).img")
-            plugins = re.findall(r"(?:^|\s)(/?usr/lib(?:64)?/plymouth/script\.so)\s*$",
-                                 listing, re.M)
-            if not plugins:
-                raise ValueError("built initramfs selected script plugin unavailable")
-            plugin = plugins[0].lstrip("/")
-            embedded = self.observe_state(
-                "bash -o pipefail -c 'img=/boot/initramfs-$(uname -r).img; "
-                f"lsinitrd -f {plugin} \"$img\" | sha256sum'").split()[0]
-            native = self.observe_state(f"sha256sum /{plugin}").split()[0]
-            if embedded != native:
-                raise ValueError("built initramfs plugin bytes differ from installed image")
-            evidence["plugin"] = {"path": plugin, "sha256": embedded}
             return evidence
 
         self.assertion("exact-installed-identity", identity)
@@ -1752,6 +1895,8 @@ def main():
     ap.add_argument("--image-digest", metavar="sha256:HEX",
                     help="image under test; required by "
                          f"{' and '.join(SHIPPED_CLASSES)}")
+    ap.add_argument("--redact-logs", action="store_true",
+                    help="only remove harness secrets from the uploaded text logs")
     ap.add_argument("--retry", action="store_true",
                     help="this run repeats the previous one: carry what did "
                          "not pass there, from the summary at the --json path")
@@ -1766,6 +1911,15 @@ def main():
     args = ap.parse_args()
     if "visual" in args.phase and not args.visual_journey:
         ap.error("--phase visual requires --visual-journey")
+
+    if args.redact_logs:
+        return 1 if redact_logs(args.outdir) else 0
+
+    media = os.environ.get(MEDIA_DIGEST_ENV)
+    if media and not MEDIA_DIGEST.fullmatch(media):
+        print(f"Bail out! {MEDIA_DIGEST_ENV}: must be 64 hex, got {redact(media)!r}",
+              flush=True)
+        return EXIT_BAD_CONTRACT
 
     family = desktop_family(args.flavor)
     if args.journey_stage:
@@ -1807,6 +1961,8 @@ def main():
     journey_receipt = None
     assets = None
     blocked_identity = {}
+    wrong_identity = {}
+    about_version = None
     if args.visual_journey:
         if family != "gnome":
             print("visual journey is supported only for GNOME", file=sys.stderr)
@@ -1850,14 +2006,16 @@ def main():
                             region["keywords"] = [user_name]
                     if cp["id"] == "visual-about":
                         osr = journey_receipt.get("os_release", {})
-                        missing = [key for key in ("NAME", "VERSION_ID", "LOGO")
+                        missing = [key for key in ("NAME", "PRETTY_NAME", "VERSION_ID", "LOGO")
                                    if not isinstance(osr.get(key), str) or not osr[key].strip()]
                         if missing:
                             blocked_identity[cp["id"]] = "installed os-release identity missing: " + ", ".join(missing)
-                        elif region["id"] == "product-name":
-                            region["keywords"] = [osr["NAME"]]
-                        elif region["id"] == "os-version":
-                            region["keywords"] = [osr["VERSION_ID"]]
+                            continue
+                        problem, words, about_version = about_contract(osr, assets["display_name"])
+                        if problem:
+                            wrong_identity[cp["id"]] = problem[1]
+                        elif region["id"] in words:
+                            region["keywords"] = [words[region["id"]]]
             if journey_receipt.get("scope") != {"variant": args.variant, "flavor": args.flavor}:
                 raise ValueError("journey scope mismatch")
             bindings = {row["label"]: row["sha256"]
@@ -1938,6 +2096,7 @@ def main():
         note(f"could not remove the old {json_path}: {e}")
 
     results = []
+    binding = run_binding(args.spec, journey_receipt)
     sheet_frames, sheet_labels = [], []
     digests = {}  # checkpoint id -> {frame path: pixel digest}, for distinct_from
     by_id = {c["id"]: c for c in spec["checkpoints"]}
@@ -1957,6 +2116,8 @@ def main():
         record = {"id": cid, "phase": cp.get("phase"), "required": required,
                   "frames": [os.path.basename(p) for p in frames],
                   "matched": [], "forbidden": [], "rendered": None}
+        if cid == "visual-about" and about_version:
+            record["os_version"] = about_version
         regions = cp.get("regions") or []
         if regions:
             record["regions"] = [
@@ -1968,6 +2129,12 @@ def main():
                 region.update(outcome="blocked", reason="required-identity-missing",
                               detail=blocked_identity[cid])
             conclude(record, ("blocked", "required-identity-missing", blocked_identity[cid]),
+                     fails_before)
+            results.append(record)
+            continue
+
+        if cid in wrong_identity:
+            conclude(record, ("failed", "installed-identity-wrong", wrong_identity[cid]),
                      fails_before)
             results.append(record)
             continue
@@ -2093,6 +2260,9 @@ def main():
         for r in record.get("regions", []):
             note(f"[{cid}] region {r['id']}: {r['outcome']} ({r['reason']})")
 
+        for p in frames:
+            binding["frame_sha256"][os.path.basename(p)] = file_digest(p)
+
         verdict = classify(best_dev, pixels_blind, texts, keywords, forbid,
                            says_ok, bad)
         conclude(record, with_regions(verdict, record.get("regions", []),
@@ -2133,6 +2303,7 @@ def main():
         "desktop": family,
         "evidence_class": evidence_class,
         "image_digest": args.image_digest,
+        "binding": binding,
         "ocr": HAVE_OCR,
         "pixels_enforced": not pixels_blind,
         "checkpoints": results,

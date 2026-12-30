@@ -61,7 +61,7 @@ facts can help Snapper, because it uses the same snaps:
 
 - The snaps are the moving `desktop-26-latest` release assets. With an old commit
   of `canonical/ubuntu-core-desktop`, the seed of these snaps can stop (row 130 of
-  the [failure catalog](ci-troubleshooting/failure-catalog.md)).
+  the [failure catalog](ci-troubleshooting/failures/row-130-ubuntu-core-desktop-image-yml-with-desktop-gnome-stops.md)).
 - The seed failed in 2 of 3 runs while the gate opened and closed the only login
   session every 10 seconds. With one SSH session held open, both desktops passed
   (runs 45935173447 and 45935184347). This is a correlation, not a proof.
@@ -336,7 +336,10 @@ the stages are in `snapper/ci.sh`.
 
 Status: the GNOME and KDE sessions start on the installed disk. Proven in the
 spike run 46966325294, with pictures and `snap list` in its evidence
-artifacts. The image is not a cell of the installer medium.
+artifacts. `snapper:gnome` is a cell of the installer medium, declared and
+not promoted. In `image-installer` run 52116840296 it passes stages 1 to 7 on
+USB and CD. There the installer makes the account, and no first-boot wizard
+runs.
 
 ### The workflow
 
@@ -390,6 +393,8 @@ artifacts. The image is not a cell of the installer medium.
 | The base names NetworkManager as the netplan renderer. The wizard and the network menu also need it (#6008). | Seed the `network-manager` snap from the store. A system that was installed without it keeps networkd (`snapper-network-renderer.service`). |
 | On classic, snapd lets a plug talk only to the NetworkManager of the host. | `0002-network-manager-snap-on-classic.patch`: the peer is the snap that has the slot. |
 | On classic, snapd offers its own slots for `wayland` and `x11`. The session snap offers them too, so a store app has two candidates and snapd connects none (#6005). | `0003-session-snap-display-slots.patch` removes the slots of snapd: no display server runs on the host. It also skips the GNOME session snap on an image with a session of its own, where that snap serves the greeter only. |
+| The base links `/run/user/<uid>/wayland-0` to a socket of that name in the directory of the session snap. KWin, cosmic-comp and Niri make `wayland-1`, and Tuna makes `tuna-nested-<pid>`, so no store app opens (#6005, 51158370060). | `snapper-link-wayland` waits for the socket of the session and links it. The Tuna session starts its compositor with `--socket wayland-0`. |
+| labwc (Xfce) sends its keymap in `/dev/shm/wlroots-*`. AppArmor does not let a store app read it, and the app loses its display (#6005, 51158370060). | `0004-wlroots-shared-memory.patch`: read-only access to these files for an app that is connected to the slot of a session snap. |
 | `payload.sh` brings back a D-Bus policy that the base removed. The keyboard page of the wizard never finishes (#6008). | Remove `org.freedesktop.locale1.read-only.conf`. |
 | Since 2026-12-17 the base links `/etc/subuid` and `/etc/subgid` to `/var/lib/extrausers`. The stock `useradd` does not follow links there, so it makes no account (#6008). | `snapper/build-shadow.sh` builds `useradd`, `usermod`, `userdel` and `newusers` with the patch that the base has for `newuidmap`, and with one that writes next to the link target: `/etc` and `/var` are two mounts on a booted system, and a rename does not cross them (51116713942). The build then makes an account in a throwaway container with the same split. |
 | The first start seeds the snaps for some minutes, and the screen shows nothing (#6008). | `snapper-first-start.service` shows the progress on the screen until the display manager starts. |
@@ -409,8 +414,8 @@ artifacts. The image is not a cell of the installer medium.
   ("Welcome to Ubuntu") and the session name `ubuntu`.
 - Core manages the kernel and boot assets through the model. On Snapper,
   `bootc upgrade` replaces them.
-- Not run: the first-boot wizard of the release image and the installer
-  medium.
+- Not run: the first-boot wizard of a release image written with
+  `bootc install`, and the installer medium of desktops other than GNOME.
 
 ### In-house session snaps (#5428)
 
@@ -460,7 +465,7 @@ Status of each desktop:
 
 | Desktop | Snap | Payload | Status |
 | :--- | :--- | :--- | :--- |
-| Xfce | `xfce-desktop-session` | Xfce 4.20 and `labwc` from the Ubuntu 26.04 archive | Proven: the boot gate, the lifecycle test and the live boot pass (run 48433508870). The picture shows the panel, the desktop icons and the dock. There is no wallpaper. |
+| Xfce | `xfce-desktop-session` | Xfce 4.20 and `labwc` from the Ubuntu 26.04 archive | The `devmode` snap passed the boot gate, the lifecycle test and the live boot (run 48433508870); the picture shows the panel, the desktop icons and the dock, with no wallpaper. In run 52670972520, with the `strict` snap, the session did not start. The return to `devmode` with the changes of #5608 is not run. |
 | Niri | `niri-desktop-session` | niri 26.04, built with `cargo` from the upstream tag (Ubuntu 26.04 does not ship it), and `waybar`, `fuzzel` and `foot` from the archive | The boot gate, the lifecycle test and the live boot pass (run 48433508870). They check the compositor process. niri skips software EGL renderers, so a runner without a GPU shows no display, as in the Icefish job without a GPU. Display: unproven. |
 | COSMIC | `cosmic-desktop-session` | COSMIC 1.12, the packages that System76 builds for Ubuntu 26.04 from the pop-os `debian/` packaging (`apt.pop-os.org/release`, suite `resolute`) | Proven: the boot gate, the lifecycle test and the live boot pass (runs 48401106450 and 48433508870). The picture shows the panel and the dock. |
 | Tuna | `tuna-desktop-session` | `tuna-desktop` 1.0.0~beta.3, which the package factory builds for Ubuntu 26.04 (the `ubuntu` apt repository of the `tuna` desktop in `tunaos.toml`) | Proven: the boot gate, the lifecycle test and the live boot pass (runs 48401106450 and 48433508870). The picture shows the shell overview. |
@@ -469,8 +474,30 @@ Status of each desktop:
 
 Limits of the first in-house snaps:
 
-- Their confinement is `devmode`. Nobody has written the interface sets for
-  strict sessions of these desktops yet (#5608).
+- Their confinement is `devmode`. `strict` is still to do (#5608).
+- A `strict` Xfce session did not start. Run 52425515838, with
+  `login-session-observe` connected, logged `Backend 'logind' failed to open
+  seat: Permission denied`, with no denial line of the session snap. In run
+  52670972520 the session did not come up either, and the report does not show
+  why: it keeps the first 60 lines of the session output. The cause is not
+  known. `run-session.sh` tries to read the session file and to call logind
+  before it starts labwc, and logs `cannot ...` when one is refused.
+- Groundwork for `strict`: `snapper/ci.sh` connects `login-session-control`
+  and `hardware-observe` for each in-house session, and `login-session-observe`
+  for Xfce (libseat reads `/run/systemd/sessions/*`; run 52356491836 logged
+  `Could not check if session was active: Permission denied` without it).
+- The private session bus of Xfce owns many bus names. A `strict` session
+  needs `dbus` slots for them, or another answer. None is written.
+- labwc may also need write access to `/dev/shm/wlroots-*` (wlroots
+  `util/shm.c`). No run has shown that denial, so no snapd patch grants it.
+- The boot gate fails on a strict session's AppArmor denials. `snapper-report`
+  prints every `apparmor="DENIED"` line of the session snap's profiles in
+  `--- apparmor session denials`, and `boot()` in `snapper/ci.sh` fails on any
+  line, or on a report without the section, and saves the lines as
+  `session-denials.txt`. The check covers the session snap only: a denial of
+  another snap (pipewire, GNOME) does not fail it, also when its `peer_label`
+  names the session snap. A denial of `snap-update-ns.<session>`, the mount
+  helper of snapd, does not count either.
 - The login screen is GDM from the GNOME snap set, and the first-boot wizard
   is the GNOME wizard. These images seed the GNOME snaps for them.
 - Each session runs on a private session bus. The user bus of the host does not

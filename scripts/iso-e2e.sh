@@ -367,6 +367,10 @@ if [[ ! -f "$ISO_PATH" ]]; then
 	exit 1
 fi
 ISO_PATH="$(realpath "$ISO_PATH")"
+# Computed once, for install-checkpoints.py's receipts. Empty (unknown) if the
+# ISO cannot be hashed.
+TUNAOS_E2E_MEDIA_SHA256="$(sha256sum <"$ISO_PATH" | cut -d' ' -f1)" || TUNAOS_E2E_MEDIA_SHA256=""
+export TUNAOS_E2E_MEDIA_SHA256
 
 if [[ "$MODE" == "kickstart" ]] && [[ ! -f "$KICKSTART" ]]; then
 	echo "Kickstart file not found: $KICKSTART" >&2
@@ -446,6 +450,16 @@ screenshot() {
 	fi
 	_raw_screenshot "$@"
 }
+# The btrfs default per cell (#4906), resolved as build-iso-tacklebox.sh does.
+# A caller that names the cell is believed; else the whole ISO name is matched,
+# because the short parse below reads a gnome-hwe ISO as gnome.
+if [[ -n "${VARIANT:-}" && -n "${FLAVOR:-}" ]]; then
+	TUNAOS_INSTALLER_ALLOW_BTRFS="$(python3 "${SCRIPT_DIR}/lib/btrfs_default.py" "$VARIANT" "$FLAVOR")"
+else
+	TUNAOS_INSTALLER_ALLOW_BTRFS="$(python3 "${SCRIPT_DIR}/lib/btrfs_default.py" --iso "$ISO_PATH")"
+fi
+export TUNAOS_INSTALLER_ALLOW_BTRFS
+
 # Extract VARIANT and FLAVOR from ISO filename for screenshot comparison and
 # for the fisherman recipe's image ref (used only as a fallback — callers
 # should set VARIANT/FLAVOR explicitly, e.g. luks-e2e.yml's env: block).
@@ -695,6 +709,13 @@ elif [[ "$QEMU_MACHINE" == "pc" ]]; then
 	# XSAVE, and AVX, causing #UD crashes when loading EFI bootloaders
 	# from newer distros (e.g. AlmaLinux Kitten 10 / yellowfin).
 	CPU_ARG="qemu64,+sse4.1,+sse4.2,+aes,+xsave,+xsaveopt,+xsavec,+xsaves,+popcnt,+avx,+avx2"
+elif [[ "$QEMU_MACHINE" == "virt" ]]; then
+	# Never `max` for arm64 under TCG. It offers the guest FEAT_MOPS, and QEMU
+	# before 9.1.2 (Ubuntu 24.04 ships 8.2.2) emulates SETM with an underflow:
+	# a kernel memset can run on past its end and zero megabytes of guest RAM.
+	# The guest then panics somewhere unrelated (#2989, failure catalog row
+	# 287). neoverse-n1 has no MOPS.
+	CPU_ARG="neoverse-n1"
 fi
 
 # Fail early and legibly if the forward port is taken. QEMU's own error —
@@ -985,6 +1006,17 @@ else
 	truncate -s 4M "$OVMF_VARS"
 fi
 rm -f "$MONITOR_SOCK" "$SERIAL_LOG" "$QEMU_PIDFILE"
+
+# TBOX_E2E_OVMF_RAM names a whole OVMF.fd for virgl runs: its variables live in
+# RAM, so no EFI variable write stalls the GL thread (OVMF_RAM_VARS in
+# scripts/installer-e2e/qemu_cmd.py, run 46172959439).
+FIRMWARE_ARGS=(
+	-drive "if=pflash,format=raw,readonly=on,file=${UEFI_CODE}"
+	-drive "if=pflash,format=raw,file=${OVMF_VARS}"
+)
+if [[ -n "${TBOX_E2E_OVMF_RAM:-}" ]]; then
+	FIRMWARE_ARGS=(-bios "$TBOX_E2E_OVMF_RAM")
+fi
 
 # ── Cleanup on exit ─────────────────────────────────────────────────────────
 
@@ -1327,8 +1359,7 @@ boot_live_iso() {
 		-m "$MEMORY" \
 		-smp "$CPUS" \
 		${TPM_ARGS} \
-		-drive "if=pflash,format=raw,readonly=on,file=${UEFI_CODE}" \
-		-drive "if=pflash,format=raw,file=${OVMF_VARS}" \
+		"${FIRMWARE_ARGS[@]}" \
 		-drive "if=none,id=iso,file=${ISO_PATH},media=cdrom,readonly=on,format=raw" \
 		-device virtio-scsi-pci,id=scsi \
 		-device scsi-cd,drive=iso \
@@ -1466,7 +1497,7 @@ wait_for_ready() {
 	done
 	echo "ERROR: readiness marker not seen within ${TIMEOUT}s" >&2
 	echo "--- last 50 lines of serial log ---" >&2
-	tail -50 "$SERIAL_LOG" 2>/dev/null >&2 || true
+	tail -50 "$SERIAL_LOG" >&2 2>/dev/null || true
 	# Last-resort diagnostic: try SSH to see if guest is alive but marker-less.
 	if command -v sshpass &>/dev/null; then
 		echo "--- SSH diagnostic (last resort) ---" >&2
@@ -2360,8 +2391,7 @@ run_install_generic() {
 		"${E2E_CREDENTIAL_ARGS[@]}" \
 		-accel "$ACCEL" -m "$MEMORY" -smp "$CPUS" \
 		${TPM_ARGS} \
-		-drive "if=pflash,format=raw,readonly=on,file=${UEFI_CODE}" \
-		-drive "if=pflash,format=raw,file=${OVMF_VARS}" \
+		"${FIRMWARE_ARGS[@]}" \
 		-drive "if=none,id=disk,file=${INSTALL_DISK},format=qcow2" \
 		-device virtio-blk-pci,drive=disk,bootindex=0 \
 		-netdev "user,id=net0" -device virtio-net-pci,netdev=net0 \
@@ -2390,9 +2420,30 @@ run_install_generic() {
 	done
 	echo "ERROR: installed system did not reach a login prompt within ${TIMEOUT}s" >&2
 	echo "--- last 50 lines of installed-boot serial ---" >&2
-	tail -50 "$SERIAL_LOG" 2>/dev/null >&2 || true
+	tail -50 "$SERIAL_LOG" >&2 2>/dev/null || true
 	screenshot "installed-desktop-failed" || true
 	return 4
+}
+
+# The btrfs opt-in (tunaOS#4906). The probe runs at ISO build time, so install
+# the filesystem the live ISO's own recipe carries, not this harness's guess.
+# The probe runs again on the guest: a different answer means the opt-in never
+# reached the ISO build, and the run would not test btrfs.
+live_recipe_filesystem() {
+	local probe="${SCRIPT_DIR}/../live-iso/common/src/installer-recipe-backend.sh"
+	local carried probed
+	carried="$("${ssh_cmd[@]}" "sudo cat /etc/bootc-installer/recipe.json" | jq -er .filesystem)" || {
+		echo "ERROR: the live ISO's recipe.json names no filesystem" >&2
+		return 1
+	}
+	"${scp_cmd[@]}" "$probe" "${GUEST_SCP_DEST}:${GUEST_HOME}/installer-recipe-backend.sh" >&2 || return 1
+	probed="$("${ssh_cmd[@]}" "sudo env TUNAOS_INSTALLER_ALLOW_BTRFS=1 bash ${GUEST_HOME}/installer-recipe-backend.sh" | sed -n 's/^filesystem=//p')" || return 1
+	if [[ "$carried" != "$probed" ]]; then
+		echo "ERROR: the live ISO's recipe says ${carried}, the btrfs opt-in probe says ${probed:-nothing}." >&2
+		echo "       Build the ISO with TUNAOS_INSTALLER_ALLOW_BTRFS=1." >&2
+		return 1
+	fi
+	echo "$carried"
 }
 
 # Run bootc install-to-disk via SSH, then reboot and verify the installed system.
@@ -2926,6 +2977,11 @@ run_install() {
 		VISUAL_SECRET_RECIPE="$(mktemp "${TMPDIR:-/tmp}/tunaos-visual-recipe.XXXXXX")"
 		RECIPE_LOCAL="$VISUAL_SECRET_RECIPE"
 	fi
+	if [[ "${TUNAOS_INSTALLER_ALLOW_BTRFS:-0}" == "1" ]]; then
+		root_filesystem="$(live_recipe_filesystem)" || return 3
+		record_luks_evidence "TUNAOS_LUKS_E2E_ROOT_FILESYSTEM ${root_filesystem}"
+	fi
+
 	cat >"$RECIPE_LOCAL" <<EOF
 {
   "disk": "/dev/vda",
@@ -3147,8 +3203,7 @@ EOF
 			"${E2E_CREDENTIAL_ARGS[@]}" \
 			-accel "$ACCEL" -m "$MEMORY" -smp "$CPUS" \
 			${TPM_ARGS} \
-			-drive "if=pflash,format=raw,readonly=on,file=${UEFI_CODE}" \
-			-drive "if=pflash,format=raw,file=${OVMF_VARS}" \
+			"${FIRMWARE_ARGS[@]}" \
 			-drive "if=none,id=disk,file=${INSTALL_DISK},format=qcow2" \
 			-device virtio-blk-pci,drive=disk,bootindex=0 \
 			-netdev "user,id=net0${INSTALLED_HOSTFWD}" -device virtio-net-pci,netdev=net0 \
@@ -3330,7 +3385,8 @@ EOF
 			bash "${SCRIPT_DIR}/record-timelapse.sh" stop "$TIMELAPSE_DIR" || true
 			_frames="$(cat "${TIMELAPSE_DIR}/frame-count.txt" 2>/dev/null || true)"
 		fi
-		_pixel_line="$(pixel_gate "$_shot" "${SCREENSHOT_STDDEV:-}" "$_frames" "${QEMU_NEEDS_VNC_SURFACE:-0}" "$_dc")" || _pixel_rc=$?
+		_pixel_line="$(pixel_gate "$_shot" "${SCREENSHOT_STDDEV:-}" "$_frames" "${QEMU_NEEDS_VNC_SURFACE:-0}" "$_dc" \
+			"$([[ "${TUNAOS_PIXEL_GATE_VIRGL:-}" == require ]] && echo 1 || echo 0)")" || _pixel_rc=$?
 		record_luks_evidence "$_pixel_line"
 		if [[ "$_pixel_rc" -ne 0 ]]; then
 			if [[ "${TUNAOS_PIXEL_GATE:-1}" == "1" ]]; then
@@ -3407,8 +3463,7 @@ EOF
 				"${E2E_CREDENTIAL_ARGS[@]}" \
 				-accel "$ACCEL" -m "$MEMORY" -smp "$CPUS" \
 				${TPM_ARGS} \
-				-drive "if=pflash,format=raw,readonly=on,file=${UEFI_CODE}" \
-				-drive "if=pflash,format=raw,file=${OVMF_VARS}" \
+				"${FIRMWARE_ARGS[@]}" \
 				-drive "if=none,id=disk,file=${INSTALL_DISK},format=qcow2" \
 				-device virtio-blk-pci,drive=disk,bootindex=0 \
 				-netdev "user,id=net0" -device virtio-net-pci,netdev=net0 \
@@ -3477,8 +3532,7 @@ EOF
 		-m "$MEMORY" \
 		-smp "$CPUS" \
 		${TPM_ARGS} \
-		-drive "if=pflash,format=raw,readonly=on,file=${UEFI_CODE}" \
-		-drive "if=pflash,format=raw,file=${OVMF_VARS}" \
+		"${FIRMWARE_ARGS[@]}" \
 		-drive "if=none,id=disk,file=${INSTALL_DISK},format=qcow2" \
 		-device virtio-blk-pci,drive=disk,bootindex=0 \
 		-netdev "user,id=net0,hostfwd=tcp::${SSH_PORT}-:22" \
@@ -3619,8 +3673,7 @@ boot_disk_image() {
 		-accel "$ACCEL" \
 		-m "$MEMORY" \
 		-smp "$CPUS" \
-		-drive "if=pflash,format=raw,readonly=on,file=${UEFI_CODE}" \
-		-drive "if=pflash,format=raw,file=${OVMF_VARS}" \
+		"${FIRMWARE_ARGS[@]}" \
 		-drive "if=none,id=disk,file=${ISO_PATH},format=${fmt}" \
 		-device virtio-blk-pci,drive=disk \
 		-netdev "user,id=net0,hostfwd=tcp::${SSH_PORT}-:22" \

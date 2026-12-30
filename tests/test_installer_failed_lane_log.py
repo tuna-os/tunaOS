@@ -167,7 +167,7 @@ def test_verdicts_only_prints_no_groups_or_serial_tail(tmp_path):
             {"id": "live-boot", "status": "pass"},
             {"id": "first-boot-setup", "status": "unverified", "note": "no\nsteps"},
             {"id": "desktop-status", "status": "fail",
-             "error": f"login failed {KEY} " + "x" * 300, "guest": "guest report"},
+             "error": f"login failed {KEY} " + "x" * 600, "guest": "guest report"},
         ],
     }))
     (tmp_path / "evidence" / "cdrom-stages.json").write_text("{not json")
@@ -187,7 +187,7 @@ def test_verdicts_only_prints_no_groups_or_serial_tail(tmp_path):
     ]
     prefix = "usb-stages desktop-status: fail: "
     assert lines[4].startswith(prefix + "login failed <recovery key> x")
-    assert len(lines[4]) == len(prefix) + 200
+    assert len(lines[4]) == len(prefix) + 405  # head, " ... ", end
     assert len(lines) == 5
     assert KEY not in out
     assert "::" not in out and "serial" not in out and "guest report" not in out

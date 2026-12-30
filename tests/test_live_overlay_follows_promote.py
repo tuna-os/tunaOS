@@ -311,7 +311,8 @@ def run_promote(tmp_path: Path, all_built: str, bare_exists: bool = False) -> tu
         "INPUT_PLATFORMS": "linux/amd64", "MAX_RETRIES": "1",
         "CANDIDATE_DIGEST": "sha256:" + "9" * 64,
     }
-    proc = subprocess.run(["bash", "-e", "-c", step["run"]], env=env, text=True,
+    assert step["run"].strip() == "scripts/promote-tags.sh"
+    proc = subprocess.run(["bash", "-e", str(ROOT / step["run"].strip())], env=env, text=True,
                           capture_output=True)
     # Single-line name=value outputs only; published_refs is a name<<EOF block
     # whose <repo>@<digest> lines carry no "=".

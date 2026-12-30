@@ -15,9 +15,14 @@ To search all files, run `grep -rn "<symptom>" docs/ci-troubleshooting/`.
 
 ### [Failure Catalog](failure-catalog.md)
 
-Symptom table (numbered rows) and the first catalogue of failures.
+One file for each failure in [`failures/`](failures/), with front matter for
+symptom, area and fix commit. The page says how to find a failure, how an old
+row number maps to a file, and how to add one. `python3 scripts/failure-catalog.py index`
+prints the index; it is not committed, so two PRs that each add a failure do not conflict.
 
-- [`Failure Catalog`](failure-catalog.md#failure-catalog)
+- [`Find a failure`](failure-catalog.md#find-a-failure)
+- [`Old row numbers`](failure-catalog.md#old-row-numbers)
+- [`Add a failure`](failure-catalog.md#add-a-failure)
 
 ### [Boot Diagnostics and Gate Workflow](boot-diagnostics.md)
 

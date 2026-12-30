@@ -28,6 +28,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github" / "workflows" / "reusable-build-image.yml"
+SCRIPT = ROOT / "scripts" / "publish-package-manifest.sh"
 
 FAKE_DPKG_QUERY = r"""#!/usr/bin/python3 -I
 import sys
@@ -44,12 +45,15 @@ def _query_script() -> str:
     for job in workflow["jobs"].values():
         for step in job.get("steps", []):
             if step.get("name") == "Publish package manifest":
+                assert step.get("run", "").strip() == "scripts/publish-package-manifest.sh", (
+                    "Publish package manifest step must call scripts/publish-package-manifest.sh"
+                )
                 match = re.search(
                     r"podman run [^\n]*--entrypoint sh \"\$REF\" -c '(.*?)' \|",
-                    step["run"],
+                    SCRIPT.read_text(encoding="utf-8"),
                     re.S,
                 )
-                assert match, "the step no longer runs its query via sh -c '...'"
+                assert match, "scripts/publish-package-manifest.sh no longer runs its query via sh -c '...'"
                 return match.group(1)
     raise AssertionError("no 'Publish package manifest' step in reusable-build-image.yml")
 

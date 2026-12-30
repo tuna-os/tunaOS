@@ -91,10 +91,9 @@ COMPOSE_EDITS = {
 # The installed packages. The repositories have a newer build of each one.
 PACKAGES = ["kernel-core", "systemd", "grub2-common", "grub2-efi-x64", "grub2-tools",
             "shim-x64", "selinux-policy", "selinux-policy-targeted", "container-selinux"]
-# What the image's bootloader payload and policy store were made from at compose
-# time. Nothing in the build makes them again.
-MADE_AT_COMPOSE = ["grub2-common", "grub2-efi-x64", "grub2-tools", "shim-x64",
-                   "selinux-policy", "selinux-policy-targeted"]
+# What the image's bootloader payload was made from at compose time. Nothing in
+# the build makes it again.
+MADE_AT_COMPOSE = ["grub2-common", "grub2-efi-x64", "grub2-tools", "shim-x64"]
 # A link that the compose removed, and the upgrade makes again.
 WANTS = "usr/lib/systemd/system/multi-user.target.wants/grub-boot-indeterminate.service"
 # Edited by the compose, and changed again by a scriptlet of the upgrade.
@@ -230,7 +229,7 @@ def test_skipjack_upgrades_all_but_what_the_image_was_made_from(tmp_path):
     assert result.returncode == 0 and "reached-the-end" in result.stdout, result.stderr
     (upgrade,) = upgrades
     assert sorted(upgrade) == sorted(["dnf", "-y", "upgrade", "--nobest", "--exclude=kernel*", "--exclude=grub2*",
-                                      "--exclude=shim*", "--exclude=selinux-policy*"])
+                                      "--exclude=shim*"])
     versions = {name: (tmp_path / "state" / name).read_text().strip() for name in PACKAGES}
     assert {name for name, version in versions.items() if version == "1-1.el10"} == {"kernel-core", *MADE_AT_COMPOSE}
 
@@ -261,6 +260,86 @@ def test_home_directories_keep_a_label_after_the_upgrade(tmp_path):
     assert "default_t" not in result.stdout
 
 
+def test_the_skipjack_upgrade_compiles_the_policy_before_the_home_labels():
+    """tunaOS#6079: the upgraded selinux-policy reaches the store in use."""
+    script = (ROOT / "build_scripts/10-base-packages.sh").read_text(encoding="utf-8")
+    block = script.split('if [[ "$IMAGE_NAME" == "skipjack" ]]; then', 1)[1].split("\nfi\n", 1)[0]
+    steps = ["base_edits_restore ", "/build_scripts/selinux-policy-store.sh",
+             "/build_scripts/checks/verify-selinux-policy-store.sh", "/build_scripts/selinux-home-labels.sh"]
+    lines = [line.strip() for line in block.splitlines() if not line.strip().startswith("#")]
+    positions = [next(i for i, line in enumerate(lines) if step in line) for step in steps]
+    assert positions == sorted(positions)
+    assert not any(line.startswith("exit 0") for line in lines[:positions[-1]])
+
+
+@pytest.mark.parametrize("linked", [False, True], ids=["two-directories", "var-lib-is-a-link"])
+def test_the_restore_leaves_the_policy_store_of_the_upgrade(tmp_path, linked):
+    """tunaOS#6079: `rpm -Va` reports store files as removed or changed by the
+    compose. Making those edits again would delete new modules or put an old
+    policy over the new one."""
+    root = tmp_path / "root"
+    (root / "etc/selinux").mkdir(parents=True)
+    (root / "var/lib").mkdir(parents=True)
+    if linked:
+        (root / "var/lib/selinux").symlink_to(root / "etc/selinux")
+    missing = ["var/lib/selinux/targeted/active/modules/100/kmscon/cil",
+               "etc/selinux/targeted/active/modules/100/tlp/cil"]
+    changed = ["var/lib/selinux/targeted/active/commit_num",
+               "etc/selinux/targeted/active/modules/100/base/cil",
+               "etc/selinux/targeted/policy/policy.33"]
+    for name in changed:
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text("compose\n")
+    saved = tmp_path / "saved"
+    saved.mkdir()
+    rows = "".join([f"echo 'missing     {root}/{n}'\n" for n in missing]
+                   + [f"echo 'S.5....T.    {root}/{n}'\n" for n in changed])
+    upgrade = "".join(f"mkdir -p {(root / n).parent}; echo new >{root / n}\n" for n in missing + changed)
+    script = f"""set -euo pipefail
+export TUNAOS_SELINUX_ROOT={root}
+source {ROOT}/build_scripts/lib/base-edits.sh
+phase=before
+# After the upgrade each path equals its package again.
+rpm() {{ [[ $phase == after ]] || {{
+{rows}}}; }}
+base_edits_save {saved}
+{upgrade}phase=after
+base_edits_restore {saved}
+"""
+    subprocess.run(["bash", "-c", script], check=True, capture_output=True, text=True)
+    for name in missing + changed:
+        assert (root / name).is_file() and (root / name).read_text() == "new\n", name
+
+
+def test_the_restore_keeps_the_modules_when_the_upgrade_makes_the_link(tmp_path):
+    """tunaOS#6079: the base has no /var/lib/selinux, so `rpm -Va` lists the
+    package's module files there as missing. The systemd upgrade then links
+    /var/lib/selinux to /etc/selinux, and removing those paths "again" deleted
+    the modules in use, although the policy package did not change."""
+    root = tmp_path / "root"
+    modules = [f"selinux/targeted/active/modules/100/{name}/cil" for name in ("base", "kmscon")]
+    for name in modules:
+        (root / "etc" / name).parent.mkdir(parents=True)
+        (root / "etc" / name).write_text("in use\n")
+    (root / "var/lib").mkdir(parents=True)
+    saved = tmp_path / "saved"
+    saved.mkdir()
+    rows = "".join(f"echo 'missing     {root}/var/lib/{name}'\n" for name in modules)
+    script = f"""set -euo pipefail
+export TUNAOS_SELINUX_ROOT={root}
+source {ROOT}/build_scripts/lib/base-edits.sh
+rpm() {{
+{rows}}}
+base_edits_save {saved}
+ln -s ../../etc/selinux {root}/var/lib/selinux
+rpm() {{ :; }}
+base_edits_restore {saved}
+"""
+    subprocess.run(["bash", "-c", script], check=True, capture_output=True, text=True)
+    for name in modules:
+        assert (root / "etc" / name).is_file(), name
+
+
 def test_an_owner_that_did_not_change_is_not_set_again(tmp_path):
     """chown drops the file capabilities of a file, also when the owner stays."""
     result, _ = run_ceiling_and_upgrade(tmp_path, "skipjack")
@@ -287,7 +366,7 @@ base_edits_restore {saved}
 
 
 @pytest.mark.parametrize("moves,status", [
-    ("kernel-core", 0), ("grub2-efi-x64", 0), ("shim-x64", 0), ("selinux-policy", 0),
+    ("kernel-core", 0), ("grub2-efi-x64", 0), ("shim-x64", 0),
     ("libselinux", 0), ("", 1),
 ])
 def test_a_moved_held_package_or_a_failed_upgrade_fails_the_build(tmp_path, moves, status):

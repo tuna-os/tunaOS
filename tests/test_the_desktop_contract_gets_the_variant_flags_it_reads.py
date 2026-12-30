@@ -97,16 +97,18 @@ def _flags_the_script_reads() -> set[str]:
 
 
 def _desktop_contract_step() -> str:
-    """The run: body of the step that executes verify-desktop-experience.sh."""
+    """The script the Desktop contract step runs, after checking it calls it."""
     doc = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     for job in doc["jobs"].values():
         for step in job.get("steps") or []:
-            body = step.get("run") or ""
-            if "verify-desktop-experience.sh" in body:
-                return body
+            if step.get("id") == "desktop" and step.get("run"):
+                run = step["run"].strip()
+                assert run == "scripts/verify-desktop-contract.sh", run
+                return (WORKFLOW.parent.parent.parent / run).read_text(
+                    encoding="utf-8")
     raise AssertionError(
-        "no step in reusable-build-image.yml runs "
-        "verify-desktop-experience.sh - this test's premise moved"
+        "no step with id desktop in reusable-build-image.yml - "
+        "this test's premise moved"
     )
 
 

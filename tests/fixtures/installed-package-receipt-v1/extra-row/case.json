@@ -1,0 +1,6 @@
+{
+  "description": "A second required row follows the expected one.",
+  "variant": "yellowfin",
+  "manager": "dnf",
+  "package": "tree"
+}

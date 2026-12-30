@@ -1,0 +1,6 @@
+{
+  "description": "One required package on marlin (pacman).",
+  "variant": "marlin",
+  "manager": "pacman",
+  "package": "jq"
+}
