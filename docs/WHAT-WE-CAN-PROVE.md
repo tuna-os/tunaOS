@@ -173,7 +173,17 @@ A rebuild publishes an image, so the owner approves it.
 
 `gdm-greeter.png` shows the clock `Wed 14:32`, network and power icons, the user `tuna-ci-login`, "Not listed?", the Wolffish logo and an accessibility button. `gdm-attempt-1.png` shows the password field for that user. `gdm-logged-in.png` shows the desktop overview. `gdm-unlocked.png` shows the wallpaper with an empty band at the top, with no clock or icons in it. An agent opened these pictures. No person has. They are in the run artifact `boot-gate-wolffish-tuna`, which GitHub keeps for 7 days.
 
-Other Tuna bases with a published `tuna-desktop` that ships `/usr/bin/tuna-greeter`, `/usr/bin/tuna-x11-frames`, `tuna-greeter.service` and `gnome-login.session.conf`: only `marlin:tuna` is confirmed (boot gate run 51820131911 above; the desktop contract at its commit checks these files). No other base is confirmed.
+Other Tuna bases with a published `tuna-desktop` that ships all four of `/usr/bin/tuna-greeter`, `/usr/bin/tuna-x11-frames`, `tuna-greeter.service` and `gnome-login.session.conf`. The package indexes and their file lists were read from GHCR on 2026-12-30. A published package is not a working login screen.
+
+| Base | Published package with the four files | Index on GHCR | Tuna login screen |
+|---|---|---|---|
+| `marlin:tuna` (Arch) | `1.0.0beta.4-1`, x86_64 and aarch64 | `tunaos-repo/pacman-arch-x86_64` `sha256:00cd9ecc2a3ae96e1bbe64852d723c40d470ec3e613b3f3cdccdc924a6a90d55`, `pacman-arch-aarch64` `sha256:81864b367d97f92fa13679b7592742bdc9dd9c5cefe184799a0c7ca6e3da3ac2` | Proven on amd64 (boot gate run 51820131911 above). |
+| `hummingbird:tuna` | `1.0.0~beta.4-1.bfin1`, x86_64 | `tunaos-packages:hummingbird-x86_64` `sha256:2b17863ab1fbbe6eb9b6556d146afe09a320642fd065f6211d73e79621a49a76` | Unproven. The image does not install this package. |
+| `hummingbird:tuna` | `1.0.0~beta.4-1.bfin1`, aarch64 | `tunaos-packages:hummingbird-aarch64` `sha256:feea1d1578d2e1cbac29437f9e5c8855fb241b151553fdccf6f28cc1f95b83c1`, and the mirror `tunaos-repo/hummingbird-20251124-aarch64` `sha256:e56a9455a8c6e57d9bf34ad73b56afc70e6e6dce89c6c9fdc7aca7f171a882c9` | Not run. `hummingbird:tuna` is amd64 only. |
+
+`[desktops.tuna.packages.hummingbird]` in `tunaos.toml` pins `tuna-desktop-1.0.0~beta.3-1.bfin1` from the mirror, and the x86_64 mirror stops at beta.3. This change does not move that base.
+
+The other bases do not have such a package in the indexes that `tunaos.toml` names (Fedora, EL10, ELN, Rawhide, openSUSE, Ubuntu, Debian and Gentoo amd64). The newest version there is beta.3, or beta.2 in some aarch64 RPM indexes. The beta.3 packages for EL10, Fedora, ELN, Rawhide, openSUSE (all x86_64), the five DEB indexes and Gentoo amd64 ship none of the four files. `tunaos.toml` pins beta.3 for these bases.
 
 Device firmware is one `linux-firmware` package from the tunaOS recipe in the pinned `wolfi-packages` repository (#5349, #6314); the base stage checks its layout at build time. Wolffish on physical hardware, and so this firmware, is unproven.
 
