@@ -343,9 +343,9 @@ These rules came from the installer and desktop program. They stay in force.
 - **Other organizations.** Never post to one. Write the upstream draft in a drafts
   folder and give it to the owner.
 - **Tests.** A test must not pin the text of a sentence. Test the fact.
-- **fishermand.** Its home is [tuna-os/installer](https://github.com/tuna-os/installer).
-  The old tuna-os/fisherman repository is read-only. Merge a move PR as a merge commit.
-  A squash drops the pinned commit, and the pin then points at nothing.
+- **fishermand.** Its home is [tuna-os/fisherman](https://github.com/tuna-os/fisherman).
+  tuna-os/installer takes it as a submodule. `fisherman_ref` names a commit on its
+  `dev` branch.
 - **Harness.** The shared installer harness is `scripts/installer-e2e` in this repository.
 
 ### Where the state lives
