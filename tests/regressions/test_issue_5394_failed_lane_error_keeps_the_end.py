@@ -2,6 +2,10 @@
 
 Run 52575176467: `bootc switch failed:` plus the bootc output was cut at 200
 characters, before the `error:` line that names the failure.
+
+Falsification: behavioural. With the head-only cut restored in
+`short_error`, test_long_error_keeps_head_and_end is red because the returned
+line does not end with the `error:` cause.
 """
 
 import importlib.util
