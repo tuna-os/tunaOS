@@ -4,8 +4,9 @@
 #
 # The context is build_scripts/. The mounts match Containerfile.overlay.
 #
-# A tag, not a digest: quay.io deletes the old digests of this tag within days,
-# and each deletion turned this trial red on every pull request that runs it.
+# A tag, not a digest (tunaOS#6500): quay.io deletes the old digests of this tag
+# within days, and each deletion turned this trial red on every pull request that
+# runs it. renovate.json stops Renovate from pinning it.
 ARG BASE_IMAGE=quay.io/fedora/fedora-bootc:45
 FROM ${BASE_IMAGE}
 
