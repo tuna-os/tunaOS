@@ -31,6 +31,9 @@ PAINT_DEADLINE = 120
 PAINT_POLL = 10
 # Seconds to wait for the installed system to come back from the restart.
 REBOOT_DEADLINE = 600
+# Characters of each unproven assertion's detail in the job-log warning. The
+# About detail names two regions, and the OCR text of the first is long.
+WARNING_DETAIL = 400
 BOOT_ID = "cat /proc/sys/kernel/random/boot_id"
 IN_SESSION = (
     f"{AS_USER}uid=$(id -u {E2E_USER}); "
@@ -101,7 +104,8 @@ def _judge(ic, checkpoint, frame, asset, words):
     # Not painted is no proof of a wrong screen.
     if verdict[1] == "frame-blank" or says_ok is False:
         return "blocked", f"the surface never painted: {verdict[2]}", False
-    ic.journey_geometry(checkpoint, {checkpoint["id"].removeprefix("visual-"): asset}, [str(frame)])
+    role = checkpoint["id"].removeprefix("visual-")
+    ic.journey_geometry(checkpoint, {"mark" if role == "greeter" else role: asset}, [str(frame)])
     results = []
     for region in checkpoint["regions"]:
         if "artwork" in region:
@@ -320,5 +324,9 @@ def record(cell, boot, root, shot, **kwargs):
     note = {"outcome": receipt["outcome"],
             "assertions": {r["id"]: r["outcome"] for r in receipt["assertions"]}}
     if {"failed", "blocked"} & set(note["assertions"].values()):
-        print(f"::warning title={cell} {boot}::visual receipt not proven: {note['assertions']}")
+        # The log alone must say why. One line, each detail bounded.
+        why = "; ".join(f"{r['id']}: {' '.join(r.get('detail', '').split())[:WARNING_DETAIL]}"
+                        for r in receipt["assertions"] if r["outcome"] in ("failed", "blocked"))
+        why = why.replace("%", "%25")
+        print(f"::warning title={cell} {boot}::visual receipt not proven: {note['assertions']} -- {why}")
     return note

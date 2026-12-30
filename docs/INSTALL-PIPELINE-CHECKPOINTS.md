@@ -367,9 +367,9 @@ About panel, early application exit, or missing final paint is reported, never
 replaced with a mock screenshot.
 
 Host dependencies add Pillow, `rsvg-convert`, and `skopeo` to the existing
-OCR/ImageMagick/PyYAML tools. The fixed GNOME greeter/About region boxes are
-conservative layout assertions, **not a claim of captured calibration**: retain
-real positive/negative frames for the chosen layout before declaring the
+OCR/ImageMagick/PyYAML tools. The GNOME greeter and About mark regions follow
+GNOME 50 at 1280x800 (see the receipt section below). That is layout
+calibration, **not proof of an image**: retain a passing run before declaring the
 published-image acceptance criteria satisfied. The existing
 `test_install_checkpoints_regions.py` corpus covers artwork/region negatives;
 its additional journey tests cover operation ordering, missing evidence,
@@ -423,6 +423,22 @@ cannot pass yet. It records no stage verdict and sets no exit code. A `failed`
 or `blocked` assertion prints a warning. No receipt means that nothing was
 proven.
 
+### Mark regions
+
+| Region | Box at 1280x800 | Source |
+|---|---|---|
+| greeter lettermark | the SVG's native size, centred, 44 px above the bottom, on `#222226` | the frames of run 52655278304, where the canonical asset matches at distance 0 |
+| About mark | 128x128 at (698, 166), on `#fafafb` | GNOME 50 and GTK 4.22 source, and the About layout of run 52655278304; no real frame with the right mark yet |
+
+The About mark, the greeter and the splash are **unproven** until a later run
+shows otherwise.
+
+GNOME 50 Settings shows `PRETTY_NAME` as the OS name. Ours is the variant name
+alone (`Yellowfin`), so About shows no version and the `os-version` region
+fails. It stays required. Whether the image should show a version there is
+undecided. See
+[the failure record](ci-troubleshooting/failures/4103-gnome-about-bluefin-logo.md).
+
 ### Run 52575176467
 
 This was the first VM run of the receipt: `yellowfin:gnome` amd64, CD-ROM and
@@ -439,8 +455,9 @@ lanes had the same results. No image is qualified.
 | splash, greeter | `not-run` | that harness had no capture |
 
 Both About failures come from what the image shows, so the assertions stay as
-they were. The run did not prove that a correct image passes the About mark or
-the greeter regions: no real frame has calibrated those two boxes. Stage 7
+they were. At that time no real frame had calibrated the About mark or greeter
+regions. Run 52655278304 had the same About result, and its greeter failed on a
+crop that cut the mark (see above). Stage 7
 failed in `bootc switch`; see
 [the failure record](ci-troubleshooting/failures/2026-12-29-yellowfin-gnome-switch-fsetxattr-einval.md).
 
