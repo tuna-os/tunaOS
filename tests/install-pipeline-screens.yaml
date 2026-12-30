@@ -385,10 +385,9 @@ checkpoints:
     regions:
       - id: product-name
         box: [0.3, 0.4, 0.6, 0.5]
-        keywords: ["__installed_product__"]
-      - id: os-version
-        box: [0.3, 0.4, 0.6, 0.5]
-        keywords: ["__installed_version__"]
+        # The installed PRETTY_NAME (about_contract). It carries the version
+        # only where the image puts one there.
+        keywords: ["__installed_pretty_name__"]
       - id: canonical-mark
         # GNOME 50 About: the 128x128 mark at its own size, centred in the
         # content pane, on the light Adwaita window colour.

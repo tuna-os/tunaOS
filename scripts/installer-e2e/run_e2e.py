@@ -157,6 +157,7 @@ from guest_checks import (  # noqa: F401  (names re-exported for callers and tes
 from qemu_cmd import (  # noqa: F401  (names re-exported for callers and tests)
     AAVMF_FILES,
     ARM64_HAS_NO_SECURE_BOOT_OR_VIRGL,
+    EVENTS_QMP,
     OVMF_FILES,
     OVMF_RAM_VARS,
     RECORD_QMP,
@@ -1088,6 +1089,7 @@ def run_boot(args, boot, shots, evidence):
                 ovmf_vars=vars_copy,
                 serial=log,
                 record=bool(record_fps),
+                events=visual_receipt.wanted(getattr(args, "cell", None)),
                 secure_boot=getattr(args, "secure_boot", False),
             )
             # QEMU's own messages (its GL display among them) go on to the
@@ -1349,6 +1351,15 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
         if receipt_tpm[0].step(qmp, shots / f"{boot}-unlock-probe.ppm", time.monotonic()):
             shot(f"unlock-receipt-recovery-key-{receipt_tpm[0].typed}")
         return receipt_tpm[0].asked
+
+    def receipt_typed():
+        """Changes when either unlock path types: no splash frame after that."""
+        return typed_at[0], receipt_tpm[0].typed if receipt_tpm else 0
+
+    def splash_grab(number):
+        ppm = shots / f"{boot}-6-visual-splash-{number:03d}.ppm"
+        qmp.screendump(ppm)
+        return to_png(ppm, ppm.with_suffix(".png"))
 
     # sshd answers before the session starts: wait for the stamp.
     deadline = time.monotonic() + getattr(args, "stamp_timeout", STAMP_TIMEOUT)
@@ -1625,6 +1636,7 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
             args.cell, boot, root, shot, medium=args.medium, booted=digest,
             baseline=args.baseline, evidence=evidence, unlock=receipt_unlock,
             greeter_wait=lambda: wait_for_greeter(args, timeout=SWITCH_GREETER_TIMEOUT),
+            watch=visual_receipt.BootWatch(Path(args.work) / EVENTS_QMP, splash_grab, receipt_typed),
         )
         # Kept here too: a receipt that could not be written must not lose it.
         if receipt_tpm and receipt_tpm[0].asked:
