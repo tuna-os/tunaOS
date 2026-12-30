@@ -92,8 +92,10 @@ def test_the_pr_path_runs_the_desktop_contract_on_the_built_image():
     step = steps[names.index("Desktop contract (PR gate)")]
     assert "inputs.pr-desktop-contract" in step["if"]
     assert "github.event_name == 'pull_request'" in step["if"]
-    assert "verify-desktop-experience.sh" in step["run"]
-    assert 'localhost/${IMAGE_VARIANT}:${DEFAULT_TAG}' in step["run"]
+    assert step["run"] == "scripts/verify-desktop-contract.sh"
+    assert step["env"]["TEST_IMAGE"] == (
+        "localhost/${{ inputs.image-variant }}:${{ inputs.default-tag }}"
+    )
     assert names.index("Build Image") < names.index("Desktop contract (PR gate)") < names.index(
         "Boot-verify image (PR gate)"
     )
