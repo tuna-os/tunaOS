@@ -148,8 +148,8 @@
   {
    "cell": "albacore:gnome-nvidia-hwe",
    "image": "ghcr.io/tuna-os/albacore:gnome-nvidia-hwe",
-   "read": "2026-12-27",
-   "unverified": "trial cell of tunaOS#2518: no Gate boot has passed sysroot.mount; scan after the first rebuild"
+   "read": "2026-12-30",
+   "unverified": "Gate boot passed (run 52773504100, tunaOS#2518); no scan of the published image yet; scan after the next rebuild"
   },
   {
    "cell": "albacore:kde",
@@ -2404,6 +2404,12 @@
    }
   },
   {
+   "cell": "skipjack:gnome-nvidia-hwe",
+   "image": "ghcr.io/tuna-os/skipjack:gnome-nvidia-hwe",
+   "read": "2026-12-30",
+   "unverified": "built since tunaOS#2518: its own Gate boot has not run; scan after the first rebuild"
+  },
+  {
    "cell": "skipjack:kde",
    "image": "ghcr.io/tuna-os/skipjack:kde",
    "read": "2026-11-25",
@@ -3049,6 +3055,12 @@
     "composeFsBackend": "false",
     "filesystem": "xfs"
    }
+  },
+  {
+   "cell": "yellowfin:gnome-nvidia-hwe",
+   "image": "ghcr.io/tuna-os/yellowfin:gnome-nvidia-hwe",
+   "read": "2026-12-30",
+   "unverified": "built since tunaOS#2518: its own Gate boot has not run; scan after the first rebuild"
   },
   {
    "cell": "yellowfin:kde",
