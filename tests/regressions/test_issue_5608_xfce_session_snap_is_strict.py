@@ -7,23 +7,22 @@ connects the plugs snapd does not auto-connect (login-session-control,
 login-session-observe, hardware-observe) into the connections list that
 snapper-connect applies before the display manager starts. The private session
 bus disables AppArmor mediation (`<apparmor mode="disabled"/>`) so Xfce
-services can own their bus names inside the snap, and snapd's wayland slot
-allows wlroots' `/dev/shm/wlroots-??????` buffers (not yet measured in a run;
-see docs/UBUNTU-CORE-DESKTOP.md). The boot gate fails on any AppArmor denial of
-the session snap's own profiles. The other four in-house
+services can own their bus names inside the snap. The boot gate fails on any
+AppArmor denial of the session snap's own profiles. The other four in-house
 sessions stay on devmode until their gates prove the same set. A new in-house
 snap lands here too: the first test names every snap it knows, so it forces the
 explicit strict-or-devmode choice.
 
 Falsification: structural. Revert `confinement: strict` or `login-session-observe`
 in the Xfce recipe, the connection lines in seed_overlay(), `<apparmor
-mode="disabled"/>` in session.conf, or the wlroots compositor shm patch, and
-the matching test goes red.
+mode="disabled"/>` in session.conf, or loosen the denial filter so that
+`peer_label=` matches, and the matching test goes red.
 """
 
 from __future__ import annotations
 
 import re
+import subprocess
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -36,7 +35,8 @@ SNAPS = ROOT / "snapper" / "snaps"
 CI = ROOT / "snapper" / "ci.sh"
 BOOTCIFY = ROOT / "snapper" / "bootcify.sh"
 REPORT = ROOT / "snapper" / "rootfs" / "usr" / "libexec" / "snapper-report"
-SNAPD_PATCHES = ROOT / "snapper" / "snapd"
+FILTER = REPORT.with_name("snapper-session-denials")
+CHECK = ROOT / "snapper" / "check-session-denials"
 
 # The in-house sessions already proven strict. Each following slice of #5608
 # adds its snap here when it flips.
@@ -148,40 +148,74 @@ def boot_body() -> str:
     return body[start:end]
 
 
-def test_snapper_report_lists_the_denials_of_the_session_snap():
-    report = REPORT.read_text(encoding="utf-8")
-    # The section reads the snap name from the session marker, not a fixed name.
-    assert "--- apparmor session denials" in report
-    section = report[report.index("--- apparmor session denials") :]
-    section = section.split("\n--- ", 1)[0] if "\n--- " in section else section
-    assert 'apparmor="DENIED"' in section
-    assert "snap\\.${session_snap}\\." in section
-    # An in-house session writes the marker; the section must sit under it.
-    assert report.index("/usr/share/snapper/session ]") < report.index(
-        "--- apparmor session denials"
+SESSION = "xfce-desktop-session"
+# The two forms a denial of the session snap takes: a kernel line names it in
+# profile=, a D-Bus line (from dbus-daemon) names it in label=.
+FILE_DENIAL = (
+    'audit: type=1400 audit(1.1:1): apparmor="DENIED" operation="open" '
+    f'profile="snap.{SESSION}.{SESSION}" name="/dev/shm/x"'
+)
+DBUS_DENIAL = (
+    "audit: type=1107 audit(1.2:2): pid=1 msg='apparmor=\"DENIED\" "
+    'operation="dbus_method_call" name="org.example" pid=2 '
+    f'label="snap.{SESSION}.{SESSION}" peer_label="unconfined"\''
+)
+# Denials of other profiles that name the session snap: none of them counts.
+OTHERS = [
+    "audit: type=1107 audit(1.3:3): pid=1 msg='apparmor=\"DENIED\" "
+    'operation="dbus_method_call" label="snap.pipewire.wireplumber-bin" '
+    f'peer_label="snap.{SESSION}.{SESSION}"\'',
+    'audit: type=1400 audit(1.4:4): apparmor="DENIED" operation="connect" '
+    'profile="snap.pipewire.pipewire-bin" '
+    f'peer_label="snap.{SESSION}.{SESSION}"',
+    'audit: type=1400 audit(1.5:5): apparmor="DENIED" operation="mount" '
+    f'profile="snap-update-ns.{SESSION}"',
+]
+
+
+def report_text(*section: str, with_section: bool = True) -> str:
+    head = f"--- apparmor session denials: {SESSION}\n" if with_section else ""
+    body = "".join(f"{line}\n" for line in section) if with_section else ""
+    # A denial outside the section (the general tail) is never counted.
+    return f"--- apparmor denials\n{FILE_DENIAL}\n{head}{body}--- gdm journal\n"
+
+
+def test_the_denial_filter_keeps_only_the_session_snaps_own_lines():
+    journal = "\n".join([FILE_DENIAL, DBUS_DENIAL, *OTHERS, "unrelated"]) + "\n"
+    out = subprocess.run(
+        [str(FILTER), SESSION], input=journal, capture_output=True, text=True
     )
+    assert out.returncode == 0, out.stderr
+    assert sorted(out.stdout.splitlines()) == sorted([FILE_DENIAL, DBUS_DENIAL])
 
 
-def test_boot_gate_fails_on_denials_of_the_session_snap():
+@pytest.mark.parametrize(
+    ("report", "status", "denials"),
+    [
+        (report_text(FILE_DENIAL), 2, [FILE_DENIAL]),
+        (report_text(DBUS_DENIAL), 2, [DBUS_DENIAL]),
+        (report_text(), 0, []),
+        (report_text(with_section=False), 1, []),
+        # The kernel also writes audit lines to the serial console, so another
+        # snap's denial can land inside the section.
+        (report_text(*OTHERS), 0, []),
+    ],
+    ids=["file-denial", "dbus-denial", "none", "no-section", "other-snaps"],
+)
+def test_the_boot_gate_check(tmp_path, report, status, denials):
+    last = tmp_path / "last-report.txt"
+    last.write_text(report, encoding="utf-8")
+    saved = tmp_path / "session-denials.txt"
+    out = subprocess.run(
+        [str(CHECK), str(last), SESSION, str(saved)], capture_output=True, text=True
+    )
+    assert out.returncode == status, out.stderr
+    text = saved.read_text(encoding="utf-8") if saved.exists() else ""
+    assert text.splitlines() == denials
+
+
+def test_the_gate_and_the_report_run_these_scripts():
     boot = boot_body()
-    lines = boot.splitlines()
-    check = next(
-        (i for i, l in enumerate(lines) if "apparmor session denials" in l), None
-    )
-    assert check is not None, "boot() does not read the session denials"
-    passed = next(i for i, l in enumerate(lines) if "boot gate passed" in l)
-    assert check < passed, "the denial check runs after the gate has passed"
-    # The first `exit` of boot() is the session-up failure; the denial check
-    # fails the gate with its own exit, and saves the lines as evidence.
-    window = "\n".join(lines[check:passed])
-    assert "exit 1" in window
-    assert "session-denials.txt" in window
-    # A missing section must not pass silently.
-    assert "::error::" in window
-
-
-def test_snapd_allows_wlroots_compositor_shared_memory():
-    patch = SNAPD_PATCHES / "0005-wlroots-compositor-shared-memory.patch"
-    assert patch.is_file()
-    text = patch.read_text(encoding="utf-8")
-    assert "+owner /dev/shm/wlroots-?????? rw," in text
+    assert boot.index("check-session-denials") < boot.index("boot gate passed")
+    report = REPORT.read_text(encoding="utf-8")
+    assert "/usr/libexec/snapper-session-denials" in report

@@ -33,11 +33,22 @@ libseat's logind backend calls `sd_session_is_active`, which reads
 holds no `snap.xfce-desktop-session` line among its six denial lines, so the
 artifact shows the error and the missing connection, not an audit line for it.
 
+**The plug was not enough.** Run 52425515838 (`connections.txt` has the
+`login-session-observe` line) no longer logs `Could not check if session was
+active`, and still ends with:
+
+```
+[libseat] [libseat/libseat.c:58] Backend 'logind' failed to open seat: Permission denied
+[backend/session/session.c:83] Unable to create seat: Permission denied
+[backend/backend.c:399] Failed to start a DRM session
+```
+
+The report's `apparmor session denials` section is empty, and `serial.log` has
+no `DENIED` line that names the Xfce snap. The cause of this error is not known.
+
 Not measured: whether labwc is then denied `/dev/shm/wlroots-XXXXXX` (wlroots
-`util/shm.c`; the strict template allows only `/dev/shm/snap.<name>.**`) or
-anything after it. The session died before reaching that point.
-`0005-wlroots-compositor-shared-memory.patch` covers it from the source, and
-needs `gate (xfce)` to confirm.
+`util/shm.c`). No run got that far, so no snapd rule for it is carried. Add one
+only with the denial line.
 
 The gate also had no check for denials: a green gate proved only that the
 panel ran, and a denial that the session survived went unnoticed.
@@ -49,4 +60,7 @@ panel ran, and a denial that the session survived went unnoticed.
 - `snapper-report` prints every `apparmor="DENIED"` line of the session snap's
   profiles in `--- apparmor session denials`; `boot()` fails on any line, or on a
   report without the section, and saves the lines as `session-denials.txt`.
+- The filter is `snapper/rootfs/usr/libexec/snapper-session-denials` and the
+  gate check is `snapper/check-session-denials`. Both match only the session
+  snap's own `profile=` or `label=`, never `peer_label=`.
 - Tests: `tests/regressions/test_issue_5608_xfce_session_snap_is_strict.py`.

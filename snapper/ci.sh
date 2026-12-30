@@ -865,21 +865,25 @@ boot() {
 	fi
 	# No denials: the issue (#5608) switches a session snap to strict only when
 	# its gate passes with none. snapper-report prints the DENIED lines of the
-	# session snap's profiles in "--- apparmor session denials" (never cut), a
-	# devmode snap runs in complain mode and logs ALLOWED, so only a strict one
-	# can fail here. A report without the section is a failure too, not a pass.
+	# session snap's profiles in "--- apparmor session denials", a devmode snap
+	# runs in complain mode and logs ALLOWED, so only a strict one can fail
+	# here. A report without the section is a failure too, not a pass.
 	if [ ${#LOCAL_SNAPS[@]} -gt 0 ]; then
-		awk '/^--- apparmor session denials/{f=1;found=1;next} /^--- /{f=0} f&&/apparmor="DENIED"/{print} END{exit !found}' \
-			"$EV/last-report.txt" >"$EV/session-denials.txt" || {
-			echo "::error::boot gate: the last report has no 'apparmor session denials' section" >&2
-			exit 1
-		}
-		if [ -s "$EV/session-denials.txt" ]; then
+		local denials=0
+		"$HERE/check-session-denials" "$EV/last-report.txt" "${LOCAL_SNAPS[0]}" \
+			"$EV/session-denials.txt" || denials=$?
+		case "$denials" in
+		0) echo "session denials: none" | tee -a "$EV/facts.txt" ;;
+		2)
 			echo "::error::boot gate: AppArmor denied the ${DESKTOP} session snap ($(wc -l <"$EV/session-denials.txt") lines, see session-denials.txt)" >&2
 			cut -c1-300 "$EV/session-denials.txt" >&2
 			exit 1
-		fi
-		echo "session denials: none" | tee -a "$EV/facts.txt"
+			;;
+		*)
+			echo "::error::boot gate: cannot read the 'apparmor session denials' section of the last report" >&2
+			exit 1
+			;;
+		esac
 	fi
 	echo "boot gate passed: ${DESKTOP} session up"
 }

@@ -76,8 +76,8 @@ if [ -f /usr/share/snapper/session ]; then
 	# here, so this section is not cut to the last few like the one above.
 	read -r session_snap _ </usr/share/snapper/session
 	echo "--- apparmor session denials: ${session_snap}"
-	journalctl -b -k --no-pager -o cat 2>&1 | grep 'apparmor="DENIED"' |
-		grep -E "(profile|label)=\"snap\.${session_snap}\." | sort -u | head -60
+	journalctl -b -k --no-pager -o cat 2>&1 |
+		/usr/libexec/snapper-session-denials "$session_snap" | head -60
 	echo "--- gdm journal"
 	journalctl -b -u gdm --no-pager -o cat 2>&1 | grep -v -i 'apparmor="ALLOWED"' | tail -25
 	echo "--- gate session output (first lines)"

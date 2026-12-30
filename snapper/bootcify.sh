@@ -336,7 +336,8 @@ if [ "$VARIANT" = gate ]; then
 	printf '[[registry]]\nlocation = "10.0.2.2:5000"\ninsecure = true\n' \
 		>/etc/containers/registries.conf.d/90-snapper-lifecycle.conf
 else
-	rm -f /usr/libexec/snapper-report /usr/lib/systemd/system/snapper-report.service \
+	rm -f /usr/libexec/snapper-report /usr/libexec/snapper-session-denials \
+		/usr/lib/systemd/system/snapper-report.service \
 		/usr/lib/systemd/system/snapper-report.timer
 	if grep -q '^gate:' /etc/passwd /var/lib/extrausers/passwd 2>/dev/null; then
 		echo "release image must not carry the gate account" >&2
