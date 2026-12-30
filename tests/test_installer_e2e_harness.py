@@ -3348,6 +3348,60 @@ def test_each_failed_migrate_check_is_named(monkeypatch, changes, message):
     assert "error removing device" in record["journal"] and "BTRFS" in record["kernel"]
 
 
+INSTALLED = {
+    **{k: v for k, v in MIGRATED.items() if k not in ("replies", "finish", "finish-exit")},
+    "install-events": '{"event": "step_started", "stepId": "install_os"}\n{"event": "complete", "overallPct": 100}',
+    "handoff": '{"mode": "migrate", "started": true, "sessionKeepsRunning": true}',
+}
+STAYS = '{"event": "warning", "message": "the account of the live session stay on the installed system"}\n'
+
+
+@pytest.mark.parametrize(
+    "changes, message",
+    [
+        ({}, None),
+        ({"install-events": '{"event": "failed", "message": "no space"}', "run-exit": "1"}, "no space"),
+        ({"install-events": STAYS + INSTALLED["install-events"]}, "fishermand warns"),
+        ({"handoff": '{"mode": "reboot", "sessionKeepsRunning": false}'}, "handoff"),
+        ({"handoff": ""}, "handoff"),
+        ({"devices-after": _stats("/dev/zram0")}, "zram"),
+    ],
+)
+def test_an_install_by_fishermand_is_judged_by_its_events(monkeypatch, changes, message):
+    sent = _guest(monkeypatch, (0, _sections({**INSTALLED, **changes})))
+    record = run_e2e.seed_migrate_record(_seed_args(fishermand_install=True), SPROUT)
+    assert record["installer"] == "fishermand" and " fishermand " in sent[0][-40:]
+    assert record["status"] == ("fail" if message else "pass"), record.get("error")
+    assert message is None or message in record["error"]
+
+
+ACCOUNT = {
+    "account": "tester:x:1001:1001:Tester:/home/tester:/bin/bash\ntester wheel",
+    "account-password": "0",
+    "account-file": "tester\nsaved in the live session",
+    "account-settings": "tunae2e\nLANG=en_GB.UTF-8\n../usr/share/zoneinfo/Europe/Berlin",
+}
+
+
+@pytest.mark.parametrize(
+    "changes, message",
+    [
+        ({}, None),
+        ({"account": ""}, "no account"),
+        ({"account": "tester:x:1001:1001::/home/tester:/bin/bash\ntester"}, "no administrator"),
+        ({"account-password": "7"}, "password"),
+        ({"account-file": "root\nsaved in the live session"}, "file saved"),
+        ({"account-settings": "bonito\nLANG=en_GB.UTF-8\nEurope/Berlin"}, "tunae2e"),
+    ],
+)
+def test_the_choices_of_the_install_are_on_the_disk(changes, message):
+    facts = {**REBOOTED, **ACCOUNT, **changes}
+    problems = run_e2e.seed_reboot_problems(facts, {**MIGRATED, "installer": "fishermand"})
+    assert (problems == []) if message is None else message in problems[0]
+    # The other lane makes no account.
+    assert run_e2e.seed_reboot_problems(facts, MIGRATED) == []
+
+
 def test_the_mapper_may_show_as_its_dm_node(monkeypatch):
     after = MIGRATED["devices-after"].replace("/dev/mapper/medium-migrate0", "/dev/dm-0")
     _guest(monkeypatch, (0, _sections({**MIGRATED, "devices-after": after})))
@@ -3424,6 +3478,12 @@ REBOOTED = {
     "marker-error": "",
     "marker-found": "/sysroot/ostree/deploy/default/var/tmp/medium-migrate-marker.abc",
     "user": "uid=0(root) gid=0(root)",
+    "live-left": "",
+    "account": "",
+    "account-password": "7",
+    "account-file": "",
+    "account-settings": "bonito",
+    "live-undo": "success",
     "path": "/usr/bin",
     "selinux": "Enforcing",
     "mounts": f"/sysroot {LUKS_NAME} btrfs rw",
@@ -3616,6 +3676,7 @@ def test_ssh_run_still_returns_the_status_and_the_output(monkeypatch):
         ({"sha": "", "marker-exit": "1", "marker-error": "No such file", "marker-found": "/sysroot/x"}, "sha256"),
         ({"chain": "/dev/vda3 part btrfs 2\n/dev/vda disk"}, "LUKS"),
         ({"chain": REBOOTED["chain"].replace("LUKS 3", "LUKS 4")}, "LUKS"),
+        ({"live-left": "/etc/passwd"}, "live session is still on the disk"),
     ],
 )
 def test_each_failed_reboot_check_is_named(monkeypatch, tmp_path, changes, message):
@@ -4108,10 +4169,11 @@ def test_the_workflow_wires_btrfs_migrate_and_never_publishes_it():
     assert "!inputs.btrfs_migrate" in terms and "!inputs.btrfs_seed" in terms
     steps = {s.get("name"): s for s in job["steps"]}
     seed = steps["Build the medium"]["env"]["MEDIUM_BTRFS_SEED"].strip("${} ")
-    assert seed == "(inputs.btrfs_seed || inputs.btrfs_migrate) && '1' || '0'"
+    assert seed == "(inputs.btrfs_seed || inputs.btrfs_migrate || inputs.fishermand_install) && '1' || '0'"
     e2e = steps["End-to-end with screenshots"]
     assert "inputs.btrfs_migrate" in e2e["env"]["BTRFS_MIGRATE"]
     assert "seed+=(--btrfs-migrate)" in e2e["run"]
+    assert "!inputs.fishermand_install" in terms and "seed+=(--fishermand-install)" in e2e["run"]
 
 
 def test_the_evidence_readers_accept_a_migrate_lane(tmp_path, capsys):

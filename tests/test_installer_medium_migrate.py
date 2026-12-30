@@ -78,12 +78,15 @@ def live(tmp_path):
     (run / "medium-seed-zram").write_text("7\n")
     (run / "medium-seed-dev").write_text("/dev/vda3\n")
     (tmp_path / "cmdline").write_text("quiet tunaos.live\n")
+    (tmp_path / "undo").mkdir()
+    (tmp_path / "undo/complete").touch()
     env = {
         **os.environ,
         "T": str(tmp_path),
         "PATH": f"{fakes}:{os.environ['PATH']}",
         "MIGRATE_CMDLINE": str(tmp_path / "cmdline"),
         "MIGRATE_RUN": str(run),
+        "MIGRATE_UNDO": str(tmp_path / "undo"),
         "MIGRATE_SCRIPT": str(SCRIPT),
         "MIGRATE_POLL": "0.05",
     }
@@ -115,13 +118,15 @@ def test_migrate_removes_the_recorded_seed_and_resizes_nothing(live):
     assert not calls(tmp, "filesystem resize")
 
 
-@pytest.mark.parametrize("why", ["not-live", "no-sprout", "overlay"])
+@pytest.mark.parametrize("why", ["not-live", "no-sprout", "no-record", "overlay"])
 def test_check_refuses_a_session_that_cannot_migrate(live, why):
     tmp, env = live
     if why == "not-live":
         (tmp / "cmdline").write_text("quiet\n")
     elif why == "no-sprout":
         (tmp / "run/medium-seed-zram").unlink()
+    elif why == "no-record":
+        (tmp / "undo/complete").unlink()
     else:
         env["ROOTFS"] = "overlay"
     for args in (["--check"], ["/dev/mapper/root"]):
@@ -443,6 +448,14 @@ def test_unsupported_session_is_reported(service):
     assert r["supported"] is False and r["reason"]
     assert c.call(f"{IFACE}.Run", target="/dev/mapper/root")["error"] == f"{IFACE}.NotSupported"
     assert c.call(f"{IFACE}.Nope")["error"] == "org.varlink.service.MethodNotFound"
+
+
+def test_a_migration_is_not_offered_twice(service):
+    _, path = service
+    c = Client(path)
+    assert c.call(f"{IFACE}.Run", target="/dev/mapper/root")["parameters"]["step"] == "done"
+    r = c.call(f"{IFACE}.Check")["parameters"]
+    assert r["supported"] is False and "started" in r["reason"]
 
 
 # --- packaging --------------------------------------------------------------
