@@ -205,6 +205,7 @@ from stage_walkers import (  # noqa: F401  (names re-exported for callers and te
     cosmic_language_page,
     disk_radio_by_label,
     dump_failure,
+    enter_disk_passphrase,
     entry_value,
     initial_setup_command,
     installer_made_account,
@@ -2902,8 +2903,15 @@ def middle_stages_atspi(args, shot, qmp, stage_results, app, a11y=None):
     try:
         if not native:
             walk_install(driver, app, shot, act, qmp.send_keys)
-        # The copy runs; the next page is the recovery key or the done page.
-        driver.wait_for(app, {Page.RECOVERY_KEY, Page.COMPLETE}, timeout=900)
+        # The copy runs; the next page is the recovery key or the done page,
+        # with the disk passphrase page first where the TPM gets no key.
+        after_copy = driver.wait_for(
+            app, {Page.PASSPHRASE, Page.RECOVERY_KEY, Page.COMPLETE}, timeout=900
+        )
+        if after_copy is Page.PASSPHRASE:
+            shot("3-passphrase")
+            enter_disk_passphrase(driver, app, act, qmp.send_keys)
+            driver.wait_for(app, {Page.RECOVERY_KEY, Page.COMPLETE}, timeout=120)
     except DriverError as exc:
         log_snapshot(driver)
         error = str(exc)
