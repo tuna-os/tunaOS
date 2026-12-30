@@ -2194,7 +2194,7 @@ luks_e2e = false
 # Guppy: source-based, emerge/portage. Compiles everything from source.
 [variants.guppy]
 emoji = "🌈"
-schedule = "20 6 * * 2"
+schedule = "35 2 * * 2"
 codename = "Poecilia reticulata"
 branding = { accent = "#54487A", gnome_accent = "purple", base = "Gentoo", homage = "Gentoo purple", plymouth = "rainbow" }
 upstream_track = "rolling"
@@ -2253,6 +2253,20 @@ build_image = true
 build_iso = false
 build_qcow2 = false
 luks_e2e = false
+
+[[variants.guppy.flavors]]
+# The Pantheon stack from the in-repo gentoo-overlay/ (tunaOS#5436). The image
+# build and its desktop checks passed uncached in run 52568048210. The hold
+# stays until a built candidate has been pushed and signed, and a boot gate has
+# logged in through LightDM. Neither has run.
+id = "pantheon"
+stage = 2
+platforms = ["linux/amd64"]
+build_image = true
+build_iso = false
+build_qcow2 = false
+luks_e2e = false
+promotion_hold = true
 
 # NOT declared, and not an oversight:
 #   niri    — no ebuild in the Gentoo main tree at all. A search returns
@@ -5670,8 +5684,8 @@ emerge_package_use = [
 
 [desktops.pantheon.packages]
 
-# guppy (Gentoo), from the in-repo gentoo-overlay/ (tunaOS#5436). No guppy
-# flavor declares it yet: docs/PANTHEON-BASES.md lists what must come first.
+# guppy (Gentoo), from the in-repo gentoo-overlay/ (tunaOS#5436). guppy:pantheon
+# is held from promotion: docs/PANTHEON-BASES.md lists what is still unproven.
 [desktops.pantheon.packages.emerge]
 required = [
   "pantheon-base/session-settings",

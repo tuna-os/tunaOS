@@ -830,6 +830,6 @@ FROM desktop AS tuna
 # "no target" to "no package".
 FROM desktop AS xfce
 
-# pantheon is the overlay stack of #5436. No guppy flavor declares it yet
-# (docs/PANTHEON-BASES.md), so the target exists for the image build to measure.
+# pantheon is the overlay stack of #5436. guppy:pantheon is held from promotion
+# (promotion_hold in tunaos.toml; docs/PANTHEON-BASES.md).
 FROM desktop AS pantheon

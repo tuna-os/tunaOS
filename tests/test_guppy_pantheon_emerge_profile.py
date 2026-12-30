@@ -14,6 +14,7 @@ import tomllib
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -244,3 +245,32 @@ def test_a_gentoo_shaped_tree_passes_the_session_contract(tmp_path):
     ordering = root / "usr/lib/systemd/system/lightdm.service.d/50-tunaos-accounts.conf"
     assert ordering.exists()
     assert "After=accounts-daemon.service" in ordering.read_text()
+
+
+# ── The flavor ────────────────────────────────────────────────────────────
+
+
+def test_guppy_declares_pantheon_as_an_image_only_cell_held_from_promotion():
+    (flavor,) = [f for f in CONFIG["variants"]["guppy"]["flavors"] if f["id"] == "pantheon"]
+    assert flavor == {
+        "id": "pantheon",
+        "stage": 2,
+        "platforms": ["linux/amd64"],
+        "build_image": True,
+        "build_iso": False,
+        "build_qcow2": False,
+        "luks_e2e": False,
+        "promotion_hold": True,
+    }
+
+
+def test_the_hold_reaches_the_build_matrix():
+    """build-variant.yml reads the projected config, so the hold must survive it."""
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "scripts/config.py"), "show"],
+        capture_output=True, text=True, check=False, cwd=ROOT,
+    )
+    assert result.returncode == 0, result.stderr
+    (guppy,) = [v for v in yaml.safe_load(result.stdout)["variants"] if v["id"] == "guppy"]
+    (flavor,) = [f for f in guppy["flavors"] if f["id"] == "pantheon"]
+    assert flavor["promotion_hold"] is True

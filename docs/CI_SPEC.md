@@ -29,7 +29,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `build-flounder-sid.yml` | post-merge + scheduled | Build Flounder-sid | `50 11 * * 4`, manual | — |
 | `build-flounder.yml` | post-merge + scheduled | Build Flounder | `50 3 * * *`, manual | — |
 | `build-grouper.yml` | post-merge + scheduled | Build Grouper | `20 10 * * *`, manual | — |
-| `build-guppy.yml` | post-merge + scheduled | Build Guppy | `20 6 * * 2`, manual | — |
+| `build-guppy.yml` | post-merge + scheduled | Build Guppy | `35 2 * * 2`, manual | — |
 | `build-hummingbird.yml` | post-merge + scheduled | Build Hummingbird | `20 22 * * 5`, manual | — |
 | `build-icefish.yml` | PR-deterministic + post-merge + scheduled | Build Icefish | each PR, push, `50 0 * * *`, manual | — |
 | `build-marlin.yml` | post-merge + scheduled | Build Marlin | `50 2 * * *`, manual | — |

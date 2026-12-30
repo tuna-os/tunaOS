@@ -39,8 +39,8 @@ BUILD_CONFIG = ROOT / ".github/build-config.yml"
 # matrix-status 06:05, catalog-facts 06:12, desktop-contract-sweep 08:00.
 PROVING_WINDOW = (4, 9)
 MAX_IN_PROVING_WINDOW = 2
-# A variant may sit inside the window only if it is SMALL. Today guppy has
-# 5 flavors; the next tier up is the 7-flavor group (flounder,
+# A variant may sit inside the window only if it is SMALL. guppy left it when
+# its sixth flavor arrived (tunaOS#5436); the next tier up is the 7-flavor group (flounder,
 # flounder-sid, grouper, sailfin) and everything above it runs to 20. So 5 is
 # the boundary between "fits beside the verification workflows" and "is a
 # fleet build", and it is a threshold rather than a ranking on purpose --
