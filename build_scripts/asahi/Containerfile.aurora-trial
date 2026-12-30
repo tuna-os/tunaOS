@@ -3,7 +3,11 @@
 # publishes it. The production Asahi build is Containerfile.overlay.
 #
 # The context is build_scripts/. The mounts match Containerfile.overlay.
-FROM quay.io/fedora/fedora-bootc:45@sha256:84d3b4c6a7420f123f4c233fd468dc66fc9a9f0def243b7ea37c711b8e48dc82
+#
+# A tag, not a digest: quay.io deletes the old digests of this tag within days,
+# and each deletion turned this trial red on every pull request that runs it.
+ARG BASE_IMAGE=quay.io/fedora/fedora-bootc:45
+FROM ${BASE_IMAGE}
 
 ARG ASAHI_STACK
 
