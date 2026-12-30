@@ -61,6 +61,29 @@ only with the denial line.
 The gate also had no check for denials: a green gate proved only that the
 panel ran, and a denial that the session survived went unnoticed.
 
+## Every gate exits 1 after the session is up
+
+**Symptom.** Run 52670972520: the gnome, cosmic, niri, pantheon and tuna
+`Boot gate` steps failed with no `::error::` line. The gnome evidence has
+`SNAPPER-SESSION-UP` in `serial.log`. Reproduced here in a fresh process:
+`snapper/ci.sh: line N: LOCAL_SNAPS: unbound variable`.
+
+**Cause.** `build-snapper.yml` runs each `ci.sh` subcommand in its own process,
+under `set -euo pipefail`. The denial check in `boot()` read `LOCAL_SNAPS`, and
+`boot()` never called `desktop_specs`, which sets it.
+
+**Fix.** The check is `session_denials_gate()`, which calls `desktop_specs`
+itself. Its test starts `ci.sh` in a new process.
+
+## Xfce in run 52670972520
+
+The session did not come up: `serial.log` has no `SNAPPER-SESSION-UP`, and the
+report lists no labwc or Xfce process. The script logged `starting labwc +
+xfce4-session`. No `cannot` line and no libseat line is in the evidence, but
+the report keeps only the first 60 lines of the session output and they end
+less than a second after the start. So the evidence does not name a refusal,
+and the recipe is `devmode` again. `strict` is still to do.
+
 ## Fix
 
 - `login-session-observe` plug on the session app, connected for Xfce by

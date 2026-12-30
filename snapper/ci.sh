@@ -806,6 +806,32 @@ sys.exit(0 if "return" in r else str(r))
 PY
 }
 
+# No denials: the issue (#5608) switches a session snap to strict only when its
+# gate passes with none. snapper-report prints the DENIED lines of the session
+# snap's profiles in "--- apparmor session denials", a devmode snap runs in
+# complain mode and logs ALLOWED, so only a strict one can fail here. A report
+# without the section is a failure too, not a pass.
+session_denials_gate() {
+	# boot() runs in its own process (build-snapper.yml), so set LOCAL_SNAPS here.
+	desktop_specs
+	[ ${#LOCAL_SNAPS[@]} -gt 0 ] || return 0
+	local denials=0
+	"$HERE/check-session-denials" "$EV/last-report.txt" "${LOCAL_SNAPS[0]}" \
+		"$EV/session-denials.txt" || denials=$?
+	case "$denials" in
+	0) echo "session denials: none" | tee -a "$EV/facts.txt" ;;
+	2)
+		echo "::error::boot gate: AppArmor denied the ${DESKTOP} session snap ($(wc -l <"$EV/session-denials.txt") lines, see session-denials.txt)" >&2
+		cut -c1-300 "$EV/session-denials.txt" >&2
+		exit 1
+		;;
+	*)
+		echo "::error::boot gate: cannot read the 'apparmor session denials' section of the last report" >&2
+		exit 1
+		;;
+	esac
+}
+
 boot() {
 	log "boot under QEMU+OVMF for up to ${BOOT_MINUTES} min"
 	local accel=(-accel tcg -cpu max)
@@ -863,28 +889,7 @@ boot() {
 		echo "::error::boot gate: the ${DESKTOP} session did not start in ${BOOT_MINUTES} min" >&2
 		exit 1
 	fi
-	# No denials: the issue (#5608) switches a session snap to strict only when
-	# its gate passes with none. snapper-report prints the DENIED lines of the
-	# session snap's profiles in "--- apparmor session denials", a devmode snap
-	# runs in complain mode and logs ALLOWED, so only a strict one can fail
-	# here. A report without the section is a failure too, not a pass.
-	if [ ${#LOCAL_SNAPS[@]} -gt 0 ]; then
-		local denials=0
-		"$HERE/check-session-denials" "$EV/last-report.txt" "${LOCAL_SNAPS[0]}" \
-			"$EV/session-denials.txt" || denials=$?
-		case "$denials" in
-		0) echo "session denials: none" | tee -a "$EV/facts.txt" ;;
-		2)
-			echo "::error::boot gate: AppArmor denied the ${DESKTOP} session snap ($(wc -l <"$EV/session-denials.txt") lines, see session-denials.txt)" >&2
-			cut -c1-300 "$EV/session-denials.txt" >&2
-			exit 1
-			;;
-		*)
-			echo "::error::boot gate: cannot read the 'apparmor session denials' section of the last report" >&2
-			exit 1
-			;;
-		esac
-	fi
+	session_denials_gate
 	echo "boot gate passed: ${DESKTOP} session up"
 }
 

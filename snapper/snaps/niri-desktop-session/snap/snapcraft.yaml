@@ -24,8 +24,8 @@
 #   script starts niri.service in the host user manager, outside the snap.
 # - The default configuration binds foot, not alacritty (not in the
 #   archive for core26 builds of this snap).
-# - confinement: devmode (issue #5608): strict follows once the Xfce gate
-#   proves the shared plug set.
+# - confinement: devmode, as for xfce-desktop-session: strict is still to
+#   do (issue #5608).
 name: niri-desktop-session
 version: "26.04"
 summary: Niri session for Snapper (Ubuntu Core Desktop snaps as a bootc image)

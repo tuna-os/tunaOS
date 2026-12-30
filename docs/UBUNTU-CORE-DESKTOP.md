@@ -465,7 +465,7 @@ Status of each desktop:
 
 | Desktop | Snap | Payload | Status |
 | :--- | :--- | :--- | :--- |
-| Xfce | `xfce-desktop-session` | Xfce 4.20 and `labwc` from the Ubuntu 26.04 archive | Unproven as a `strict` snap: the session does not start (run 52425515838). The earlier `devmode` snap passed the boot gate, the lifecycle test and the live boot (run 48433508870); its picture shows the panel, the desktop icons and the dock, with no wallpaper. |
+| Xfce | `xfce-desktop-session` | Xfce 4.20 and `labwc` from the Ubuntu 26.04 archive | The `devmode` snap passed the boot gate, the lifecycle test and the live boot (run 48433508870); the picture shows the panel, the desktop icons and the dock, with no wallpaper. In run 52670972520, with the `strict` snap, the session did not start. The return to `devmode` with the changes of #5608 is not run. |
 | Niri | `niri-desktop-session` | niri 26.04, built with `cargo` from the upstream tag (Ubuntu 26.04 does not ship it), and `waybar`, `fuzzel` and `foot` from the archive | The boot gate, the lifecycle test and the live boot pass (run 48433508870). They check the compositor process. niri skips software EGL renderers, so a runner without a GPU shows no display, as in the Icefish job without a GPU. Display: unproven. |
 | COSMIC | `cosmic-desktop-session` | COSMIC 1.12, the packages that System76 builds for Ubuntu 26.04 from the pop-os `debian/` packaging (`apt.pop-os.org/release`, suite `resolute`) | Proven: the boot gate, the lifecycle test and the live boot pass (runs 48401106450 and 48433508870). The picture shows the panel and the dock. |
 | Tuna | `tuna-desktop-session` | `tuna-desktop` 1.0.0~beta.3, which the package factory builds for Ubuntu 26.04 (the `ubuntu` apt repository of the `tuna` desktop in `tunaos.toml`) | Proven: the boot gate, the lifecycle test and the live boot pass (runs 48401106450 and 48433508870). The picture shows the shell overview. |
@@ -474,24 +474,20 @@ Status of each desktop:
 
 Limits of the first in-house snaps:
 
-- Xfce is `strict`. COSMIC, Niri, Tuna and Pantheon are still `devmode`
-  (#5608).
-- The strict Xfce session weakens one thing, on purpose (#5608): its private
-  session bus sets `<apparmor mode="disabled"/>`. The Xfce services own many
-  bus names, and per-name `dbus` slots were not written for each of them. A
-  clean `snapper-report` therefore shows no denials for bus names on that bus.
-  It still shows denials on the host and system bus.
-- Xfce also gets `login-session-observe` (libseat reads
-  `/run/systemd/sessions/*`). The other four sessions do not declare it, so
-  `snapper/ci.sh` connects it for Xfce only.
-  Run 52356491836 (`snapper-xfce-evidence`, before the connection existed)
-  logged `Could not check if session was active: Permission denied` from
-  libseat, then `Failed to start a DRM session`, and the gate timed out.
-- The strict Xfce session does not start yet. Run 52425515838, with the plug
-  connected, still logged `Backend 'logind' failed to open seat: Permission
-  denied`, with no denial line of the session snap. The cause is not known.
-  libseat is silent when it cannot read the session file or connect to the
-  system bus, so `run-session.sh` now tries both and logs a refusal.
+- Their confinement is `devmode`. `strict` is still to do (#5608).
+- A `strict` Xfce session did not start. Run 52425515838, with
+  `login-session-observe` connected, logged `Backend 'logind' failed to open
+  seat: Permission denied`, with no denial line of the session snap. In run
+  52670972520 the session did not come up either, and the report does not show
+  why: it keeps the first 60 lines of the session output. The cause is not
+  known. `run-session.sh` tries to read the session file and to call logind
+  before it starts labwc, and logs `cannot ...` when one is refused.
+- Groundwork for `strict`: `snapper/ci.sh` connects `login-session-control`
+  and `hardware-observe` for each in-house session, and `login-session-observe`
+  for Xfce (libseat reads `/run/systemd/sessions/*`; run 52356491836 logged
+  `Could not check if session was active: Permission denied` without it).
+- The private session bus of Xfce owns many bus names. A `strict` session
+  needs `dbus` slots for them, or another answer. None is written.
 - labwc may also need write access to `/dev/shm/wlroots-*` (wlroots
   `util/shm.c`). No run has shown that denial, so no snapd patch grants it.
 - The boot gate fails on a strict session's AppArmor denials. `snapper-report`

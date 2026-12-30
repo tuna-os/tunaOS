@@ -1,29 +1,28 @@
-"""tunaOS#5608: the Xfce session snap is strictly confined, with its manual plugs connected.
+"""tunaOS#5608: the groundwork for strictly confined in-house session snaps.
 
-The in-house session snaps shipped with `confinement: devmode` because nobody
-had written the interface set of a strict session. The Xfce session runs as
-one app on a private bus, so one plug set covers every component; snapper/ci.sh
-connects the plugs snapd does not auto-connect (login-session-control,
-login-session-observe, hardware-observe) into the connections list that
-snapper-connect applies before the display manager starts. The private session
-bus disables AppArmor mediation (`<apparmor mode="disabled"/>`) so Xfce
-services can own their bus names inside the snap. The boot gate fails on any
-AppArmor denial of the session snap's own profiles. The other four in-house
-sessions stay on devmode until their gates prove the same set. A new in-house
-snap lands here too: the first test names every snap it knows, so it forces the
-explicit strict-or-devmode choice.
+All in-house session snaps are still `confinement: devmode`: as a strict snap
+the Xfce session did not start (run 52425515838). What is in place for the
+switch: snapper/ci.sh connects the plugs snapd does not auto-connect
+(login-session-control, login-session-observe, hardware-observe), and the boot
+gate fails on any AppArmor denial of the session snap's own profiles. A new
+in-house snap lands here too: the first test names every snap it knows, so it
+forces the explicit strict-or-devmode choice.
 
-Falsification: structural. Revert `confinement: strict` or `login-session-observe`
-in the Xfce recipe, the connection lines in seed_overlay(), `<apparmor
-mode="disabled"/>` in session.conf, or loosen the denial filter so that
-`peer_label=` matches, and the matching test goes red.
+The gate check runs in its own process, as in build-snapper.yml: it used an
+array no earlier step of that process had set, and every gate with a session up
+failed without an error line (run 52670972520).
+
+Falsification: structural. Remove `desktop_specs` from session_denials_gate(),
+`login-session-observe` in the Xfce recipe or the connection lines in
+seed_overlay(), or loosen the denial filter so that `peer_label=` matches, and
+the matching test goes red.
 """
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
-import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
@@ -38,9 +37,12 @@ REPORT = ROOT / "snapper" / "rootfs" / "usr" / "libexec" / "snapper-report"
 FILTER = REPORT.with_name("snapper-session-denials")
 CHECK = ROOT / "snapper" / "check-session-denials"
 
-# The in-house sessions already proven strict. Each following slice of #5608
-# adds its snap here when it flips.
-STRICT = {"xfce-desktop-session"}
+# The in-house sessions proven strict. Each slice of #5608 adds its snap here
+# when it flips.
+STRICT: set[str] = set()
+
+# The sessions whose recipe already declares the manual plugs below.
+PLUGGED = ("xfce-desktop-session",)
 
 # Plugs snapd never auto-connects: the session needs an explicit
 # `snap connect` of each to the system slot. `login-session-observe` is needed
@@ -78,8 +80,8 @@ def test_only_the_proven_sessions_are_strict():
         assert recipe(snap)["confinement"] == want, snap
 
 
-def test_the_strict_session_declares_the_seat_and_hardware_plugs():
-    for snap in sorted(STRICT):
+def test_the_xfce_session_declares_the_seat_and_hardware_plugs():
+    for snap in PLUGGED:
         plugs = recipe(snap)["apps"][snap]["plugs"]
         for plug in MANUAL_PLUGS:
             assert plug in plugs, f"{snap}: {plug}"
@@ -125,18 +127,10 @@ def test_the_display_manager_starts_after_snapper_connect():
     assert "After=snapper-connect.service" in bootcify
 
 
-def test_the_private_session_bus_disables_apparmor_mediation():
-    for snap in sorted(STRICT):
-        conf = SNAPS / snap / "scripts" / "session.conf"
-        root = ET.fromstring(conf.read_text(encoding="utf-8"))
-        aa = root.find("apparmor")
-        assert aa is not None and aa.get("mode") == "disabled", snap
-
-
-def test_the_strict_session_keeps_the_base_data_dirs():
+def test_the_xfce_session_keeps_the_base_data_dirs():
     # No failure was measured that needs the base /usr/share out of the search
-    # path, so the strict recipe keeps the entry it had on devmode.
-    for snap in sorted(STRICT):
+    # path.
+    for snap in PLUGGED:
         xdg_data = recipe(snap)["environment"]["XDG_DATA_DIRS"]
         assert xdg_data.split(":") == ["$SNAP/usr/share", "/usr/share"], (snap, xdg_data)
 
@@ -216,7 +210,7 @@ def test_the_boot_gate_check(tmp_path, report, status, denials):
 
 def test_the_gate_and_the_report_run_these_scripts():
     boot = boot_body()
-    assert boot.index("check-session-denials") < boot.index("boot gate passed")
+    assert boot.index("session_denials_gate") < boot.index("boot gate passed")
     report = REPORT.read_text(encoding="utf-8")
     assert "/usr/libexec/snapper-session-denials" in report
 
@@ -252,3 +246,33 @@ def test_the_session_reports_the_seat_calls_libseat_makes_silently(tmp_path):
     # The system bus call, with its error.
     assert "org.freedesktop.login1.Manager.GetSession string:no-such-session" in out.stderr
     assert "Permission denied" in out.stderr
+
+
+@pytest.mark.parametrize(
+    ("desktop", "report", "status", "message"),
+    [
+        ("gnome", report_text(with_section=False), 0, ""),
+        ("xfce", report_text(), 0, ""),
+        ("xfce", report_text(FILE_DENIAL), 1, "AppArmor denied"),
+        ("xfce", report_text(with_section=False), 1, "cannot read"),
+    ],
+    ids=["gnome", "xfce-none", "xfce-denial", "xfce-no-section"],
+)
+def test_the_denial_gate_runs_in_its_own_process(
+    tmp_path, desktop, report, status, message
+):
+    # build-snapper.yml runs each ci.sh subcommand in its own process, under
+    # `set -u`: nothing an earlier step set is there. Every gate of run
+    # 52670972520 that had a session up ended on an unset LOCAL_SNAPS.
+    (tmp_path / "last-report.txt").write_text(report, encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if k != "LOCAL_SNAPS"}
+    env.update(DESKTOP=desktop, EVIDENCE=str(tmp_path), WORK=str(tmp_path / "work"))
+    out = subprocess.run(
+        ["bash", str(CI), "session_denials_gate"],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert "unbound variable" not in out.stderr
+    assert out.returncode == status, out.stderr
+    assert message in out.stderr
