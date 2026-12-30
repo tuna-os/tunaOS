@@ -954,16 +954,25 @@ PY
 probe_credentials() {
 	local probe unit dropin pair
 	# shellcheck disable=SC2016 # the guest expands these
-	probe='while sleep 20; do
+	probe='{
 	echo "SNAPPER-FIRSTBOOT uptime=$(cut -d. -f1 /proc/uptime) dm=$(systemctl is-active display-manager.service)"
-	ps -eo user:20,args | grep -E "[u]buntu[-_](desktop[-_])?init|[g]nome-shell" | cut -c1-160 | sed "s/^/SNAPPER-PS /"
-	loginctl list-sessions --no-legend
+	# The wizard binary by its exact name: snapd has many processes that
+	# name the ubuntu-desktop-init snap while it seeds.
+	pgrep -x ubuntu_init >/dev/null && echo SNAPPER-WIZARD
+	ps -eo user:20,args | grep "[g]nome-shell" | cut -c1-160 | sed "s/^/SNAPPER-PS /"
+	loginctl list-sessions --no-legend | sed "s/^/SNAPPER-SESSION /"
 	snap run network-manager.nmcli -t -f DEVICE,TYPE,STATE device 2>&1 | head -5
 	echo SNAPPER-FIRSTBOOT-END
-done >/dev/ttyS0'
-	unit='[Service]
+} >/dev/ttyS0'
+	# One sample a process: serial-getty hangs up ttyS0 when it starts, and a
+	# descriptor kept open across that hangup writes nothing more.
+	unit='[Unit]
+StartLimitIntervalSec=0
+[Service]
 ImportCredential=snapper.probe
-ExecStart=/bin/sh %d/snapper.probe'
+ExecStart=/bin/sh %d/snapper.probe
+Restart=always
+RestartSec=20'
 	dropin='[Unit]
 Wants=snapper-probe.service'
 	smbios=()
@@ -983,14 +992,19 @@ frame() {
 }
 
 # Is the account in the extrausers passwd file of the powered-off disk?
+# 0 yes, 1 no, 2 the disk could not be read.
 disk_has_account() {
-	local loop part mnt="$W/firstboot-mnt" found=1
-	loop="$(sudo losetup --find --show --partscan "$DISK")"
+	local loop part mnt="$W/firstboot-mnt" found=1 mounted=0 failed=0
+	loop="$(sudo losetup --find --show --partscan "$DISK")" || return 2
 	sudo udevadm settle || true
 	mkdir -p "$mnt"
 	for part in "${loop}"p*; do
 		[ "$(sudo blkid -o value -s TYPE "$part" 2>/dev/null)" = ext4 ] || continue
-		sudo mount -o ro "$part" "$mnt" || continue
+		sudo mount -o ro "$part" "$mnt" || {
+			failed=1
+			continue
+		}
+		mounted=1
 		if sudo find "$mnt" -path '*/lib/extrausers/passwd' -exec grep -H "^$1:" {} + |
 			tee -a "$EV/account.txt" | grep -q .; then
 			found=0
@@ -998,6 +1012,9 @@ disk_has_account() {
 		sudo umount "$mnt"
 	done
 	sudo losetup -d "$loop"
+	if [ "$found" != 0 ] && { [ "$mounted" = 0 ] || [ "$failed" = 1 ]; }; then
+		return 2
+	fi
 	return "$found"
 }
 
@@ -1016,7 +1033,7 @@ firstboot() {
 	mkdir -p "$EV"
 	install_disk
 	log "firstboot: boot the release image"
-	local accel fw smbios qemu n=0 t0=$SECONDS label keys
+	local accel fw smbios qemu n=0 t0=$SECONDS label keys seen=0 clean=0 found=0
 	qemu_setup
 	probe_credentials
 	rm -f "$W/qmp.sock" "$EV/serial.log" "$EV/account.txt" "$EV/frames.log"
@@ -1032,9 +1049,13 @@ firstboot() {
 	# so the pictures show what was there instead.
 	while [ $((SECONDS - t0)) -lt $((BOOT_MINUTES * 60)) ]; do
 		sleep 20
-		kill -0 "$qemu"
+		kill -0 "$qemu" 2>/dev/null || {
+			echo "::error::firstboot: QEMU stopped during the boot" >&2
+			exit 1
+		}
 		frame boot
-		if grep -a -q -E '^SNAPPER-PS .*ubuntu[-_](desktop[-_])?init' "$EV/serial.log"; then
+		if grep -a -q '^SNAPPER-WIZARD' "$EV/serial.log"; then
+			seen=1
 			echo "wizard process seen at +$((SECONDS - t0))s" | tee -a "$EV/frames.log"
 			break
 		fi
@@ -1043,6 +1064,12 @@ firstboot() {
 	sleep 40
 	while read -r label keys; do
 		case "$label" in '' | '#'*) continue ;; esac
+		# The wizard logs the new account in itself: type at a login screen
+		# only when it did not.
+		if [ "$label" = login ] && grep -a -q -E '^SNAPPER-SESSION .* snaptest ' "$EV/serial.log"; then
+			echo "snaptest session already open, login keys not sent" | tee -a "$EV/frames.log"
+			continue
+		fi
 		frame "${label}-before"
 		# shellcheck disable=SC2086 # one word per key
 		sendkeys $keys
@@ -1058,15 +1085,25 @@ firstboot() {
 		"$EV/serial.log" | tee "$EV/last-report.txt"
 	python3 -I -c 'import socket, sys; s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); f = s.makefile("rw"); f.readline()
 for c in ("qmp_capabilities", "system_powerdown"): f.write("{\"execute\": \"%s\"}\n" % c); f.flush(); f.readline()' "$W/qmp.sock" || true
-	for _ in $(seq 1 45); do
-		kill -0 "$qemu" 2>/dev/null || break
+	# GNOME counts down 60 s before it powers off with a user logged in.
+	for _ in $(seq 1 60); do
+		kill -0 "$qemu" 2>/dev/null || {
+			clean=1
+			break
+		}
 		sleep 2
 	done
 	kill "$qemu" 2>/dev/null || true
 	wait "$qemu" 2>/dev/null || true
 	trap - EXIT
-	if ! disk_has_account snaptest; then
-		echo "::error::firstboot: the wizard made no account (see the pictures in evidence/firstboot)" >&2
+	disk_has_account snaptest || found=$?
+	if [ "$found" = 2 ]; then
+		echo "::error::firstboot: cannot read the test disk, so the account is unknown" >&2
+		exit 1
+	elif [ "$found" != 0 ]; then
+		[ "$seen" = 1 ] || echo "::warning::firstboot: the probe never reported the wizard process" >&2
+		[ "$clean" = 1 ] || echo "::warning::firstboot: the guest did not power off, the disk may miss its last writes" >&2
+		echo "::error::firstboot: no snaptest account on the disk (see the pictures in evidence/firstboot)" >&2
 		exit 1
 	fi
 	echo "firstboot: the account is on the disk; check the pictures for the login and the network menu"

@@ -3,12 +3,23 @@
 # a chord (shift+tab), text:<a-z 0-9 -> to type, or wait:<seconds>.
 # The stage takes a screenshot before and after each step; tune the keys from
 # those. The account is throwaway: it exists only on the test disk.
-welcome      ret
-accessibility ret
-keyboard     ret
-network      ret wait:10
-timezone     ret
-account      text:snaptest tab tab tab text:snaptest1 tab text:snaptest1 ret
-theme        ret
-finish       ret wait:30
-login        ret wait:3 text:snaptest1 ret wait:60
+#
+# Read from ubuntu-desktop-provision 9383f87a; not yet run in a VM.
+# The pages are in the order of apps/ubuntu_init/lib/app/init_step.dart. A
+# page's heading takes the focus and the window buttons take none, so one
+# shift+tab wraps to Next, the last control. eula and timezone have no
+# heading. If the image hides a page, delete its line.
+locale        shift+tab ret
+accessibility shift+tab ret
+keyboard      shift+tab ret
+network       shift+tab ret wait:10
+# Tick "accept", which enables Next.
+eula          tab spc shift+tab ret
+# name, computer name, user name, password, its Show button, confirm; then back.
+account       tab text:snaptest tab tab tab text:snaptest1 tab tab text:snaptest1 wait:3 shift+tab shift+tab shift+tab shift+tab shift+tab shift+tab shift+tab ret wait:10
+# "Skip for now" is preselected.
+pro           shift+tab ret
+timezone      shift+tab ret
+telemetry     shift+tab ret wait:30
+# Sent only if no snaptest session is open by now.
+login         ret wait:3 text:snaptest1 ret wait:60
