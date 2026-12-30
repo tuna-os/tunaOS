@@ -48,6 +48,29 @@ guess gives a black screen. The result of each cell on a real boot is in
 | `fetch-installer-bundle.sh` (Flatpak bundle from a release) | `frontends/*/pin.env` (OCI digest) | Nothing. |
 | `/usr/local/bin/fisherman` and its polkit rule in the live root | `daemon/build-fishermand.sh` and `live/usr/share/polkit-1/` | Nothing. |
 
+## Legacy install lanes in CI
+
+Keep-or-retire decision for each lane that tests the ISO path (tunaOS#5966).
+Nothing is deleted yet: ADR 0018 keeps the ISO path as the default until the
+suite meets its exit criteria, and then as a fallback for two `:stable`
+promotions. The replacement for each lane is `image-installer.yml`. Its
+nightly run takes the amd64 grid cells: plain desktops only, so no `-nvidia`,
+`-hwe` or other hardware flavor.
+
+| Lane | Decision | What only this lane covers | Before it can go |
+|---|---|---|---|
+| `luks-e2e.yml` | **Keep** until the ISO path is removed | Encrypted install from the ISO through the fisherman recipe, on each amd64 graphical image with `build_image` and without `luks_e2e = false`, hardware flavors included. Also: the `allow_btrfs` qualification of a cell, the `visual_journey` input, strict screen checkpoints (`checkpoint_strict`), and the base-desktop timelapse gallery on `pages-assets`. It is the gate of the `install` criterion. | Point the `install` gate in `.github/green-criteria.yml` at `image-installer.yml`. Test the hardware flavors there, or record that they stay untested. Move or drop the btrfs qualification, visual journey, checkpoints and gallery. |
+| `post-build-luks-e2e.yml` | **Keep**, and retire with `luks-e2e.yml` (it calls that workflow) | An install test after each Marlin nightly build, and a weekly run of the five Marlin desktops. | The same as `luks-e2e.yml`. |
+| `installer-smoke.yml` | **Retire**, after the moves | It runs by hand only (its schedule is off). Only it fails on an unbranded proposed hostname (`require_branded_hostname`, #5533); the image installer only prints the value. Only it publishes the `smoke-<flavor>` installer walkthrough pictures ([SCREENSHOT-RELEASE.md](../../docs/SCREENSHOT-RELEASE.md)). It fills the *Installer smoke* section of the matrix board. | Move the hostname check and the pictures to `image-installer.yml`. Remove the board section, and the tests that read this workflow. |
+| `iso-e2e.yml` | **Keep** until the ISO path is removed | A boot test of the ISO on a pull request that changes the ISO harness, and each week. It is the declared gate of the `iso` criterion. | Point the `iso` gate at `image-installer.yml`. |
+
+The image installer already covers the TPM unlock with no passphrase: a lane
+with a TPM that asks for one fails. So the quarterly `tpm_autounlock` run of
+`luks-e2e.yml` is unique only for the fisherman recipe path.
+
+The `install` and `lifecycle` criteria stay advisory. A maintainer moves them
+to blocking through the graduation rule in `.github/green-criteria.yml`.
+
 ## What each variant still needs
 
 The generated table gives the status of each cell. This list gives the
