@@ -219,6 +219,16 @@ def test_fix_does_nothing_without_package_modules(tmp_path: Path) -> None:
     assert _semodule_calls(env) == []
 
 
+def test_a_store_that_matches_passes_without_package_modules(tmp_path: Path) -> None:
+    # The policy was not upgraded: nothing is in /var/lib/selinux.
+    root, env = _tree(tmp_path, in_use=PKG_MODULES, package_files=False)
+    assert _run(FIX, env).returncode == 0
+    gate = _run(GATE, env)
+    assert gate.returncode == 0, gate.stderr
+    assert _in_use(root) == PKG_MODULES
+    assert _semodule_calls(env) == []
+
+
 def test_images_without_selinux_policy_are_skipped(tmp_path: Path) -> None:
     root = tmp_path / "root"
     root.mkdir()
