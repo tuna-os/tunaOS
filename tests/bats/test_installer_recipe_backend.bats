@@ -261,13 +261,13 @@ probe_btrfs() {
   [[ "$output" == *"filesystem=btrfs"* ]]
 }
 
-@test "btrfs opt-in: eln (wahoo, ID_LIKE rhel centos fedora) gets btrfs" {
+@test "btrfs opt-in: eln (wahoo) keeps xfs, its kernel ships no btrfs module" {
   add_bootupd_modern
   set_composefs no
   set_os_release eln "rhel centos fedora"
   probe_btrfs
   [ "$status" -eq 0 ]
-  [[ "$output" == *"filesystem=btrfs"* ]]
+  [[ "$output" == *"filesystem=xfs"* ]]
 }
 
 @test "btrfs is off by default: hummingbird stays on xfs" {

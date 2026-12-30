@@ -18,6 +18,9 @@ The booted digest was `sha256:c8c4dd466f5d…` (the medium's image, SELinux
 `bootc switch` exited 1 about two minutes after it started, with 51 GB of disk
 and 6.6 GB of memory free.
 
+Seen again in run 52662493287 on the CD-ROM lane (target
+`ghcr.io/tuna-os/yellowfin@sha256:ab03e74eed86…`).
+
 **Measured cause:** unknown. The kernel refused a SELinux label while ostree
 wrote a file of the target image. The evidence names neither the file nor the
 label. One hypothesis, not measured: the target carries a label that the booted
