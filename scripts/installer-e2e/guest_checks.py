@@ -782,6 +782,39 @@ def recovery_key_opens_the_disk(args):
     return False
 
 
+LUKS_METADATA = (
+    "cryptsetup luksDump --dump-json-metadata "
+    "$(lsblk -nrpo NAME,FSTYPE | awk '$2==\"crypto_LUKS\"{print $1; exit}')"
+)
+
+
+def disk_has_tpm_token(args):
+    """True or False from the installed LUKS header, None when it was not read."""
+    proc = subprocess.run(
+        [*ssh_base(args.ssh_port, args.ssh_key, "root"), LUKS_METADATA],
+        capture_output=True, text=True, timeout=120, check=False,
+    )
+    if proc.returncode != 0 or '"keyslots"' not in proc.stdout:
+        return None
+    return '"systemd-tpm2"' in proc.stdout
+
+
+def nothing_sealed_verdict(stage_results, has_token):
+    """An install that must seal nothing to the TPM fails unless the header shows that.
+
+    Typing the passphrase at a prompt is not proof: a sealed disk shows no
+    prompt and boots all the same (tuna-os/ohio#590)."""
+    record = next((r for r in stage_results if r.get("id") == "unlock"), None)
+    if record is None or has_token is False:
+        return
+    record["status"] = "fail"
+    record["note"] = (
+        "the disk is sealed to the TPM with Secure Boot off"
+        if has_token
+        else "the LUKS header was not read, so nobody saw that nothing is sealed to the TPM"
+    )
+
+
 def live_kernel_args(cmdline):
     """The live-only arguments in a /proc/cmdline line.
 

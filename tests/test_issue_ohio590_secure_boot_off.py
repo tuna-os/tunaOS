@@ -7,7 +7,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts/installer-e2e"))
 
-from run_e2e import asks_passphrase_with_tpm  # noqa: E402
+from run_e2e import asks_passphrase_with_tpm, nothing_sealed_verdict  # noqa: E402
 
 
 @pytest.mark.parametrize(
@@ -24,3 +24,10 @@ from run_e2e import asks_passphrase_with_tpm  # noqa: E402
 )
 def test_which_installs_ask_for_a_passphrase_despite_a_tpm(cell, secure_boot, asks):
     assert asks_passphrase_with_tpm(cell, secure_boot) is asks
+
+
+@pytest.mark.parametrize("has_token, status", [(False, "pass"), (True, "fail"), (None, "fail")])
+def test_only_a_header_without_a_tpm_token_passes(has_token, status):
+    record = {"id": "unlock", "status": "pass"}
+    nothing_sealed_verdict([record], has_token)
+    assert record["status"] == status

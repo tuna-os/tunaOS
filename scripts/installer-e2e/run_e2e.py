@@ -91,6 +91,8 @@ from guest_checks import (  # noqa: F401  (names re-exported for callers and tes
     REBOOT_PROBE_LIMIT,
     REBOOT_PROBE_PAUSE,
     RECOVERY_KEY_CHECK,
+    disk_has_tpm_token,
+    nothing_sealed_verdict,
     RUNTIME_DIR,
     SCREEN_H,
     SCREEN_W,
@@ -1565,6 +1567,8 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
     png, dark = settled_shot(shot, "6-desktop-status")
     key_opens = recovery_key_opens_the_disk(args)
     unlock_verdict(stage_results, key_opens, getattr(args, "recovery_key_source", None))
+    if getattr(args, "vtpm", False) and not args.tpm:
+        nothing_sealed_verdict(stage_results, disk_has_tpm_token(args))
     # The desktop of a user is up when a session of class `user` is on a seat.
     # A greeter alone is the first-boot setup or a login that nobody drove.
     # The user's session stays listed when a greeter takes the display (#6047).
