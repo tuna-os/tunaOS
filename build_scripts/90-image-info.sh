@@ -549,6 +549,22 @@ for icon_dir in /usr/share/pixmaps /usr/share/icons/hicolor/scalable/apps; do
 	fi
 done
 
+# GNOME Settings > About ignores LOGO on the RPM bases: gnome-control-center
+# loads paths compiled into it (EL: fedora-logo.png, system-logo-white.png;
+# Fedora: *_med.png). The GNOME stage copies projectbluefin/common's Bluefin art
+# over them, so yellowfin's About showed the Bluefin logo (#4103, run
+# 52655278304). GTK reads the format from the bytes, so the SVG mark serves under
+# the .png name. Only existing paths are replaced.
+# >>> distributor logo
+if [[ -f "/usr/share/tunaos/logos/${VARIANT_KEY}.svg" ]]; then
+	for name in fedora-logo system-logo-white fedora_logo_med fedora_whitelogo_med; do
+		if [[ -e "/usr/share/pixmaps/${name}.png" ]]; then
+			install -m0644 "/usr/share/tunaos/logos/${VARIANT_KEY}.svg" "/usr/share/pixmaps/${name}.png"
+		fi
+	done
+fi
+# <<< distributor logo
+
 # projectbluefin/common's shared layer aliases fastfetch, neofetch and
 # neowofetch to ublue-fastfetch, which runs Bluefin's config, logos and colour
 # theme with --config, ignoring ~/.config/fastfetch. Measured in

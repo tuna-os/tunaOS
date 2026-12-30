@@ -73,6 +73,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from xml.etree import ElementTree
 import socket
 import time
 import uuid
@@ -1166,17 +1167,32 @@ def journey_assets(variant):
     }
 
 
+def _native_size(path):
+    """(width, height) a shipped asset declares."""
+    if path.endswith(".svg"):
+        root = ElementTree.parse(path).getroot()
+        return float(root.get("width")), float(root.get("height"))
+    with _pil_image().open(path) as img:
+        return img.size
+
+
 def journey_geometry(cp, assets, frames):
-    """Native-centered Plymouth and GNOME's configured zoom, not stretched assets."""
+    """Native-centered Plymouth and GDM art and GNOME's configured zoom, not stretched assets."""
     image_mod = _pil_image()
-    if image_mod is None or not frames or cp["id"] not in ("visual-splash", "visual-wallpaper"):
+    role = {"visual-splash": "splash", "visual-wallpaper": "wallpaper",
+            "visual-greeter": "mark"}.get(cp["id"])
+    if image_mod is None or not frames or role is None:
         return
-    role = "splash" if cp["id"] == "visual-splash" else "wallpaper"
-    with image_mod.open(frames[0]) as frame, image_mod.open(
-            os.path.join(REPO_ROOT, assets[role])) as asset:
+    with image_mod.open(frames[0]) as frame:
         fw, fh = frame.size
-        aw, ah = asset.size
+    aw, ah = _native_size(os.path.join(REPO_ROOT, assets[role]))
     region = cp["regions"][0]
+    if role == "mark":
+        # GDM's login-screen logo. 44 px measured at 1280x800, GNOME 50.
+        if aw > fw or ah + 44 > fh:
+            raise ValueError("canonical lettermark exceeds captured mode")
+        region["box"] = [(fw - aw) / (2 * fw), (fh - 44 - ah) / fh, aw / fw, ah / fh]
+        return
     if role == "splash":
         if aw > fw or ah > fh:
             raise ValueError("canonical splash asset exceeds captured mode")

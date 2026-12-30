@@ -198,6 +198,8 @@ jobs:
           # the live user's dconf database and reads it back through GSettings.
           # xorriso, squashfs-tools: tests/bats/test-installer-medium.bats builds
           # small live ISOs for the preflight, and skips when they are missing.
+          # librsvg2-bin: tests/test_installer_visual_receipt.py renders the
+          # shipped marks to check the screen contract's geometry (#4103).
           # Refresh the index first. The runner image's lists can name a
           # package version that the archive has already replaced, and the
           # install then fails with 404 (runs 48555709219 and 48582198256:
@@ -205,7 +207,7 @@ jobs:
           sudo apt-get update
           packages=(dracut-core cpio zstd sbsigntool tesseract-ocr ffmpeg
             dconf-cli dconf-gsettings-backend libglib2.0-bin
-            xorriso squashfs-tools)
+            xorriso squashfs-tools librsvg2-bin)
           # The download normally takes seconds, but on some runners the default
           # mirror sends a few KB/s: it took 10 to 35 minutes in runs 51501301887,
           # 51510240005 and 51521199737 and held the merge queue. apt has no

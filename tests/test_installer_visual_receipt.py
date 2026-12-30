@@ -3,6 +3,7 @@
 Fixture frames only: never runtime evidence for any image.
 """
 
+import copy
 import hashlib
 import importlib.util
 import json
@@ -115,11 +116,13 @@ def run(tmp_path, monkeypatch, fault=None, calls=None, greeter=True, without=Non
         if "greeter" in name and fault == "greeter-stale-about":
             return tmp_path / "usb-6-visual-about-1.png"
         if "greeter" in name and fault != "greeter-stale":
-            frame = Image.new("RGB", SIZE, (40, 40, 40))
+            frame = Image.new("RGB", SIZE, (34, 34, 38))
             logo = "logo-bonito.png" if fault == "greeter-mark" else "logo-marlin.png"
             with Image.open(ROOT / CORPUS / logo) as mark:
-                # The region box of the lettermark in the screen contract.
-                frame.paste(mark.convert("RGB").resize((512, 120)), (384, 656))
+                # GDM: native size (64x64), centred, 44 px above the bottom.
+                frame.paste(mark.convert("RGB"), (608, 692))
+            # The user list: a real greeter is not a blank surface.
+            frame.paste((220, 220, 220), (466, 308, 814, 388))
             path = tmp_path / f"usb-{name}.png"
             frame.save(path)
             return path
@@ -132,10 +135,11 @@ def run(tmp_path, monkeypatch, fault=None, calls=None, greeter=True, without=Non
         if fault == "blank":
             frame = Image.new("RGB", SIZE, (0, 0, 0))
         elif "about" in name and fault != "stale":
-            frame = Image.new("RGB", SIZE, (90, 90, 90))
+            frame = Image.new("RGB", SIZE, (250, 250, 251))
             logo = "logo-bonito.png" if fault == "mark" else "logo-marlin.png"
             with Image.open(ROOT / CORPUS / logo) as mark:
-                frame.paste(mark.convert("RGB").resize((256, 200)), (614, 128))
+                # The region box of the mark in the screen contract.
+                frame.paste(mark.convert("RGB").resize((128, 128)), (698, 166))
         path = tmp_path / f"usb-{name}.png"
         frame.save(path)
         return path
@@ -335,3 +339,50 @@ def test_an_unfinished_restart_is_not_the_new_boot(tmp_path, monkeypatch):
 
 def test_a_disk_prompt_on_the_greeter_restart_is_on_the_greeter_row(tmp_path, monkeypatch):
     assert row(run(tmp_path, monkeypatch, "greeter-prompt"), "greeter")["disk-passphrase-asked"] is True
+
+
+def test_the_warning_names_each_unproven_detail_within_a_bound(monkeypatch, capsys):
+    mod = load()
+    rows = [{"id": "about", "outcome": "failed", "detail": "region os-version\n100% wrong " + "x" * 900},
+            {"id": "greeter", "outcome": "blocked", "detail": "no greeter appeared"},
+            {"id": "wallpaper", "outcome": "passed", "detail": ""},
+            {"id": "splash", "outcome": "not-run", "detail": "no capture"}]
+    monkeypatch.setattr(mod, "collect", lambda *_a, **_k: {"outcome": "failed", "assertions": rows})
+    note = mod.record("yellowfin:gnome", "usb", None, None)
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 1 and lines[0].startswith("::warning")
+    assert "about: region os-version 100%25 wrong" in lines[0]
+    assert "greeter: no greeter appeared" in lines[0]
+    assert "no capture" not in lines[0]
+    assert len(lines[0]) < 800
+    assert note == {"outcome": "failed", "assertions": {r["id"]: r["outcome"] for r in rows}}
+
+
+def judged(tmp_path, checkpoint, variant, shown, at, background):
+    """The artwork region of `checkpoint` on a frame that shows `shown`'s mark."""
+    ic = load().checkpoints()
+    assets = ic.journey_assets(variant)
+    role = "mark" if checkpoint == "visual-greeter" else "about"
+    mark, verdict = ic.render_asset(str(ROOT / ic.journey_assets(shown)[role]), background)
+    assert verdict is None, verdict
+    size = (128, 128) if role == "about" else (558, 122)
+    frame = Image.new("RGB", SIZE, background)
+    frame.paste(mark.resize(size), at)
+    frame.save(tmp_path / "frame.png")
+    contract = {c["id"]: c for c in ic.load_spec(str(load().SPEC))["checkpoints"]}
+    cp = copy.deepcopy(contract[checkpoint])
+    ic.journey_geometry(cp, assets, [str(tmp_path / "frame.png")])
+    region = next(r for r in cp["regions"] if "artwork" in r)
+    region["artwork"]["asset"] = assets[role]
+    return ic.judge_region(checkpoint, region, [str(tmp_path / "frame.png")], variant, False)
+
+
+# Positions measured on the 1280x800 frames of run 52655278304.
+@pytest.mark.parametrize("checkpoint, at, background", [
+    ("visual-greeter", (361, 634), "#222226"),
+    ("visual-about", (698, 166), "#fafafb"),
+])
+@pytest.mark.parametrize("shown, outcome", [("yellowfin", "passed"), ("marlin", "failed")])
+def test_the_canonical_mark_where_gnome_draws_it(tmp_path, checkpoint, at, background, shown, outcome):
+    result = judged(tmp_path, checkpoint, "yellowfin", shown, at, background)
+    assert result["outcome"] == outcome, result

@@ -118,6 +118,7 @@ the session to use it, and that something differs per desktop.
 | desktop | mechanism | state |
 |---|---|---|
 | GNOME | dconf profiles and compiled `local`/`gdm` databases; canonical wordmark and wallpaper byte checks | configuration contract; rendered qualification separate |
+| GNOME Settings > About | `90-image-info.sh` puts the variant mark at the logo paths compiled into `gnome-control-center`, which ignores os-release `LOGO` on the RPM bases | unproven in a rendered frame |
 | Tuna | the same GDM wordmark setter; packaged GNOME Shell CSS plus a variant-accent resource overlay scoped to `org.gnome.Shell@gdm.service`. `marlin:tuna` shows the Tuna login screen instead, without that overlay (tunaOS#6176) | configuration contract; rendered qualification separate |
 | KDE | `LookAndFeelPackage=org.tunaos.desktop` in `kdeglobals` | done |
 | niri | the DMS shell sets the wallpaper at the first login | done |
