@@ -1,4 +1,4 @@
-name: Build Wahoo [experimental]
+name: Build Wahoo (experimental)
 permissions:
   contents: read
   packages: write

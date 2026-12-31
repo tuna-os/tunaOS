@@ -25,16 +25,5 @@ runners:
     volume: 60gb:gp3
     spot: capacity-optimized
 
-  # image-installer.yml `resolve` on push and schedule. This replaces the
-  # shared tuna-os/ci pool of the same name for this repository: that one set
-  # no RAM minimum, the job got a t3.nano with 412 MiB, and the runner hook was
-  # killed with exit 137 before any step ran (run 52868262467, #6533).
-  small-amd64:
-    family: ["c6a", "c6i", "c5a", "c5", "m6a", "m6i"]
-    cpu: [2]
-    ram: [4, 8]
-    image: ubuntu24-full-x64
-    spot: capacity-optimized
-
 tags:
   team: tunaos

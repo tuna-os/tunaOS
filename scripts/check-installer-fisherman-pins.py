@@ -58,6 +58,12 @@ import urllib.request
 # The repository fisherman actually lives in now.
 CANONICAL = "tuna-os/fisherman"
 
+# tuna-os/installer is taking fisherman's source into its own fisherman/
+# folder, history included. A manifest that builds that folder is current by
+# construction. Both layouts pass, so this check holds before and after.
+IN_TREE_REPO = "tuna-os/installer"
+IN_TREE_PATH = "fisherman"
+
 # tuna-os/installer has one branch. It releases a dev commit by tagging it, so
 # the audit reads dev.
 INSTALLER_REF = "dev"
@@ -163,7 +169,7 @@ def audit(sources: dict, floor: str = FLOOR_COMMIT) -> list[str]:
             )
             continue
         repo = normalize_repo(url)
-        if repo != CANONICAL:
+        if source_repo(source) is None:
             problems.append(
                 f"{desktop}: builds fisherman from {repo}, not {CANONICAL}. "
                 f"A source pointed at a repository that no longer moves goes "
@@ -259,8 +265,15 @@ def floor_is_ancestor(repo: str, sha: str, floor: str = FLOOR_COMMIT) -> bool | 
 
 def submodule_source(repo: str, path: str, read, gitlink) -> dict:
     """The url and committed gitlink of the submodule a `type: dir` source uses."""
-    found = source_from_gitmodules(read(".gitmodules"), path)
+    try:
+        gitmodules = read(".gitmodules")
+    except KeyError:
+        gitmodules = ""  # the last submodule went, and the file with it
+    found = source_from_gitmodules(gitmodules, path)
     if not found.get("url"):
+        in_tree = in_tree_source(repo, path, read)
+        if in_tree:
+            return in_tree
         raise KeyError(
             f"fisherman builds from {path}, which is not a submodule in "
             f"{repo}@{INSTALLER_REF}:.gitmodules"
@@ -280,6 +293,24 @@ def submodule_source(repo: str, path: str, read, gitlink) -> dict:
     except (urllib.error.URLError, TimeoutError):
         source["at_or_after_floor"] = None
     return source
+
+
+def in_tree_source(repo: str, path: str, read) -> dict:
+    """The source of a `type: dir` fisherman that the repository itself holds."""
+    if (repo, path) != (IN_TREE_REPO, IN_TREE_PATH):
+        return {}
+    try:
+        read(f"{path}/fisherman/go.mod")
+    except KeyError:
+        return {}
+    return {"url": f"https://github.com/{repo}", "in_tree": True, "branch": INSTALLER_REF}
+
+
+def source_repo(source: dict) -> str | None:
+    """The repository whose history the floor is checked in; None if wrong."""
+    repo = normalize_repo(source.get("url", ""))
+    wanted = IN_TREE_REPO if source.get("in_tree") else CANONICAL
+    return repo if repo == wanted else None
 
 
 def collect() -> dict:
@@ -321,17 +352,18 @@ def collect() -> dict:
     # cannot answer stays None and only warns -- same policy as a fetch blip.
     for desktop, source in sources.items():
         url = source.get("url")
-        if not url or normalize_repo(url) != CANONICAL:
+        repo = source_repo(source)
+        if not url or repo is None:
             continue
         ref = source.get("commit") or source.get("branch")
         if not ref:
             continue
         try:
-            sha = ref if re.fullmatch(r"[0-9a-f]{40}", ref) else resolve_sha(CANONICAL, ref)
+            sha = ref if re.fullmatch(r"[0-9a-f]{40}", ref) else resolve_sha(repo, ref)
         except urllib.error.HTTPError as exc:
             if exc.code == 404:
                 source["source_error"] = (
-                    f"fisherman revision {ref!r} does not exist in {CANONICAL}"
+                    f"fisherman revision {ref!r} does not exist in {repo}"
                 )
             else:
                 source["at_or_after_floor"] = None
@@ -343,7 +375,7 @@ def collect() -> dict:
             source["at_or_after_floor"] = None
             continue
         source["resolved"] = sha
-        source["at_or_after_floor"] = floor_is_ancestor(CANONICAL, sha)
+        source["at_or_after_floor"] = floor_is_ancestor(repo, sha)
     return sources
 
 
@@ -387,7 +419,7 @@ def main() -> int:
     # same policy as a fetch blip above.
     unknown = sorted(
         d for d, s in sources.items()
-        if s.get("url") and normalize_repo(s["url"]) == CANONICAL
+        if s.get("url") and source_repo(s)
         and s.get("at_or_after_floor") is None
     )
     if unknown:
@@ -399,7 +431,7 @@ def main() -> int:
     if problems:
         print(f"\n{len(problems)} installer(s) failed the fisherman source check.")
         return 1
-    print(f"\nall {len(sources)} installers build fisherman from {CANONICAL} "
+    print(f"\nall {len(sources)} installers build the current fisherman "
           f"at or after the floor {FLOOR_COMMIT[:12]}.")
     return 0
 

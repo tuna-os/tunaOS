@@ -1,4 +1,4 @@
-name: Build Wolffish [experimental]
+name: Build Wolffish (experimental)
 permissions:
   contents: read
   packages: write
