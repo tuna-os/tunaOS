@@ -32,6 +32,7 @@ ROLES = {
     "BREW_IMAGE_REF": "brew",
     "UTAH_PACKAGES_IMAGE_REF": "utah-packages",
     "GNOME50_EL10_PACKAGES_IMAGE_REF": "gnome50-el10-packages",
+    "GNOME50_EL10_PACKAGES_AARCH64_IMAGE_REF": "gnome50-el10-packages-aarch64",
 }
 # Build argument -> resolver role, where the variant or ENABLE_HWE picks the
 # role: bonito and the HWE overlays are handed the Fedora 44 copy, EL10 the el10
@@ -131,23 +132,12 @@ def test_an_unpinned_nvidia_driver_selinux_copy_stops_the_resolver(tmp_path, rol
     assert role in out.stderr
 
 
-# (variant, Containerfile, resolver role for AKMODS_NVIDIA_IMAGE_REF). Only
-# Containerfile.overlay reads the akmods image; the variant picks the stream
-# (tunaOS#4697).
-@pytest.mark.parametrize(
-    "variant,containerfile,enable_hwe,akmods_role,selinux_role",
-    [
-        ("yellowfin", "Containerfile.el10", "0", None, "nvidia-driver-selinux-el10"),
-        ("yellowfin", "Containerfile.overlay", "0", "akmods-nvidia-open-centos-10", "nvidia-driver-selinux-el10"),
-        ("yellowfin", "Containerfile.overlay", "1", "akmods-nvidia-open-coreos-stable-44", "nvidia-driver-selinux-fc44"),
-        ("bonito", "Containerfile.overlay", "0", "akmods-nvidia-open-coreos-stable-44", "nvidia-driver-selinux-fc44"),
-    ],
-)
-def test_every_pinned_build_argument_is_the_resolvers_output(
-    tmp_path, variant, containerfile, enable_hwe, akmods_role, selinux_role
-):
-    """Run the real engine against a copy of the tracked sources, with a stub
-    podman that records its arguments, and compare the build arguments."""
+COMMON_OVERRIDE = "localhost:5000/mirror/common"
+
+
+def run_engine(tmp_path, variant, containerfile, *, enable_hwe="0", platform="linux/amd64"):
+    """Run build-image-inner.sh with a stub podman. Returns the process, the
+    NAME=VALUE arguments the builder received, and the source copy."""
     context = tmp_path / "context"
     tracked = subprocess.check_output(["git", "-C", str(ROOT), "ls-files", "-z"], text=True).split(
         "\0"
@@ -193,7 +183,7 @@ esac
         "PUBLIC_IMAGE_NAME": variant,
         "CONTAINERFILE": containerfile,
         "BASE_IMAGE": "localhost/base:1",
-        "PLATFORM": "linux/amd64",
+        "PLATFORM": platform,
         "DESKTOP_FLAVOR": "gnome",
         "TUNAOS_IMAGE_FLAVOR": "gnome",
         "ENABLE_HWE": enable_hwe,
@@ -206,7 +196,7 @@ esac
         "IS_CI": "0",
         "SKIP_RECHUNK": "1",
         "SKIP_SUBMODULES": "1",
-        "COMMON_IMAGE": "localhost:5000/mirror/common",
+        "COMMON_IMAGE": COMMON_OVERRIDE,
     }
     env.pop("TUNAOS_BUILD_CONFIG", None)
     env.pop("COREOS_STABLE_VERSION", None)
@@ -218,9 +208,59 @@ esac
         text=True,
         capture_output=True,
     )
+    lines = log.read_text().splitlines() if log.exists() else []
+    args = dict(arg.split("=", 1) for arg in lines if "=" in arg)
+    return result, args, context
+
+
+# tunaOS#5973: buildah 1.46.1 fills the automatic TARGETARCH with the HOST's
+# architecture in a FROM line, so the engine has to pass it itself.
+@pytest.mark.parametrize(
+    "platform,arch",
+    [
+        ("linux/amd64", "amd64"),
+        ("linux/amd64/v2", "amd64"),
+        ("linux/amd64,linux/amd64/v2", "amd64"),
+        ("linux/arm64", "arm64"),
+    ],
+)
+def test_an_el10_build_is_told_its_target_architecture(tmp_path, platform, arch):
+    result, args, _ = run_engine(tmp_path, "yellowfin", "Containerfile.el10", platform=platform)
     assert result.returncode == 0, result.stderr
-    args = dict(arg.split("=", 1) for arg in log.read_text().splitlines() if "=" in arg)
-    resolver_env = {"COMMON_IMAGE": env["COMMON_IMAGE"]}
+    assert args["TARGETARCH"] == arch
+
+
+def test_an_el10_build_refuses_to_mix_architectures(tmp_path):
+    """One TARGETARCH cannot select two repositories."""
+    result, args, _ = run_engine(
+        tmp_path, "yellowfin", "Containerfile.el10",
+        platform="linux/amd64,linux/amd64/v2,linux/arm64",
+    )
+    assert result.returncode != 0
+    assert "one architecture" in result.stderr
+    assert args == {}, "the builder must not run"
+
+
+# (variant, Containerfile, resolver role for AKMODS_NVIDIA_IMAGE_REF). Only
+# Containerfile.overlay reads the akmods image; the variant picks the stream
+# (tunaOS#4697).
+@pytest.mark.parametrize(
+    "variant,containerfile,enable_hwe,akmods_role,selinux_role",
+    [
+        ("yellowfin", "Containerfile.el10", "0", None, "nvidia-driver-selinux-el10"),
+        ("yellowfin", "Containerfile.overlay", "0", "akmods-nvidia-open-centos-10", "nvidia-driver-selinux-el10"),
+        ("yellowfin", "Containerfile.overlay", "1", "akmods-nvidia-open-coreos-stable-44", "nvidia-driver-selinux-fc44"),
+        ("bonito", "Containerfile.overlay", "0", "akmods-nvidia-open-coreos-stable-44", "nvidia-driver-selinux-fc44"),
+    ],
+)
+def test_every_pinned_build_argument_is_the_resolvers_output(
+    tmp_path, variant, containerfile, enable_hwe, akmods_role, selinux_role
+):
+    """Run the real engine against a copy of the tracked sources, with a stub
+    podman that records its arguments, and compare the build arguments."""
+    result, args, context = run_engine(tmp_path, variant, containerfile, enable_hwe=enable_hwe)
+    assert result.returncode == 0, result.stderr
+    resolver_env = {"COMMON_IMAGE": COMMON_OVERRIDE}
     for build_arg, role in ROLES.items():
         assert args[build_arg] == resolve(role, cwd=context, **resolver_env), build_arg
     assert args["NVIDIA_DRIVER_SELINUX_IMAGE_REF"] == resolve(selinux_role, cwd=context)
