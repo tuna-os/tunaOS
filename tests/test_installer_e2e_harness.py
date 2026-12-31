@@ -2284,6 +2284,24 @@ def test_recorder_keeps_wall_clock_time_and_indexes_stage_shots(tmp_path):
     assert (tmp_path / "rec" / "usb-live.mp4").stat().st_size == index["frames"] * len(_frame(0))
 
 
+def test_a_held_recorder_takes_no_screendump(tmp_path):
+    grabs = [0]
+
+    def grab():
+        grabs[0] += 1
+        return _frame(grabs[0])
+
+    rec = run_e2e.ScreenRecorder(tmp_path / "s", tmp_path / "v.mp4", 20, grab=grab, encoder=_copy_encoder)
+    rec.hold(True)
+    rec.start()
+    time.sleep(0.3)
+    assert grabs[0] == 0
+    rec.hold(False)
+    time.sleep(0.3)
+    rec.stop()
+    assert grabs[0] > 0
+
+
 def test_recorder_survives_grab_errors_and_a_vm_that_ends(tmp_path):
     calls = [0]
 
