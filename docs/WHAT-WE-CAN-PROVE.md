@@ -175,6 +175,8 @@ A rebuild publishes an image, so the owner approves it.
 
 `gdm-greeter.png` shows the clock `Wed 14:32`, network and power icons, the user `tuna-ci-login`, "Not listed?", the Wolffish logo and an accessibility button. `gdm-attempt-1.png` shows the password field for that user. `gdm-logged-in.png` shows the desktop overview. `gdm-unlocked.png` shows the wallpaper with an empty band at the top, with no clock or icons in it. An agent opened these pictures. No person has. They are in the run artifact `boot-gate-wolffish-tuna`, which GitHub keeps for 7 days.
 
+`wolffish:xfce` installer run 52962383785 (`image-installer.yml`, amd64) did **not** pass the install. Stages 1 and 2 passed on USB and CD. Stage 3 failed on both: polkit denied fishermand's `ConfigureTarget` at the Install press, the target disk stayed empty, and the installer showed 0% until the harness stopped. The install and the installed XFCE session are unproven. The artifact records name no image digest. See `docs/ci-troubleshooting/failures/5352-wolffish-xfce-install-stays-at-0-percent-after-polkit-denies.md`.
+
 `wolffish:gnome` installer run 52801542607 (2026-12-30, `image-installer.yml` on `main`, job success, commit `4c05f95a886e8ab12342f4ff35921c5b5c4e060d`, which GitHub reports as the head of the run; the artifact records name none), amd64. The artifact is `image-installer-wolffish-gnome`.
 
 - **Stages, as the harness recorded them:**
