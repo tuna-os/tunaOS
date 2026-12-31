@@ -332,7 +332,7 @@ MIGRATE_SSH_LIMIT = MIGRATE_LIMIT + 300
 
 
 MIGRATE_DIAGNOSTICS = (
-    "echo '@@ journal'; sudo -n journalctl -b --no-pager -u medium-migrate.service 2>&1 | tail -n 50; "
+    "echo '@@ journal'; sudo -n journalctl -b --no-pager -u medium-migrate.service -u fishermand.service 2>&1 | tail -n 120; "
     "echo '@@ kernel'; sudo -n journalctl -b -k --no-pager 2>&1 | grep -i btrfs | tail -n 50; true"
 )
 
@@ -364,7 +364,33 @@ def stats_devices(text):
     return re.findall(r"^\[(.*)\]\.write_io_errs\s", text, re.MULTILINE)
 
 
-def migrate_problems(facts, replies, output, sprout):
+def install_problems(facts):
+    """What is wrong with the install that fishermand did; [] when it worked."""
+    events = []
+    for line in facts.get("install-events", "").splitlines():
+        try:
+            events.append(json.loads(line))
+        except ValueError:
+            pass  # The error of the client, which run-exit reports.
+    problems = []
+    last = events[-1] if events else {}
+    if last.get("event") != "complete":
+        problems.append(f"the last event of the install is not complete: {json.dumps(last)[:500]}")
+    # fishermand says this when the medium has no record of medium-live-undo.
+    problems += [
+        f"fishermand warns: {e['message']}" for e in events
+        if e.get("event") == "warning" and "stay on the installed system" in (e.get("message") or "")
+    ]
+    try:
+        handoff = json.loads(facts.get("handoff") or "{}")
+    except ValueError:
+        handoff = {}
+    if handoff.get("mode") != "migrate" or handoff.get("sessionKeepsRunning") is not True:
+        problems.append(f"the handoff did not keep the session: {handoff or 'no answer'}")
+    return problems
+
+
+def migrate_problems(facts, replies, output, sprout, by_fishermand=False):
     """The checks of the migration that failed, in words; [] when it worked."""
     if "problem" in facts:
         return [f"no migration started: {facts['problem']}"]
@@ -373,9 +399,12 @@ def migrate_problems(facts, replies, output, sprout):
     if status in ("124", "137"):
         problems.append(f"Run did not end in {MIGRATE_LIMIT} s")
     elif status != "0":
-        problems.append(f"Run exited {status or 'with no status'}: {output[-500:] or 'no message'}")
+        said = facts.get("install-events", "") if by_fishermand else output
+        problems.append(f"Run exited {status or 'with no status'}: {said[-500:] or 'no message'}")
     last = replies[-1] if replies else None
-    if last != {"step": "done", "progress": 100}:
+    if by_fishermand:
+        problems += install_problems(facts)
+    elif last != {"step": "done", "progress": 100}:
         problems.append(f"the last reply is not step done at 100: {last}")
     devices = stats_devices(facts.get("devices-after", ""))
     if len(devices) != 1 or devices[0] not in facts.get("mapper", "").split():
@@ -393,7 +422,7 @@ def migrate_problems(facts, replies, output, sprout):
     if facts.get("write-exit") != "0":
         problems.append("a new file below /var cannot be written and synced")
     # The guest runs the finish step only after a Run that worked.
-    if status == "0" and facts.get("finish-exit") != "0":
+    if status == "0" and not by_fishermand and facts.get("finish-exit") != "0":
         problems.append(
             f"medium-migrate-finish exited {facts.get('finish-exit') or 'with no status'}: "
             f"{facts.get('finish', '')[-500:] or 'no message'}"
@@ -447,6 +476,19 @@ def reboot_probe(marker):
         # A copy in another directory: the live /var was not the installed one.
         "echo '@@ marker-found'; t 20 find /sysroot/ostree/deploy -maxdepth 6 -name \"${m##*/}\" -print | head -n 5; "
         "echo '@@ user'; t 5 id; "
+        # medium-live-undo must have removed the live session (tunaOS#4908).
+        "echo '@@ live-left'; grep -lE '^liveuser:' /etc/passwd /etc/shadow /etc/group 2>/dev/null; "
+        "grep -rlsw liveuser /etc --exclude='*-'; "
+        "for f in /etc/sudoers.d/medium-live /var/home/liveuser /var/lib/medium-live/undo; do "
+        '[ ! -e "$f" ] || echo "$f"; done; '
+        # What an install by fishermand gives the person (--fishermand-install).
+        f"echo '@@ account'; getent passwd {E2E_USER}; id -nG {E2E_USER} 2>&1; "
+        f"echo '@@ account-password'; printf '%s\\0' {E2E_PASSWORD} | t 10 unix_chkpwd {E2E_USER} nullok; echo $?; "
+        f"echo '@@ account-file'; f=/var/home/{E2E_USER}/'Live session/Documents/letter.txt'; "
+        'stat -c %U "$f" 2>&1; cat "$f" 2>&1; '
+        "echo '@@ account-settings'; cat /etc/hostname 2>&1; grep ^LANG= /etc/locale.conf 2>&1; readlink /etc/localtime; "
+        "echo '@@ live-undo'; t 5 systemctl show -p Result --value medium-live-undo.service; "
+        "t 10 journalctl -b --no-pager -o cat -u medium-live-undo.service | tail -n 30; "
         "echo '@@ path'; echo \"$PATH\"; "
         "echo '@@ selinux'; if command -v getenforce >/dev/null; then t 5 getenforce; else echo 'no getenforce'; fi; "
         "echo '@@ mounts'; for p in /sysroot /var /var/tmp; do "
@@ -497,9 +539,28 @@ def reboot_summary(facts, probe, migrated):
     ))
 
 
+def account_problems(facts):
+    """What the installed system lacks of the choices that fishermand got."""
+    problems = []
+    account = facts.get("account", "").split("\n")
+    if not account[0].startswith(f"{E2E_USER}:"):
+        return [f"there is no account {E2E_USER}: {account[0] or 'no answer'}"]
+    if not {"wheel", "sudo"} & set(account[-1].split()):
+        problems.append(f"the account is no administrator: {account[-1]}")
+    if facts.get("account-password", "").split("\n")[-1] != "0":
+        problems.append(f"the account does not take its password: {facts.get('account-password') or 'no answer'}")
+    if facts.get("account-file") != f"{E2E_USER}\nsaved in the live session":
+        problems.append(f"the file saved in the live session is not with the account: {facts.get('account-file') or 'no answer'}")
+    settings = facts.get("account-settings", "")
+    for want in ("tunae2e", "LANG=en_GB.UTF-8", "Europe/Berlin"):
+        if want not in settings:
+            problems.append(f"the installed system has no {want}: {settings or 'no answer'}")
+    return problems
+
+
 def seed_reboot_problems(facts, migrated):
     """The checks of the restart that failed, in words; [] when it worked."""
-    problems = []
+    problems = account_problems(facts) if migrated.get("installer") == "fishermand" else []
     cmdline = facts.get("cmdline", "").split()
     if not cmdline:
         problems.append("the kernel command line was not read")
@@ -524,6 +585,11 @@ def seed_reboot_problems(facts, migrated):
     luks = migrated.get("luks-uuid")
     if not (luks and chain and "crypt" in chain[0] and any(c[-2:] == ["crypto_LUKS", luks] for c in chain)):
         problems.append(f"the root is not on the LUKS volume {luks or '(no UUID read)'} of the migration")
+    left = facts.get("live-left")
+    if left is None:
+        problems.append("the leftovers of the live session were not read")
+    elif left:
+        problems.append(f"the live session is still on the disk: {', '.join(dict.fromkeys(left.split(chr(10))))}")
     if not facts.get("boot-id") or facts["boot-id"] == migrated.get("boot-id-before"):
         problems.append(f"the boot_id does not show a restart: {facts.get('boot-id') or 'none'}")
     if not facts.get("sha") or facts["sha"] != migrated.get("sha-before"):

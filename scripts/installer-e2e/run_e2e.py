@@ -1001,7 +1001,8 @@ def run_cell(args):
                 if stage["id"] == "live-boot" and getattr(args, "btrfs_seed", False):
                     print("  probe seed-sprout: the live root is a btrfs sprout that can migrate")
                 if migrate:
-                    print("  probe seed-migrate: io.tunaos.Install.Migrate moves the live root to the target disk")
+                    who = "fishermand" if getattr(args, "fishermand_install", False) else "io.tunaos.Install.Migrate"
+                    print(f"  probe seed-migrate: {who} moves the live root to the target disk")
                     print("  probe seed-reboot: the target disk starts without the medium and keeps the live file")
                     print("  probe seed-switch-rollback: bootc switch and bootc rollback keep the live file")
                     print("  probe seed-upgrade-rollback: bootc upgrade and bootc rollback keep the live file")
@@ -1779,7 +1780,9 @@ def seed_migrate_record(args, sprout):
     A timeout or an SSH failure is a failed record, never an exception."""
     start, stopped = time.monotonic(), None
     lane = "tpm" if getattr(args, "tpm", False) else "no-tpm"
-    command = f"sudo -n bash -c {shlex.quote(MIGRATE_PROBE)} migrate-probe {MIGRATE_LIMIT} {lane} 2>&1"
+    installer = "fishermand" if getattr(args, "fishermand_install", False) else "probe"
+    command = f"sudo -n bash -c {shlex.quote(MIGRATE_PROBE)} migrate-probe {MIGRATE_LIMIT} {lane}"
+    command += " fishermand 2>&1" if installer == "fishermand" else " 2>&1"
     try:
         _, out = ssh_run(args.ssh_port, args.ssh_key, command, timeout=MIGRATE_SSH_LIMIT, stdin=f"{E2E_PASSWORD}\n")
     except subprocess.TimeoutExpired as exc:
@@ -1793,10 +1796,11 @@ def seed_migrate_record(args, sprout):
     replies, output = migrate_replies(facts.pop("replies", ""))
     if stopped is None and not facts:
         stopped = f"the migration probe gave no answer: {out.strip()[-300:] or 'no output'}"
-    problems = [stopped] if stopped else migrate_problems(facts, replies, output, sprout)
+    problems = [stopped] if stopped else migrate_problems(facts, replies, output, sprout, installer == "fishermand")
     record = {
         "id": "seed-migrate",
         "status": "fail" if problems else "pass",
+        "installer": installer,
         **facts,
         "replies": replies,
         "elapsed-seconds": round(time.monotonic() - start, 1),
@@ -3756,6 +3760,13 @@ def main(argv=None):
         "io.tunaos.Install.Migrate, start that disk without the medium, switch to --candidate, roll back, upgrade to --candidate, roll back and stop there: "
         "no installer stage runs (GRUB cells only, implies --btrfs-seed)",
     )
+    parser.add_argument(
+        "--fishermand-install",
+        action="store_true",
+        default=False,
+        help="with --btrfs-migrate: fishermand makes the partitions, moves the live system and makes an account, "
+        "with the calls of an installer frontend (implies --btrfs-migrate)",
+    )
     parser.add_argument("--virgl", dest="virgl", action="store_true", default=False)
     parser.add_argument("--no-virgl", dest="virgl", action="store_false")
     parser.add_argument("--kvm", dest="kvm", action="store_true", default=True)
@@ -3779,6 +3790,7 @@ def main(argv=None):
         parser.error(ARM64_HAS_NO_SECURE_BOOT_OR_VIRGL)
     if args.stamp_timeout is None:
         args.stamp_timeout = ARM64_STAMP_TIMEOUT if arm64 else STAMP_TIMEOUT
+    args.btrfs_migrate = args.btrfs_migrate or args.fishermand_install
     if args.btrfs_migrate:
         if args.filesystem != "btrfs":
             parser.error(f"--btrfs-migrate needs a btrfs cell, not --filesystem {args.filesystem}")
