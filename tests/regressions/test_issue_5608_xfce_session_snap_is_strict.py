@@ -1,9 +1,8 @@
 """tunaOS#5608: the groundwork for strictly confined in-house session snaps.
 
-The Xfce session snap is `confinement: strict`; the other in-house session snaps
-are still `devmode`. As a strict snap the Xfce session did not start in run
-52425515838, so `gate (xfce)` is what proves it. What is in place:
-snapper/ci.sh connects the plugs snapd does not auto-connect
+All in-house session snaps are still `confinement: devmode`: as a strict snap
+the Xfce session did not start (runs 52425515838 and 53019784619). What is in
+place for the switch: snapper/ci.sh connects the plugs snapd does not auto-connect
 (login-session-control, login-session-observe, hardware-observe), the Xfce
 recipe holds the plugs and bus names that run 52779447825 recorded, and the boot
 gate fails on any AppArmor denial of the session snap's own profiles. A new
@@ -42,7 +41,7 @@ CHECK = ROOT / "snapper" / "check-session-denials"
 
 # The in-house sessions proven strict. Each slice of #5608 adds its snap here
 # when it flips.
-STRICT: set[str] = {"xfce-desktop-session"}
+STRICT: set[str] = set()
 
 # The sessions whose recipe already declares the manual plugs below.
 PLUGGED = ("xfce-desktop-session",)

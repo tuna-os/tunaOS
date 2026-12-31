@@ -293,6 +293,30 @@ is not used.
 (`UDevPermanentSlot`), so a `strict` session has a device cgroup. The AppArmor
 rule alone would leave the open refused; the patch also tags `udmabuf`.
 
-With these answers the recipe is `strict` again. **Unproven** until `gate (xfce)`
-passes with it. Not measured: what `labwc` and `dbus-daemon` do when seccomp
-refuses the three calls, and whether the seat error of run 52425515838 is gone.
+The recipe was set to `strict` with these answers; see the next section for the
+result.
+
+## Strict run 53019784619 did not start
+
+**Symptom.** `gate (xfce)` (job 164170009961, commit 3bd01978d) with
+`confinement: strict`, patches 0001-0007 and the grants above. The snap built,
+the image built and the install passed. The step `Boot gate (the session must
+start)` used its full 30 minutes:
+
+```
+boot gate: the xfce session did not start in 30 min
+Process completed with exit code 1.
+```
+
+The gnome, kde, cosmic, niri, tuna and pantheon gates passed in the same run.
+
+**Cause.** Not known. This record is from the check annotations; the
+`snapper-xfce-evidence` artifact of the run was not read. So the refused call is
+not named, and it is not known whether the seat error of run 52425515838 came
+back, or what `labwc` and `dbus-daemon` do when seccomp refuses the three calls.
+Answering every AppArmor line of the `devmode` record was not enough to make the
+session start.
+
+**Fix.** The recipe is `devmode` again. The udmabuf rules stay in
+`0007-session-snap-udmabuf.patch`. Read `serial.log` of the artifact of run
+53019784619 before the next `strict` flip.
