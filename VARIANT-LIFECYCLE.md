@@ -1,6 +1,6 @@
 # tunaOS Variant Lifecycle Policy
 
-**Status**: DRAFT — proposed 2026-08-09 by the strategist agent for review
+**Status**: ADOPTED — by the maintainer on 2026-12-31 (proposed 2026-08-09)
 **Owner**: tuna-os (hanthor) / strategist
 **Tracks**: #1175 (promotion/exit), #1196 (admission/entry), #1763 (rebuild-config completeness)
 
