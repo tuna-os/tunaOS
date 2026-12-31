@@ -262,3 +262,61 @@ it with `sh`. On the Ubuntu runner `sh` is dash, which rejects a hyphen in a
 function name. Where `sh` is bash, the same tests pass.
 
 **Fix:** run the recipe's `override-prime` with `bash`, as snapcraft does.
+
+## Record of run 53002465231 (after the sources were removed)
+
+Artifact `snapper-xfce-evidence` of `gate (xfce)`, head c1821771c, `devmode`
+session; the gate passed. `session-denials.txt` is empty, which says nothing
+about `strict`. `session-allowed.txt` is whole (no `snapper-cut:` line) and has
+four lines.
+
+**The answered lines are gone:** no `ssh-agent`, `systemctl`, `//null-`,
+`.ICEauthority`, `vconsole.conf` or `cpu.max` line. The removed programs had
+hidden no other line.
+
+| Recorded line | Answer |
+| --- | --- |
+| `open` (wr) of `/dev/udmabuf` by `labwc` | AppArmor rule and udev tag, `snapper/snapd/0007-session-snap-udmabuf.patch`. |
+| seccomp 141 (`setpriority`) and 203 (`sched_setaffinity`) by `labwc` | Not an AppArmor line. Not answered. |
+| seccomp 459 (`lsm_get_self_attr`) by `dbus-daemon` | As above. |
+
+**Who opens `/dev/udmabuf`.** Mesa 26.0.8 llvmpipe
+(`src/gallium/drivers/llvmpipe/lp_screen.c`) opens it when it creates its
+screen, without `O_CLOEXEC`, which fits the descriptor that `systemctl`
+inherited in run 52779447825. No Mesa setting stops the open. wlroots 0.19
+opens it in its own udmabuf allocator only without a DRM device
+(`render/allocator/allocator.c`). `WLR_RENDERER=pixman` would keep Mesa out of
+`labwc`, and would also turn off GPU rendering on hardware that has it, so it
+is not used.
+
+**Device cgroup.** The `wayland` slot tags devices for the session
+(`UDevPermanentSlot`), so a `strict` session has a device cgroup. The AppArmor
+rule alone would leave the open refused; the patch also tags `udmabuf`.
+
+The recipe was set to `strict` with these answers; see the next section for the
+result.
+
+## Strict run 53019784619 did not start
+
+**Symptom.** `gate (xfce)` (job 164170009961, commit 3bd01978d) with
+`confinement: strict`, patches 0001-0007 and the grants above. The snap built,
+the image built and the install passed. The step `Boot gate (the session must
+start)` used its full 30 minutes:
+
+```
+boot gate: the xfce session did not start in 30 min
+Process completed with exit code 1.
+```
+
+The gnome, kde, cosmic, niri, tuna and pantheon gates passed in the same run.
+
+**Cause.** Not known. This record is from the check annotations; the
+`snapper-xfce-evidence` artifact of the run was not read. So the refused call is
+not named, and it is not known whether the seat error of run 52425515838 came
+back, or what `labwc` and `dbus-daemon` do when seccomp refuses the three calls.
+Answering every AppArmor line of the `devmode` record was not enough to make the
+session start.
+
+**Fix.** The recipe is `devmode` again. The udmabuf rules stay in
+`0007-session-snap-udmabuf.patch`. Read `serial.log` of the artifact of run
+53019784619 before the next `strict` flip.
