@@ -17,7 +17,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `arm64-boot-probe.yml` | PR-deterministic + post-merge + scheduled | arm64 boot probe | each PR, `23 4 * * 3`, manual | — |
 | `asahi-hw-nightly-one.yml` | post-merge + scheduled | Asahi hardware smoke (one) | caller cadence | — |
 | `asahi-hw-nightly.yml` | post-merge + scheduled | Asahi hardware smoke (Tier 2 rental) | `16 6 * * *`, manual | — |
-| `attest-sbom.yml` | post-merge | Attest SBOMs | workflow completion, manual | — |
+| `attest-sbom.yml` | post-merge + scheduled | Attest SBOMs | `40 4 * * *`, workflow completion, manual | — |
 | `aurora-trial-families.yml` | PR-deterministic + post-merge | Aurora trial (families) | each PR, manual | — |
 | `aurora-trial.yml` | PR-deterministic + post-merge | Aurora trial | each PR, manual | — |
 | `bootc-lifecycle.yml` | post-merge + scheduled | `lifecycle` | `10 5 * * 4`, manual | `lifecycle`: 8d |
@@ -36,11 +36,11 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `build-sailfin.yml` | post-merge + scheduled | Build Sailfin | `50 9 * * *`, manual | — |
 | `build-skipjack.yml` | post-merge + scheduled | Build Skipjack | `20 11 * * *`, manual | — |
 | `build-snapper.yml` | PR-deterministic + post-merge | Build Snapper | each PR, push, manual | — |
-| `build-stingray.yml` | post-merge + scheduled | Build Stingray [experimental] | `50 1 * * 0`, manual | — |
+| `build-stingray.yml` | post-merge + scheduled | Build Stingray (experimental) | `50 1 * * 0`, manual | — |
 | `build-toolchain.yml` | PR-deterministic + post-merge | build-toolchain | each PR, push, manual | — |
 | `build-variant.yml` | PR-deterministic + post-merge + scheduled | Unified Build | caller cadence | — |
-| `build-wahoo.yml` | post-merge + scheduled | Build Wahoo [experimental] | `20 1 * * 6`, manual | — |
-| `build-wolffish.yml` | post-merge + scheduled | Build Wolffish [experimental] | `35 1 * * *`, manual | — |
+| `build-wahoo.yml` | post-merge + scheduled | Build Wahoo (experimental) | `20 1 * * 6`, manual | — |
+| `build-wolffish.yml` | post-merge + scheduled | Build Wolffish (experimental) | `35 1 * * *`, manual | — |
 | `build-yellowfin.yml` | post-merge + scheduled | Build Yellowfin | `20 9 * * *`, manual | — |
 | `bump-base-images.yml` | post-merge + scheduled | Bump base images | `30 22 * * *`, manual | — |
 | `catalog-facts.yml` | post-merge + scheduled | Catalog Facts | `12 6 * * *`, manual | — |
