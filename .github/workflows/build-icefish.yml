@@ -350,6 +350,15 @@ jobs:
         # niri is pushed by niri-gpu, after its session draws on a real GPU.
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && matrix.flavor != 'niri'
 
+      # For the SBOM that publish.sh attests; best-effort, as that step is.
+      - name: Setup Syft
+        id: setup-syft
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && matrix.flavor != 'niri'
+        continue-on-error: true
+        uses: anchore/sbom-action/download-syft@v0.24.4
+        with:
+          syft-version: v1.39.0
+
       - name: Publish
         # niri is pushed by niri-gpu, after its session draws on a real GPU.
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && matrix.flavor != 'niri'
@@ -357,6 +366,7 @@ jobs:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REGISTRY_USER: ${{ github.actor }}
           FLAVOR: ${{ matrix.flavor }}
+          SYFT_CMD: ${{ steps.setup-syft.outputs.cmd }}
           # The release key (#5491); publish.sh leaves the flavor tag without it.
           COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
           COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}

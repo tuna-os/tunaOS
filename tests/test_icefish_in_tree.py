@@ -335,12 +335,13 @@ while [ $# -gt 0 ]; do
 done
 """
 
-# FAIL_ON names a call (keyless-sign, key-sign, verify); it fails FAIL_TIMES
+# FAIL_ON names a call (keyless-sign, key-sign, verify, attest); it fails FAIL_TIMES
 # times with FAIL_TEXT and then succeeds.
 COSIGN_STUB = r"""
 echo "cosign $*" >>"$CALLS"
 case "$1 $*" in
     verify\ *) call=verify ;;
+    attest\ *) call=attest ;;
     sign\ *--key*) call=key-sign ;;
     *) call=keyless-sign ;;
 esac
@@ -353,8 +354,12 @@ exit 10
 """
 
 
-def publish(tmp_path, as_function=False, **env):
-    """Run publish.sh with stub skopeo and cosign; return the process and the calls."""
+def publish(tmp_path, as_function=False, functions=None, **env):
+    """Run publish.sh with stub skopeo and cosign; return the process and the calls.
+
+    With as_function, skopeo, cosign and every stub in `functions` are exported
+    shell functions and not binaries, as in niri-gpu.sh.
+    """
     calls = tmp_path / "calls"
     image = record()["image"]
     env = {"PATH": f"{tmp_path}:/usr/bin:/bin", "CALLS": str(calls), "DIGEST": DIGEST,
@@ -365,14 +370,17 @@ def publish(tmp_path, as_function=False, **env):
     command = ["bash", str(PUBLISH), image, "gnome"]
     if as_function:
         # niri-gpu.sh has no binaries, only shell functions around nix run.
-        command = ["bash", "-c",
-                   f"skopeo() (\n{SKOPEO_STUB}\n); cosign() (\n{COSIGN_STUB}\n)\n"
-                   'export -f skopeo cosign; bash "$0" "$@"', *command[1:]]
+        stubs = {"skopeo": SKOPEO_STUB, "cosign": COSIGN_STUB, **(functions or {})}
+        defined = "".join(f"{name}() (\n{stub}\n)\n" for name, stub in stubs.items())
+        command = ["bash", "-c", f'{defined}export -f {" ".join(stubs)}; bash "$0" "$@"',
+                   *command[1:]]
     else:
         for name, stub in (("skopeo", SKOPEO_STUB), ("cosign", COSIGN_STUB)):
             (tmp_path / name).write_text(f"#!/bin/bash\n{stub}\n")
             (tmp_path / name).chmod(0o755)
-    proc = subprocess.run(command, env=env, capture_output=True, text=True, check=False)
+    # The timeout turns an unbounded step into a failure, not a hung test run.
+    proc = subprocess.run(command, env=env, capture_output=True, text=True, check=False,
+                          timeout=60)
     return proc, calls.read_text().splitlines() if calls.exists() else []
 
 
@@ -421,6 +429,162 @@ def test_a_passing_sigstore_or_registry_error_is_retried(tmp_path, call, text, a
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert len(calls) == 6
     assert moved_flavor_tag(calls)
+
+
+# ── the SBOM: attested to the signed digest, never able to fail a publish ──
+
+
+# /usr/bin/sleep: publish() stubs the `sleep` on PATH.
+SYFT_STUB = r"""#!/bin/bash
+echo "syft $*" >>"$CALLS"
+env >"$CALLS.syft-env"
+[ -z "${SYFT_HANG:-}" ] || exec /usr/bin/sleep 120
+[ -z "${SYFT_FAIL:-}" ] || exit 1
+for arg in "$@"; do
+    case "$arg" in
+        spdx-json=*) echo "${SYFT_JSON}" >"${arg#spdx-json=}" ;;
+    esac
+done
+"""
+
+# Only for the function path, where generate-sbom.sh does not call jq itself.
+JQ_STUB = r"""
+env >"$CALLS.jq-env"
+[ -z "${JQ_HANG:-}" ] || exec /usr/bin/sleep 120
+exec /usr/bin/jq "$@"
+"""
+
+SPDX = ('{"spdxVersion":"SPDX-2.3","packages":[{"SPDXID":"SPDXRef-a","name":"a"}],'
+        '"files":[],"relationships":[]}')
+
+# What the signing and the logins need, and nothing after them does.
+RELEASE_SECRETS = ("COSIGN_PRIVATE_KEY", "COSIGN_PASSWORD", "REGISTRY_TOKEN")
+OIDC = ("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_URL")
+
+
+def executable(path, text):
+    path.write_text(text)
+    path.chmod(0o755)
+    return path
+
+
+def publish_with_syft(tmp_path, as_function=False, **env):
+    """publish() with a stub syft: SYFT_CMD (hosted) or an exported function (niri)."""
+    # No passwordless sudo, so that a CI runner's real systemd-run stays out.
+    if not (tmp_path / "sudo").exists():
+        executable(tmp_path / "sudo", "#!/bin/sh\nexit 1\n")
+    env = {"SYFT_JSON": SPDX, **env}
+    if as_function:
+        return publish(tmp_path, as_function=True,
+                       functions={"syft": SYFT_STUB, "jq": JQ_STUB}, **env)
+    syft = executable(tmp_path / "the-syft", SYFT_STUB)
+    return publish(tmp_path, **{"SYFT_CMD": str(syft), **env})
+
+
+@pytest.mark.parametrize("as_function", [False, True])
+def test_the_sbom_is_attested_to_the_signed_digest_after_the_tag_moves(tmp_path, as_function):
+    proc, calls = publish_with_syft(tmp_path, as_function=as_function)
+    assert proc.returncode == 0, proc.stderr
+    image = record()["image"]
+    *_, promote, scan, attest = calls
+    assert promote.endswith(f"docker://{image}:gnome")
+    assert scan.startswith("syft ") and " oci-dir:image " in scan
+    assert "--scope squashed" in scan
+    assert attest.startswith("cosign attest --yes --type spdxjson --predicate ")
+    assert attest.endswith(f" {image}@{DIGEST}")
+    assert "--key" not in attest
+    assert "no SBOM attestation" not in proc.stdout
+
+
+@pytest.mark.parametrize("env", [
+    {"SYFT_CMD": "/nonexistent/syft"},
+    {"SYFT_FAIL": "1"},
+    {"SYFT_JSON": "not json"},
+    {"FAIL_ON": "attest", "FAIL_TEXT": "denied"},
+], ids=["missing-syft", "scan", "trim", "attest"])
+def test_a_failed_sbom_does_not_fail_the_publish(tmp_path, env):
+    proc, calls = publish_with_syft(tmp_path, **env)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert moved_flavor_tag(calls)
+    assert "::warning::" in proc.stdout
+
+
+@pytest.mark.parametrize("as_function,hang", [
+    (False, "SYFT_HANG"), (True, "SYFT_HANG"), (True, "JQ_HANG"),
+], ids=["hosted-scan", "niri-scan", "niri-trim"])
+def test_a_hung_sbom_step_is_killed_and_does_not_fail_the_publish(tmp_path, as_function, hang):
+    proc, calls = publish_with_syft(tmp_path, as_function=as_function, SYFT_TIMEOUT="1s",
+                                    SYFT_KILL_AFTER="1s", SBOM_TRIM_TIMEOUT="1s", **{hang: "1"})
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert moved_flavor_tag(calls)
+    assert "no SBOM attestation" in proc.stdout
+    assert not any(c.startswith("cosign attest ") for c in calls)
+
+
+def test_the_hosted_scan_is_bounded_by_memory(tmp_path):
+    executable(tmp_path / "sudo", '#!/bin/sh\n[ "$1" != -n ] || shift\nexec "$@"\n')
+    executable(tmp_path / "systemd-run", '#!/bin/sh\necho "$@" >>"$CALLS.scope"\n'
+               'while [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n')
+    proc, calls = publish_with_syft(tmp_path)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert any(c.startswith("cosign attest ") for c in calls)
+    scope = (tmp_path / "calls.scope").read_text()
+    assert "MemoryMax=" in scope and "MemorySwapMax=0" in scope
+
+
+def test_the_niri_scan_has_a_go_memory_limit(tmp_path):
+    proc, _ = publish_with_syft(tmp_path, as_function=True)
+    assert proc.returncode == 0, proc.stderr
+    assert "GOMEMLIMIT=3GiB" in (tmp_path / "calls.syft-env").read_text().splitlines()
+
+
+@pytest.mark.parametrize("as_function", [False, True])
+def test_the_sbom_tools_see_no_signing_or_registry_credential(tmp_path, as_function):
+    secrets = {name: f"value-of-{name}" for name in RELEASE_SECRETS + OIDC}
+    proc, calls = publish_with_syft(tmp_path, as_function=as_function, **secrets)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert any(c.startswith("cosign attest ") for c in calls)
+    for tool in ("syft", "jq") if as_function else ("syft",):
+        seen = (tmp_path / f"calls.{tool}-env").read_text()
+        for name in secrets:
+            assert f"value-of-{name}" not in seen, f"{tool} sees {name}"
+
+
+def test_the_keyless_attest_keeps_the_oidc_request_and_not_the_release_key(tmp_path):
+    stub = 'case "$1" in attest) env >"$CALLS.attest-env" ;; esac\n' + COSIGN_STUB
+    secrets = {name: f"value-of-{name}" for name in RELEASE_SECRETS + OIDC}
+    proc, _ = publish(tmp_path, as_function=True,
+                      functions={"cosign": stub, "syft": SYFT_STUB}, SYFT_JSON=SPDX, **secrets)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    seen = (tmp_path / "calls.attest-env").read_text()
+    assert all(f"value-of-{name}" in seen for name in OIDC)
+    assert not any(f"value-of-{name}" in seen for name in RELEASE_SECRETS)
+
+
+def test_a_failed_signature_is_fatal_and_attests_nothing(tmp_path):
+    proc, calls = publish_with_syft(tmp_path, FAIL_ON="keyless-sign", FAIL_TEXT="denied")
+    assert proc.returncode != 0
+    assert not moved_flavor_tag(calls)
+    assert not any(c.startswith(("syft ", "cosign attest ")) for c in calls)
+
+
+def test_both_publish_paths_provide_syft():
+    steps = workflow()["jobs"]["build"]["steps"]
+    publish_step = next(s for s in steps if s.get("name") == "Publish")
+    setup = next(s for s in steps if "download-syft" in str(s.get("uses", "")))
+    assert steps.index(setup) < steps.index(publish_step)
+    assert setup["if"] == publish_step["if"]
+    assert setup["continue-on-error"] is True
+    assert publish_step["env"]["SYFT_CMD"] == "${{ steps.%s.outputs.cmd }}" % setup["id"]
+    # The nixos/nix container has neither syft nor the jq that the trim needs.
+    script = (ROOT / "icefish/ci/niri-gpu.sh").read_text()
+    exported = re.search(r"export -f (.+)", script).group(1).split()
+    flake = (ROOT / "flake.nix").read_text()
+    inherited = re.search(r"inherit \(pkgs\)\s+(mesa\s[^;]+);", flake).group(1).split()
+    for tool in ("syft", "jq"):
+        assert f'{tool}() {{ nix run .#{tool} -- "$@"; }}' in script
+        assert tool in exported
+        assert tool in inherited
 
 
 def test_a_promotion_that_changes_the_digest_fails(tmp_path):

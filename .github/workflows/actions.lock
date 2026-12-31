@@ -43,6 +43,7 @@ workflows:
     '.github/workflows/build-icefish.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/upload-artifact@v7.0.2'
+        - 'anchore/sbom-action@v0.24.4'
         - 'cachix/install-nix-action@v32.1.0'
         - 'sigstore/cosign-installer@v4.1.4'
     '.github/workflows/build-marlin.yml': []
