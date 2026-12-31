@@ -284,3 +284,22 @@ EOF
   [ "$status" -eq 10 ]
   [ "$(cat "${STUB_DIR}/count")" = "1" ]
 }
+
+# #6595: run 52957574242 failed flounder kde Sign, and the annotation said only
+# "non-transient error (exit 1)", so the cause could not be told from it.
+@test "cosign_retry: non-transient annotation carries cosign's last error line" {
+  local bad="${STUB_DIR}/bad_cmd"
+  cat > "$bad" <<'CMD'
+#!/usr/bin/env bash
+echo "Generating ephemeral keys..." >&2
+printf 'error during command execution: denied 100%% of %%2F\r\n\n' >&2
+exit 1
+CMD
+  chmod +x "$bad"
+  run cosign_retry "$bad"
+  [ "$status" -eq 1 ]
+  local annotation
+  annotation="$(grep '^::error::' <<<"$output")"
+  # % is escaped so the runner prints the message as cosign wrote it.
+  [[ "$annotation" == *"not retrying. Last output: error during command execution: denied 100%25 of %252F" ]]
+}
