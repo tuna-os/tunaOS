@@ -347,25 +347,6 @@ def niri_windows(args):
     return out
 
 
-# KWin has no command for its windows; a script prints them in the journal.
-KWIN_WINDOWS = (
-    "export XDG_RUNTIME_DIR=/run/user/$(id -u); f=$(mktemp --suffix=.js); chmod 644 \"$f\"; "
-    "echo 'for (const w of workspace.windowList()) print(\"E2E-WINDOW\", w.active, w.resourceClass, w.caption);' >\"$f\"; "
-    "s='busctl --user call org.kde.KWin /Scripting org.kde.kwin.Scripting'; "
-    "$s loadScript s \"$f\" >/dev/null && $s start >/dev/null; sleep 2; rm -f \"$f\"; "
-    "sudo -n journalctl -b --no-pager -o cat | grep -o 'E2E-WINDOW.*' | tail -20"
-)
-
-
-def kwin_windows(args):
-    """The windows of KWin, one per line, the active one marked true; never raises."""
-    try:
-        _, out = ssh_run(args.ssh_port, args.ssh_key, KWIN_WINDOWS, timeout=60)
-    except (subprocess.TimeoutExpired, OSError) as exc:
-        return f"no answer: {exc}"
-    return out
-
-
 def guest_picture(args, png_path):
     """Save the guest's own picture of its screen to `png_path`; None when it has none."""
     try:
@@ -2922,9 +2903,6 @@ def middle_stages_atspi(args, shot, qmp, stage_results, app, a11y=None):
     # For evidence_checks.py: does the installer have the focus (tunaOS#5982)?
     for live_record in (r for r in stage_results if r.get("id") == "live-boot"):
         live_record["installer-windows"] = installer_windows(dump, app)
-        if RUN_META["cell"].partition(":")[2].startswith("kde"):
-            live_record["kwin-windows"] = kwin_windows(args)
-            print(f"kwin windows:\n{live_record['kwin-windows']}", flush=True)
     # Stage 2: installer pages through the driver. The wizard shows other
     # pages before the disk page (language, keyboard, try or install):
     # walk_to_disk clicks through them.
