@@ -142,6 +142,11 @@ on:
       TUNAOS_PUBLISH_PASSWORD:
         description: Write-scoped registry token for that account (RFC 016).
         required: false
+      COSIGN_PRIVATE_KEY:
+        description: Release key for the signature that devices can check (#4695).
+        required: false
+      COSIGN_PASSWORD:
+        required: false
     outputs:
       manifest_published:
         description: >-
@@ -1298,6 +1303,8 @@ jobs:
 
       - name: Sign images
         env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
           SIGN_DEADLINE_MINUTES: "40"
           SIGN_BACKOFF_CAP_SECONDS: "120"
         run: |
@@ -1328,6 +1335,9 @@ jobs:
           cosign_retry cosign verify "$index_ref" \
             --certificate-identity "$identity" \
             --certificate-oidc-issuer "$issuer" >/dev/null
+
+          # The release-key signature, on the index and each platform (#4695).
+          bash icefish/ci/sign-key.sh "$index_ref" --recursive
 
           echo "Signed index plus ${signed} platform image(s)." >> "$GITHUB_STEP_SUMMARY"
 
@@ -2111,6 +2121,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GHCR_ACTOR: ${{ github.actor }}
           PUBLISHED_REFS: ${{ steps.tag.outputs.published_refs }}
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
           SIGN_DEADLINE_MINUTES: "40"
           SIGN_BACKOFF_CAP_SECONDS: "120"
         run: |
@@ -2129,6 +2141,8 @@ jobs:
             cosign_retry cosign verify "$ref" \
               --certificate-identity "$identity" \
               --certificate-oidc-issuer "$issuer" >/dev/null
+            # --recursive: an alias repository has its own platform manifests.
+            bash icefish/ci/sign-key.sh "$ref" --recursive
           done
           echo "Signed and verified ${#refs[@]} promoted index reference(s): ${refs[*]}" >> "$GITHUB_STEP_SUMMARY"
 

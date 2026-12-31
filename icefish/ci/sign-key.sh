@@ -5,14 +5,17 @@
 # machines require that signature, so a missing or non-matching private key
 # fails the publish; publish.sh then leaves the flavor tag where it was.
 #
-# Usage: sign-key.sh IMAGE@DIGEST
+# The variant image workflow calls this too (#4695).
+#
+# Usage: sign-key.sh IMAGE@DIGEST [sign flags]
 # Env: COSIGN_PRIVATE_KEY and COSIGN_PASSWORD. Without the key and without a
 # public key file (a fork), nothing is signed. cosign is taken from PATH or
 # from an exported shell function, and must be logged in to the registry
 # already.
 set -euo pipefail
 
-ref=${1:?usage: sign-key.sh IMAGE@DIGEST}
+ref=${1:?usage: sign-key.sh IMAGE@DIGEST [sign flags]}
+shift
 owner=$(cut -d/ -f2 <<<"$ref")
 pub="$(dirname "$0")/../keys/${owner}.pub"
 # shellcheck source=.github/scripts/cosign-retry.sh
@@ -30,7 +33,7 @@ fi
 # The attached .sig form: containers/image reads it, not the sigstore bundle
 # (flake.nix check update-signature-policy).
 cosign_retry cosign sign --yes --key env://COSIGN_PRIVATE_KEY \
-	--new-bundle-format=false --use-signing-config=false "$ref"
+	--new-bundle-format=false --use-signing-config=false "$@" "$ref"
 
 if [ -f "$pub" ]; then
 	cosign_retry cosign verify --key "$pub" --new-bundle-format=false "$ref" >/dev/null

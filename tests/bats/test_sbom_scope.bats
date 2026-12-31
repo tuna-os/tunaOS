@@ -76,7 +76,9 @@ ATTEST_WORKFLOW="${REPO_ROOT}/.github/workflows/attest-sbom.yml"
   grep -q 'id-token: write' "$ATTEST_WORKFLOW"
   grep -q 'cosign attest --type spdxjson' "$ATTEST_WORKFLOW"
   grep -q 'cosign verify-attestation' "$ATTEST_WORKFLOW"
-  run grep -E 'COSIGN_PRIVATE_KEY|SIGNING_SECRET' "$WORKFLOW" "$ATTEST_WORKFLOW"
+  # The image workflow also adds a release-key signature (#4695); SBOM
+  # attestations stay keyless only.
+  run grep -E 'COSIGN_PRIVATE_KEY|SIGNING_SECRET' "$ATTEST_WORKFLOW"
   [ "$status" -ne 0 ]
 }
 
@@ -92,13 +94,13 @@ ATTEST_WORKFLOW="${REPO_ROOT}/.github/workflows/attest-sbom.yml"
   grep -q '^  workflow_run:' "$ATTEST_WORKFLOW"
 }
 
-@test "active workflows no longer pass a signing key secret" {
-  # build-icefish.yml is the one exception: installed Icefish machines can
-  # only check a key from policy.json, so it adds a key signature next to the
-  # keyless one (#5491, tests/test_icefish_in_tree.py).
-  run grep -R -E 'COSIGN_PRIVATE_KEY|SIGNING_SECRET' \
-    "${REPO_ROOT}/.github/workflows" \
-    --exclude-dir=archive --exclude=build-icefish.yml
+@test "only the image publish paths pass the release key" {
+  # Devices can check only a key from policy.json, so Icefish (#5491) and the
+  # variant images (#4695) add a key signature next to the keyless one. The
+  # build-*.yml callers hand the secret down by name.
+  run grep -R -l -E 'COSIGN_PRIVATE_KEY|SIGNING_SECRET' \
+    "${REPO_ROOT}/.github/workflows" --exclude-dir=archive --exclude='build-*.yml' \
+    --exclude=reusable-build-image.yml
   [ "$status" -ne 0 ]
 }
 
