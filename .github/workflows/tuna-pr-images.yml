@@ -269,12 +269,12 @@ jobs:
       sbom: false
       pr-desktop-contract: true
 
-  # tunaOS#5973. The arm64 build of each EL10 gnome cell, on the hosted arm
-  # runner, publishing nothing. The build runs the desktop contract in the
-  # image, which fails below GNOME 50; the reusable workflow's contract and
-  # boot steps are amd64-only.
+  # tunaOS#5973. The arm64 build of each EL10 gnome, cosmic and xfce cell, on
+  # the hosted arm runner, publishing nothing. The build runs the desktop
+  # contract in the image (for gnome it fails below GNOME 50); the reusable
+  # workflow's contract and boot steps are amd64-only.
   arm64_el10_gnome:
-    name: "arm64 ${{ matrix.variant }}:gnome"
+    name: "arm64 ${{ matrix.variant }}:${{ matrix.flavor }}"
     needs: tuna_build_inputs
     if: github.event_name == 'pull_request' && needs.tuna_build_inputs.outputs.canary == 'true'
     permissions:
@@ -286,14 +286,15 @@ jobs:
       fail-fast: false
       matrix:
         variant: [yellowfin, albacore, skipjack]
+        flavor: [gnome, cosmic, xfce]
     uses: $/.github/workflows/reusable-build-image.yml
     with:
       image-name: ${{ matrix.variant }}
       image-variant: ${{ matrix.variant }}
-      image-desc: "arm64 PR cell ${{ matrix.variant }}:gnome"
-      flavor: gnome
+      image-desc: "arm64 PR cell ${{ matrix.variant }}:${{ matrix.flavor }}"
+      flavor: ${{ matrix.flavor }}
       platforms: linux/arm64
       platforms-json: '[{"platform":"linux/arm64","safeplatform":"linux-arm64"}]'
-      default-tag: gnome
+      default-tag: ${{ matrix.flavor }}
       publish: false
       sbom: false

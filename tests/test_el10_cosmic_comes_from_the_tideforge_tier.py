@@ -1,17 +1,12 @@
 """COSMIC on EL10 comes from tunaOS's own Tideforge tier. Not from a COPR.
 
 #3132 moved cosmic.yaml's el10 section off COPR `yselkowitz/cosmic-epel` onto
-repo.tunaos.org/repo/10-stream-x86_64 (tuna-os/tunaos-packages phases 0-3).
-That tier is x86_64 only -- repo/10-stream-aarch64 does not exist, and
-install-desktop.sh writes every manifest repo with skip_if_unavailable=False --
-so an arm64 EL10 cosmic leg cannot install its desktop. The manifest and
-build-config must keep agreeing on that:
+tunaOS's own tier (tuna-os/tunaos-packages phases 0-3). x86_64 reads
+repo/10-stream-x86_64 and aarch64 reads rpm/el10/aarch64 (tunaOS#5973). The
+manifest and build-config must keep agreeing on that:
 
-  * every EL10 cosmic-family flavor that builds is pinned to linux/amd64. The
-    pin is repeated per variant and per flavor (cosmic, cosmic-hwe,
-    cosmic-nvidia), so one copy silently regaining arm64 is the failure this
-    guards. Whoever re-adds linux/arm64 deletes the variant from PINNED below
-    in the same change -- the reviewable claim that the aarch64 tier exists.
+  * cosmic builds amd64 and arm64 on the three EL10 variants. cosmic-hwe and
+    cosmic-nvidia stay amd64: their arm64 kernels and drivers are not reviewed.
   * the COSMIC stack is a required install from the tier, not a best-effort
     COPR block.
 
@@ -30,9 +25,11 @@ ROOT = Path(__file__).resolve().parents[1]
 COSMIC = ROOT / "manifests" / "desktops" / "cosmic.yaml"
 CONFIG = ROOT / ".github" / "build-config.yml"
 
-TIER = "https://repo.tunaos.org/repo/10-stream-x86_64/"
-# EL10 variants whose cosmic cells are amd64-only until the tier has aarch64.
-PINNED = ("yellowfin", "albacore", "skipjack")
+TIERS = {
+    "x86_64": "https://repo.tunaos.org/repo/10-stream-x86_64/",
+    "aarch64": "https://repo.tunaos.org/rpm/el10/aarch64/",
+}
+EL10 = ("yellowfin", "albacore", "skipjack")
 AMD64 = ["linux/amd64"]
 # What the desktop contract (verify-desktop-experience.sh) and a usable login
 # need; these must never fall back to `optional:`.
@@ -63,9 +60,9 @@ def test_no_copr_in_the_el10_cosmic_section(el10):
     )
 
 
-def test_the_tier_is_the_x86_64_tideforge_repo(el10):
-    urls = [r.get("baseurl") for r in el10.get("repos") or []]
-    assert TIER in urls, f"{TIER} is not declared in cosmic.yaml's el10 repos"
+def test_each_architecture_reads_its_tideforge_index(el10):
+    repos = {r.get("arch"): r.get("baseurl") for r in el10.get("repos") or []}
+    assert repos == TIERS
 
 
 def test_the_stack_is_a_required_install(el10):
@@ -76,23 +73,17 @@ def test_the_stack_is_a_required_install(el10):
         assert name not in optional, f"{name} is best-effort on el10"
 
 
-@pytest.mark.parametrize("variant", PINNED)
-def test_el10_cosmic_is_amd64_only_until_the_tier_has_aarch64(variants, variant):
-    cosmic = [
-        f
+@pytest.mark.parametrize("variant", EL10)
+def test_el10_cosmic_builds_arm64_and_the_layered_flavors_do_not(variants, variant):
+    cosmic = {
+        f["id"]: f.get("platforms", variants[variant]["platforms"])
         for f in variants[variant]["flavors"]
         if f["id"].startswith("cosmic") and f.get("build_image", True)
-    ]
-    assert {f["id"] for f in cosmic} >= {"cosmic", "cosmic-hwe"}, (
-        f"{variant} no longer builds cosmic/cosmic-hwe; update PINNED"
-    )
-    for flavor in cosmic:
-        declared = flavor.get("platforms", variants[variant]["platforms"])
-        assert declared == AMD64, (
-            f"{variant}:{flavor['id']} declares {declared}; re-adding arm64 "
-            "requires an aarch64 Tideforge COSMIC index and removing the "
-            "variant from PINNED in the same change"
-        )
+    }
+    assert cosmic.pop("cosmic") == ["linux/amd64", "linux/arm64"]
+    assert "cosmic-hwe" in cosmic
+    for flavor, declared in cosmic.items():
+        assert declared == AMD64, f"{variant}:{flavor} declares {declared}"
 
 
 # ── Login integration the COPR packages used to supply ───────────────────────
