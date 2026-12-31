@@ -708,8 +708,10 @@ def prime(tmp_path) -> Path:
         f"{name}() {{ :; }}\n"
         for name in ("craftctl", "glib-compile-schemas", "update-mime-database")
     )
+    # snapcraft runs override scripts with bash. The stubs need it too: dash
+    # rejects a function name with a hyphen.
     out = subprocess.run(
-        ["sh", "-euc", stubs + script], cwd=tmp_path, capture_output=True, text=True
+        ["bash", "-euc", stubs + script], cwd=tmp_path, capture_output=True, text=True
     )
     assert out.returncode == 0, out.stderr
     return tmp_path / "etc" / "xdg"

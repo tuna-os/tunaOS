@@ -250,3 +250,15 @@ The callers were read in the sources of `xfce4-session` 4.20.4 and `labwc`
 Not measured: no run has these changes, and no `strict` session has run with
 them. The next record must confirm that the answered lines are gone, and shows
 any line that the removed programs hid. Strict Xfce is unproven.
+
+## A recipe test passes locally and fails in Unit Tests
+
+**Symptom:** `AssertionError: sh: 2: Syntax error: Bad function name` from
+`test_notifyd_starts_without_systemctl` and
+`test_xfce4_session_starts_no_ssh_agent`.
+
+**Cause:** the tests stubbed `glib-compile-schemas` as a shell function and ran
+it with `sh`. On the Ubuntu runner `sh` is dash, which rejects a hyphen in a
+function name. Where `sh` is bash, the same tests pass.
+
+**Fix:** run the recipe's `override-prime` with `bash`, as snapcraft does.
