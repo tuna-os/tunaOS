@@ -256,6 +256,9 @@ jobs:
           # utah-packages. Nothing built it before merge, and its cosmic
           # set stopped resolving for three months (tunaOS#2513).
           - { variant: hummingbird, flavor: cosmic }
+          # TEMPORARY: build the niri images this PR changes. Revert before merge.
+          - { variant: yellowfin, flavor: niri }
+          - { variant: bonito, flavor: niri }
     uses: $/.github/workflows/reusable-build-image.yml
     with:
       image-name: ${{ matrix.variant }}
