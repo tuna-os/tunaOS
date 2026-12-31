@@ -133,7 +133,7 @@ Run [52042711819](https://github.com/tuna-os/tunaOS/actions/runs/52042711819)
 no `warnings` or `known-failures`, and `live-boot`, `seed-sprout`,
 `seed-migrate`, `seed-reboot`, `seed-switch-rollback` and
 `seed-upgrade-rollback` all `pass`. `secure_boot.installed` is absent from
-`usb-stages.json` because `scripts/installer-e2e/run_e2e.py` calls
+`usb-stages.json` because `scripts/installer-e2e/run_e2e.py` at that time called
 `secure_boot_fault(..., "installed")` only in the regular installer flow, not in
 the `btrfs_migrate` path, so the migrated disk's `SecureBoot` EFI variable was
 not read by the lane:
@@ -179,6 +179,40 @@ not read by the lane:
   no passphrase prompt. None of the pictures shows Secure Boot state or image
   digests; those come from `results.json`, `usb-stages.json`, and the serial
   logs.
+
+Run [53020153089](https://github.com/tuna-os/tunaOS/actions/runs/53020153089)
+(`bonito:gnome`, USB, `btrfs_migrate=true`, `secure_boot=true`; `results.json`
+has `"secure_boot": true`, `"boot": {"usb": 0}`, `"offline": true`,
+`"disk_cache": "none"`) read the variable on the migrated disk. Artifact
+`image-installer-bonito-gnome` opened; `usb-stages.json` has `code: 0`, empty
+`warnings` and `known-failures`, and `secure_boot.live` and
+`secure_boot.installed` both `enabled: true`, `value: 1`:
+
+- `live-boot` `pass`.
+- `seed-sprout` `pass`: seed `/dev/sda3` with sprout `/dev/zram1`, `check-exit` `0`.
+- `seed-migrate` `pass`: moved to `/dev/vda` with LUKS token `systemd-tpm2`, the
+  same `boot-id` and marker sha256 (`1ef302876f63...`) before and after,
+  `run-exit` and `finish-exit` `0` (77.3 s).
+- `seed-reboot` `pass`: new `boot-id`, `root-fstype` `btrfs`, the same marker
+  sha256, `tpm-unlock` `pass` (35.2 s).
+- `seed-switch-rollback` `pass`: baseline `sha256:6f5e2395c684...`, candidate
+  `ghcr.io/tuna-os/bonito@sha256:a88b018efcbf...` (manifest digest
+  `sha256:300a301663be...`), then the baseline again, with the same marker
+  sha256 and `tpm-unlock` `pass`.
+- `seed-upgrade-rollback` `pass`: `booted` `sha256:e20e86ea13f3...`,
+  `sha256:300a301663be...`, `sha256:e20e86ea13f3...` (baseline, candidate,
+  baseline), with the same marker sha256 and `tpm-unlock` `pass`.
+- `serial-usb.log` boots `\EFI\fedora\shimx64.efi` to GRUB.
+  `serial-usb-installed.log` first boots `\EFI\BOOT\BOOTX64.EFI` (`Boot Option
+  Restoration`), then `\EFI\fedora\shimx64.efi` six times. It has no kernel
+  lockdown line and no initrd console. `e2e.log` has no passphrase prompt.
+- All nine PNG files were opened: `usb-0-boot-01` is black; `usb-1-live-boot`
+  and `usb-seed-migrate` show the live desktop with the `Welcome` language page;
+  `usb-seed-reboot` shows the `Welcome!` page of the initial setup;
+  `usb-seed-switch` and `usb-seed-upgrade-follow` (identical files) show the
+  GNOME desktop with no window; `usb-seed-switch-rollback`, `usb-seed-upgrade`
+  and `usb-seed-upgrade-rollback` show the `Welcome` page again. None shows a
+  passphrase prompt, Secure Boot state or an image digest.
 
 Run [51994636608](https://github.com/tuna-os/tunaOS/actions/runs/51994636608)
 (`bonito:gnome`, USB, `btrfs_migrate=true`, no Secure Boot; `results.json` has
@@ -324,14 +358,8 @@ Status, for `bonito:gnome` from USB:
   lockdown logged in `serial-usb-installed.log`), TPM unlock with no prompt,
   `bootc switch` with rollback, and `bootc upgrade` with rollback: `proven`
   (run [52042711819](https://github.com/tuna-os/tunaOS/actions/runs/52042711819)).
-- `SecureBoot` = 1 on the migrated (installed) disk: `unproven`
-  (`usb-stages.json` has `secure_boot.live` only and no
-  `secure_boot.installed`, because `scripts/installer-e2e/run_e2e.py` calls
-  `secure_boot_fault(..., "installed")` only in the regular installer flow, not
-  in the `btrfs_migrate` path; `serial-usb-installed.log` shows the shim boot
-  entry and kernel lockdown, not the `SecureBoot` EFI variable). The harness now
-  reads the variable on the migrated disk in `seed-reboot`, but no run with that
-  code exists.
+- `SecureBoot` = 1 on the migrated (installed) disk: `proven` (run [53020153089](https://github.com/tuna-os/tunaOS/actions/runs/53020153089),
+  `secure_boot.installed.enabled: true`, `value: 1`, `seed-reboot` `pass`).
 - The `--no-tpm` typed-passphrase path with `secure_boot=true`: `not run`.
 
 ## Boot files on the target
@@ -506,12 +534,6 @@ The socket is `/run/tunaos/io.tunaos.Install.Migrate`. A link to it is in
 
 These items remain:
 
-- A VM run that records `SecureBoot` = 1 on the migrated (installed) disk. The
-  `btrfs_migrate` lane now reads the variable there: `seed-reboot` fails when it
-  is off or unreadable, and `<boot>-stages.json` gets `secure_boot.installed`.
-  No run with this code exists, so the value is `unproven`. Run
-  [52042711819](https://github.com/tuna-os/tunaOS/actions/runs/52042711819)
-  did not read it (#6594).
 - Secure Boot (`secure_boot=true`) on the `--no-tpm` typed-passphrase path, CD
   lane, and cells other than `bonito:gnome`: `not run`.
 - A seed in the default medium. Only a `btrfs_seed` or `btrfs_migrate` dispatch

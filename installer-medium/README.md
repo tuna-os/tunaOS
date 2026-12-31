@@ -276,9 +276,9 @@ Ventoy ISO mode support: its initrd does not have `medium-exfat`.
   a `secure_boot=true` dispatch on the TPM lane (run 52042711819), live
   `SecureBoot` = 1 (`secure_boot.live`), restart via `\EFI\fedora\shimx64.efi`
   with kernel lockdown in the serial log, TPM unlock, `bootc switch` with
-  rollback, and `bootc upgrade` with rollback are `proven`, while the migrated
-  disk's `SecureBoot` EFI variable is `unproven` (`secure_boot.installed` was
-  not read by the `btrfs_migrate` lane) and the `--no-tpm` typed-passphrase path
+  rollback, and `bootc upgrade` with rollback are `proven`. `SecureBoot` = 1 on
+  the migrated disk is `proven` (run 53020153089,
+  `secure_boot.installed`). The `--no-tpm` typed-passphrase path
   with `secure_boot=true` is `not run` (see
   `installer-medium/docs/btrfs-seed-migrate-hook.md`).
 - `hooks/medium-install-post`, `medium-install-post@.service`: target-disk

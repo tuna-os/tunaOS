@@ -170,12 +170,12 @@ lockdown; all nine pictures were opened: live desktop and Welcome dialog, boot
 splash on `usb-seed-reboot` and `usb-seed-switch`, GNOME desktop with no
 passphrase prompt on `usb-seed-switch-rollback`, `usb-seed-upgrade-follow`,
 `usb-seed-upgrade`, and `usb-seed-upgrade-rollback`, and black `usb-0-boot-01`);
-`SecureBoot` = 1 on the migrated (installed) disk is `unproven` because
-`usb-stages.json` has `secure_boot.live` only and no `secure_boot.installed`
-(`scripts/installer-e2e/run_e2e.py` calls `secure_boot_fault(..., "installed")`
-only in the regular installer flow, not in the `btrfs_migrate` path, in the
-code of that run). The harness now reads the variable on the migrated disk in
-`seed-reboot`, but no run with that code exists (#6594); the
+that run did not read `SecureBoot` on the migrated disk. `SecureBoot` = 1 on the
+migrated (installed) disk is `proven` (run [53020153089](https://github.com/tuna-os/tunaOS/actions/runs/53020153089),
+`bonito:gnome`, USB, artifact opened: `usb-stages.json` has
+`secure_boot.installed.enabled: true`, `value: 1`, and `live-boot`,
+`seed-sprout`, `seed-migrate`, `seed-reboot`, `seed-switch-rollback` and
+`seed-upgrade-rollback` all `pass`); the
 `--no-tpm` typed-passphrase path with `secure_boot=true` is `not run`. See
 [btrfs-seed-migrate-hook.md](../installer-medium/docs/btrfs-seed-migrate-hook.md).
 
