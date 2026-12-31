@@ -313,6 +313,12 @@ if [[ -z "${TUNAOS_REPO_SHIM_HOST:-}" ]]; then
 fi
 BUILD_ARGS+=("--add-host" "tunaos-repo.internal:${TUNAOS_REPO_SHIM_HOST:?no address for the GHCR package shim}")
 
+# A qualification of the signed hummingbird index also checks its repomd.xml.asc
+# (tunaos_repo_metadata_gpgcheck). The address is unused; only the name matters.
+if [[ "${TUNAOS_REPO_SHIM_LOCAL:-}" == "hummingbird/20251124-x86_64/="* ]]; then
+	BUILD_ARGS+=("--add-host" "tunaos-repo-signed.internal:127.0.0.1")
+fi
+
 # Opt-in proof of tunaOS#6060: negativo17.org resolves to the container's own
 # loopback, so curl gets "connection refused" in every RUN step, the way it did
 # during the outage. --no-cache keeps a cached layer from skipping those steps.

@@ -8,7 +8,7 @@
   ],
   "platform": "linux/amd64",
   "base_image": "docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c",
-  "observed_at": "2026-12-30T21:29:06Z",
+  "observed_at": "2026-12-31T01:17:52Z",
   "configuration_files": {
     "Containerfile.debian": {
       "sha256": "a12a96b07a5f91fa82a3447ad60d06fc6fa7d844b1038e2aca7afc873df5f1d4",
@@ -19,8 +19,8 @@
       "size": 5244
     },
     "build_scripts/10-base-packages.sh": {
-      "sha256": "87e9502b54ff23c01641b36c1a506aa026c88bedac3153d205937be86da5e45c",
-      "size": 35863
+      "sha256": "8148c2075fc678dd7b6a9aab52d761952fce6cb1cbb2b0d079e136f2f3f786bc",
+      "size": 36112
     },
     "build_scripts/lib.sh": {
       "sha256": "7be6400150a403484a5730d84ac513fe14c5d3cc69f3afe024ecfa6459bdf0e2",
@@ -43,15 +43,15 @@
       "size": 6270
     },
     "build_scripts/desktop/install-desktop.sh": {
-      "sha256": "031f9c2db436c7ccc356d537eb5826a5ce2aba0dc02d96523ea8cf5b2851790c",
-      "size": 86232
+      "sha256": "15659bfe84eb307daf63df9e165f0827f4aaad13c0aa3d785bf52cd03679faf7",
+      "size": 86316
     }
   },
   "configuration_extracts": {
     "scripts/build-image-inner.sh": {
       "extract": "primary-build-section",
-      "sha256": "ec11f3ecb63c356cbaa2c47c68c0c4f9a7733cbc6bf7aa336c952729157dd5a6",
-      "size": 23479
+      "sha256": "be72d5b4a0b3fdaed628e161016e2f5c204426fc00f3fe8a752ab414b335d1ee",
+      "size": 23794
     },
     "image-versions.yaml": {
       "extract": "common-image-pin",
