@@ -275,3 +275,13 @@ parts:
       # The MIME database that glycin and GIO read (the package's postinst,
       # which builds it, does not run for stage-packages).
       update-mime-database usr/share/mime
+      # Strict confinement denies both of these (run 52963358121, #5608).
+      # xfce4-notifyd's autostart entry tries `systemctl --user` first; the
+      # snap has no such unit, so start the daemon directly.
+      sed -i 's/^Exec=sh -c "systemctl .* || exec \(.*\)"$/Exec=\1/' etc/xdg/autostart/xfce4-notifyd.desktop
+      grep -q '^Exec=/usr/lib/' etc/xdg/autostart/xfce4-notifyd.desktop
+      # xfce4-session starts the host's ssh-agent, which writes ~/.ssh, unless
+      # this xfconf key is false.
+      xfconf=etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-session.xml
+      sed -i 's|^</channel>$|  <property name="startup" type="empty"><property name="ssh-agent" type="empty"><property name="enabled" type="bool" value="false"/></property></property>\n</channel>|' "$xfconf"
+      grep -q 'name="ssh-agent"' "$xfconf"

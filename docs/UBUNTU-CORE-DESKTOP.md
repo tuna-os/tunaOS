@@ -521,14 +521,20 @@ Limits of the first in-house snaps:
   `Ping`. Some recorded lines are still denied, and the file list of that run
   is cut (384 lines, 150 shown). See
   [the list](ci-troubleshooting/failures/5608-xfce-strict-session-gate.md#grouped-record-of-run-52779447825).
-  Strict Xfce is unproven.
 - Run 52883354798 recorded the session after those grants. Its file list is cut
   too (301 lines, 150 shown), and `xfce4-session` still read the host's
   `/etc/xdg/autostart/`. The recipe now binds `$SNAP/etc/xdg` to `/etc/xdg`.
-  Still open: `systemctl`, `ssh-agent`, `vconsole.conf`, `cpu.max`,
-  `/dev/udmabuf` and the seccomp calls. See
+  See
   [that record](ci-troubleshooting/failures/5608-xfce-strict-session-gate.md#record-of-run-52883354798-after-the-grants).
-  No run has the layout, and strict Xfce is unproven.
+- The whole `devmode` record of run 52963358121 has no `snap run` line and no
+  host `/etc/xdg` read. The snap now removes the sources of more lines: it starts
+  no `ssh-agent` and no `systemctl`, and keeps the ICE authority file in its
+  runtime directory. So the Xfce session has no SSH agent of its own.
+  `snapper/snapd/0006-session-snap-xfce-reads.patch` adds read-only rules for
+  the keyboard layout and `cpu.max`. Still open: `/dev/udmabuf` and three
+  seccomp calls. No run has these changes. See
+  [the record](ci-troubleshooting/failures/5608-xfce-strict-session-gate.md#record-of-run-52963358121-whole-list).
+  Strict Xfce is unproven.
 - The boot gate fails on a strict session's AppArmor denials. `snapper-report`
   prints every `apparmor="DENIED"` line of the session snap's profiles in
   `--- apparmor session denials`, and `boot()` in `snapper/ci.sh` fails on any
