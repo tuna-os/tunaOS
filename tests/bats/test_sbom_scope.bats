@@ -97,11 +97,19 @@ ATTEST_WORKFLOW="${REPO_ROOT}/.github/workflows/attest-sbom.yml"
 @test "only the image publish paths pass the release key" {
   # Devices can check only a key from policy.json, so Icefish (#5491) and the
   # variant images (#4695) add a key signature next to the keyless one. The
-  # build-*.yml callers hand the secret down by name.
-  run grep -R -l -E 'COSIGN_PRIVATE_KEY|SIGNING_SECRET' \
-    "${REPO_ROOT}/.github/workflows" --exclude-dir=archive --exclude='build-*.yml' \
-    --exclude=reusable-build-image.yml
-  [ "$status" -ne 0 ]
+  # callers of build-variant.yml hand the secret down by name. No other
+  # workflow may name it, including another build-*.yml.
+  local file
+  while IFS= read -r file; do
+    case "${file##*/}" in
+      build-icefish.yml | build-variant.yml | reusable-build-image.yml) continue ;;
+    esac
+    grep -qE '^ +uses: \$/\.github/workflows/build-variant\.yml$' "$file" || {
+      echo "unexpected release key user: $file"
+      return 1
+    }
+  done < <(grep -R -l -E 'COSIGN_PRIVATE_KEY|SIGNING_SECRET' \
+    "${REPO_ROOT}/.github/workflows" --exclude-dir=archive)
 }
 
 @test "promotion requires the signing gate" {

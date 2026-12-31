@@ -234,6 +234,9 @@ COSIGN_V3 = """\
           fi
         fi
         if [[ " $* " == *" --key "* ]]; then
+          [[ -z "${KEY_SIGN_FAILS:-}" ]] || { echo "Error: decrypt: encrypted: decryption failed" >&2; exit 1; }
+          # Without it an alias repository has no platform signatures.
+          [[ " $* " == *" --recursive "* ]] || { echo "Error: key signature without --recursive" >&2; exit 1; }
           echo "$ref" >> "$STUB_DIR/key_signed"
         else
           echo "$ref" >> "$STUB_DIR/signed"
@@ -254,7 +257,7 @@ COSIGN_V3 = """\
 """
 
 
-def test_promote_signs_and_verifies_every_published_ref(tmp_path):
+def _sign_promoted(tmp_path, **extra):
     published = _run_promote(tmp_path / "promote")["published_refs"]
     job = _workflow()["jobs"]["tag-image"]
     step = _step(job, "Sign the promoted index")
@@ -272,9 +275,22 @@ def test_promote_signs_and_verifies_every_published_ref(tmp_path):
         "PUBLISHED_REFS": published,
         "COSIGN_PRIVATE_KEY": "stub-key",
         "SIGN_DEADLINE_MINUTES": "1",
-    }
+    } | extra
     proc = subprocess.run(["bash", "-e", "-c", step["run"]], env=env, stdin=subprocess.DEVNULL,
                           capture_output=True, text=True, timeout=120)
+    return published, proc
+
+
+@pytest.mark.parametrize("broken", [{"COSIGN_PRIVATE_KEY": ""}, {"KEY_SIGN_FAILS": "1"}])
+def test_a_release_key_failure_leaves_every_ref_keyless_signed(tmp_path, broken):
+    """The tags have already moved, so each one needs its keyless signature."""
+    published, proc = _sign_promoted(tmp_path, SIGN_DEADLINE_MINUTES="0", **broken)
+    assert proc.returncode != 0
+    assert sorted((tmp_path / "signed").read_text().split()) == sorted(published.splitlines())
+
+
+def test_promote_signs_and_verifies_every_published_ref(tmp_path):
+    published, proc = _sign_promoted(tmp_path)
     assert proc.returncode == 0, (proc.stdout, proc.stderr)
     signed = (tmp_path / "signed").read_text().split()
     assert sorted(signed) == sorted(published.splitlines())

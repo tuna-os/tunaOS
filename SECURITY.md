@@ -68,7 +68,7 @@ device cannot match the keyless identity. The private half is the
 | Image | Release-key signature | Checked on the device |
 |---|---|---|
 | Icefish | Yes | Yes |
-| Variant images | Yes, from the next publish of each | No ([#4695](https://github.com/tuna-os/tunaOS/issues/4695)) |
+| Variant images | Yes, when a publish from the default branch promotes the image | No ([#4695](https://github.com/tuna-os/tunaOS/issues/4695)) |
 | Snapper | No | No |
 
 An installed variant system still accepts an unsigned `ghcr.io/tuna-os` image,

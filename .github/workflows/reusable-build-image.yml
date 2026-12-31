@@ -1303,8 +1303,6 @@ jobs:
 
       - name: Sign images
         env:
-          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
-          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
           SIGN_DEADLINE_MINUTES: "40"
           SIGN_BACKOFF_CAP_SECONDS: "120"
         run: |
@@ -1335,9 +1333,6 @@ jobs:
           cosign_retry cosign verify "$index_ref" \
             --certificate-identity "$identity" \
             --certificate-oidc-issuer "$issuer" >/dev/null
-
-          # The release-key signature, on the index and each platform (#4695).
-          bash icefish/ci/sign-key.sh "$index_ref" --recursive
 
           echo "Signed index plus ${signed} platform image(s)." >> "$GITHUB_STEP_SUMMARY"
 
@@ -2141,6 +2136,12 @@ jobs:
             cosign_retry cosign verify "$ref" \
               --certificate-identity "$identity" \
               --certificate-oidc-issuer "$issuer" >/dev/null
+          done
+          # The release-key signature (#4695). Only here: the key names no
+          # branch, so only an image that passed the gates on the default branch
+          # may get it. After the loop above, so that a key failure leaves no
+          # published ref without its keyless signature.
+          for ref in "${refs[@]}"; do
             # --recursive: an alias repository has its own platform manifests.
             bash icefish/ci/sign-key.sh "$ref" --recursive
           done
