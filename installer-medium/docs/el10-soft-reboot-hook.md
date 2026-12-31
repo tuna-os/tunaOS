@@ -22,7 +22,7 @@ seed/migrate work of #4908. EL10 needs no hook there.
 ## Handoff
 
 `fishermand` decides the takeover mode. In `tuna-os/fisherman` at the
-`fisherman_ref` that `tunaos.toml` pins (`4c8177ef`),
+`fisherman_ref` that `tunaos.toml` pins (`5665bdb6`),
 `handoff.Decide()` returns `soft_reboot` for an EL base, but
 `handoff.Handoff()` returns `ErrDeferred` for `soft_reboot`. `DecideHandoff()`
 never passes the EL fact. It returns `migrate` on a btrfs seed medium that can
