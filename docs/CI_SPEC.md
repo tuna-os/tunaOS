@@ -99,6 +99,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `ratchet.yml` | PR-deterministic + post-merge | Ratchet | each PR, merge queue, push, manual | — |
 | `renovate-checksum-pins.yml` | post-merge | Renovate checksum pins | push | — |
 | `renovate-gated-automerge.yml` | post-merge | Renovate gated automerge | push, workflow completion | — |
+| `renovate-health.yml` | PR-deterministic + post-merge + scheduled | Renovate health | each PR, `19 9 * * 1`, manual | — |
 | `renovate-pr-age.yml` | post-merge + scheduled | Renovate PR age | `10 7 * * *`, manual | — |
 | `rerun-infra-failures.yml` | post-merge | Re-run infra failures | workflow completion, manual | — |
 | `rerun-startup-failures.yml` | post-merge + scheduled | Re-run startup failures | `13 */3 * * *`, manual | — |

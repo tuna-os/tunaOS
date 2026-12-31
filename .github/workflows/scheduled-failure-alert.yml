@@ -72,6 +72,7 @@ on:
       - "R2 dependency report"
       - "Randomized Tests"
       - "Re-run startup failures"
+      - "Renovate health"
       - "Renovate PR age"
       - "Scorecard supply-chain security"
       - "Snapshot upstreams"
