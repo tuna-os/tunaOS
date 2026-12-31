@@ -335,12 +335,13 @@ while [ $# -gt 0 ]; do
 done
 """
 
-# FAIL_ON names a call (keyless-sign, key-sign, verify); it fails FAIL_TIMES
+# FAIL_ON names a call (keyless-sign, key-sign, verify, attest); it fails FAIL_TIMES
 # times with FAIL_TEXT and then succeeds.
 COSIGN_STUB = r"""
 echo "cosign $*" >>"$CALLS"
 case "$1 $*" in
     verify\ *) call=verify ;;
+    attest\ *) call=attest ;;
     sign\ *--key*) call=key-sign ;;
     *) call=keyless-sign ;;
 esac
@@ -421,6 +422,84 @@ def test_a_passing_sigstore_or_registry_error_is_retried(tmp_path, call, text, a
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert len(calls) == 6
     assert moved_flavor_tag(calls)
+
+
+# ── the SBOM: attested to the signed digest, never able to fail a publish ──
+
+
+SYFT_STUB = r"""#!/bin/bash
+echo "syft $*" >>"$CALLS"
+[ -z "${SYFT_FAIL:-}" ] || exit 1
+for arg in "$@"; do
+    case "$arg" in
+        spdx-json=*) echo "${SYFT_JSON}" >"${arg#spdx-json=}" ;;
+    esac
+done
+"""
+
+SPDX = ('{"spdxVersion":"SPDX-2.3","packages":[{"SPDXID":"SPDXRef-a","name":"a"}],'
+        '"files":[],"relationships":[]}')
+
+
+def publish_with_syft(tmp_path, as_function=False, **env):
+    syft = tmp_path / "the-syft"
+    syft.write_text(SYFT_STUB)
+    syft.chmod(0o755)
+    return publish(tmp_path, as_function=as_function,
+                   **{"SYFT_CMD": str(syft), "SYFT_JSON": SPDX, **env})
+
+
+@pytest.mark.parametrize("as_function", [False, True])
+def test_the_sbom_is_attested_to_the_signed_digest_after_the_tag_moves(tmp_path, as_function):
+    proc, calls = publish_with_syft(tmp_path, as_function=as_function)
+    assert proc.returncode == 0, proc.stderr
+    image = record()["image"]
+    *_, promote, scan, attest = calls
+    assert promote.endswith(f"docker://{image}:gnome")
+    assert scan.startswith("syft scan oci-dir:image ")
+    assert attest.startswith("cosign attest --yes --type spdxjson --predicate ")
+    assert attest.endswith(f" {image}@{DIGEST}")
+    assert "--key" not in attest
+    assert "::warning::" not in proc.stdout
+
+
+@pytest.mark.parametrize("env", [
+    {"SYFT_CMD": "/nonexistent/syft"},
+    {"SYFT_FAIL": "1"},
+    {"SYFT_JSON": "not json"},
+    {"FAIL_ON": "attest", "FAIL_TEXT": "denied"},
+], ids=["missing-syft", "scan", "trim", "attest"])
+def test_a_failed_sbom_does_not_fail_the_publish(tmp_path, env):
+    proc, calls = publish_with_syft(tmp_path, **env)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert moved_flavor_tag(calls)
+    assert "::warning::" in proc.stdout
+
+
+def test_a_failed_signature_is_fatal_and_attests_nothing(tmp_path):
+    proc, calls = publish_with_syft(tmp_path, FAIL_ON="keyless-sign", FAIL_TEXT="denied")
+    assert proc.returncode != 0
+    assert not moved_flavor_tag(calls)
+    assert not any(c.startswith(("syft ", "cosign attest ")) for c in calls)
+
+
+def test_both_publish_paths_provide_syft():
+    steps = workflow()["jobs"]["build"]["steps"]
+    publish_step = next(s for s in steps if s.get("name") == "Publish")
+    setup = next(s for s in steps if "download-syft" in str(s.get("uses", "")))
+    assert steps.index(setup) < steps.index(publish_step)
+    assert setup["if"] == publish_step["if"]
+    assert setup["continue-on-error"] is True
+    assert publish_step["env"]["SYFT_CMD"] == "${{ steps.%s.outputs.cmd }}" % setup["id"]
+    # The nixos/nix container has neither syft nor the jq that the trim needs.
+    script = (ROOT / "icefish/ci/niri-gpu.sh").read_text()
+    exported = re.search(r"export -f (.+)", script).group(1).split()
+    flake = (ROOT / "flake.nix").read_text()
+    inherited = re.search(r"inherit \(pkgs\) (mesa [^;]+);", flake).group(1).split()
+    for tool in ("syft", "jq"):
+        assert f'{tool}() {{ nix run .#{tool} -- "$@"; }}' in script
+        assert tool in exported
+        assert tool in inherited
 
 
 def test_a_promotion_that_changes_the_digest_fails(tmp_path):

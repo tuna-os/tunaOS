@@ -5,10 +5,15 @@
 # then copy that digest to IMAGE:FLAVOR. A failure leaves the previous image
 # under IMAGE:FLAVOR.
 #
+# An SPDX SBOM of the image is then attested to the digest (keyless). It is
+# best-effort: the image is already signed and published, so a failure there
+# is a warning and not a failed publish.
+#
 # Usage: publish.sh IMAGE FLAVOR
 # Env: what sign-key.sh reads, and what keyless cosign needs. skopeo and
 # cosign are taken from PATH or from exported shell functions, and must be
-# logged in to the registry already.
+# logged in to the registry already. syft is SYFT_CMD, else syft from PATH or
+# from an exported function; the SBOM trim needs jq.
 set -euo pipefail
 
 image=${1:?usage: publish.sh IMAGE FLAVOR}
@@ -46,3 +51,17 @@ if [ "$promoted" != "$digest" ]; then
 	exit 1
 fi
 echo "${image}:${flavor} ${dated##*-} ${digest}" >>"${GITHUB_STEP_SUMMARY:-/dev/null}"
+
+# Every command is checked here: under `set -e` an unchecked one would fail a
+# publish that has already happened.
+attest_sbom() {
+	"${SYFT_CMD:-syft}" scan oci-dir:image -o "spdx-json=$tmp/sbom.spdx.json" || return 1
+	bash "$here/../../.github/scripts/sbom-for-rekor.sh" \
+		"$tmp/sbom.spdx.json" "$tmp/sbom.rekor.spdx.json" || return 1
+	# The 10 minutes that attest-sbom.yml gives an attestation, not 40.
+	SIGN_DEADLINE_MINUTES=10 cosign_retry cosign attest --yes --type spdxjson \
+		--predicate "$tmp/sbom.rekor.spdx.json" "${image}@${digest}" || return 1
+}
+if ! attest_sbom; then
+	echo "::warning::${image}@${digest} is published and signed, but has no SBOM attestation."
+fi

@@ -211,6 +211,17 @@ cosign verify ghcr.io/tuna-os/icefish:gnome \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
+CI also attaches an SPDX SBOM of the image to the digest, with the same
+keyless identity. It lists the packages and not their files. This is
+**unproven** until a publishing run on `main` has attached it (#5241). A
+failed SBOM does not stop a publish, so an image can lack one.
+
+```sh
+cosign verify-attestation --type spdxjson ghcr.io/tuna-os/icefish:gnome \
+  --certificate-identity-regexp 'https://github.com/tuna-os/tunaOS/.github/workflows/build-icefish.yml@refs/heads/main' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
 Images signed before the move have the identity
 `https://github.com/tuna-os/icefish/.github/workflows/build.yml@refs/heads/main`.
 

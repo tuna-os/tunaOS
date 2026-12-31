@@ -120,13 +120,15 @@ if [ "${PUSH:-0}" = 1 ]; then
 	mkdir -p /etc/containers
 	[ -e /etc/containers/policy.json ] ||
 		echo '{"default":[{"type":"insecureAcceptAnything"}]}' >/etc/containers/policy.json
-	# Run skopeo and cosign from this flake's locked nixpkgs rather than the
+	# Run skopeo, cosign, syft and jq (the SBOM) from this flake's locked nixpkgs rather than the
 	# live nixpkgs# registry channel (tunaOS#5489).
 	skopeo() { nix run .#skopeo -- "$@"; }
 	cosign() { nix run .#cosign -- "$@"; }
+	syft() { nix run .#syft -- "$@"; }
+	jq() { nix run .#jq -- "$@"; }
 	echo "$REGISTRY_TOKEN" | skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 	echo "$REGISTRY_TOKEN" | cosign login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 	# publish.sh runs in its own bash and needs the locked tools above.
-	export -f skopeo cosign
+	export -f skopeo cosign syft jq
 	bash icefish/ci/publish.sh "${IMAGE}" niri
 fi
