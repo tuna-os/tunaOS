@@ -235,6 +235,23 @@ ucs2() { # <ascii>
 	done
 }
 
+@test "no boot loader entries is skipped on live media and fails when installed" {
+	# Falsification: drop the is_live_boot branch, or its tacklebox patterns,
+	# and a live boot fails; skip unconditionally and the installed boot passes.
+	local cmdline
+	for cmdline in 'root=live:CDLABEL=TUNAOS rd.live.image' \
+		'root=tbox:CDLABEL=TUNAOS tacklebox.live.squashimg=LiveOS/squashfs.img'; do
+		echo "BOOT_IMAGE=/vmlinuz ${cmdline}" >"$ROOT/proc/cmdline"
+		BRANDING_CHECK_STATUS=()
+		check_boot_bls
+		[ "$(status_of boot.bls)" = skip ]
+	done
+	echo 'BOOT_IMAGE=/vmlinuz root=UUID=1' >"$ROOT/proc/cmdline"
+	BRANDING_CHECK_STATUS=()
+	check_boot_bls
+	[ "$(status_of boot.bls)" = fail ]
+}
+
 efivar() { # <BootNNNN> <label> [loader path]
 	local f="$ROOT/sys/firmware/efi/efivars/$1-8be4df61-93ca-11d2-aa0d-00e098032b8c"
 	mkdir -p "${f%/*}"

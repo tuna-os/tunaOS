@@ -303,6 +303,12 @@ esp_release() {
 	rmdir "$1" 2>/dev/null || true
 }
 
+# dracut live media, or tacklebox live media (Escape Hatch USB sticks boot with
+# root=tbox:CDLABEL=... tacklebox.live.squashimg=...; escape-hatch#1050).
+is_live_boot() {
+	grep -qE '(^| )(rd\.live\.image|root=live:|root=tbox:|tacklebox\.live\.)' "${R}/proc/cmdline" 2>/dev/null
+}
+
 check_boot_bls() {
 	local pretty dir f title found=0 uki=0 bad="" good="" esp rollback="" file="${R}/etc/os-release"
 	local -a dirs=() esps=()
@@ -346,6 +352,8 @@ check_boot_bls() {
 	if [[ "$found" -eq 0 ]]; then
 		if [[ "$uki" -eq 1 ]]; then
 			record boot.bls skip "no BLS entries; type-2 UKI entries take their title from the UKI's embedded os-release"
+		elif is_live_boot; then
+			record boot.bls skip "live media boots without boot loader entries"
 		else
 			record boot.bls fail "no boot loader entries under /boot, /boot/efi, /efi or an unmounted ESP"
 		fi
@@ -532,10 +540,6 @@ check_initramfs_plymouth() {
 }
 
 # --------------------------------------------------------------- flatpak --
-
-is_live_boot() {
-	grep -qE '(^| )(rd\.live\.image|root=live:)' "${R}/proc/cmdline" 2>/dev/null
-}
 
 check_flatpak_remotes() {
 	local got want url expected_file
