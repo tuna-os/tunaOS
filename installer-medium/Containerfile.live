@@ -25,7 +25,7 @@ ARG FISHERMAN_REPO
 ARG FISHERMAN_REF
 # An owner-approved gnome-setup compat set for this cell, or empty
 # (build-live-image.sh, frontends/gnome-setup/compat/for-cell). The RUN below
-# sees it as an environment variable, and frontends/gnome/build.sh reads it.
+# sees it as an environment variable, and frontends/gnome-setup/build.sh reads it.
 ARG GNOME_SETUP_COMPAT=
 # skopeo, ostree and flatpak: frontends/<desktop>/frontend-common.sh fetches
 # the pinned frontend bundle and installs it into the staging tree. A real

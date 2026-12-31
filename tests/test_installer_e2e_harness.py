@@ -5273,3 +5273,42 @@ def test_stage_6_hands_the_receipt_a_boot_watch_that_sees_typing(tmp_path, monke
     given["unlock"]()
     assert watch.typed() != before
     assert typed == (["key"] if tpm else [])
+
+
+def _rune_node(role, name, description="", states=("showing", "visible", "sensitive")):
+    return {"role": role, "name": name, "description": description, "states": list(states), "path": "0.0"}
+
+
+def test_our_rune_installer_is_read_by_its_headings():
+    """Its welcome says the product "is installed on this computer", which
+    classify_page reads as the done page."""
+    from atspi_match import Page, classify_page, classify_rune
+
+    welcome = [
+        _rune_node("heading", "Welcome to Bluefin"),
+        _rune_node("label", "A few questions, then Bluefin is installed on this computer."),
+    ]
+    assert classify_page(welcome) is Page.COMPLETE
+    assert classify_rune(welcome) is Page.NEXT
+    pages = {
+        "Choose a disk": Page.DISK,
+        "Erase the whole disk?": Page.INSTALL_CONFIRMATION,
+        "Installing Bluefin": Page.PROGRESS,
+        "Set a disk passphrase": Page.PASSPHRASE,
+        "Save your recovery key": Page.RECOVERY_KEY,
+        "Bluefin is installed": Page.COMPLETE,
+        "Installation failed": Page.FAILURE,
+    }
+    for heading, page in pages.items():
+        assert classify_rune([_rune_node("heading", heading)]) is page, heading
+
+
+def test_the_side_buttons_of_the_rune_installer_are_seen():
+    """It reports Back and Next at the sides of the window as not showing."""
+    from stage_walkers import shown_nodes
+
+    side = _rune_node("push button", "Next", states=("visible", "sensitive"))
+    scrolled = _rune_node("push button", "Akan", states=("visible", "sensitive"))
+    app = _rune_node("application", "bootc-installer-gnome", states=())
+    assert shown_nodes([app, side, scrolled]) == [side]
+    assert shown_nodes([side, scrolled]) == []
