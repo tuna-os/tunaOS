@@ -36,6 +36,11 @@ of every variant:
 | `xfce` | `frontends/xfce` | `org.tunaos.InstallerXfce` |
 | `base` | none | No medium: the flavor has no graphical session |
 
+This table is what the medium builds now. The
+[amendment of 2026-12-31 to ADR 0018](adr/0018-image-installer-suite-and-fisherman-retirement.md#amendment-2026-12-31-frontends-on-rune)
+moves `gnome`, `pantheon`, `kde`, `cosmic`, `niri` and `xfce` to the frontends
+on Rune of tuna-os/installer. Each row changes when its switch lands.
+
 `[installer_medium.frontends]` in `tunaos.toml` holds this map. A hardware
 flavor (`-hwe`, `-nvidia`, `-asahi`, `-x13s`, `-t2`, `-cachyos`, `-zfs`) uses
 the frontend of its desktop. All frontends talk to one backend, `fishermand`,
