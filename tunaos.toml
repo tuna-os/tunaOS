@@ -4022,7 +4022,9 @@ optional = [
   "orca",
 ]
 # Laptop audio firmware is separate from linux-firmware (tunaOS#2064).
-required = ["alsa-sof-firmware", "alsa-firmware"]
+# appstream: the live installer (gnome-setup) links libappstream.so.5 and no
+# package of this set pulls it in (tunaOS#6569, run 52766345781).
+required = ["alsa-sof-firmware", "alsa-firmware", "appstream"]
 include = [
   "gnome-fedora",
 ]

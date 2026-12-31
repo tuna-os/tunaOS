@@ -323,7 +323,7 @@ each piece of work still needs its own tracker.
 | 4 | Bonito promotion and the Fedora 45 base | ci-maintainer | None open (#272, #1171 closed) | None known | Move the `bonito` base to Fedora 45 with the checklist in [FEDORA-BASE-POLICY.md](docs/FEDORA-BASE-POLICY.md), then collect the all-cell evidence | A promotion PR with the evidence ledger |
 | 5 | Policy close-out: lifecycle, package sources, governance | strategist / sec-check | None open (#1175, #1319, #1168 closed) | Two sources need a signature fix; the niri COPRs need Tideforge packages | Fix the CachyOS and openSUSE Virtualization signature checks, plan the niri move, audit Packman; link GOVERNANCE.md from CONTRIBUTING.md and add the ladder | No DRAFT label, and no source in use without an admission |
 | 6 | Release and metrics reliability | ci-maintainer | None open (#4427 closed) | None known | Decide on the 190 drafts; commit the monthly snapshots | No missed stream for four weeks; a snapshot in the repository each month |
-| 7 | Org-wide dependency freshness | sec-check | None open (#1193 closed) | No org-wide measurement | Add a scheduled report of Renovate health per repository | A report with no halted repository |
+| 7 | Org-wide dependency freshness | sec-check | None open (#1193 closed) | None known | Clear the halted repositories that the weekly Renovate health report lists ([DEPENDENCY-FRESHNESS.md](docs/DEPENDENCY-FRESHNESS.md)) | A report with no halted repository |
 | 8 | tromso first stable release | tromso maintainer | None open (tromso#83 closed) | Not assessed here | Set the gate in the tromso roadmap | A stable release in that repository |
 
 **Maintainer decisions, 2026-12-30**

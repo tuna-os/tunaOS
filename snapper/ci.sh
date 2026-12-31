@@ -294,8 +294,39 @@ lxd_setup() {
 	lxd_ready=1
 }
 
+# snapcraft prints only "failed to run apt update"; apt's own lines are in
+# its log file under the user's home, which the runner discards. Keep the
+# log as evidence and print its end in the job log.
+snapcraft_log_tail() {
+	local log
+	# shellcheck disable=SC2012 # snapcraft's own timestamped names
+	log=$(ls -t "$HOME"/.local/state/snapcraft/log/*.log 2>/dev/null | head -1) || true
+	[ -n "$log" ] || return 0
+	cp "$log" "$EV/snapcraft-$1-try$2-full.log" || true
+	echo "::group::snapcraft log, last 80 lines ($1 try $2)"
+	tail -n 80 "$log" || true
+	echo "::endgroup::"
+}
+
+# The recipe's release asset, for a gate that cannot build the recipe: KDE
+# neon's archive answered 502 for days (issue #6466). Only the gate job sets
+# UPSTREAM_FALLBACK; a published image is always built from the recipe. The
+# asset must match the pinned digest. Reads build_upstream's locals.
+fallback_snap() {
+	local got
+	curl -fsSL --retry 3 "$FALLBACK_URL" -o "$W/fallback-${ASSET}"
+	got=$(sha256sum "$W/fallback-${ASSET}" | cut -d' ' -f1)
+	if [ "$got" != "$FALLBACK_SHA256" ]; then
+		echo "::error::upstream snap $1: fallback ${FALLBACK_URL} has sha256 ${got}, not the pinned ${FALLBACK_SHA256}" >&2
+		exit 1
+	fi
+	mv "$W/fallback-${ASSET}" "$LOCAL/${ASSET}"
+	echo "::warning::upstream snap $1 did not build; this gate uses its release asset" >&2
+	echo "FALLBACK release asset ${ASSET} sha256 ${got} (not built from the recipe)" | tee -a "$EV/facts.txt"
+}
+
 build_upstream() {
-	local name="$1" src="$W/upstream-$1" REPO COMMIT ASSET BUILD OUTPUT
+	local name="$1" src="$W/upstream-$1" REPO COMMIT ASSET BUILD OUTPUT FALLBACK_URL="" FALLBACK_SHA256=""
 	# shellcheck source=/dev/null
 	. "$HERE/snaps/${name}/upstream.env"
 	log "upstream snap ${name}: ${REPO} at ${COMMIT}"
@@ -318,9 +349,14 @@ build_upstream() {
 			break
 		fi
 		echo "upstream snap ${name}: try ${try} failed" | tee -a "$EV/facts.txt"
+		snapcraft_log_tail "${name}" "${try}"
 		sleep 60
 	done
 	if [ -z "$ok" ]; then
+		if [ "${UPSTREAM_FALLBACK:-}" = 1 ] && [ -n "$FALLBACK_URL" ]; then
+			fallback_snap "${name}"
+			return 0
+		fi
 		echo "::error::upstream snap ${name} failed to build" >&2
 		exit 1
 	fi

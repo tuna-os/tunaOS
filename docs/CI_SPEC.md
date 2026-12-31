@@ -67,6 +67,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `guppy-pantheon-overlay-probe.yml` | PR-deterministic + post-merge | Guppy Pantheon overlay probe | each PR, manual | — |
 | `hybrid-third-party.yml` | PR-deterministic + post-merge + scheduled | Hybrid medium third-party tools | each PR, `23 11 * * *`, manual | — |
 | `image-installer.yml` | PR-deterministic + post-merge + scheduled | Image installer | each PR, push, `23 6 * * 1-6`, `23 6 * * 0`, manual, caller cadence | — |
+| `installer-disk-scenarios.yml` | PR-deterministic + post-merge | Installer disk scenarios | each PR, manual | — |
 | `installer-fisherman-pins.yml` | PR-deterministic + post-merge + scheduled | Installer fisherman pins | each PR, `0 5 * * *`, manual | — |
 | `installer-screenshots.yml` | post-merge + scheduled | Installer Walkthrough Screenshots | `20 5 * * 1`, manual | — |
 | `installer-smoke.yml` | post-merge | Installer Smoke | manual | — |
@@ -98,6 +99,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `ratchet.yml` | PR-deterministic + post-merge | Ratchet | each PR, merge queue, push, manual | — |
 | `renovate-checksum-pins.yml` | post-merge | Renovate checksum pins | push | — |
 | `renovate-gated-automerge.yml` | post-merge | Renovate gated automerge | push, workflow completion | — |
+| `renovate-health.yml` | PR-deterministic + post-merge + scheduled | Renovate health | each PR, `19 9 * * 1`, manual | — |
 | `renovate-pr-age.yml` | post-merge + scheduled | Renovate PR age | `10 7 * * *`, manual | — |
 | `rerun-infra-failures.yml` | post-merge | Re-run infra failures | workflow completion, manual | — |
 | `rerun-startup-failures.yml` | post-merge + scheduled | Re-run startup failures | `13 */3 * * *`, manual | — |
