@@ -94,7 +94,7 @@ cutover_targets = [
   { variant = "grouper", flavor = "gnome", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-12", evidence = "sha256:afbf6cc65fd841cad1cbbc8f508048bddd4ce7e5b288e4c03e962834dc7f6990" },
   # iso-builder run 42433495020 attempt 1: plain + LUKS strict legs on one
   # browser-built ISO (tunaOS#3797, #4090). amd64 only: an amd64 receipt
-  # proves no arm64 install (yellowfin:gnome builds amd64/amd64-v2 only).
+  # proves no arm64 install.
   { variant = "yellowfin", flavor = "gnome", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-08", evidence = "sha256:27ca38794686c4a40fee4ebf80ac5d42bc4ecbf73e9999915f96fef0a07049ed" },
   # iso-builder run 43156118769 attempt 1: plain + LUKS strict legs on one
   # browser-built ISO (tunaOS#3797, #4090). amd64 only; sailfin has no native
