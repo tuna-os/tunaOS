@@ -70,7 +70,7 @@ def main():
     canceller = None
     if when == "check":
         # From a second connection, as a person pressing Cancel at once.
-        canceller = threading.Thread(target=lambda: (time.sleep(0.3), cancel()))
+        canceller = threading.Thread(target=lambda: (time.sleep(0.05), cancel()))
         canceller.start()
     for event in call("Install", {"config": request["config"], "confirmed": True}, more=True):
         print(json.dumps(event), flush=True)

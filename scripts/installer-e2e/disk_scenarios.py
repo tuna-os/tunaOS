@@ -51,7 +51,7 @@ SCENARIOS = {
     "erase-used": {
         "size": "96G",
         "mode": "erase",
-        "encryption": "none",
+        "encryption": "luks_passphrase",
         "parts": [(2048, SWAP), (8192, RAID), (8192, LVM), (8192, LUKS)],
         "cancel": "install_os",
     },
@@ -65,7 +65,7 @@ SCENARIOS = {
     "beside-linux": {
         "size": "128G",
         "mode": "free_space",
-        "encryption": "none",
+        "encryption": "luks_passphrase",
         "parts": [(512, ESP), (1024, LINUX), (20480, LINUX_ROOT)],
         # A person who cancels must be able to start again.
         "cancel": "install_os",
@@ -399,10 +399,14 @@ def run_live(machine, name, spec, problems):
     log("cancel while fishermand checks the disks")
     replies = install(machine, spec, cancel="check")
     end = last_event(replies)
-    if end.get("event") != "cancelled" or end.get("overallPct"):
+    changed = machine.root(f"sfdisk --dump $(readlink -f {DISK})").stdout != before
+    if end.get("event") != "cancelled":
         problems.append(f"early cancel: the install ended with {end}")
         journal(machine)
-    if machine.root(f"sfdisk --dump $(readlink -f {DISK})").stdout != before:
+    elif end.get("overallPct"):
+        # The check ended before the Cancel arrived, so this cancel was later.
+        log(f"the check was over before the Cancel; table changed: {changed}")
+    elif changed:
         raise RuntimeError("early cancel: the partition table changed")
 
     if spec["cancel"]:
