@@ -4,20 +4,23 @@
 # The stage takes a screenshot before and after each step; tune the keys from
 # those. The account is throwaway: it exists only on the test disk.
 #
-# Read from ubuntu-desktop-provision 9383f87a. Run 52826744447 (one shift+tab
-# on accessibility) made no account; these keys have not passed in a VM.
+# Read from ubuntu-desktop-provision 9383f87a. Run 52857247839 passed locale,
+# accessibility and network in a VM, and made no account: the keyboard page had
+# no layout selected, so Next was disabled. The keyboard line below, and the
+# lines after network on their own pages, have not passed in a VM.
 # The pages are in the order of apps/ubuntu_init/lib/app/init_step.dart. A
 # page's heading takes the focus and the window buttons take none, so one
 # shift+tab wraps to Next, the last control. accessibility is the exception:
 # the focus stays on the hidden locale heading, so the first shift+tab only
-# reaches its own heading and the second wraps to Next. eula and timezone have
-# no heading. If the image hides a page, delete its line.
+# reaches its own heading and the second wraps to Next. timezone has no
+# heading. If the image hides a page, delete its line (eula: network goes
+# straight to the account page).
 locale        shift+tab ret
 accessibility shift+tab shift+tab ret
-keyboard      shift+tab ret
+# tab to the list and type to pick the first "English ..." layout (all QWERTY);
+# then back to the heading and wrap to Next.
+keyboard      tab text:english wait:3 shift+tab shift+tab ret
 network       shift+tab ret wait:10
-# Tick "accept", which enables Next.
-eula          tab spc shift+tab ret
 # name, computer name, user name, password, its Show button, confirm; then back.
 account       tab text:snaptest tab tab tab text:snaptest1 tab tab text:snaptest1 wait:3 shift+tab shift+tab shift+tab shift+tab shift+tab shift+tab shift+tab ret wait:10
 # "Skip for now" is preselected.

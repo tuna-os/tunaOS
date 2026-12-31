@@ -211,8 +211,9 @@ def test_the_steps_follow_the_wizard(tmp_path):
     steps = {
         line.split()[0]: line.split()[1:] for line in lines if line and not line.startswith("#")
     }
-    # init_step.dart of ubuntu-desktop-provision, then the login screen.
-    order = "locale accessibility keyboard network eula account pro timezone telemetry login"
+    # init_step.dart of ubuntu-desktop-provision, then the login screen. The
+    # image shows no eula page (run 52857247839).
+    order = "locale accessibility keyboard network account pro timezone telemetry login"
     assert list(steps) == order.split()
     # A page starts on its heading, where Enter does nothing.
     for label, keys in steps.items():
@@ -221,6 +222,12 @@ def test_the_steps_follow_the_wizard(tmp_path):
     # Except after the locale page: its hidden heading keeps the focus, so one
     # shift+tab only reaches the accessibility heading (run 52826744447).
     assert steps["accessibility"] == ["shift+tab", "shift+tab", "ret"]
+    # No layout is preselected and Next stays disabled until one is (run
+    # 52857247839). Type to pick an English one: a space would select the
+    # focused row first, and a non-Latin layout would garble the account.
+    keyboard = steps["keyboard"]
+    assert keyboard[:3] == ["tab", "text:english", "wait:3"]
+    assert keyboard[3:] == ["shift+tab", "shift+tab", "ret"]
 
 
 def test_other_desktops_are_skipped(tmp_path):

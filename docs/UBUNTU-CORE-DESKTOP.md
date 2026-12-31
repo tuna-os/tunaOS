@@ -414,11 +414,30 @@ runs.
   ("Welcome to Ubuntu") and the session name `ubuntu`.
 - Core manages the kernel and boot assets through the model. On Snapper,
   `bootc upgrade` replaces them.
-- Unproven: the first-boot wizard of a release image written with
-  `bootc install` (#6008). A report-only check runs on each pull request for
-  GNOME (`snapper/ci.sh firstboot`, keys in `snapper/firstboot-steps.txt`).
-  Its pictures are in `evidence/firstboot/`. Run 52826744447 made no account;
-  one wizard key was wrong and is now changed. No run has passed yet.
+- The first boot of a GNOME release image written with `bootc install` (#6008),
+  from run 52857247839. A report-only check (`snapper/ci.sh firstboot`, keys in
+  `snapper/firstboot-steps.txt`) runs on pull requests that match the path list
+  in `build-snapper.yml`. The picture names are files in `evidence/firstboot/`.
+  - Proven: the first start shows a progress screen (`001-0020s-boot` to
+    `028-0562s-boot`). Its last line, "Starting the desktop", does not change
+    from 80 s on (`004-0080s-boot`), and `029-0582s-boot` is blank. The wizard
+    window came at 603 s with KVM (`030-0603s-boot`) and its first page by 643 s (`031-0643s-locale-before`).
+  - Proven: the keyboard page finishes once a layout is selected
+    (`040-0757s-eula-after`, `042-0798s-account-after`), and the network page
+    finishes on a wired connection (`043-0798s-pro-before`,
+    `044-0819s-pro-after`). The names are those of the key steps, which were
+    one page off.
+  - Proven: quick settings in the wizard session has a "Wired" network tile
+    (`052-0981s-top-bar`), and nmcli reported `enp0s2:ethernet:connected`
+    (`last-report.txt`).
+  - Seen: the keyboard page had no layout selected, and Next was disabled
+    until one was (`034-0684s-accessibility-after`). The cause is not known.
+  - Unproven: account creation. `account.txt` is empty, and the wizard was
+    still on an empty account page at the end (`051-0976s-desktop`). The keys
+    for the keyboard page are since changed.
+  - Not run: the new account's login and its desktop's network menu.
+  - The guest did not power off: it still wrote reports to `serial.log` 1091 s
+    after its start. The cause is not known.
 - Not run: the installer medium of desktops other than GNOME.
 
 ### In-house session snaps (#5428)
