@@ -328,6 +328,23 @@ def walk_to_disk(driver, app, shot, max_pages=12, timeout=PAGE_TIMEOUT, act=None
     )
 
 
+def leave_overview(shot, keys, read):
+    """Press Escape when GNOME Shell's overview is over the setup window.
+
+    The overview takes the keyboard from the window under it: the walk could
+    not focus the disk row and Return went to the search field (ohio:tuna,
+    run 52904392821). GNOME Shell does not let another program close it over
+    D-Bus. Without the overview, Escape would go back a page, so the screen is
+    read first.
+    """
+    png = shot("3-overview-check")
+    if png is None or "type to search" not in read(png):
+        return False
+    keys("esc")
+    time.sleep(2)
+    return True
+
+
 def photograph_progress(page, shot):
     """One picture of the install page when a walk ends on it.
 
@@ -415,6 +432,7 @@ def enter_disk_passphrase(driver, app, act, keys, timeout=90):
     from atspi_match import Page, is_sensitive, is_showing
 
     deadline = time.monotonic() + timeout
+    sent = False
     while time.monotonic() < deadline:
         if driver.poll(app) is not Page.PASSPHRASE:
             return
@@ -423,7 +441,11 @@ def enter_disk_passphrase(driver, app, act, keys, timeout=90):
             for n in driver.last_nodes
             if n.get("role") in ENTRY_ROLES and is_showing(n) and is_sensitive(n)
         ]
-        if len(entries) < 2:
+        # Type and press once. The page stays up while the passphrase is
+        # enrolled, and typing again then turns the button back on: the second
+        # press skipped the recovery key page, so its key was never enrolled
+        # (ohio:tuna, run 52918748033).
+        if sent or len(entries) < 2:
             time.sleep(driver.poll_interval)
             continue
         for entry in entries:
@@ -436,6 +458,7 @@ def enter_disk_passphrase(driver, app, act, keys, timeout=90):
         except DriverError:
             act(app, "focus", entries[-1])
             keys("ret")
+        sent = True
         time.sleep(5)
     raise DriverError(
         "the disk passphrase page did not go away: "

@@ -212,6 +212,7 @@ from stage_walkers import (  # noqa: F401  (names re-exported for callers and te
     installer_windows,
     key_press,
     language_verdict,
+    leave_overview,
     photograph_progress,
     pick_gdm_user,
     pick_greeter_user,
@@ -2915,6 +2916,10 @@ def middle_stages_atspi(args, shot, qmp, stage_results, app, a11y=None):
     marker_first(args)
     try:
         if not native:
+            if ocr_fallback.ocr_available():
+                leave_overview(
+                    shot, qmp.send_keys, lambda png: ocr_fallback.page_text(ocr_fallback.words(png))
+                )
             walk_install(driver, app, shot, act, qmp.send_keys)
         # The copy runs; the next page is the recovery key or the done page,
         # with the disk passphrase page first where the TPM gets no key.
