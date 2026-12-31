@@ -115,6 +115,24 @@ def test_the_session_section_says_whether_the_installer_is_in_an_active_session(
     assert cgroup in out
 
 
+def test_the_restarts_section_says_whether_userspace_started_again(tmp_path):
+    # Run 52987549899: userspace restarted after the first Install press, and
+    # nothing in the record said what did it.
+    stop = "[ 150.0] wolffish systemd[1]: Stopping Greeter daemon..."
+    out = run_with_stubs(
+        tmp_path,
+        section("restarts"),
+        {
+            "journalctl": journalctl_stub(tmp_path, stop),
+            "systemctl": "echo SoftRebootsCount=1",
+            "stat": "echo '15:39:00 /run/greetd.run'",
+        },
+    )
+    assert "SoftRebootsCount=1" in out
+    assert "/run/greetd.run" in out
+    assert stop in out
+
+
 def test_the_fishermand_section_stays_last():
     # cap_sections and the #5285 record rely on it.
     assert run_e2e.DAEMON_SECTIONS[-1][0] == "fishermand"

@@ -1093,6 +1093,17 @@ DISK_KMSG = "I/O error|blk_update|Buffer I/O|vda|device-mapper|dm-[0-9]|crypt|lo
 
 DAEMON_SECTIONS = (
     (
+        # Did userspace start again inside this boot (tunaOS#5352, run
+        # 52987549899), and what stopped it? greetd.run dates the first greetd.
+        "restarts",
+        (
+            "systemctl show -p SoftRebootsCount -p UserspaceTimestamp; stat -c '%y %n' /run/greetd.run; "
+            "sudo journalctl -b --no-pager -o short-monotonic | grep -E "
+            "'soft.?reboot|Shutting down|Stopping (Greeter|User Manager|OpenSSH)|greetd\\[' | head -n 40"
+        ),
+        3000,
+    ),
+    (
         # Whether the guest was starved while it did not answer: pressure
         # stall information, memory, hung tasks.
         "load",

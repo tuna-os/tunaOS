@@ -119,6 +119,12 @@ the live user. The session command runs through `systemd-cat -t
 medium-live-session`, so `journalctl -t medium-live-session` shows why a
 session stopped.
 
+greetd skips `initial_session` after a restart in the same boot, and gives
+`default_session` the logind class `greeter`. A `greeter` session loses to any
+other login of the live user, and polkit then denies the installer. The hook
+adds `pam_env` to `greetd-greeter`, so that session is of class `user` too
+(tunaOS#5352).
+
 ### Autostart in the session
 
 COSMIC and XFCE run `/etc/xdg/autostart`. niri has two start paths:
