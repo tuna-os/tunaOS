@@ -158,3 +158,14 @@ def test_the_lane_is_dispatch_only_publishes_nothing_and_pins_the_installer():
     assert re.fullmatch(r"[0-9a-f]{40}", workflow["env"]["INSTALLER_SHA"])
     text = WORKFLOW.read_text()
     assert "podman push" not in text and "gh release" not in text
+
+
+def test_the_lane_names_the_cell_to_every_harness_run():
+    """Without VARIANT and FLAVOR the harness guesses them from the file name."""
+    jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"]
+    runs = [step for job in jobs.values() for step in job["steps"] if "iso-e2e.sh" in step.get("run", "")]
+    assert len(runs) == 2
+    for step in runs:
+        assert step["env"] == {"VARIANT": "${{ inputs.variant }}", "FLAVOR": "xfce"}
+        # Plain sudo drops both.
+        assert 'sudo "$(tunaos_sudo_preserve_env)" ./scripts/iso-e2e.sh' in step["run"]

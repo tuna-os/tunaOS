@@ -97,7 +97,8 @@ jobs:
           sudo install -d /etc/apt/keyrings
           curl -fsSL https://download.opensuse.org/repositories/devel:/kubic:/libcontainers:/unstable/xUbuntu_24.04/Release.key \
             | gpg --dearmor | sudo tee /etc/apt/keyrings/kubic.gpg >/dev/null
-          echo 'deb [signed-by=/etc/apt/keyrings/kubic.gpg] https://download.opensuse.org/repositories/devel:/kubic:/libcontainers:/unstable/xUbuntu_24.04/ /' \
+          repo=https://download.opensuse.org/repositories/devel:/kubic:/libcontainers:/unstable/xUbuntu_24.04/
+          echo "deb [signed-by=/etc/apt/keyrings/kubic.gpg] ${repo} /" \
             | sudo tee /etc/apt/sources.list.d/kubic.list
           sudo apt-get update -qq
           sudo apt-get remove -y podman conmon crun || true
@@ -178,9 +179,13 @@ jobs:
           path: iso-out
 
       - name: Boot the live ISO
+        env:
+          VARIANT: ${{ inputs.variant }}
+          FLAVOR: xfce
         run: |
           mkdir -p smoke-out
-          sudo ./scripts/iso-e2e.sh iso-out/dev.iso --ssh-only --keep-vm \
+          . scripts/lib/sudo-env.sh
+          sudo "$(tunaos_sudo_preserve_env)" ./scripts/iso-e2e.sh iso-out/dev.iso --ssh-only --keep-vm \
             --memory 8192 --timeout 1200 --output smoke-out
 
       - name: Check that the running installer is the Rune build
@@ -196,7 +201,8 @@ jobs:
           stamp=""
           for _ in $(seq 1 36); do
             # The same places scripts/e2e-installer-gui-checks.sh looks.
-            stamp=$(guest 'cat /run/user/*/.flatpak/org.tunaos.InstallerXfce/xdg-run/tuna-installer-ready /run/user/*/app/org.tunaos.InstallerXfce/tuna-installer-ready /run/user/*/tuna-installer-ready 2>/dev/null' || true)
+            stamp=$(guest 'cd /run/user && cat */.flatpak/org.tunaos.InstallerXfce/xdg-run/tuna-installer-ready \
+              */app/org.tunaos.InstallerXfce/tuna-installer-ready */tuna-installer-ready 2>/dev/null' || true)
             [[ -n "$stamp" ]] && break
             sleep 10
           done
@@ -224,8 +230,12 @@ jobs:
 
       # A new VM with the installed disk alone: the ISO is not attached.
       - name: Boot the installed disk
+        env:
+          VARIANT: ${{ inputs.variant }}
+          FLAVOR: xfce
         run: |
-          sudo ./scripts/iso-e2e.sh smoke-out/install-disk.qcow2 --disk \
+          . scripts/lib/sudo-env.sh
+          sudo "$(tunaos_sudo_preserve_env)" ./scripts/iso-e2e.sh smoke-out/install-disk.qcow2 --disk \
             --memory 8192 --timeout 1200 --output installed-out
 
       - name: Collect evidence
