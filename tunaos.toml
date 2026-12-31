@@ -787,14 +787,12 @@ luks_e2e = false
 [[variants.yellowfin.flavors]]
 id = "gnome"
 # GNOME 50 on EL10 comes from the tunaos-packages tier at
-# repo.tunaos.org/gnome50/10-stream-x86_64 (manifests/desktops/
-# gnome.yaml), which publishes x86_64 only (the aarch64 path 404s,
-# 2026-09-03). The floor is GNOME 50 (gnome.yaml minimum_version), so
-# an arm64 leg would be the base's 49 -- not allowed to ship -- and is
-# not declared. Re-add linux/arm64 here the day the tier grows an
-# aarch64 index, and delete the variant from
+# ghcr.io/tuna-os/tunaos-packages (manifests/desktops/gnome.yaml).
+# The gnome50-el10-aarch64 repository is pinned and arm64 builds mount
+# it, but no arm64 image build has passed yet (tunaOS#5973). Add
+# linux/arm64 here after one does, and delete the variant from
 # tests/test_el10_gnome_comes_from_the_github_built_tier.py's pin set
-# in the same change. Same shape as xfce below.
+# in the same change.
 platforms = ["linux/amd64", "linux/amd64/v2"]
 stage = 2
 build_image = true
@@ -840,8 +838,9 @@ platforms = ["linux/amd64", "linux/amd64/v2"]
 # ── Stage 3 ────────────────────────────────────────────────────────────
 # HWE: no ISO — install the standard ISO then `bootc switch` to *-hwe
 id = "gnome-hwe"
-# Layers on gnome, which is amd64-only while the GNOME 50 tier has
-# no aarch64 index (see gnome above).
+# Layers on gnome, which is amd64-only until an arm64 image build
+# passes (see gnome above). -hwe on arm64 also needs its own review
+# of the kernel and drivers (tunaOS#5973).
 platforms = ["linux/amd64", "linux/amd64/v2"]
 stage = 3
 build_image = true
@@ -856,8 +855,8 @@ id = "gnome-asahi"
 stage = 3
 platforms = ["linux/arm64"]
 # Off while gnome is amd64-only: this is the arm64 leg of gnome, and
-# the GNOME 50 tier has no aarch64 index yet (see gnome above). Turn
-# back on with the arm64 platform there.
+# no arm64 gnome image build has passed yet (see gnome above). Its
+# kernel and drivers also need their own review (tunaOS#5973).
 build_image = false
 build_iso = false
 build_qcow2 = false
@@ -1065,14 +1064,12 @@ luks_e2e = false
 [[variants.albacore.flavors]]
 id = "gnome"
 # GNOME 50 on EL10 comes from the tunaos-packages tier at
-# repo.tunaos.org/gnome50/10-stream-x86_64 (manifests/desktops/
-# gnome.yaml), which publishes x86_64 only (the aarch64 path 404s,
-# 2026-09-03). The floor is GNOME 50 (gnome.yaml minimum_version), so
-# an arm64 leg would be the base's 49 -- not allowed to ship -- and is
-# not declared. Re-add linux/arm64 here the day the tier grows an
-# aarch64 index, and delete the variant from
+# ghcr.io/tuna-os/tunaos-packages (manifests/desktops/gnome.yaml).
+# The gnome50-el10-aarch64 repository is pinned and arm64 builds mount
+# it, but no arm64 image build has passed yet (tunaOS#5973). Add
+# linux/arm64 here after one does, and delete the variant from
 # tests/test_el10_gnome_comes_from_the_github_built_tier.py's pin set
-# in the same change. Same shape as xfce below.
+# in the same change.
 platforms = ["linux/amd64", "linux/amd64/v2"]
 stage = 2
 build_image = true
@@ -1118,8 +1115,9 @@ platforms = ["linux/amd64", "linux/amd64/v2"]
 # ── Stage 3 ────────────────────────────────────────────────────────────
 # HWE: no ISO — install the standard ISO then `bootc switch` to *-hwe
 id = "gnome-hwe"
-# Layers on gnome, which is amd64-only while the GNOME 50 tier has
-# no aarch64 index (see gnome above).
+# Layers on gnome, which is amd64-only until an arm64 image build
+# passes (see gnome above). -hwe on arm64 also needs its own review
+# of the kernel and drivers (tunaOS#5973).
 platforms = ["linux/amd64", "linux/amd64/v2"]
 stage = 3
 build_image = true
@@ -1134,8 +1132,8 @@ id = "gnome-asahi"
 stage = 3
 platforms = ["linux/arm64"]
 # Off while gnome is amd64-only: this is the arm64 leg of gnome, and
-# the GNOME 50 tier has no aarch64 index yet (see gnome above). Turn
-# back on with the arm64 platform there.
+# no arm64 gnome image build has passed yet (see gnome above). Its
+# kernel and drivers also need their own review (tunaOS#5973).
 build_image = false
 build_iso = false
 build_qcow2 = false
@@ -1343,14 +1341,12 @@ luks_e2e = false
 [[variants.skipjack.flavors]]
 id = "gnome"
 # GNOME 50 on EL10 comes from the tunaos-packages tier at
-# repo.tunaos.org/gnome50/10-stream-x86_64 (manifests/desktops/
-# gnome.yaml), which publishes x86_64 only (the aarch64 path 404s,
-# 2026-09-03). The floor is GNOME 50 (gnome.yaml minimum_version), so
-# an arm64 leg would be the base's 49 -- not allowed to ship -- and is
-# not declared. Re-add linux/arm64 here the day the tier grows an
-# aarch64 index, and delete the variant from
+# ghcr.io/tuna-os/tunaos-packages (manifests/desktops/gnome.yaml).
+# The gnome50-el10-aarch64 repository is pinned and arm64 builds mount
+# it, but no arm64 image build has passed yet (tunaOS#5973). Add
+# linux/arm64 here after one does, and delete the variant from
 # tests/test_el10_gnome_comes_from_the_github_built_tier.py's pin set
-# in the same change. Same shape as xfce below.
+# in the same change.
 platforms = ["linux/amd64", "linux/amd64/v2"]
 stage = 2
 build_image = true
@@ -1396,8 +1392,9 @@ platforms = ["linux/amd64"]
 # ── Stage 3 ────────────────────────────────────────────────────────────
 # HWE: no ISO — install the standard ISO then `bootc switch` to *-hwe
 id = "gnome-hwe"
-# Layers on gnome, which is amd64-only while the GNOME 50 tier has
-# no aarch64 index (see gnome above).
+# Layers on gnome, which is amd64-only until an arm64 image build
+# passes (see gnome above). -hwe on arm64 also needs its own review
+# of the kernel and drivers (tunaOS#5973).
 platforms = ["linux/amd64", "linux/amd64/v2"]
 stage = 3
 build_image = true
@@ -1412,8 +1409,8 @@ id = "gnome-asahi"
 stage = 3
 platforms = ["linux/arm64"]
 # Off while gnome is amd64-only: this is the arm64 leg of gnome, and
-# the GNOME 50 tier has no aarch64 index yet (see gnome above). Turn
-# back on with the arm64 platform there.
+# no arm64 gnome image build has passed yet (see gnome above). Its
+# kernel and drivers also need their own review (tunaOS#5973).
 build_image = false
 build_iso = false
 build_qcow2 = false
@@ -7030,7 +7027,10 @@ select = "auto"
 
 [hardware.x13s.require]
 # SoC, display, keyboard and touchpad, NVMe, USB-C, Wi-Fi, Bluetooth, audio,
-# battery. A missing one fails the build.
+# battery, camera. A missing one fails the build. UDMABUF is for the camera:
+# libcamera's software ISP needs udmabuf or a DMA system heap. Require udmabuf,
+# because systemd's udev rules give the desktop user access to it and not to
+# /dev/dma_heap.
 kconfig = [
   "CONFIG_ARCH_QCOM", "CONFIG_ARM_QCOM_CPUFREQ_HW", "CONFIG_ATH11K_PCI",
   "CONFIG_BATTERY_QCOM_BATTMGR", "CONFIG_BLK_DEV_NVME", "CONFIG_BT_HCIUART_QCA",
@@ -7039,7 +7039,7 @@ kconfig = [
   "CONFIG_PHY_QCOM_QMP_PCIE", "CONFIG_PINCTRL_SC8280XP", "CONFIG_QCOM_PMIC_GLINK",
   "CONFIG_QCOM_Q6V5_PAS", "CONFIG_QRTR", "CONFIG_RPMSG_QCOM_GLINK_SMEM",
   "CONFIG_SND_SOC_SC8280XP", "CONFIG_TYPEC", "CONFIG_UCSI_PMIC_GLINK",
-  "CONFIG_USB_DWC3",
+  "CONFIG_UDMABUF", "CONFIG_USB_DWC3",
 ]
 # Elan touchscreen (touchscreen models only), camera sensor supplies, live ISO
 # root (this profile builds no ISO). Arch Linux ARM's linux-aarch64 7.2.11 has
@@ -7858,7 +7858,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "12541009366566a51e389514ffc8fc955a68bd1e8562c046ae321ad37edbc375"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "e22418254e7b5c4001603bb8b0f262a7500408e1462de147c56235ad7803225f"
+target_observation_sha256 = "e630552e7952ad64c5f47f6c3069de2256df184eb79be798b28c5b365779187b"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"

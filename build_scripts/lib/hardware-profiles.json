@@ -210,6 +210,7 @@
           "CONFIG_SND_SOC_SC8280XP",
           "CONFIG_TYPEC",
           "CONFIG_UCSI_PMIC_GLINK",
+          "CONFIG_UDMABUF",
           "CONFIG_USB_DWC3"
         ],
         "kconfig_optional": [
