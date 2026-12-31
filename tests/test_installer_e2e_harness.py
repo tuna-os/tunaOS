@@ -5526,3 +5526,22 @@ def test_the_workflow_wires_installer_account_and_never_publishes_it():
     e2e = next(s for s in job["steps"] if s.get("name") == "End-to-end with screenshots")
     assert "inputs.installer_account" in e2e["env"]["INSTALLER_ACCOUNT"]
     assert "account=(--installer-account)" in e2e["run"] and '"${account[@]}"' in e2e["run"]
+
+
+@pytest.mark.parametrize(
+    "clip, readings, want",
+    [("the-key", [], ("clipboard", ["the-key"])), (None, ["a", "b"], ("ocr", ["a", "b"])), (None, [], (None, []))],
+)
+def test_a_key_that_the_tree_hides_comes_from_the_clipboard_or_the_picture(monkeypatch, clip, readings, want):
+    """albacore:kde run 53051181691: the key was on the screen and not in the tree."""
+    monkeypatch.setattr(run_e2e.time, "sleep", lambda _: None)
+    monkeypatch.setattr(run_e2e, "clipboard_key", lambda args: clip)
+    monkeypatch.setattr(run_e2e.ocr_fallback, "recovery_key_candidates", lambda png: readings)
+    pressed = []
+
+    class Pressed:
+        def click_primary(self, app, names):
+            pressed.extend(names)
+
+    assert run_e2e.hidden_recovery_key(None, Pressed(), "app", lambda name: "shot.png") == want
+    assert pressed == ["Copy to clipboard"]

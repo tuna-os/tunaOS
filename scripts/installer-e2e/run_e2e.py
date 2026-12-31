@@ -3018,6 +3018,11 @@ def middle_stages_atspi(args, shot, qmp, stage_results, app, a11y=None):
     # Stage 4: TPM unlock or recovery key by shape (never logged).
     shot("4-unlock")
     key = driver.recovery_key_value(app)
+    source = "atspi" if key else None
+    args.recovery_key_candidates = []
+    if key is None:
+        source, args.recovery_key_candidates = hidden_recovery_key(args, driver, app, shot)
+        key = next(iter(args.recovery_key_candidates), None)
     # Leave the recovery key page as a user does (the check box, then Done),
     # and wait for the done page: a reboot before it could cut the
     # post-install step short. A failure here is in the stage record.
@@ -3056,7 +3061,7 @@ def middle_stages_atspi(args, shot, qmp, stage_results, app, a11y=None):
     # The page shows the key in a label, maybe with more words around it.
     match = RECOVERY_KEY_RE.search(key or "")
     args.recovery_key = match.group(0) if match else None
-    args.recovery_key_source = "atspi" if args.recovery_key else None
+    args.recovery_key_source = source if args.recovery_key else None
     return 0
 
 
@@ -3743,6 +3748,26 @@ def clipboard_key(args):
 
 
 
+
+
+def hidden_recovery_key(args, driver, app, shot):
+    """(source, readings) of a key that is on the screen but not in the AT-SPI tree.
+
+    Our KDE installer keeps it from screen readers, and each albacore:kde run
+    failed on that (run 53051181691). Its Copy button gives the exact key;
+    the picture is second."""
+    try:
+        driver.click_primary(app, names=("Copy to clipboard",))
+        time.sleep(2)
+        key = clipboard_key(args)
+    except DriverError as exc:
+        print(f"unlock: no Copy button: {str(exc)[:300]}", file=sys.stderr)
+        key = None
+    if key:
+        return "clipboard", [key]
+    png = shot("4-unlock-key")
+    keys = ocr_fallback.recovery_key_candidates(png) if png else []
+    return ("ocr", keys) if keys else (None, [])
 
 
 def finish(evidence, boot, stage_results, code, a11y=None):
