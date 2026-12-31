@@ -7648,6 +7648,9 @@ bootloader = "systemd-boot"
 backend = "composefs"
 reason = "BuildStream sibling image built in tuna-os/ohio; composefs with kernel 7.3.7, older than the btrfs fs-verity fix"
 secure_boot = "tunaos-key"
+# Ohio declares its default apps in its own preinstall.d (Blueshell, its only
+# terminal, among them), so the medium bakes that set (#6621).
+flatpak_set = "image"
 secure_boot_reason = "BuildStream image built without secure_boot_signing: gnome-build-meta's systemd-boot carries a public test key, so tunaOS CI signs (tunaOS#4955)"
 
 # Snapper: the Ubuntu Core Desktop snaps as a bootc image, built in this
