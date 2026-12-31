@@ -80,7 +80,8 @@ class FakeWatch:
 
 
 def run(tmp_path, monkeypatch, fault=None, calls=None, greeter=True, without=None,
-        watch=False, pretty="Yellowfin", screen="about yellowfin 10", frame_count=1):
+        watch=False, pretty="Yellowfin", screen="about yellowfin 10", frame_count=1,
+        events=None):
     mod = load()
     ic = mod.checkpoints()
     # The verdicts must not depend on ImageMagick: the CI test job has none.
@@ -139,7 +140,11 @@ def run(tmp_path, monkeypatch, fault=None, calls=None, greeter=True, without=Non
     calls = {} if calls is None else calls
     calls.update({"is-active": 0, "boot_id": 0, "stop": 0, "reboot": 0, "unlock": 0})
 
+    events = [] if events is None else events
+
     def root(command, timeout=120):
+        if "show-session" in command:
+            return sessions()
         answer = consumer(command)
         if answer:
             return answer
@@ -151,6 +156,8 @@ def run(tmp_path, monkeypatch, fault=None, calls=None, greeter=True, without=Non
             calls["boot_id"] += 1
             if fault == "boot-id":
                 return 1, "no answer"
+            if calls.get("typed") and fault == "login-reboot":
+                return 0, "boot-after-login"
             if calls["reboot"] and fault != "no-reboot":
                 calls["boot_id_after"] = calls.get("boot_id_after", 0) + 1
                 # A guest that is going down or coming up: no answer, then an empty one.
@@ -166,7 +173,8 @@ def run(tmp_path, monkeypatch, fault=None, calls=None, greeter=True, without=Non
         if "getent passwd" in command:
             return 0, "" if fault == "empty-user" else "Test User"
         if "bootc status" in command:
-            wrong = fault == "digest" or fault == "greeter-digest" and calls["reboot"]
+            wrong = (fault == "digest" or fault == "greeter-digest" and calls["reboot"]
+                     or fault == "login-digest" and calls.get("typed"))
             booted = "sha256:" + ("b" if wrong else "a") * 64
             image = None if fault == "no-image" else {"imageDigest": booted}
             return 0, json.dumps({"status": {"booted": {"image": image}}})
@@ -188,7 +196,40 @@ def run(tmp_path, monkeypatch, fault=None, calls=None, greeter=True, without=Non
                 return 1, "stop timed out"
         return 0, "active"
 
+    def sessions():
+        def session(name, desktop="gnome", cls="user", kind="wayland", seat="seat0", active="yes"):
+            return (f"--- session\nName={name}\nSeat={seat}\nClass={cls}\nType={kind}\n"
+                    f"Active={active}\nDesktop={desktop}\n")
+
+        if fault == "login-probe":
+            return 1, "no answer"
+        greeter = session("gdm", "", "greeter")
+        if not calls.get("typed") or fault == "login-timeout":
+            # The SSH login of the harness and a greeter are no desktop session.
+            return 0, greeter + session("tester", "", kind="tty", seat="")
+        if fault == "login-account":
+            return 0, session("somebody")
+        if fault == "login-desktop":
+            return 0, session("tester", "plasma")
+        if fault == "login-inactive":
+            return 0, session("tester", active="no")
+        return 0, session("tester")
+
+    def login(take):
+        events.append("login")
+        take("6-visual-login-user")
+        calls["typed"] = True
+        events.append("typed")
+        if fault == "login-error":
+            raise ValueError("no QMP key for 'tunae2epassword25'")
+        return lambda: events.append("released")
+
     def shot(name):
+        events.append(name)
+        if "login" in name:
+            path = tmp_path / f"usb-{name}.png"
+            Image.new("RGB", SIZE, (1, 2, 3)).save(path)
+            return path
         if fault == "greeter-missing" and "greeter" in name:
             return None
         if "greeter" in name and fault == "greeter-stale-about":
@@ -240,7 +281,7 @@ def run(tmp_path, monkeypatch, fault=None, calls=None, greeter=True, without=Non
                 "wizard": fault == "greeter-wizard", "seconds": 5,
                 "seat0-user": "gnome-initial-setup" if fault == "greeter-wizard" else ""}
 
-    hooks = {"unlock": unlock, "greeter_wait": greeter_wait} if greeter else {}
+    hooks = {"unlock": unlock, "greeter_wait": greeter_wait, "login": login} if greeter else {}
     hooks.pop(without, None)
     if watch:
         # A second picture that the hash tells apart from the first.
@@ -265,7 +306,7 @@ def row(receipt, name):
 
 def test_uncaptured_assertions_keep_the_receipt_from_passing(tmp_path, monkeypatch):
     receipt = run(tmp_path, monkeypatch)
-    assert outcomes(receipt) == {"splash": "not-run", "greeter": "passed",
+    assert outcomes(receipt) == {"splash": "not-run", "greeter": "passed", "login": "passed",
                                  "wallpaper": "passed", "about": "passed",
                                  "cleanup": "passed", "image-binding": "passed"}
     assert receipt["outcome"] == "not-run"
@@ -604,3 +645,97 @@ def test_qmp_events_sees_a_reset(tmp_path):
     watch.close()
     assert events.sock.fileno() == -1
     server.close()
+
+
+def test_the_login_passes_on_the_greeter_boot_and_is_captured_only_after(tmp_path, monkeypatch):
+    events = []
+    receipt = run(tmp_path, monkeypatch, watch=True, events=events)
+    login = row(receipt, "login")
+    assert login["outcome"] == "passed", login
+    assert receipt["outcome"] == "passed", outcomes(receipt)
+    assert login["boot_id"] == row(receipt, "greeter")["boot_id"] == "boot-new"
+    assert login["booted_digest"] == DIGEST
+    assert login["artifact"]["file"] == "usb-6-visual-login-session.png"
+    # The greeter frame, the account row, the password, then the session frame.
+    assert events[events.index("login") - 1] == "6-visual-greeter-1"
+    assert events[events.index("login"):] == [
+        "login", "6-visual-login-user", "typed", "released", "6-visual-login-session"]
+
+
+@pytest.mark.parametrize("fault, outcome", [
+    ("login-timeout", "blocked"),
+    ("login-probe", "blocked"),
+    ("login-inactive", "blocked"),
+    ("login-error", "blocked"),
+    ("login-account", "failed"),
+    ("login-desktop", "failed"),
+    ("login-reboot", "failed"),
+    ("login-digest", "failed"),
+])
+def test_an_unproven_login_takes_no_capture_and_keeps_the_splash(tmp_path, monkeypatch, fault, outcome):
+    events = []
+    receipt = run(tmp_path, monkeypatch, fault, watch=True, events=events)
+    assert row(receipt, "login")["outcome"] == outcome, row(receipt, "login")
+    assert receipt["outcome"] == ("failed" if outcome == "failed" else "not-run")
+    assert outcomes(receipt)["splash"] == "passed"
+    assert outcomes(receipt)["greeter"] == "passed"
+    assert events[events.index("typed") + 1:] == []
+    # The password is in no receipt, not even from the text of an exception.
+    assert "tunae2e" not in (tmp_path / "usb-visual-receipt.json").read_text()
+
+
+def test_the_wait_for_the_session_is_bounded(tmp_path, monkeypatch):
+    mod = load()
+    login = row(run(tmp_path, monkeypatch, "login-timeout"), "login")
+    assert 1 < login["attempts"] <= mod.LOGIN_DEADLINE // mod.LOGIN_POLL + 1
+
+
+@pytest.mark.parametrize("fault", ["greeter-mark", "greeter-missing", "autologin", "greeter-not-ready"])
+def test_without_a_passed_greeter_no_secret_is_typed(tmp_path, monkeypatch, fault):
+    events = []
+    receipt = run(tmp_path, monkeypatch, fault, events=events)
+    assert row(receipt, "login")["outcome"] == "not-run"
+    assert "login" not in events
+
+
+def test_qualification_needs_the_login_row(tmp_path, monkeypatch):
+    mod = load()
+    receipt = run(tmp_path, monkeypatch, watch=True)
+    receipt.update(source_ref="ref", source_image="image")
+    path = tmp_path / "usb-visual-receipt.json"
+    path.write_text(json.dumps(receipt))
+    assert mod.qualification_problems(tmp_path, "usb", "ref", "image") == []
+    receipt["assertions"] = [r for r in receipt["assertions"] if r["id"] != "login"]
+    path.write_text(json.dumps(receipt))
+    assert mod.qualification_problems(tmp_path, "usb", "ref", "image") == ["usb: login: missing"]
+
+
+@pytest.mark.parametrize("probe, typed", [("active\n", True), ("inactive\n", False), ("", False)])
+def test_the_harness_login_types_only_at_gdm(monkeypatch, probe, typed):
+    load()
+    import run_e2e
+
+    events = []
+
+    class Keys:
+        def send_keys(self, *keys):
+            events.append("password" if "".join(keys).startswith(run_e2e.E2E_PASSWORD) else "keys")
+
+    class Recorder:
+        def hold(self, held):
+            events.append(f"hold {held}")
+
+    monkeypatch.setattr(run_e2e, "ssh_run", lambda *_a, **_k: (0, probe))
+    monkeypatch.setattr(run_e2e.time, "sleep", lambda _: None)
+    monkeypatch.setitem(run_e2e.RECORDERS, "usb", Recorder())
+    args = type("A", (), {"ssh_port": 1, "ssh_key": "k"})()
+    if not typed:
+        with pytest.raises(run_e2e.DriverError):
+            run_e2e.receipt_login_keys(args, "usb", events.append, Keys())
+        assert events == []
+        return
+    release = run_e2e.receipt_login_keys(args, "usb", events.append, Keys())
+    # Not the name of the stage 5 frame, which pick_gdm_user uses.
+    assert events == ["keys", "6-visual-login-user", "hold True", "password"]
+    release()
+    assert events[-1] == "hold False"

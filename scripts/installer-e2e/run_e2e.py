@@ -408,6 +408,7 @@ class ScreenRecorder:
         self.errors = 0
         self.started = None
         self._stop = threading.Event()
+        self._held = threading.Event()
         self._thread = None
         self._ffmpeg = None
 
@@ -423,6 +424,13 @@ class ScreenRecorder:
         self._thread = threading.Thread(target=self._loop, daemon=True)
         self._thread.start()
         return self
+
+    def hold(self, held):
+        """While held, take no screendump: the last frame repeats."""
+        if held:
+            self._held.set()
+        else:
+            self._held.clear()
 
     def mark(self, label):
         if self.started is not None:
@@ -443,7 +451,7 @@ class ScreenRecorder:
             if self.proc is not None and self.proc.poll() is not None:
                 break
             try:
-                frame = self.grab()
+                frame = last if self._held.is_set() else self.grab()
             except (DriverError, OSError) as exc:
                 self.errors += 1
                 if self.errors in (1, 10, 100):
@@ -1652,6 +1660,7 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
             args.cell, boot, root, shot, medium=args.medium, booted=digest,
             baseline=args.baseline, evidence=evidence, unlock=receipt_unlock,
             greeter_wait=lambda: wait_for_greeter(args, timeout=SWITCH_GREETER_TIMEOUT),
+            login=lambda take: receipt_login_keys(args, boot, take, qmp),
             watch=visual_receipt.BootWatch(Path(args.work) / EVENTS_QMP, splash_grab, receipt_typed),
         )
         # Kept here too: a receipt that could not be written must not lose it.
@@ -3237,6 +3246,24 @@ def greeter_shot(args, shot, name, record):
         raise DriverError(f"{name}: {why} after {wait['seconds']} s; seat0 user: {wait['seat0-user'] or 'nobody'}")
     time.sleep(GREETER_PAINT)
     return settled_shot(shot, name)
+
+
+def receipt_login_keys(args, boot, shot, qmp):
+    """The GDM login of the visual receipt (#4103): choose the account, type its password.
+
+    It types only when GDM runs. The screen recording is held from the password
+    on; the returned callable releases it, once the session is proven.
+    """
+    _, probe = ssh_run(args.ssh_port, args.ssh_key, GREETER_PROBE, user="root")
+    if not probe.startswith("active"):
+        raise DriverError("GDM is not active: the password was not typed")
+    # pick_gdm_user names its frame as stage 5 does: keep that file.
+    pick_gdm_user(lambda _name: shot("6-visual-login-user"), qmp, gdm_user_rank(probe))
+    recorder = RECORDERS.get(boot)
+    if recorder is not None:
+        recorder.hold(True)
+    qmp.send_keys(*E2E_PASSWORD, "ret")
+    return lambda: recorder.hold(False) if recorder is not None else None
 
 
 def installer_account_login(args, shot, qmp, proof):
