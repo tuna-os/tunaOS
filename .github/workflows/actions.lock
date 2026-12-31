@@ -137,6 +137,9 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'actions/upload-artifact@v7.0.2'
         - 'sigstore/cosign-installer@v4.1.4'
+    '.github/workflows/installer-disk-scenarios.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'actions/upload-artifact@v7.0.2'
     '.github/workflows/installer-fisherman-pins.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/installer-screenshots.yml':
