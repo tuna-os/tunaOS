@@ -88,3 +88,14 @@ def test_the_walk_types_the_boot_passphrase_in_both_entries(monkeypatch):
         ("settext", "Passphrase", E2E_PASSWORD),
         ("settext", "Confirm Passphrase", E2E_PASSWORD),
     ]
+
+
+@pytest.mark.parametrize(
+    "screen, keys", [("type to search select a disk", ["esc"]), ("select a disk", [])]
+)
+def test_escape_only_leaves_the_overview(monkeypatch, screen, keys):
+    """The Ohio install could not start under the overview, and Escape goes back a page without it."""
+    monkeypatch.setattr(stage_walkers.time, "sleep", lambda _: None)
+    pressed = []
+    stage_walkers.leave_overview(lambda name: "shot.png", pressed.append, lambda png: screen)
+    assert pressed == keys

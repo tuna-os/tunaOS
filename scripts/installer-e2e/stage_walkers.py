@@ -328,6 +328,23 @@ def walk_to_disk(driver, app, shot, max_pages=12, timeout=PAGE_TIMEOUT, act=None
     )
 
 
+def leave_overview(shot, keys, read):
+    """Press Escape when GNOME Shell's overview is over the setup window.
+
+    The overview takes the keyboard from the window under it: the walk could
+    not focus the disk row and Return went to the search field (ohio:tuna,
+    run 52904392821). GNOME Shell does not let another program close it over
+    D-Bus. Without the overview, Escape would go back a page, so the screen is
+    read first.
+    """
+    png = shot("3-overview-check")
+    if png is None or "type to search" not in read(png):
+        return False
+    keys("esc")
+    time.sleep(2)
+    return True
+
+
 def photograph_progress(page, shot):
     """One picture of the install page when a walk ends on it.
 
