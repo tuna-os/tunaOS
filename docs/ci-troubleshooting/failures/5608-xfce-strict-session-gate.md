@@ -107,3 +107,61 @@ report section is `--- apparmor session allowed`. It has at most 150 lines of
 each kind (file, D-Bus, seccomp). A `snapper-cut:` line gives the total of a kind
 that was cut. The list does not fail the gate. The kernel can drop audit lines
 under load, so the list can be incomplete.
+
+## Grouped record of run 52779447825
+
+Artifact `snapper-xfce-evidence`, `devmode` session, `gate (xfce)` passed.
+`session-allowed.txt` has one cut: `snapper-cut: file: 384 lines, first 150
+shown`. The list is sorted, so the lines after `file_perm` for
+`/sys/kernel/security/apparmor/features/mount/` are missing, among them every
+`open`, `mknod` and `unlink` line. The D-Bus and seccomp lines are not cut.
+
+### Plugs of existing interfaces (granted)
+
+| Recorded lines | Plug and connection |
+| --- | --- |
+| `Accounts.FindUserByName`, `Properties.Set` on `User1000` | `accountsservice`, to `accountsservice:accountsservice` |
+| `/proc/*/mounts`, `/proc/*/mountinfo`, `/etc/fstab`, `/run/mount/utab` | `mount-observe` |
+| `login1.Manager.Can{PowerOff,Reboot,Suspend,Hibernate,HybridSleep}`, labwc `bind` of `@*/bus/labwc/system` | `shutdown` |
+
+### Bus names (granted)
+
+A `dbus` slot on the session bus for each `dbus_bind` line:
+`org.freedesktop.FileManager1`, `org.freedesktop.Notifications`,
+`org.gtk.Settings`, `org.kde.StatusNotifierWatcher`, and `org.xfce.`
+`FileManager`, `Notifyd`, `Panel`, `SessionManager`, `SettingsDaemon`,
+`Thunar`, `Xfconf`, `xfdesktop`.
+
+### No interface gives it (`snapper/snapd/0005-session-snap-xfce-record.patch`)
+
+| Recorded lines | Rule |
+| --- | --- |
+| `/dev/shm/wlroots-*`: labwc `chmod` and `mmap` (wr), its clients `mmap` (r) | wayland permanent slot, `owner`, `rw` |
+| `dbus-daemon`, `/sys/kernel/security/apparmor/.access` (r, w) | wayland permanent slot, `rw` |
+| `login1` `org.freedesktop.DBus.Peer.Ping` | `shutdown` |
+
+### Still denied under `strict`
+
+The gate fails on any denial, so each of these needs an answer before the flip.
+
+- `snap run` inside the session. `dbus-daemon` logged the caller
+  `/snap/bin/ubuntu-desktop-session.xdg-user-dirs-gtk` with the Xfce label.
+  The lines of the `ubuntu-desktop-` command fit it: `/run/snapd.socket`, exec
+  of `snap-seccomp` and `systemctl`, `StartTransientUnit`, the AppArmor feature
+  files, `/snap/snapd/` and `/snap/ubuntu-desktop-session/` files.
+- `xfce4-session` reads `/etc/xdg/autostart/`. Only the `desktop` slot grants
+  it. The session reading the host entries is the likely source of the
+  `snap run` above: not measured.
+- `systemctl` run by `labwc` and `sh`, `ssh-agent` run by `xfce4-session`, and
+  the lines of their `//null-` profiles.
+- `/etc/writable/vconsole.conf`, read by `sed` in `run-session.sh`. Without it
+  the keyboard layout is `us`.
+- `/sys/fs/cgroup/user.slice/**/cpu.max`. `systemd-user-control` grants it and
+  `/run/snapd.socket`, and much more, so it is not plugged.
+- `/dev/udmabuf`, recorded as a descriptor that `systemctl` inherited.
+  `opengl` does not grant it.
+- seccomp: `setpriority` (141) and `sched_setaffinity` (203) by `labwc`,
+  `pidfd_send_signal` (424) by `snap`, `lsm_get_self_attr` (459) by
+  `dbus-daemon`.
+
+Not proven: no `strict` session has run with these grants.

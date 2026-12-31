@@ -109,6 +109,57 @@ layout:
   /usr/libexec/glycin-loaders:
     bind: $SNAP/usr/libexec/glycin-loaders
 
+# The names the session binds on its private session bus (run 52779447825).
+slots:
+  dbus-file-manager:
+    interface: dbus
+    bus: session
+    name: org.freedesktop.FileManager1
+  dbus-notifications:
+    interface: dbus
+    bus: session
+    name: org.freedesktop.Notifications
+  dbus-gtk-settings:
+    interface: dbus
+    bus: session
+    name: org.gtk.Settings
+  dbus-status-notifier-watcher:
+    interface: dbus
+    bus: session
+    name: org.kde.StatusNotifierWatcher
+  dbus-xfce-file-manager:
+    interface: dbus
+    bus: session
+    name: org.xfce.FileManager
+  dbus-xfce-notifyd:
+    interface: dbus
+    bus: session
+    name: org.xfce.Notifyd
+  dbus-xfce-panel:
+    interface: dbus
+    bus: session
+    name: org.xfce.Panel
+  dbus-xfce-session-manager:
+    interface: dbus
+    bus: session
+    name: org.xfce.SessionManager
+  dbus-xfce-settings-daemon:
+    interface: dbus
+    bus: session
+    name: org.xfce.SettingsDaemon
+  dbus-xfce-thunar:
+    interface: dbus
+    bus: session
+    name: org.xfce.Thunar
+  dbus-xfce-xfconf:
+    interface: dbus
+    bus: session
+    name: org.xfce.Xfconf
+  dbus-xfce-desktop:
+    interface: dbus
+    bus: session
+    name: org.xfce.xfdesktop
+
 apps:
   xfce-desktop-session:
     command: usr/libexec/xfce-desktop-session/run-session.sh
@@ -122,9 +173,25 @@ apps:
       - network
       - home
       - audio-playback
+      # The record of the devmode gate (run 52779447825, #5608).
+      - accountsservice
+      - mount-observe
+      - shutdown
     slots:
       - wayland
       - x11
+      - dbus-file-manager
+      - dbus-notifications
+      - dbus-gtk-settings
+      - dbus-status-notifier-watcher
+      - dbus-xfce-file-manager
+      - dbus-xfce-notifyd
+      - dbus-xfce-panel
+      - dbus-xfce-session-manager
+      - dbus-xfce-settings-daemon
+      - dbus-xfce-thunar
+      - dbus-xfce-xfconf
+      - dbus-xfce-desktop
 
 parts:
   # dbus-daemon links libdbus's private API, which is tied to one libdbus
