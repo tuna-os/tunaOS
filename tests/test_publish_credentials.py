@@ -494,7 +494,9 @@ def test_build_variant_hands_the_credential_to_every_image_stage():
               if job.get("uses") == "$/.github/workflows/reusable-build-image.yml"]
     assert len(stages) == 4
     for job in stages:
-        assert job["secrets"] == {name: "${{ secrets.%s }}" % name for name in SECRET_NAMES}
+        # The release-key signature secrets travel the same path (#4695).
+        names = (*SECRET_NAMES, "COSIGN_PRIVATE_KEY", "COSIGN_PASSWORD")
+        assert job["secrets"] == {name: "${{ secrets.%s }}" % name for name in names}
 
 
 @pytest.mark.parametrize("workflow,job", [

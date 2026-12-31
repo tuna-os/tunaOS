@@ -142,6 +142,11 @@ on:
       TUNAOS_PUBLISH_PASSWORD:
         description: Write-scoped registry token for that account (RFC 016).
         required: false
+      COSIGN_PRIVATE_KEY:
+        description: Release key for the signature that devices can check (#4695).
+        required: false
+      COSIGN_PASSWORD:
+        required: false
     outputs:
       manifest_published:
         description: >-
@@ -2111,6 +2116,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GHCR_ACTOR: ${{ github.actor }}
           PUBLISHED_REFS: ${{ steps.tag.outputs.published_refs }}
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
           SIGN_DEADLINE_MINUTES: "40"
           SIGN_BACKOFF_CAP_SECONDS: "120"
         run: |
@@ -2129,6 +2136,14 @@ jobs:
             cosign_retry cosign verify "$ref" \
               --certificate-identity "$identity" \
               --certificate-oidc-issuer "$issuer" >/dev/null
+          done
+          # The release-key signature (#4695). Only here: the key names no
+          # branch, so only an image that passed the gates on the default branch
+          # may get it. After the loop above, so that a key failure leaves no
+          # published ref without its keyless signature.
+          for ref in "${refs[@]}"; do
+            # --recursive: an alias repository has its own platform manifests.
+            bash icefish/ci/sign-key.sh "$ref" --recursive
           done
           echo "Signed and verified ${#refs[@]} promoted index reference(s): ${refs[*]}" >> "$GITHUB_STEP_SUMMARY"
 
