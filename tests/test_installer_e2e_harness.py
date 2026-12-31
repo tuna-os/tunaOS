@@ -5312,3 +5312,12 @@ def test_the_side_buttons_of_the_rune_installer_are_seen():
     app = _rune_node("application", "bootc-installer-gnome", states=())
     assert shown_nodes([app, side, scrolled]) == [side]
     assert shown_nodes([side, scrolled]) == []
+
+
+def test_gnome_initial_setup_makes_the_account_after_our_rune_installer():
+    import stage_walkers
+
+    rune = stage_walkers.RUNE_APP_PREFIX + ".Rune"
+    assert not stage_walkers.installer_made_account(rune, "bonito:gnome")
+    assert stage_walkers.installer_made_account(rune, "yellowfin:xfce")
+    assert stage_walkers.installer_made_account(rune, "snapper:gnome")

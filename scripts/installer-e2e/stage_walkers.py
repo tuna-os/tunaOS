@@ -463,14 +463,16 @@ ENTRY_ROLES = ("text", "entry", "password text")
 def installer_made_account(app, cell):
     """True when the install made the account, so stage 5 logs in as it.
 
-    Native frontends (org.tunaos.Installer*) and our installer on Rune always
-    do. Snapper GNOME does
-    too (pages-snapper.conf with the user page, tunaOS#5661), even though its
+    Native frontends (org.tunaos.Installer*) always do. Our installer on Rune
+    asks for an account only where the image has no first-boot setup, so on a
+    GNOME cell gnome-initial-setup makes it (run 52936010060). Snapper GNOME
+    carries the user page (pages-snapper.conf, tunaOS#5661), even though its
     app id is org.gnome.Setup: without this the harness would drive a
-    first-boot wizard that never runs (the account exists) and record
-    unverified.
+    first-boot wizard that never runs and record unverified.
     """
-    return app.startswith((NATIVE_APP_PREFIX, RUNE_APP_PREFIX)) or cell.startswith("snapper:")
+    if cell.startswith("snapper:") or app.startswith(NATIVE_APP_PREFIX):
+        return True
+    return app.startswith(RUNE_APP_PREFIX) and not cell.partition(":")[2].startswith("gnome")
 
 
 def entry_value(node):
