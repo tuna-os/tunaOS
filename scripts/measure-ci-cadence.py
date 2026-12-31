@@ -9,7 +9,8 @@ window.
 
 Every number comes from a complete reading. A failed request, a listing shorter
 than its total_count or a run that has not completed ends the script with exit
-status 1, and nothing is printed to stdout or written.
+status 1, and nothing is printed to stdout or written. A transient server or
+network error is retried a bounded number of times first.
 
 A job counts towards minutes, slots and wall time only when it ran. GitHub
 gives a job that was cancelled in the queue timestamps that span its wait, so a
@@ -25,12 +26,17 @@ import re
 import statistics
 import subprocess
 import sys
+import time
 from datetime import UTC, date, datetime, timedelta
 from urllib.parse import quote
 
 PER_PAGE = 100
 MAX_PAGES = 100
 MIN_DAYS = 7
+ATTEMPTS = 5
+# What `gh api` writes for a server or network error that a later attempt can
+# pass. 401, 404 and a rate-limit 403 do not match: they are not retried.
+TRANSIENT = re.compile(r"HTTP 50[0234]\b|i/o timeout|TLS handshake timeout|timed out|Client\.Timeout|connection reset")
 FAILED = ("failure", "timed_out", "startup_failure")
 WORKFLOWS = "build-sailfin.yml,build-yellowfin.yml,build-skipjack.yml,desktop-contract-sweep.yml,daily-verify.yml"
 EVENTS = ("schedule", "pull_request")
@@ -50,9 +56,16 @@ class ApiError(RuntimeError):
 
 def get_page(path: str, page: int) -> dict:
     url = f"{path}&per_page={PER_PAGE}&page={page}"
-    result = subprocess.run(["gh", "api", url], capture_output=True, text=True, check=False)
-    if result.returncode != 0:
-        raise ApiError(f"{url}: {(result.stderr or result.stdout).strip() or 'gh api failed'}")
+    for attempt in range(1, ATTEMPTS + 1):
+        result = subprocess.run(["gh", "api", url], capture_output=True, text=True, check=False)
+        if result.returncode == 0:
+            break
+        error = (result.stderr or result.stdout).strip() or "gh api failed"
+        if attempt == ATTEMPTS or not TRANSIENT.search(result.stderr):
+            raise ApiError(f"{url}: {error}")
+        wait = 2**attempt
+        print(f"retrying {url} in {wait}s (attempt {attempt} of {ATTEMPTS} failed): {error}", file=sys.stderr)
+        time.sleep(wait)
     try:
         return json.loads(result.stdout)
     except json.JSONDecodeError as exc:
