@@ -53,6 +53,7 @@ from guest_checks import (  # noqa: F401  (names re-exported for callers and tes
     E2E_PASSWORD,
     E2E_USER,
     EMERGENCY_COMMANDS,
+    CLOSE_OVERVIEW,
     ENABLE_A11Y,
     ESCAPE_DESKTOPS,
     FIRST_RUN_PROCESSES,
@@ -2906,6 +2907,7 @@ def middle_stages_atspi(args, shot, qmp, stage_results, app, a11y=None):
     marker_first(args)
     try:
         if not native:
+            ssh_run(args.ssh_port, args.ssh_key, CLOSE_OVERVIEW)
             walk_install(driver, app, shot, act, qmp.send_keys)
         # The copy runs; the next page is the recovery key or the done page,
         # with the disk passphrase page first where the TPM gets no key.

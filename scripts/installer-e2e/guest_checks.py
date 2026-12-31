@@ -809,6 +809,16 @@ ENABLE_A11Y = (
     "org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b true"
 )
 
+# GNOME Shell's overview takes the keyboard from the window under it: the walk
+# could not focus the disk row and Return went to the search field (ohio:tuna,
+# run 52904392821). Closing it is a no-op when it is not open, and fails on a
+# session without GNOME Shell.
+CLOSE_OVERVIEW = (
+    RUNTIME_DIR +
+    "DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus busctl --user set-property "
+    "org.gnome.Shell /org/gnome/Shell org.gnome.Shell OverviewActive b false"
+)
+
 
 INSTALLED_PROBE = "cat /proc/cmdline; findmnt -no SOURCE /sysroot || findmnt -no SOURCE /"
 
