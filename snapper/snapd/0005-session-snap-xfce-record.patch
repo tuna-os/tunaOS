@@ -19,7 +19,8 @@ xfce-desktop-session (run 52779447825, session-allowed.txt, issue #5608):
 A rule in the wayland permanent slot applies to every app snap with a wayland
 slot, and the Ping rule to every snap with a connected shutdown plug.
 
-Not proven: no strict session has run with these rules.
+Not proven: the strict session that ran with these rules did not start
+(run 53019784619, cause not known).
 
 diff --git a/interfaces/builtin/shutdown.go b/interfaces/builtin/shutdown.go
 index 4289e8f..d1d1d4c 100644

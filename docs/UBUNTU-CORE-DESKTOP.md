@@ -491,7 +491,7 @@ Status of each desktop:
 
 | Desktop | Snap | Payload | Status |
 | :--- | :--- | :--- | :--- |
-| Xfce | `xfce-desktop-session` | Xfce 4.20 and `labwc` from the Ubuntu 26.04 archive | The `devmode` snap passed the boot gate, the lifecycle test and the live boot (run 48433508870); the picture shows the panel, the desktop icons and the dock, with no wallpaper. In run 52670972520, with the `strict` snap, the session did not start. The return to `devmode` with the changes of #5608 is not run. |
+| Xfce | `xfce-desktop-session` | Xfce 4.20 and `labwc` from the Ubuntu 26.04 archive | The `devmode` snap passed the boot gate, the lifecycle test and the live boot (run 48433508870); the picture shows the panel, the desktop icons and the dock, with no wallpaper. With the `strict` snap the session did not start (run 53019784619, the latest), so the snap is `devmode` (#5608). |
 | Niri | `niri-desktop-session` | niri 26.04, built with `cargo` from the upstream tag (Ubuntu 26.04 does not ship it), and `waybar`, `fuzzel` and `foot` from the archive | The boot gate, the lifecycle test and the live boot pass (run 48433508870). They check the compositor process. niri skips software EGL renderers, so a runner without a GPU shows no display, as in the Icefish job without a GPU. Display: unproven. |
 | COSMIC | `cosmic-desktop-session` | COSMIC 1.12, the packages that System76 builds for Ubuntu 26.04 from the pop-os `debian/` packaging (`apt.pop-os.org/release`, suite `resolute`) | Proven: the boot gate, the lifecycle test and the live boot pass (runs 48401106450 and 48433508870). The picture shows the panel and the dock. |
 | Tuna | `tuna-desktop-session` | `tuna-desktop` 1.0.0~beta.3, which the package factory builds for Ubuntu 26.04 (the `ubuntu` apt repository of the `tuna` desktop in `tunaos.toml`) | Proven: the boot gate, the lifecycle test and the live boot pass (runs 48401106450 and 48433508870). The picture shows the shell overview. |
@@ -500,8 +500,12 @@ Status of each desktop:
 
 Limits of the first in-house snaps:
 
-- Their confinement is `devmode`. `strict` is still to do (#5608).
-- A `strict` Xfce session did not start. Run 52425515838, with
+- The in-house session snaps are `devmode`; `strict` is still to do (#5608).
+  The latest `strict` Xfce session, with every AppArmor line of the `devmode`
+  record answered, did not start in 30 minutes (run 53019784619). The gates of
+  the other desktops passed. The cause is not known. See
+  [the record](ci-troubleshooting/failures/5608-xfce-strict-session-gate.md#strict-run-53019784619-did-not-start).
+- An earlier `strict` Xfce session did not start. Run 52425515838, with
   `login-session-observe` connected, logged `Backend 'logind' failed to open
   seat: Permission denied`, with no denial line of the session snap. In run
   52670972520 the session did not come up either, and the report does not show
@@ -531,10 +535,13 @@ Limits of the first in-house snaps:
   no `ssh-agent` and no `systemctl`, and keeps the ICE authority file in its
   runtime directory. So the Xfce session has no SSH agent of its own.
   `snapper/snapd/0006-session-snap-xfce-reads.patch` adds read-only rules for
-  the keyboard layout and `cpu.max`. Still open: `/dev/udmabuf` and three
-  seccomp calls. No run has these changes. See
+  the keyboard layout and `cpu.max`. See
   [the record](ci-troubleshooting/failures/5608-xfce-strict-session-gate.md#record-of-run-52963358121-whole-list).
-  Strict Xfce is unproven.
+- The record of run 53002465231 has one AppArmor line left, `/dev/udmabuf`,
+  which Mesa's software renderer opens.
+  `snapper/snapd/0007-session-snap-udmabuf.patch` adds its AppArmor rule and
+  udev tag. The three seccomp calls are not answered. See
+  [the record](ci-troubleshooting/failures/5608-xfce-strict-session-gate.md#record-of-run-53002465231-after-the-sources-were-removed).
 - The boot gate fails on a strict session's AppArmor denials. `snapper-report`
   prints every `apparmor="DENIED"` line of the session snap's profiles in
   `--- apparmor session denials`, and `boot()` in `snapper/ci.sh` fails on any

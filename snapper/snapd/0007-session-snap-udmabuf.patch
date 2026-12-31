@@ -1,0 +1,76 @@
+Snapper: /dev/udmabuf for the software renderer of a session snap.
+
+Applies to canonical/ubuntu-core-desktop-snapd at
+f28d67970c715f6ff63223011304ceb3d3dc0340 (snapd snap 2.76.3+gf28d679), after
+0006.
+
+The one AppArmor line that the devmode gate still recorded for
+xfce-desktop-session (run 53002465231, session-allowed.txt, issue #5608):
+operation="open" name="/dev/udmabuf" comm="labwc" requested_mask="wr".
+
+The caller is Mesa's llvmpipe (26.0.8, lp_screen.c), which opens the device
+without a setting to stop it. wlroots 0.19 opens it in its udmabuf allocator
+only without a DRM device. WLR_RENDERER=pixman would keep Mesa out of labwc,
+and would also turn off GPU rendering on hardware that has it.
+
+The wayland slot tags devices, so the session has a device cgroup: the udev
+tag is needed as well as the AppArmor rule.
+
+A rule in the wayland permanent slot applies to every app snap with a wayland
+slot.
+
+Not proven: the strict session that ran with these rules did not start
+(run 53019784619, cause not known).
+
+diff --git a/interfaces/builtin/wayland.go b/interfaces/builtin/wayland.go
+index 6f3c92c..7d497ca 100644
+--- a/interfaces/builtin/wayland.go
++++ b/interfaces/builtin/wayland.go
+@@ -101,6 +101,9 @@ owner /dev/shm/wlroots-?????? rw,
+ /sys/fs/cgroup/user.slice/user-[0-9]*.slice/user@[0-9]*.service/cpu.max r,
+ /sys/fs/cgroup/user.slice/user-[0-9]*.slice/user@[0-9]*.service/app.slice/cpu.max r,
+ /sys/fs/cgroup/user.slice/user-[0-9]*.slice/user@[0-9]*.service/app.slice/snap.@{SNAP_NAME}.*.scope/cpu.max r,
++
++# Mesa's software renderer (llvmpipe) makes its dmabufs here.
++/dev/udmabuf rw,
+ `
+ 
+ const waylandPermanentSlotSecComp = `
+@@ -212,6 +215,7 @@ func (iface *waylandInterface) UDevPermanentSlot(spec *udev.Specification, slot
+ 	spec.TagDevice(`KERNEL=="mouse[0-9]*"`)
+ 	spec.TagDevice(`KERNEL=="event[0-9]*"`)
+ 	spec.TagDevice(`KERNEL=="ts[0-9]*"`)
++	spec.TagDevice(`KERNEL=="udmabuf"`)
+ 	return nil
+ }
+ 
+diff --git a/interfaces/builtin/wayland_test.go b/interfaces/builtin/wayland_test.go
+index 675450d..0ffeda2 100644
+--- a/interfaces/builtin/wayland_test.go
++++ b/interfaces/builtin/wayland_test.go
+@@ -139,6 +139,7 @@ func (s *WaylandInterfaceSuite) TestPermanentSlotSessionSnapRules(c *C) {
+ 	c.Assert(snippet, testutil.Contains, "\n/etc/writable/vconsole.conf r,\n")
+ 	c.Assert(snippet, testutil.Contains, "\n/sys/fs/cgroup/user.slice/cpu.max r,\n")
+ 	c.Assert(snippet, testutil.Contains, "/app.slice/snap.@{SNAP_NAME}.*.scope/cpu.max r,\n")
++	c.Assert(snippet, testutil.Contains, "\n/dev/udmabuf rw,\n")
+ }
+ 
+ func (s *WaylandInterfaceSuite) TestAppArmorSpecOnClassic(c *C) {
+@@ -207,7 +208,7 @@ func (s *WaylandInterfaceSuite) TestUDev(c *C) {
+ 	c.Assert(err, IsNil)
+ 	spec := udev.NewSpecification(appSet)
+ 	c.Assert(spec.AddPermanentSlot(s.iface, s.coreSlotInfo), IsNil)
+-	c.Assert(spec.Snippets(), HasLen, 6)
++	c.Assert(spec.Snippets(), HasLen, 7)
+ 	c.Assert(spec.Snippets(), testutil.Contains, `# wayland
+ KERNEL=="event[0-9]*", TAG+="snap_wayland_app1"`)
+ 	c.Assert(spec.Snippets(), testutil.Contains, `# wayland
+@@ -218,6 +219,8 @@ KERNEL=="mouse[0-9]*", TAG+="snap_wayland_app1"`)
+ KERNEL=="ts[0-9]*", TAG+="snap_wayland_app1"`)
+ 	c.Assert(spec.Snippets(), testutil.Contains, `# wayland
+ KERNEL=="tty[0-9]*", TAG+="snap_wayland_app1"`)
++	c.Assert(spec.Snippets(), testutil.Contains, `# wayland
++KERNEL=="udmabuf", TAG+="snap_wayland_app1"`)
+ 	c.Assert(spec.Snippets(), testutil.Contains, fmt.Sprintf(`TAG=="snap_wayland_app1", SUBSYSTEM!="module", SUBSYSTEM!="subsystem", RUN+="%v/snap-device-helper $env{ACTION} snap_wayland_app1 $devpath $major:$minor"`, dirs.DistroLibExecDir))
+ 	c.Assert(spec.TriggeredSubsystems(), DeepEquals, []string{"input"})
+ }

@@ -25,7 +25,8 @@
 #   snap's service directories). The host user bus cannot activate the
 #   Xfce services in this snap, such as xfconfd.
 # - confinement: devmode (issue #5608). strict is still to do: as a strict
-#   snap the session did not start ("failed to open seat", run 52425515838).
+#   snap the session did not start in `gate (xfce)` of run 53019784619 ("the
+#   xfce session did not start in 30 min"; cause not known).
 #   snapper/ci.sh already connects the plugs snapd does not auto-connect
 #   (login-session-control, login-session-observe, hardware-observe), and the
 #   boot gate fails on any AppArmor denial of a strict session.

@@ -1,8 +1,8 @@
 """tunaOS#5608: the groundwork for strictly confined in-house session snaps.
 
 All in-house session snaps are still `confinement: devmode`: as a strict snap
-the Xfce session did not start (run 52425515838). What is in place for the
-switch: snapper/ci.sh connects the plugs snapd does not auto-connect
+the Xfce session did not start (runs 52425515838 and 53019784619). What is in
+place for the switch: snapper/ci.sh connects the plugs snapd does not auto-connect
 (login-session-control, login-session-observe, hardware-observe), the Xfce
 recipe holds the plugs and bus names that run 52779447825 recorded, and the boot
 gate fails on any AppArmor denial of the session snap's own profiles. A new
@@ -755,3 +755,19 @@ def test_the_snapd_rules_for_the_remaining_reads_are_read_only():
     for rule in rules:
         assert rule.endswith(" r,"), rule
         assert "**" not in rule, rule
+
+
+def test_the_snapd_rules_let_the_strict_session_open_udmabuf():
+    # Mesa's llvmpipe in labwc opens /dev/udmabuf, the one AppArmor line run
+    # 53002465231 still recorded. The wayland slot tags devices, so the session
+    # has a device cgroup: the AppArmor rule alone leaves the open refused.
+    patch = ROOT / "snapper" / "snapd" / "0007-session-snap-udmabuf.patch"
+    added: list[str] = []
+    target = ""
+    for line in patch.read_text(encoding="utf-8").splitlines():
+        if line.startswith("+++ "):
+            target = line.removeprefix("+++ b/")
+        elif target.endswith("/wayland.go") and line.startswith("+"):
+            added.append(line.removeprefix("+").strip())
+    code = [line for line in added if line and not line.startswith(("#", "//"))]
+    assert code == ["/dev/udmabuf rw,", 'spec.TagDevice(`KERNEL=="udmabuf"`)']
