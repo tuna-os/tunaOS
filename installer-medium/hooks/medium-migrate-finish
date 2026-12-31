@@ -8,6 +8,7 @@
 # the medium over the ESP and /boot of TARGET_DISK, points the boot entry at
 # the new root and its LUKS volume, and removes the live entry. The medium is
 # only read. GRUB/ostree media only: a systemd-boot medium has no /boot.
+# On a composefs system, 30-medium-composefs-verity then makes fs-verity strict.
 #
 # The block copy keeps the UUIDs of /boot and of the ESP: the grub.cfg on the
 # ESP can look for /boot by UUID. Take the medium out before the restart.
@@ -19,7 +20,7 @@
 # 3 TARGET_DISK is refused, 1 a step failed.
 # Env: MIGRATE_CMDLINE and MIGRATE_RUN replace /proc/cmdline and /run in
 # tests, MIGRATE_SYS_BLOCK /sys/class/block, MEDIUM_POST_FINISH the path of
-# post_finish.py.
+# post_finish.py, MEDIUM_VERITY_HOOK that of 30-medium-composefs-verity.
 set -euo pipefail
 
 ESP_TYPE=c12a7328-f81f-11d2-ba4b-00a0c93ec93b
@@ -57,6 +58,7 @@ run() {
 
 rundir="${MIGRATE_RUN:-/run}"
 finish_py="${MEDIUM_POST_FINISH:-/usr/libexec/medium-post-finish.py}"
+verity="${MEDIUM_VERITY_HOOK:-/usr/libexec/medium-install-post.d/30-medium-composefs-verity}"
 
 # --- the session
 for tool in blkid btrfs cryptsetup dd findmnt lsblk mount python3 umount; do
@@ -64,6 +66,12 @@ for tool in blkid btrfs cryptsetup dd findmnt lsblk mount python3 umount; do
 done
 [[ -f "${finish_py}" ]] || refuse 2 "${finish_py} is absent"
 grep -qw tunaos.live "${MIGRATE_CMDLINE:-/proc/cmdline}" || refuse 2 "not live media"
+[[ -x "${verity}" ]] || refuse 2 "${verity} is absent"
+composefs=0
+if grep -qE '(^| )composefs(\.digest)?=' "${MIGRATE_CMDLINE:-/proc/cmdline}"; then
+	composefs=1
+	command -v fsverity >/dev/null || refuse 2 "the live session has no fsverity (package fsverity-utils)"
+fi
 [[ -s "${rundir}/medium-seed-dev" ]] || refuse 2 "${rundir}/medium-seed-dev is absent: the live root was no btrfs seed"
 seed="$(<"${rundir}/medium-seed-dev")"
 [[ "$(findmnt -n -o FSTYPE -T /var)" = btrfs ]] || refuse 2 "/var is not on the btrfs live root"
@@ -229,6 +237,11 @@ if [[ "${dry}" = 0 ]]; then
 	has_entry "${work}/root/boot" "root=UUID=${new_uuid}" "rd.luks.uuid=${luks_uuid}" ||
 		refuse 1 "no boot entry names root=UUID=${new_uuid} and rd.luks.uuid=${luks_uuid}"
 	[[ -f "${work}/esp/EFI/BOOT/${loader}" ]] || refuse 1 "the ESP has no EFI/BOOT/${loader}"
+fi
+# While the root, its /boot and the ESP are mounted.
+run env "MEDIUM_FINISH_ROOT=${work}/root" "MEDIUM_FINISH_ESP=${work}/esp" \
+	"MEDIUM_VERITY_REQUIRED=${composefs}" "${verity}" "${disk}"
+if [[ "${dry}" = 0 ]]; then
 	sync
 	umount "${work:?}/esp"
 	umount "${work:?}/root/boot"
