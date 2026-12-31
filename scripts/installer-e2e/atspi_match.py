@@ -40,6 +40,7 @@ class Page(Enum):
     DISK_CONFIRMATION = "disk-confirmation"
     INSTALL_CONFIRMATION = "install-confirmation"
     PROGRESS = "progress"
+    PASSPHRASE = "passphrase"
     RECOVERY_KEY = "recovery-key"
     COMPLETE = "complete"
     FAILURE = "failure"
@@ -203,6 +204,11 @@ def classify_page(nodes):
     )
     if failed:
         return Page.FAILURE
+    # gnome-setup's disk passphrase page (patches 0005 and 0013) names the
+    # recovery key in its description, and read as the recovery key page
+    # (tunaOS#6529, run 52853155305). Showing only: the page stays in the tree.
+    if any(norm(n.get("name", "")) == "choose a disk passphrase" and is_showing(n) for n in nodes):
+        return Page.PASSPHRASE
     if find_recovery_key(nodes) is not None or "recovery key" in text:
         return Page.RECOVERY_KEY
     if (

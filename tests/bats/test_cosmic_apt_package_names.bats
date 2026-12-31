@@ -125,3 +125,13 @@ setup() { command -v yq >/dev/null || skip "yq not available"; }
 	grep -qx 'cosmic-session' <<<"$output"
 	grep -qx 'cosmic-comp' <<<"$output"
 }
+
+# The installer's language page is cosmic-initial-setup. apt runs with
+# --no-install-recommends and cosmic-session neither depends on nor recommends
+# it, so without its own entry the image has no first-run wizard (tunaOS#6302,
+# image-installer run 51796566060, job 160130008715).
+@test "the apt list requires the first-run wizard" {
+	run yq -r '.packages.apt.required[]?, .packages.apt.packages[]?' "$MANIFEST"
+	[ "$status" -eq 0 ]
+	grep -qx 'cosmic-initial-setup' <<<"$output"
+}

@@ -370,6 +370,26 @@ def test_the_unit_tests_job_covers_both_suites():
     assert "if" not in runs["Install test dependencies"]
 
 
+def _apt_packages(workflow, job):
+    """The apt packages the job's "Install test dependencies" step names."""
+    doc = yaml.safe_load((ROOT / ".github/workflows" / workflow).read_text())
+    run = {s.get("name"): s for s in doc["jobs"][job]["steps"]}["Install test dependencies"]["run"]
+    run = run.replace("\\\n", " ")
+    listed = re.search(r"packages=\(([^)]*)\)", run)
+    if listed:
+        return set(listed[1].split())
+    install = re.search(r"apt-get install((?: +\S+)+)", run)
+    return {word for word in install[1].split() if not word.startswith("-")}
+
+
+def test_the_randomized_lane_installs_every_apt_tool_of_the_unit_tests():
+    """It runs the same suites from its own list, so a tool added to test.yml
+    alone turns the nightly red as a false "order-dependent failure" (#4103)."""
+    unit = _apt_packages("test.yml", "test-suites")
+    assert "librsvg2-bin" in unit
+    assert unit - _apt_packages("randomized-tests.yml", "shuffled") == set()
+
+
 def test_called_workflows_do_not_share_the_callers_concurrency_group():
     """A merge-queue run is never cancelled by another; only a pull request's
     run would be superseded (kept for a manual or future call)."""

@@ -31,6 +31,19 @@ Each lane passes all seven stages for these cells:
 Source: scheduled run 50487720334 of `image-installer.yml` on `main` at
 `d12a9bc6b393793ade6caffdf4616086c916cf78`, with `BOOT=both`.
 
+The later run 52637888595 (`main`, 2026-12-29) failed stage 1 for
+`brussels:xfce` on both lanes (#6449). The pass above for that cell is not its
+current state.
+
+Run 52662493287 (`image-installer.yml` on `main`) shows that the medium padded to
+2048 bytes boots as a CD. It covers only one GRUB cell, `yellowfin:gnome`, on the
+CD-ROM lane under QEMU with Secure Boot off. The medium was 16795060224 bytes
+(8200713 sectors of 2048 bytes). Stages 1 to 6 passed. Stage 7
+(`switch-rollback`) failed in `bootc switch`
+(`fsetxattr(security.selinux): Invalid argument`), so this is not a seven-stage
+pass. The run's visual receipt is `failed` (About and greeter), and it ran no
+USB lane.
+
 A green job means both lanes and all seven stages. `run_cell` in
 `scripts/installer-e2e/run_e2e.py` runs the `cdrom` and `usb` lanes, and it
 returns 0 only when both lanes return 0. `finish()` sets exit code 3 when any
@@ -116,5 +129,5 @@ The Ventoy disk that holds the ISO stays mounted read-only in the live session.
 `medium-migrate-btrfs` and `medium-migrate-finish` refuse it as a target.
 Whether the installer's disk list leaves it out is unproven.
 
-A CD-ROM boot of the padded medium is unproven: no run has shown it. This job
-boots USB only; the CD-ROM lane is in `image-installer.yml`.
+This job boots USB only; the CD-ROM lane is in `image-installer.yml`. See
+[Proven lanes](#proven-lanes) for the CD boot of the padded medium.

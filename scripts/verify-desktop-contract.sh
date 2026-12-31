@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Run build_scripts/checks/verify-desktop-experience.sh inside the candidate
-# image: the "Verify desktop experience" step of the `verify_desktop` job in
-# .github/workflows/reusable-build-image.yml. Moved out of the workflow
-# unchanged in behaviour (tunaOS#3061, plan item 4).
+# image. Two steps in .github/workflows/reusable-build-image.yml call it
+# (tunaOS#3061): "Desktop contract (PR gate)" in `build_push`, on the local
+# image, and "Verify desktop experience" in `verify_desktop`, on the candidate.
 #
 # Required environment:
 #   TEST_IMAGE     candidate image reference to run the contract in

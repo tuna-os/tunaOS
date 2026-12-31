@@ -30,11 +30,18 @@ Gates for the selected generation (docs/rfc/rfc018-testing-stable-rings.md):
                    or by a ``variant/<variant>`` label
   desktop contract the newest desktop-contract-sweep result for the cell is
                    pass (artifact desktop-contract-baseline, all.json)
-  lifecycle        no job for the cell failed in the newest scheduled
-                   bootc-lifecycle.yml run (job name ``variant:flavor (arch)``)
+  lifecycle        every job expected for the cell succeeded in the newest
+                   scheduled bootc-lifecycle.yml run (``variant:flavor (arch)``)
   Soak-After       every commit between the stable and candidate revisions is
                    scanned for ``Soak-After: <N>d``; the candidate waits for
                    the largest N
+
+When the newest soaked generation passes every gate but Soak-After, the
+candidate is instead the newest older generation that is newer than stable and
+has served the Soak-After of its own range. Without this, a daily build replaces
+the held candidate before it is old enough, and stable never moves. The other
+gates then judge that generation. While another gate holds the newest soaked
+generation, the reason names the older one instead of choosing it.
 
 A promotion writes, from the candidate's dated tags:
   <tag>-YYYYMMDD         -> <tag>
@@ -94,7 +101,7 @@ COMMIT = re.compile(r"[0-9a-f]{7,40}\Z")
 SOAK_AFTER = re.compile(r"^Soak-After:[ \t]*([0-9]+)[ \t]*d[ \t]*$", re.I | re.M)
 LIFECYCLE_WORKFLOW = "bootc-lifecycle.yml"
 LIFECYCLE_JOB = re.compile(r"(?P<cell>[^\s:]+:[^\s:]+) \((?P<arch>[a-z0-9_-]+)\)\Z")
-LIFECYCLE_FAILED = ("failure", "timed_out")
+GH_ATTEMPTS = 3
 COPY_ATTEMPTS = 4
 # A copy re-uploads every layer that the destination repository lacks. An
 # alias repository can need the whole image, which is several GB.
@@ -235,10 +242,13 @@ def soaked(generation: Generation, days: int, now: datetime) -> bool:
     return now >= eligible_at(generation.oldest, days)
 
 
-def settled(gens: list[Generation], days: int, now: datetime) -> bool:
-    """True once more probing cannot change select(): a soaked generation has
-    an older one after it, so its entry day and the shadow baseline are known."""
-    return any(soaked(g, days, now) for g in gens[:-1])
+def settled(gens: list[Generation], days: int, now: datetime,
+            stable: str | None = None) -> bool:
+    """True once more probing cannot change the verdict: a soaked generation has
+    an older one after it, so its entry day and the shadow baseline are known,
+    and stable's generation is seen, so every Soak-After fallback is too."""
+    return (any(soaked(g, days, now) for g in gens[:-1])
+            and (stable is None or any(g.digest == stable for g in gens)))
 
 
 def select(gens: list[Generation], stable: str | None, days: int, now: datetime) -> Selection:
@@ -307,20 +317,53 @@ def sweep_gate(cell: Cell, sweep: Sweep | None, candidate: Generation) -> tuple[
     return True, f"desktop contract{via} pass (run {run_id}, {day})"
 
 
-def lifecycle_gate(cell: Cell, lifecycle: Lifecycle | None) -> tuple[bool, str]:
+def architectures(raw: dict) -> frozenset[str]:
+    """The architectures an image index lists; empty for a single manifest."""
+    return frozenset((m.get("platform") or {}).get("architecture", "")
+                     for m in raw.get("manifests") or []) - {"", "unknown"}
+
+
+def lifecycle_arches(cell: Cell) -> tuple[str, ...]:
+    """The architectures bootc-lifecycle.yml tests for the cell; none for a
+    base or beta cell. This is the rule of the ``lifecycle`` matrix in its
+    generate-matrix job; tests/test_promote_stable.py keeps the two equal."""
+    if cell.flavor == "base" or cell.flavor.startswith("base-"):
+        return ()
+    if ("rawhide" in cell.variant or "sid" in cell.variant or cell.variant == "guppy"
+            or "asahi" in cell.flavor or "zfs" in cell.flavor):
+        return ()
+    return tuple(a for a in ("amd64", "arm64") if f"linux/{a}" in cell.platforms)
+
+
+def lifecycle_gate(cell: Cell, lifecycle: Lifecycle | None,
+                   added: frozenset[str] = frozenset()) -> tuple[bool, str]:
     """bootc-lifecycle.yml checks the published bare tag of each non-beta cell,
-    one job per arch. A failed job holds the cell; a cell the run did not
-    check (beta lane, no scheduled run yet) is n/a, not a hold."""
+    one job per arch. The cell passes only when the job of every expected arch
+    succeeded: a cancelled, skipped or missing job tested nothing.
+
+    ``added`` are the architectures that the candidate has and stable lacks.
+    Their jobs fail because stable has no such image, and only this promotion
+    can add it, so they do not hold the cell."""
+    expected = lifecycle_arches(cell)
+    if not expected:
+        return True, f"lifecycle: n/a (cell not in the {LIFECYCLE_WORKFLOW} matrix)"
+    required = [a for a in expected if a not in added]
+    new = sorted(added.intersection(expected))
     if lifecycle is None:
-        return True, f"lifecycle: n/a (no completed scheduled {LIFECYCLE_WORKFLOW} run)"
-    arches = lifecycle.arches.get(cell.name)
-    if not arches:
-        return True, f"lifecycle: n/a (cell not in run {lifecycle.run_id})"
-    failed = sorted(a for a, conclusion in arches.items() if conclusion in LIFECYCLE_FAILED)
-    if failed:
-        return False, (f"lifecycle: {', '.join(failed)} failed (run {lifecycle.run_id}, "
-                       f"{lifecycle.day})")
-    return True, f"lifecycle pass (run {lifecycle.run_id}, {lifecycle.day})"
+        if not required:
+            return True, f"lifecycle: n/a ({', '.join(new)} is new to stable)"
+        return False, (f"lifecycle: {', '.join(required)} not tested (no completed scheduled "
+                       f"{LIFECYCLE_WORKFLOW} run)")
+    arches = lifecycle.arches.get(cell.name, {})
+    held = [f"{a} not in run {lifecycle.run_id} yet" if a not in arches
+            else f"{a} {arches[a] or 'has no conclusion'}"
+            for a in required if arches.get(a) != "success"]
+    if held:
+        return False, f"lifecycle: {', '.join(held)} (run {lifecycle.run_id}, {lifecycle.day})"
+    note = f"; {', '.join(new)} is new to stable" if new else ""
+    if not required:
+        return True, f"lifecycle: n/a (run {lifecycle.run_id}{note})"
+    return True, f"lifecycle pass (run {lifecycle.run_id}, {lifecycle.day}{note})"
 
 
 def soak_after_days(message: str) -> int:
@@ -396,10 +439,15 @@ def revision(image: str, digest: str, raw: dict) -> str:
 
 
 def gh_json(args: list[str]):
-    result = run(["gh", *args])
-    if result.returncode != 0:
-        raise FactError(f"gh {' '.join(args[:2])} failed: {result.stderr.strip()[:200]}")
-    return result.stdout
+    """gh's stdout. One lost lookup holds every cell for a day, so retry it."""
+    for attempt in range(GH_ATTEMPTS):
+        if attempt:
+            time_module.sleep(10 * attempt)
+        result = run(["gh", *args])
+        if result.returncode == 0:
+            return result.stdout
+    raise FactError(f"gh {' '.join(args[:2])} failed {GH_ATTEMPTS} times: "
+                    f"{result.stderr.strip()[:200]}")
 
 
 def blocker_issues(repo: str) -> list[dict]:
@@ -470,8 +518,9 @@ def latest_lifecycle(repo: str) -> Lifecycle | None:
     if not runs:
         return None
     run_id = str(runs[0]["databaseId"])
-    # per_page=100 on a run of ~150 jobs answered HTTP 502 (2026-10-30); 50 works.
-    out = gh_json(["api", "--paginate", f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=50",
+    # GitHub answers HTTP 502 after about 10 s. On 2026-12-29 a page of 50 jobs
+    # took that long and a page of 30 took 5 s.
+    out = gh_json(["api", "--paginate", f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=30",
                    "--jq", ".jobs[] | {name, conclusion}"])
     jobs = [json.loads(line) for line in out.splitlines() if line.strip()]
     return lifecycle_from_jobs(run_id, date.fromisoformat(runs[0]["createdAt"][:10]), jobs)
@@ -505,7 +554,7 @@ def commit_trailers(base: str, head: str) -> tuple[int, tuple[tuple[str, int], .
 
 # ── Evaluation ───────────────────────────────────────────────────────────────
 
-def probe(cell: Cell, now: datetime) -> tuple[list[Generation], dict]:
+def probe(cell: Cell, now: datetime, stable: str | None = None) -> tuple[list[Generation], dict]:
     found, raws = [], {}
     lookback = max(LOOKBACK_DAYS, cell.soak_days + 7)
     for back in range(lookback + 1):
@@ -514,10 +563,44 @@ def probe(cell: Cell, now: datetime) -> tuple[list[Generation], dict]:
         if got:
             found.append((day, got[0]))
             raws[got[0]] = got[1]
-            if settled(generations(cell, found), cell.soak_days, now):
+            if settled(generations(cell, found), cell.soak_days, now, stable):
                 break
     return generations(cell, found), raws
 
+
+
+def check_soak_after(cell: Cell, candidate: Generation, baseline: str, raws: dict,
+                     now: datetime) -> tuple[bool, str]:
+    head = revision(cell.image, candidate.digest, raws[candidate.digest])
+    tail = revision(cell.image, baseline, raws[baseline])
+    scanned, trailers = commit_trailers(tail, head)
+    return soak_after_gate(list(trailers), candidate, cell.soak_days, now, scanned)
+
+
+def soak_after_fallback(cell: Cell, gens: list[Generation], waiting: Generation, stable: str,
+                        raws: dict, now: datetime) -> tuple[Generation, tuple[bool, str]] | None:
+    """The newest generation older than ``waiting`` that moves stable forward
+    and has served the Soak-After of its own range, with that gate's result.
+
+    Forward means a later dated tag than stable's. When stable has no dated tag
+    in the lookback, its revision must be an ancestor of the candidate's. A
+    generation that cannot be read or compared raises FactError and ends the
+    search: it can be the fixed image, and an older one the bad image."""
+    end = next((i for i, g in enumerate(gens) if g.digest == stable), None)
+    for older in gens[gens.index(waiting) + 1:end]:
+        try:
+            result = check_soak_after(cell, older, stable, raws, now)
+            if not result[0]:
+                continue
+            if end is None:
+                head = revision(cell.image, older.digest, raws[older.digest])
+                tail = revision(cell.image, stable, raws[stable])
+                if commit_trailers(head, tail)[0] or not commit_trailers(tail, head)[0]:
+                    continue
+        except FactError as exc:
+            raise FactError(f"{older.tag}: {exc}") from exc
+        return older, result
+    return None
 
 
 @dataclass(frozen=True)
@@ -534,7 +617,7 @@ def evaluate(cell: Cell, now: datetime, facts: Facts) -> Verdict:
     try:
         stable_got = manifest(cell.ref(cell.tag))
         stable = stable_got[0] if stable_got else None
-        gens, raws = probe(cell, now)
+        gens, raws = probe(cell, now, stable)
         if stable_got:
             raws.setdefault(stable, stable_got[1])
         selection = select(gens, stable, cell.soak_days, now)
@@ -556,23 +639,46 @@ def evaluate(cell: Cell, now: datetime, facts: Facts) -> Verdict:
             blockers = ["lookup failed"]
         else:
             blockers = matching_blockers(cell, facts.issues)
-        sweep_result = (False, f"desktop contract: {facts.sweep_error}") if facts.sweep_error \
-            else sweep_gate(cell, facts.sweep, candidate)
-        lifecycle_result = (False, f"lifecycle: {facts.lifecycle_error}") \
-            if facts.lifecycle_error else lifecycle_gate(cell, facts.lifecycle)
+
+        def other_gates(chosen: Generation) -> tuple[tuple[bool, str], tuple[bool, str]]:
+            sweep = (False, f"desktop contract: {facts.sweep_error}") if facts.sweep_error \
+                else sweep_gate(cell, facts.sweep, chosen)
+            added = frozenset()
+            if stable_got and (old := architectures(stable_got[1])):
+                added = architectures(raws[chosen.digest]) - old
+            lifecycle = (False, f"lifecycle: {facts.lifecycle_error}") \
+                if facts.lifecycle_error else lifecycle_gate(cell, facts.lifecycle, added)
+            return sweep, lifecycle
+
+        sweep_result, lifecycle_result = other_gates(candidate)
+        checked = False
         try:
             if selection.baseline is None:
                 soak_after = (False, "Soak-After not checked: no stable baseline revision")
             else:
-                head = revision(cell.image, candidate.digest, raws[candidate.digest])
-                tail = revision(cell.image, selection.baseline, raws[selection.baseline])
-                scanned, trailers = commit_trailers(tail, head)
-                soak_after = soak_after_gate(list(trailers), candidate, cell.soak_days, now,
-                                             scanned)
+                soak_after = check_soak_after(cell, candidate, selection.baseline, raws, now)
+                checked = True
         except FactError as exc:
             soak_after = (False, f"Soak-After not checked: {exc}")
+        waiting = ""
+        # Searched also when another gate holds, so that a dry run shows what
+        # clearing that hold (closing a release-blocker) would promote.
+        if checked and not soak_after[0] and not selection.ahead and stable:
+            try:
+                found = soak_after_fallback(cell, gens, candidate, stable, raws, now)
+            except FactError as exc:
+                found, waiting = None, f"; older :testing images not checked: {exc}"
+            if found and not blockers and sweep_result[0] and lifecycle_result[0]:
+                waiting = f"; newer {candidate.tag} waits: {soak_after[1]}"
+                candidate, soak_after = found
+                base["candidate"] = f"{candidate.tag} ({short(candidate.digest)})"
+                sweep_result, lifecycle_result = other_gates(candidate)
+            elif found:
+                waiting = (f"; when no other gate holds {candidate.tag}, the older "
+                           f"{found[0].tag} is promoted instead if it passes them")
         decision, reason = decide(cell, candidate, blockers, sweep_result, lifecycle_result,
                                   soak_after)
+        reason += waiting
         if selection.ahead:
             return Verdict(decision="NOOP", reason=ahead, verdict=f"{decision} {reason}", **base)
         return Verdict(decision=decision, reason=reason, source=candidate, **base)
@@ -785,7 +891,7 @@ def gather_facts(repo: str, cells: list[Cell]) -> tuple[Facts, dict[str, str]]:
     try:
         lifecycle = latest_lifecycle(repo)
         lifecycle_note = (f"scheduled run {lifecycle.run_id} ({lifecycle.day})" if lifecycle
-                          else "no completed scheduled run; every cell is n/a")
+                          else "no completed scheduled run; every cell in its matrix holds")
     except FactError as exc:
         lifecycle_error = f"lookup failed ({exc})"
         lifecycle_note = f"{lifecycle_error}; every cell holds"
@@ -824,6 +930,10 @@ def cmd_evaluate(args) -> int:
     if args.summary:
         with open(args.summary, "a", encoding="utf-8") as handle:
             handle.write(summary(verdicts, now, args.mode, notes))
+    if facts.issues is None or facts.lifecycle_error:
+        print("::error::A lookup failed, so no cell could be promoted. "
+              + "; ".join(f"{name}: {note}" for name, note in notes.items()))
+        return 1
     return 0
 
 

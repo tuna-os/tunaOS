@@ -102,6 +102,17 @@ SOURCE_IMAGE="$("${HERE}/resolve-cell-image.sh" "${CELL}")"
 	echo "live: no image for cell ${CELL}" >&2
 	exit 1
 }
+# Visual qualification (#4103): MEDIUM_SOURCE_IMAGE pins the live layer to one
+# digest of the yellowfin:gnome repository. Only this layer changes: the
+# installed system still tracks the published ref (build-to-disk.sh).
+if [[ -n "${MEDIUM_SOURCE_IMAGE:-}" ]]; then
+	[[ "${CELL}" = "yellowfin:gnome" && "${MEDIUM_SOURCE_IMAGE}" =~ @sha256:[0-9a-f]{64}$ &&
+		"${MEDIUM_SOURCE_IMAGE%@*}" = "${SOURCE_IMAGE%:*}" ]] || {
+		echo "live: ${CELL}: MEDIUM_SOURCE_IMAGE must be a digest of ${SOURCE_IMAGE%:*} for yellowfin:gnome, not '${MEDIUM_SOURCE_IMAGE}'" >&2
+		exit 1
+	}
+	SOURCE_IMAGE="${MEDIUM_SOURCE_IMAGE}"
+fi
 echo "podman build Containerfile.live (FROM ${SOURCE_IMAGE}) -> ${TAG}"
 echo "live: frontend ${DESKTOP}, fishermand ${FISHERMAN_REPO} @ ${FISHERMAN_REF}${GNOME_SETUP_COMPAT:+, gnome-setup compat ${GNOME_SETUP_COMPAT}}"
 if [[ ${#SQUASH[@]} -gt 0 ]]; then

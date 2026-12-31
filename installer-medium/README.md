@@ -16,7 +16,7 @@ generated table.
 |---|---|
 | Frontend | `[installer_medium.frontends]` maps the desktop of the flavor to a directory in `frontends/`. The desktop is the flavor up to its first dash: `kde-nvidia` uses `kde`. |
 | Bootloader, backend | The installer recipe probe on the published image, recorded in `evidence/images.json`. |
-| Filesystem | The same probe with the btrfs opt-in. EL bases get xfs. Other bases get btrfs. A composefs image on a kernel older than 7.4-rc2 gets ext4. |
+| Filesystem | The same probe with the btrfs opt-in. EL bases and Fedora ELN (no btrfs module) get xfs. Other bases get btrfs. A composefs image on a kernel older than 7.4-rc2 gets ext4. |
 | Architectures | `platforms` of the flavor, else of the variant. |
 
 Each cell has one status:
@@ -92,7 +92,16 @@ changes its bootloader from that record. A maintainer decision in `decisions`
 replaces the derived target of a variant. The same file records which bootc
 backend accepts systemd-boot, and which bases publish a signed UKI.
 
-### Secure Boot
+### Disks that already hold something
+
+`image-installer.yml` installs onto an empty disk.
+`installer-disk-scenarios.yml` runs `scripts/installer-e2e/disk_scenarios.py`
+on virtual disks that are in use (LVM, RAID, swap, LUKS) or shared with Windows
+or another Linux. It cancels, installs through `fishermand`, starts the
+installed disk without the medium, and checks that the old partitions did not
+change.
+
+## Secure Boot
 
 Each supported cell has a `secure_boot` mode (tunaOS#4955):
 
@@ -194,20 +203,13 @@ daemon knows the live entry `medium-live` and the `tunaos.live` kernel
 argument. On the installed copy it removes the medium-only sysext and
 `EFI/tunaos-live`. It supports encrypted installs only.
 
-`fisherman_repo` and `fisherman_ref` in `tunaos.toml` pin the source.
-`main` still pins `tuna-os/fisherman` at `4968eaae`. GitHub marks that
-repository `archived` (2026-11-26), and the code moves with its history to
-`tuna-os/installer` (installer#495). The newer fixes live there. They cover
-the LUKS sector size of a copied XFS and `--copy-*` over the files of the
-image. They also cover the account that the daemon writes in process, and the
-carry of the live session choice.
+`fisherman_repo` and `fisherman_ref` in `tunaos.toml` pin the source: a
+commit on `dev` of `tuna-os/fisherman`. `tuna-os/installer` takes that
+repository as a submodule. A fix that is not on `dev` yet is a patch in
+`daemon/patches/`. The build stops if a patch no longer applies.
 
-The move is not on `main` yet. The pin change is the draft tunaOS#5135.
-The owner must merge the installer pull requests as merge commits. A squash
-removes the pinned commit.
-
-The Go module is at `fisherman/` in the old repository and at
-`fisherman/fisherman/` in the new one. `daemon/fisherman-module-dir.sh` finds
+The Go module is at `fisherman/` in `tuna-os/fisherman` and at
+`fisherman/fisherman/` in `tuna-os/installer`. `daemon/fisherman-module-dir.sh` finds
 it in both, so the pin move is a `tunaos.toml` change only.
 
 ## Secure Boot
@@ -216,7 +218,8 @@ it in both, so the pin move is a `tunaos.toml` change only.
 `MODE` is `distro-chain` or `tunaos-key`. A `secure_boot` dispatch sets
 `MEDIUM_SECURE_BOOT` from the cell. `distro-chain` verifies the distro files.
 On a systemd-boot cell it first stages the distro's shim and signed
-systemd-boot (Debian amd64 only, so far). `tunaos-key` stages shim, MokManager, the certificate and
+systemd-boot (Debian amd64 and openSUSE x86_64 only, so far; the openSUSE cells
+are unproven with Secure Boot on). `tunaos-key` stages shim, MokManager, the certificate and
 the key bundle. Only CI signs (`secure-boot/ci-sign.sh`). See
 `docs/SECURE-BOOT.md` for the facts per base, the flows and the threat notes.
 
@@ -257,6 +260,11 @@ Ventoy ISO mode support: its initrd does not have `medium-exfat`.
   `bonito:gnome` only (run 51563357760).
 - `hooks/medium-migrate-finish`: puts the boot files on the disk that the live
   system moved to. GRUB cells only, and only the `btrfs_migrate` probe calls it.
+  On a composefs root it then runs `post.d/30-medium-composefs-verity`, which
+  makes fs-verity strict. That needs `fsverity` in the live image. This step is
+  unproven (tested with a stub only), and no published cell can reach it: the
+  composefs cells are ext4, so they have no btrfs seed, and they use
+  systemd-boot, which `medium-migrate-finish` refuses (`installer-medium/docs/cells.md`).
   On `bonito:gnome` from USB without Secure Boot, the restart from that disk
   with a TPM unlock and `bootc switch` with rollback are proven (run
   51607852357), and so are `bootc upgrade` and rollback (run 51994636608). Under

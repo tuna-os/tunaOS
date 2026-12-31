@@ -129,6 +129,7 @@ def test_the_gate_never_checks_out_code() -> None:
 
 CONFIG = parse((ROOT / "tunaos.toml").read_text(encoding="utf-8"))
 BASE_PREFIX = "renovate/base-image-"
+AUTOMATION_PREFIX = "automation/base-image-"
 OLD, NEW = "a" * 64, "b" * 64
 HEAD = "c" * 40
 PIN = 'base_image = "quay.io/almalinuxorg/almalinux-bootc:10@sha256:{}"'
@@ -165,23 +166,37 @@ def test_exactly_the_provable_base_images_are_gated() -> None:
     gated = {b.removeprefix(BASE_PREFIX) for b in _on(GATE)["push"]["branches"] if b.startswith(BASE_PREFIX)}
     assert gated == _provable_variants()
     assert gated, "no base image is gated"
+    branches = _on(GATE)["push"]["branches"]
+    bumped = {b.removeprefix(AUTOMATION_PREFIX) for b in branches if b.startswith(AUTOMATION_PREFIX)}
+    assert bumped == gated, "bump-base-images.yml opens a branch for each provable variant"
 
 
 def _arm(tmp_path: Path, files: list[str], diff: str, *, workflow: str = "Tuna PR images",
-         branch: str = BASE_PREFIX + "albacore", head: str = HEAD, author: str = "app/renovate") -> bool:
+         branch: str = BASE_PREFIX + "albacore", head: str = HEAD, author: str = "app/renovate",
+         cross: bool = False, fork_first: bool = False, closed: tuple = ()) -> bool:
     """Run the arm step with a stub `gh`; return whether it armed the PR."""
-    (tmp_path / "pr.json").write_text(json.dumps([
-        {"number": 7, "headRefOid": head, "author": {"login": author}, "isCrossRepository": False}]))
+    prs = [{"number": 7, "headRefOid": head, "author": {"login": author}, "isCrossRepository": cross}]
+    if fork_first:
+        prs.insert(0, {"number": 9, "headRefOid": "e" * 40, "author": {"login": "someone"},
+                       "isCrossRepository": True})
+    (tmp_path / "pr.json").write_text(json.dumps(prs))
+    (tmp_path / "closed.json").write_text(json.dumps([pr for pr, _ in closed]))
+    for pr, closed_diff in closed:
+        (tmp_path / f"{pr['number']}.diff").write_text(closed_diff)
     (tmp_path / "files").write_text("".join(f"{f}\n" for f in files))
     (tmp_path / "diff").write_text(diff)
     log = tmp_path / "merge.log"
     gh = tmp_path / "gh"
     gh.write_text(
         "#!/usr/bin/env bash\n"
-        'case "$1 $2" in\n'
-        f'  "pr list") cat {tmp_path}/pr.json ;;\n'
-        f'  "pr diff") cat {tmp_path}/diff ;;\n'
-        f'  "pr merge") echo "$*" >>{log} ;;\n'
+        'case "$*" in\n'
+        # As `gh`: the closed PRs of that head, through the step's own --jq.
+        f'  "pr list"*"--state closed"*) jq --arg h "$4" \'map(select(.headRefName == $h))\' {tmp_path}/closed.json'
+        ' | jq -r "${@: -1}" ;;\n'
+        f'  "pr list"*) cat {tmp_path}/pr.json ;;\n'
+        f'  "pr diff 7") cat {tmp_path}/diff ;;\n'
+        f'  "pr diff"*) cat {tmp_path}/"$3".diff ;;\n'
+        f'  "pr merge"*) echo "$*" >>{log} ;;\n'
         f'  api\\ *) cat {tmp_path}/files ;;\n'
         "  *) exit 9 ;;\n"
         "esac\n"
@@ -232,3 +247,66 @@ def test_a_change_other_than_the_digest_is_not_armed(tmp_path: Path, diff: str) 
 ])
 def test_a_wrong_head_author_workflow_or_branch_is_not_armed(tmp_path: Path, change: dict[str, str]) -> None:
     assert not _arm(tmp_path, ["tunaos.toml"], BUMP, **change)
+
+
+def test_a_bump_workflow_branch_is_armed_for_any_author_of_this_repository(tmp_path: Path) -> None:
+    assert _arm(tmp_path, ["tunaos.toml"], BUMP, branch=AUTOMATION_PREFIX + "albacore", author="bot")
+
+
+@pytest.mark.parametrize("change", [
+    {"cross": True}, {"head": "d" * 40}, {"workflow": "Build Snapper"}, {"workflow": "Build Icefish"},
+])
+def test_a_wrong_bump_workflow_pr_is_not_armed(tmp_path: Path, change: dict) -> None:
+    files = ["flake.lock"] if change.get("workflow") == "Build Icefish" else ["tunaos.toml"]
+    assert not _arm(tmp_path, files, BUMP, branch=AUTOMATION_PREFIX + "albacore", author="bot", **change)
+
+
+def test_a_bump_workflow_pr_with_other_changes_is_not_armed(tmp_path: Path) -> None:
+    diff = BUMP + '+remove = ["sudo"]\n'
+    assert not _arm(tmp_path, ["tunaos.toml"], diff, branch=AUTOMATION_PREFIX + "albacore", author="bot")
+
+
+@pytest.mark.parametrize("branch", [BASE_PREFIX + "albacore", AUTOMATION_PREFIX + "albacore"])
+def test_a_fork_pr_of_the_same_branch_name_does_not_block_arming(tmp_path: Path, branch: str) -> None:
+    assert _arm(tmp_path, ["tunaos.toml"], BUMP, branch=branch, fork_first=True)
+
+
+def test_a_fork_pr_of_the_same_branch_name_does_not_block_disarming(tmp_path: Path) -> None:
+    (tmp_path / "pr.json").write_text(json.dumps([
+        {"number": 9, "autoMergeRequest": None, "isCrossRepository": True},
+        {"number": 7, "autoMergeRequest": {}, "isCrossRepository": False}]))
+    log = tmp_path / "merge.log"
+    gh = tmp_path / "gh"
+    gh.write_text(
+        "#!/usr/bin/env bash\n"
+        'case "$1 $2" in\n'
+        f'  "pr list") cat {tmp_path}/pr.json ;;\n'
+        f'  "pr merge") echo "$*" >>{log} ;;\n'
+        "  *) exit 9 ;;\n"
+        "esac\n"
+    )
+    gh.chmod(0o755)
+    (step,) = GATE["jobs"]["disarm"]["steps"]
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "BRANCH": AUTOMATION_PREFIX + "albacore",
+           "GITHUB_STEP_SUMMARY": str(tmp_path / "summary.md")}
+    subprocess.run(["bash", "-c", step["run"]], env=env, check=True)
+    assert log.read_text() == "pr merge 7 --disable-auto\n"
+
+
+def _closed(branch: str, *, digest: str = NEW, title: str = "chore(deps): update", fork: bool = False) -> tuple:
+    pr = {"number": 8, "headRefName": branch, "title": title, "isCrossRepository": fork}
+    return pr, _diff((PIN.format(OLD), PIN.format(digest)))
+
+
+@pytest.mark.parametrize("closed_prefix", [BASE_PREFIX, AUTOMATION_PREFIX])
+@pytest.mark.parametrize("prefix", [BASE_PREFIX, AUTOMATION_PREFIX])
+def test_a_digest_of_a_closed_or_merged_pr_is_not_armed(tmp_path: Path, prefix: str, closed_prefix: str) -> None:
+    assert not _arm(tmp_path, ["tunaos.toml"], BUMP, branch=prefix + "albacore",
+                    closed=(_closed(closed_prefix + "albacore"),))
+
+
+@pytest.mark.parametrize("change", [
+    {"digest": "d" * 64}, {"fork": True}, {"title": "chore(deps): update - autoclosed"},
+])
+def test_an_unrelated_closed_pr_does_not_block_arming(tmp_path: Path, change: dict) -> None:
+    assert _arm(tmp_path, ["tunaos.toml"], BUMP, closed=(_closed(AUTOMATION_PREFIX + "albacore", **change),))

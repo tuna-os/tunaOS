@@ -9,8 +9,8 @@ See [VERSIONING.md](docs/VERSIONING.md) for the full tagging scheme.
 
 | Variant | Base OS | Status |
 |---|---|---|
-| Yellowfin | AlmaLinux Kitten 10 | ✅ Mature |
-| Albacore | AlmaLinux 10 | ✅ Mature |
+| Yellowfin | AlmaLinux Kitten 10 | ⚠️ Beta |
+| Albacore | AlmaLinux 10 | ⚠️ Beta |
 | Skipjack | CentOS Stream 10 | ⚠️ Beta |
 | Bonito | Fedora 44 | ⚠️ Beta |
 | Bonito Rawhide | Fedora Rawhide | ⚠️ Beta |
@@ -72,6 +72,11 @@ and the signature is recorded in Sigstore's transparency infrastructure. See
   authentication (for example, `http.extraheader`) when a private checkout
   is required
 - RPM packages from official AlmaLinux/CentOS/Fedora repositories and verified COPRs
+- Preinstalled Flatpak apps come from Flathub and FlatPark over GPG-signed
+  remotes. These are the signing keys of those projects, not TunaOS keys. The
+  FlatPark key is pinned by fingerprint in `tunaos.toml`. The image build fails
+  for a remote with no signature requirement. TunaOS runs no Flatpak remote of
+  its own.
 
 ## Disclosure Policy
 

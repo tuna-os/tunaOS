@@ -13,7 +13,7 @@ These pins break in ways a build log reads as something else entirely:
   scripts/ghcr-repo-shim.py (docs/adr/0019-packages-from-ghcr.md). They are
   probed through that same shim, so a missing route or artifact fails here.
 - COPR projects are personal infrastructure. jreilly1821/c10s-gnome-50 is a
-  declared single point of failure (#391); yalter/niri-git and the
+  declared single point of failure (#391); the
   avengemedia repos are other people's. A deleted COPR 404s at dnf time,
   mid-build, per flavor.
 - PPAs and the tideforge APT repo fail the same way for the apt family.
@@ -178,6 +178,11 @@ def collect(doc, pins_by_name: dict[str, str] | None = None) -> list[tuple[str, 
                     ref = (pins_by_name or {}).get(file_hit.group(1))
                     if ref:
                         pins.append(("oci", ref))
+                        # The per-arch sibling Containerfile.el10 mounts at the
+                        # same path on arm64.
+                        arm = pins_by_name.get(f"{file_hit.group(1)}-aarch64")
+                        if arm:
+                            pins.append(("oci", arm))
                     else:
                         pins.append(("oci-unpinned", baseurl))
                 elif baseurl.startswith("file://"):

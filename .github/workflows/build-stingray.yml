@@ -1,4 +1,4 @@
-name: Build Stingray [experimental]
+name: Build Stingray (experimental)
 permissions:
   contents: read
   packages: write

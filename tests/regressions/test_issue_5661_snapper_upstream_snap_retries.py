@@ -26,7 +26,10 @@ CI = (ROOT / "snapper/ci.sh").read_text()
 
 def build(tmp_path: Path, failures: int) -> tuple[subprocess.CompletedProcess, int]:
     """Run build_upstream with a recipe whose first `failures` runs fail."""
-    function = re.search(r"^build_upstream\(\) \{\n.*?^\}$", CI, re.MULTILINE | re.DOTALL).group(0)
+    function = "\n".join(
+        re.search(rf"^{name}\(\) \{{\n.*?^\}}$", CI, re.MULTILINE | re.DOTALL).group(0)
+        for name in ("snapcraft_log_tail", "build_upstream")
+    )
     recipe = tmp_path / "here/snaps/demo/upstream.env"
     recipe.parent.mkdir(parents=True)
     recipe.write_text(
@@ -35,7 +38,7 @@ def build(tmp_path: Path, failures: int) -> tuple[subprocess.CompletedProcess, i
     )
     (tmp_path / "local").mkdir()
     script = f"""set -euo pipefail
-HERE={tmp_path}/here W={tmp_path} EV={tmp_path} LOCAL={tmp_path}/local USER=nobody
+HOME={tmp_path} HERE={tmp_path}/here W={tmp_path} EV={tmp_path} LOCAL={tmp_path}/local USER=nobody
 log() {{ :; }}; lxd_setup() {{ :; }}; sleep() {{ :; }}; unsquashfs() {{ echo "version: 1"; }}
 git() {{
     [ "$1" != init ] || mkdir -p "$3"

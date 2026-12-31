@@ -29,7 +29,7 @@ def test_complete_ordered_profile_parity(name):
 
 
 def test_live_primary_source_owns_all_profiles():
-    assert len(r.legacy_profiles(live()))==18
+    assert len(r.legacy_profiles(live()))==19
     d=live()
     d['desktops']['gnome-debian']['packages']['apt']['required'].append('fixture-native-tool')
     # apk selects the -wolfi profile when one exists, as pacman selects -arch.

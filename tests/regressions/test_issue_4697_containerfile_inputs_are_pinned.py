@@ -44,6 +44,8 @@ RESOLVED = {
     "${BREW_IMAGE_REF}": ["brew"],
     "${UTAH_PACKAGES_IMAGE_REF}": ["utah-packages"],
     "${GNOME50_EL10_PACKAGES_IMAGE_REF}": ["gnome50-el10-packages"],
+    "${GNOME50_EL10_PACKAGES_AARCH64_IMAGE_REF}": ["gnome50-el10-packages-aarch64"],
+    "gnome50-el10-packages-${TARGETARCH}": [],
     "${WOLFI_PACKAGES_IMAGE_REF}": ["wolfi-packages"],
     "${AKMODS_NVIDIA_IMAGE_REF}": AKMODS_ROLES,
     "${NVIDIA_DRIVER_SELINUX_IMAGE_REF}": ["nvidia-driver-selinux-el10", "nvidia-driver-selinux-fc44"],
@@ -57,6 +59,8 @@ EXEMPT = {
     ("Containerfile.opensuse", "${BASE_IMAGE}"): VARIANT_BASE,
     ("Containerfile.wolfi", "${BASE_IMAGE}"): VARIANT_BASE,
     ("build_scripts/asahi/Containerfile.aurora-trial-sid", "${BASE_IMAGE}"): VARIANT_BASE,
+    ("build_scripts/asahi/Containerfile.aurora-trial", "${BASE_IMAGE}"):
+        "quay.io deletes old digests of this pre-release tag within days, and the image is never published",
     ("Containerfile.overlay", "${BASE_IMAGE}"): "the parent image this project built",
     ("Containerfile.custom", "${BASE_IMAGE}"): "the image the person running build-custom names",
     ("Containerfile.final", "${RECHUNKED_BASE}"): "the image the same build just rechunked",

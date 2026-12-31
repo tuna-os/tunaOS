@@ -2,15 +2,23 @@ name: Guppy Pantheon image probe
 
 # How long does an uncached `guppy:pantheon` image build take, and does it pass
 # the desktop contract with LightDM's greeter configured (#5436)?
-# docs/PANTHEON-BASES.md asks for both before `pantheon` is declared in
-# [[variants.guppy.flavors]]. build-guppy.yml builds only declared flavors, and
-# guppy-pantheon-overlay-probe.yml runs only in the stage3, so neither answers.
+# build-guppy.yml builds the flavor with the registry layer cache, and
+# guppy-pantheon-overlay-probe.yml runs only in the stage3, so neither measures
+# this. The measured runs are in docs/PANTHEON-BASES.md.
 #
-# By hand only. The build runs without a layer cache (no --cache-from or
-# --cache-to), so the desktop emerge layer is measured. No image leaves the
-# runner: no registry login, push, copy or secret, and `contents: read` only.
+# It runs by hand, and on pull requests that change the overlay,
+# Containerfile.gentoo, the Pantheon desktop scripts or this workflow, so that a
+# fix is measured before it merges. The build runs without a layer cache (no
+# --cache-from or --cache-to), so the desktop emerge layer is measured. No image
+# leaves the runner: no registry login, push, copy or secret, and `contents: read` only.
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - "gentoo-overlay/**"
+      - "Containerfile.gentoo"
+      - "build_scripts/desktop/pantheon-*.sh"
+      - ".github/workflows/guppy-pantheon-image-probe.yml"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

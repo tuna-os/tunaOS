@@ -43,7 +43,7 @@ print(repos[m[1]]["repos"][int(m[2])].get(m[3], ""))
 
 
 def run(tmp_path, family, repos, arch="x86_64", fedora="44", v2=False, zypper="true",
-        installed="satty valent"):
+        installed="satty valent", signed=False):
     (tmp_path / "m.json").write_text(json.dumps({"packages": {family: {"repos": repos}}}))
     yq = tmp_path / "yq"
     yq.write_text(FAKE_YQ)
@@ -55,6 +55,7 @@ def run(tmp_path, family, repos, arch="x86_64", fedora="44", v2=False, zypper="t
     script = f"""set -euo pipefail
 source "{ROOT}/build_scripts/lib/tunaos-repo.sh"
 source "{ROOT}/build_scripts/lib/packages.sh"
+getent() {{ return {0 if signed else 2}; }}
 YQ="{yq}" _TD_MANIFEST="{tmp_path}/m.json"
 uname() {{ echo {arch}; }}
 is_x86_64_v2() {{ {"true" if v2 else "false"}; }}
@@ -84,6 +85,13 @@ def test_only_the_listed_packages_come_from_the_index(tmp_path):
     assert "\ngpgcheck=1\nrepo_gpgcheck=0\n" in out
     assert "baseurl=http://tunaos-repo.internal:8735/xfce/44-x86_64/" in out
     assert "tier" not in out, "a repo without packages belongs to the desktop transaction"
+
+
+@pytest.mark.parametrize("signed", [True, False])
+def test_the_signed_index_qualification_checks_companion_metadata(tmp_path, signed):
+    url = "https://repo.tunaos.org/hummingbird/20251124-x86_64/"
+    out = run(tmp_path, "fedora", [REPO | {"baseurl": url}], signed=signed)
+    assert f"\nrepo_gpgcheck={int(signed)}\n" in out
 
 
 @pytest.mark.parametrize("keys, image, installs", [
@@ -141,11 +149,11 @@ def test_every_niri_base_gets_zirconiums_tools():
     """James's request of 2026-12-25. cardwire does not build for EL10."""
     tools = {"cardwire", "iio-niri", "maple-mono-nf-fonts", "satty", "valent"}
     assert tools <= set(DESKTOPS["niri-arch"]["packages"]["pacman"]["required"])
-    for family, wanted in (("fedora", tools | {"ghostty"}), ("zypper", tools), ("el10", tools - {"cardwire"})):
+    for family, wanted in (("fedora", tools | {"ghostty"}), ("zypper", tools), ("el10", tools - {"cardwire"} | {"niri", "dgop", "danksearch"})):
         repos = DESKTOPS["niri"]["packages"][family]["repos"]
         assert repos and all(set(repo["packages"]) == wanted for repo in repos), family
 
 
 def test_the_arch_image_does_not_keep_the_repository():
     stage = (ROOT / "Containerfile.arch").read_text().split("FROM base-no-de AS niri\n")[1].split("\nFROM ")[0]
-    assert re.search(r"install-desktop\.sh niri && \\\n +sed -i '/\^\\\[tunaos\\\]\$/,/\^Server = /d' /etc/pacman\.conf", stage)
+    assert re.search(r"install-desktop\.sh niri && \\\n +\S+/arch-tunaos-repo\.sh remove", stage)

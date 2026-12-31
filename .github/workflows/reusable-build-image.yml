@@ -416,7 +416,8 @@ jobs:
           rc=0
           sudo --preserve-env=BUILDAH_CACHE_FLAGS,SKIP_RECHUNK,PUBLIC_IMAGE_NAME,IMAGE_REGISTRY,SOURCE_REVISION,CI_DNF_CACHEDIR \
             timeout --kill-after=60s "${BUILD_BOUND_MINUTES}m" \
-            "$just" build "${IMAGE_VARIANT}" "${FLAVOR}" "${PLATFORM}" 1 "${DEFAULT_TAG}" "${CHAIN_BASE_IMAGE}" || rc=$?
+            "$just" build "${IMAGE_VARIANT}" "${FLAVOR}" "${PLATFORM}" 1 "${DEFAULT_TAG}" "${CHAIN_BASE_IMAGE}" \
+            2>&1 | tee "${RUNNER_TEMP}/build-image.log" || rc=$?
           echo "BUILD_SECONDS=$(( $(date +%s) - build_start ))" >> "$GITHUB_ENV"
           if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
             echo "::error title=Build hit its wall-clock bound::${IMAGE_VARIANT}:${DEFAULT_TAG} (${PLATFORM}) was still running after ${BUILD_BOUND_MINUTES} minutes and was killed. This is a clock, not a stall detector: the last line of build output above says whether it was wedged or merely slow."
@@ -444,37 +445,17 @@ jobs:
 
 
       # The desktop contract on the image this job just built, before the boot
-      # gate spends its minutes. Same invocation as the verify_desktop job below,
-      # which runs it on the pushed -testing tag; a pull request pushes nothing,
+      # gate spends its minutes. Same script as the verify_desktop job below,
+      # which runs it on the pushed -candidate image; a pull request pushes nothing,
       # so it reads the local image. Opt-in: only the TUNA-2 canary cells set it.
       - name: Desktop contract (PR gate)
         if: github.event_name == 'pull_request' && inputs.pr-desktop-contract && contains(matrix.platform, 'amd64')
         shell: bash
         env:
-          IMAGE_VARIANT: ${{ inputs.image-variant }}
-          DEFAULT_TAG: ${{ inputs.default-tag }}
+          TEST_IMAGE: localhost/${{ inputs.image-variant }}:${{ inputs.default-tag }}
           FLAVOR: ${{ inputs.flavor }}
-        run: |
-          set -euo pipefail
-          DESKTOP="${FLAVOR}"
-          for _suffix in -nvidia-hwe -nvidia -hwe -cachyos -asahi -zfs; do
-            if [[ "$DESKTOP" == *"$_suffix" ]]; then
-              DESKTOP="${DESKTOP%"$_suffix"}"
-              break
-            fi
-          done
-          is_hb=false
-          [[ "${IMAGE_VARIANT}" == hummingbird* ]] && is_hb=true
-          is_eln=false
-          [[ "${IMAGE_VARIANT}" == wahoo* ]] && is_eln=true
-          is_ubuntu=false
-          [[ "${IMAGE_VARIANT}" == grouper* || "${IMAGE_VARIANT}" == stingray* || "${IMAGE_VARIANT}" == gurnard* ]] && is_ubuntu=true
-          sudo podman run --rm \
-            -v "$PWD/build_scripts/checks/verify-desktop-experience.sh:/vde.sh:z" \
-            -e IS_HUMMINGBIRD="$is_hb" \
-            -e IS_ELN="$is_eln" \
-            -e IS_UBUNTU="$is_ubuntu" \
-            --entrypoint /bin/bash "localhost/${IMAGE_VARIANT}:${DEFAULT_TAG}" /vde.sh "${DESKTOP}"
+          IMAGE_VARIANT: ${{ inputs.image-variant }}
+        run: scripts/verify-desktop-contract.sh
 
       - name: Enable KVM for verification
         if: env.SELF_HOSTED != 'true' && github.event_name == 'pull_request' && contains(matrix.platform, 'amd64') && inputs.pr-boot-verify
@@ -883,6 +864,26 @@ jobs:
           path: |
             /tmp/outputs/digests/*.txt
             /tmp/outputs/digests/*.ref
+
+      # #2518: a failed build stopped before any post-build report, so say why
+      # at the end of the job log and in one annotation. Keep this step last.
+      - name: Explain the failed image build
+        if: failure() && steps.build-image.outcome == 'failure'
+        shell: bash
+        run: |
+          log="${RUNNER_TEMP}/build-image.log"
+          [ -f "$log" ] || { echo "no build log at ${log}"; exit 0; }
+          # `set -x` trace lines start with "+" and quote error text that never ran.
+          clean() { grep -av '^+' "$log" | tr -d '\r' | cut -c1-300 || true; }
+          errors=$(clean | grep -aE '^Error|ERROR|error:|Problem:|nothing provides|conflicting requests|dracut\[E\]|FAILED' | tail -n 20 | tail -c 2000 || true)
+          last=$(clean | tail -n 25 | tail -c 2000)
+          excerpt=$(printf -- '--- error lines ---\n%s\n--- last lines ---\n%s' "$errors" "$last")
+          printf '%s\n' "$excerpt"
+          excerpt=${excerpt//'%'/%25}
+          excerpt=${excerpt//$'\r'/%0D}
+          excerpt=${excerpt//$'\n'/%0A}
+          echo "::error title=Image build failed::${excerpt}"
+
   manifest:
     name: Manifest
     # RFC 016 decision 3: see build_push. Same expression in every job that
@@ -1215,59 +1216,7 @@ jobs:
           TAGS: ${{ steps.metadata.outputs.tags }}
           IMAGE_REGISTRY: ${{ env.IMAGE_REGISTRY }}
           IMAGE_NAME: ${{ env.IMAGE_NAME }}
-        run: |
-          # Push every tag under a -candidate suffix (RFC 018). The testing ring
-          # (:<flavor>-testing) and the bare tags users pull are only written
-          # by the promote job after the gates pass — a broken image can land
-          # in GHCR as :<flavor>-candidate but never as :<flavor>-testing or
-          # :<flavor>.
-          while IFS= read -r tag; do
-            # GHCR does not support multi-range blob requests (returns 501),
-            # which makes zstd:chunked pulls hard-fail on podman versions
-            # that lack a fallback path (tuna-os/tunaos#579).
-            podman manifest push --all=false --digestfile=/tmp/digestfile \
-              --compression-format=zstd \
-              --compression-level=3 \
-              --force-compression \
-              "$MANIFEST" "$IMAGE_REGISTRY/$IMAGE_NAME:${tag}-candidate"
-          done <<< "$TAGS"
-
-          # Output the digest GHCR serves for the -candidate tag pushed above:
-          # that is the index the gates test and Promote copies. Read the
-          # pushed tag, never :<tag>-testing -- only Promote writes the testing
-          # ring, so before Promote it still names the PREVIOUS promotion.
-          # Build Marlin run 44720498099 (tuna, 2026-11-20) read -testing back
-          # as sha256:f99f966b..., yesterday's index, and Sign re-signed it
-          # while the candidate it had just pushed, sha256:cc3ed762..., was
-          # left unsigned (tunaOS#4831). The digest the bare tag ends up with
-          # differs again (skopeo copy --all adds annotations); Promote signs
-          # that one itself.
-          #
-          # Hash the raw index (--raw + manifest-digest), not `inspect
-          # --format '{{.Digest}}'`: without --raw skopeo first picks the
-          # instance for the runner's platform, and an index with no
-          # linux/amd64 entry has none, so every arm64-only flavor failed here
-          # ("no image found in image index for architecture amd64";
-          # bonito:gnome-x13s, Build Bonito run 44786342148).
-          DIGEST=""
-          served_index="$(mktemp)"
-          for attempt in 1 2 3; do
-            skopeo inspect --raw \
-              "docker://${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}-candidate" > "$served_index" 2>/dev/null \
-              && DIGEST="$(skopeo manifest-digest "$served_index")" \
-              && [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] && break
-            DIGEST=""
-            [ "$attempt" -lt 3 ] && sleep $((attempt * 5))
-          done
-          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || {
-            echo "::error::could not resolve the pushed ${DEFAULT_TAG}-candidate digest from ${IMAGE_REGISTRY}; refusing to output the local digestfile digest, which Sign would sign instead of the published bytes."
-            exit 1
-          }
-          if [ "$(cat /tmp/digestfile)" != "$DIGEST" ]; then
-            echo "::warning::served ${DEFAULT_TAG}-candidate digest $DIGEST differs from local digestfile digest $(cat /tmp/digestfile); signing the served bytes."
-          fi
-          echo "DIGEST=$DIGEST" >> $GITHUB_OUTPUT
-          echo "IMAGE=$IMAGE_REGISTRY/$IMAGE_NAME" >> $GITHUB_OUTPUT
+        run: scripts/push-candidate-manifest.sh
 
   # Sign the immutable platform manifests and the final multi-arch index with
   # GitHub's OIDC identity. Fulcio issues an ephemeral certificate and Rekor

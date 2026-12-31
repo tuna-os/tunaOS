@@ -76,6 +76,11 @@ same desktop contract and boot checks. PR jobs do not log in or push.
 They get no publication secrets. Regression coverage lives in
 `tests/test_pr_canary_cells.py` and `tests/test_tuna_admission.py`.
 
+The three `arm64 <variant>:gnome` jobs (yellowfin, albacore and skipjack) are
+also independent of this subset. They run on the same inputs as the canaries.
+They build for arm64 and run only the desktop contract that is part of the image
+build. They do not boot the image or publish it (#5973).
+
 TunaOS uses a QEMU-based end-to-end test harness to verify ISO images boot correctly and reach the live desktop environment.
 
 ## Manual Mesa comparison
@@ -154,7 +159,8 @@ just verify-disk yellowfin.qcow2      # boot-gate a disk image
 ```
 
 Automated screenshots: `weekly-desktop-screenshots.yml` publishes the
-desktop picture of each cell from the nightly `image-installer.yml` runs to the
+desktop picture of each cell from the scheduled `image-installer.yml` runs (all
+grid cells on Sunday, promoted cells also Monday to Saturday) to the
 [`screenshots` release](https://github.com/tuna-os/tunaOS/releases/tag/screenshots)
 ([SCREENSHOT-RELEASE.md](SCREENSHOT-RELEASE.md)). `installer-screenshots.yml` drives the GUI installer
 and opens a refresh PR with the flow captures for `docs/images/installer/`.

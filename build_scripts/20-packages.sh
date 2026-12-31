@@ -52,12 +52,6 @@ fi
 # Ensure unzip is available for font installation in 26-packages-post.sh
 dnf_retry -y install unzip
 
-if [[ "${DESKTOP_FLAVOR}" == "niri" ]]; then
-	/run/context/build_scripts/desktop/niri.sh extra
-else
-	echo "Skipping DE-specific extra packages (DESKTOP_FLAVOR='${DESKTOP_FLAVOR}')"
-fi
-
 # Tailscale — fetch repo file directly into /etc/yum.repos.d/
 #
 # Tailscale publishes ONE version-independent repo file for Fedora and one per

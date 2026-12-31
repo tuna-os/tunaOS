@@ -33,6 +33,12 @@ ARG ORAS_SHA256_AMD64=5b3f1cbb86d869eee68120b9b45b9be983f3738442f87ee5f06b00edd0
 ARG ORAS_SHA256_ARM64=27df680a39fc2fcedc549cb737891623bc696c9a92a03fd341e9356a35836bae
 ARG TARGETARCH
 ARG BOOTC_VERSION
+# The v1.16.11 tags were pushed again on 2026-12-29 (build-toolchain run
+# 52419038970), after Debian sid moved to OpenSSL 4. That bootc needs
+# libssl.so.4, which resolute and noble do not have (run 52776629724). The
+# digests below are the 2026-12-26 push (run 52022447430), which needs
+# libssl.so.3. Another bootc version uses its tag, and the probe in
+# build-libostree.sh stops the build when it cannot load.
 RUN apt-get update -y && \
     apt-get install -y --no-install-recommends curl ca-certificates tar gzip && \
     case "${TARGETARCH}" in \
@@ -45,7 +51,12 @@ RUN apt-get update -y && \
     tar -xzf /tmp/oras.tar.gz -C /usr/local/bin oras && \
     rm -f /tmp/oras.tar.gz && \
     mkdir -p /fetch /output && cd /fetch && \
-    oras pull "ghcr.io/tuna-os/bootc-toolchain-sid:${BOOTC_VERSION}-${TARGETARCH}" && \
+    case "${BOOTC_VERSION}-${TARGETARCH}" in \
+      v1.16.11-amd64) DIGEST="@sha256:dea8a071e852eb59f0bcf7808893258ac65245aa666a824a13590cbcbd5cd196" ;; \
+      v1.16.11-arm64) DIGEST="@sha256:093a3c880451489363643674089007866e736c0264bd47983ce4a2a5c0d9d761" ;; \
+      *) DIGEST="" ;; \
+    esac && \
+    oras pull "ghcr.io/tuna-os/bootc-toolchain-sid:${BOOTC_VERSION}-${TARGETARCH}${DIGEST}" && \
     tar -xzf toolchain.tar.gz -C /output && \
     rm -rf /fetch
 
@@ -457,7 +468,8 @@ RUN --mount=type=tmpfs,dst=/opt --mount=type=tmpfs,dst=/tmp \
 # Add the Flathub remote (flatpak comes from 10-base-packages.sh).
 RUN --mount=type=tmpfs,dst=/opt --mount=type=tmpfs,dst=/tmp \
   --mount=type=tmpfs,dst=/boot \
-  flatpak remote-add --if-not-exists --system flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+  --mount=type=bind,from=context,source=/,target=/run/context \
+  flatpak remote-add --if-not-exists --system flathub /run/context/build_scripts/lib/flathub.flatpakrepo
 
 # SHA_HEAD_SHORT changes on every commit — declared here (not in the early
 # ENV block) so per-commit values only rebuild from this layer down and the
@@ -582,13 +594,10 @@ RUN --mount=type=tmpfs,dst=/tmp \
   --mount=type=bind,from=context,source=/,target=/run/context \
   /run/context/build_scripts/bootc/finalize.sh
 
-# Pantheon (gurnard, Ubuntu noble). Unlike the stages above there is no
+# Pantheon (grouper, tunaOS#5433). Unlike the stages above there is no
 # desktop/pantheon.sh — Pantheon is manifest-only, so this goes through the
-# generic manifest-driven installer, which is also the only path that handles
-# the `packages.apt.ppa` block the manifest needs (Pantheon is not in the
-# Ubuntu archive at all; it comes exclusively from ppa:elementary-os/stable).
-# gurnard resolved to Containerfile.el10 until #1014, so this stage had never
-# been reachable to notice it was missing.
+# generic manifest-driven installer, which adds the Tideforge apt index the
+# manifest names (the Ubuntu archive has no Pantheon).
 FROM base-no-de AS pantheon
 RUN --mount=type=tmpfs,dst=/opt --mount=type=tmpfs,dst=/tmp \
   --mount=type=tmpfs,dst=/boot \

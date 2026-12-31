@@ -239,7 +239,7 @@ systemd` installs only systemd-boot. `secureboot.py stage-distro` copies them:
 | ESP path | File |
 |---|---|
 | `EFI/BOOT/BOOTX64.EFI` | the distro's shim, signed by Microsoft |
-| `EFI/BOOT/grubx64.efi` | the distro-signed systemd-boot, under the name that shim starts |
+| `EFI/BOOT/grubx64.efi`, or `EFI/BOOT/grub.efi` on openSUSE | the distro-signed systemd-boot, under the name that shim starts |
 
 - The stage verifies before it copies. A Microsoft UEFI CA must sign shim, the
   vendor certificate in shim must be the pin of the base in `bases.toml`, and
@@ -247,8 +247,8 @@ systemd` installs only systemd-boot. `secureboot.py stage-distro` copies them:
   ESP as it was.
 - It enrols nothing: it writes no file under `loader/keys` and no `.cer` file.
 - shim comes from the package that `shim_package` in `bases.toml` names.
-  `live-distro-shim.sh` downloads it in the live layer, from the suite of the
-  cell image, and does not install it. Every other build passes an empty
+  `live-distro-shim.sh` downloads it in the live layer, from the repositories of
+  the cell image, and does not install it. Every other build passes an empty
   package name.
 - `distro-files.sh` takes both files out of the live image. The mounted root
   of a composefs medium is the sysroot, so its `/usr` is not the image's.
@@ -256,8 +256,13 @@ systemd` installs only systemd-boot. `secureboot.py stage-distro` copies them:
   shim of both suites (`shim-signed` 1.51~1+deb13u1+16.1-2~deb13u1 and
   1.51+16.1-2) and the signed systemd-boot of both (257.13-1~deb13u1 and
   263-1) passed the checks of this stage. Nothing was booted.
-- openSUSE (sailfin) has no `shim_package` yet. A Secure Boot build of such a
-  cell stops before the image build with "not supported yet".
+- openSUSE Tumbleweed (sailfin) on x86_64 has `shim_package = "shim"` and
+  `shim_loader = "grub.efi"`, the name that openSUSE's shim starts. The live
+  layer takes `shim-opensuse.efi`. openSUSE signs systemd-boot in place, so the
+  live layer also copies it to the `.signed` name. On 2026-12-30 the stage and
+  the check passed on the files of `shim` 16.1-4.3 and `systemd-boot` 262.2-2.2
+  (oss). No medium was built and nothing was booted, so the sailfin cells are
+  unproven with Secure Boot on. The kernel check is not run.
 
 The check, for each cell:
 
@@ -394,7 +399,7 @@ A test pins it and fails one year before the expiry date.
 
 ## The e2e run with Secure Boot on
 
-`image-installer.yml` has the input `secure_boot`, off by default. A nightly,
+`image-installer.yml` has the input `secure_boot`, off by default. A scheduled run,
 a push and a pull request never set it. **Two cells are proven with Secure Boot
 on: `flounder:kde` (systemd-boot) and `albacore:gnome` (GRUB). Each other cell
 is unproven.**
@@ -444,8 +449,8 @@ is unproven.**
 With the input on:
 
 - The medium build gets `MEDIUM_SECURE_BOOT` from the cell, so
-  `stage-medium.sh` checks the chain. On a Debian cell it stages shim and the
-  signed systemd-boot first.
+  `stage-medium.sh` checks the chain. On a systemd-boot cell it stages shim and
+  the signed systemd-boot first.
 - `run_e2e.py --secure-boot` boots `OVMF_CODE_4M.secboot.fd` with a copy of
   `OVMF_VARS_4M.ms.fd` (Microsoft keys enrolled) and SMM. The copy stays for
   the restart into the installed system.
@@ -464,8 +469,8 @@ a selected cell has another mode. So name one cell; `grid` always stops.
 Not done yet:
 
 - a CI step that signs a `tunaos-key` medium;
-- shim on openSUSE media (sailfin), whose image does not ship it. Its shim
-  starts `grub.efi`, so the stage also needs that name;
+- an `image-installer.yml` run of a sailfin cell with `secure_boot=true`
+  (#6131): not run;
 - shim on Debian arm64 media;
 - `systemd-sysinstall` in `fishermand`;
 - the bootloader switch of each variant, one PR each with a booted upgrade

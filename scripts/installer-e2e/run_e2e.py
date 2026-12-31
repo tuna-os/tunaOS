@@ -91,6 +91,8 @@ from guest_checks import (  # noqa: F401  (names re-exported for callers and tes
     REBOOT_PROBE_LIMIT,
     REBOOT_PROBE_PAUSE,
     RECOVERY_KEY_CHECK,
+    disk_has_tpm_token,
+    nothing_sealed_verdict,
     RUNTIME_DIR,
     SCREEN_H,
     SCREEN_W,
@@ -155,6 +157,9 @@ from guest_checks import (  # noqa: F401  (names re-exported for callers and tes
     wizard_on_seat,
 )
 from qemu_cmd import (  # noqa: F401  (names re-exported for callers and tests)
+    AAVMF_FILES,
+    ARM64_HAS_NO_SECURE_BOOT_OR_VIRGL,
+    EVENTS_QMP,
     OVMF_FILES,
     OVMF_RAM_VARS,
     RECORD_QMP,
@@ -200,12 +205,14 @@ from stage_walkers import (  # noqa: F401  (names re-exported for callers and te
     cosmic_language_page,
     disk_radio_by_label,
     dump_failure,
+    enter_disk_passphrase,
     entry_value,
     initial_setup_command,
     installer_made_account,
     installer_windows,
     key_press,
     language_verdict,
+    leave_overview,
     photograph_progress,
     pick_gdm_user,
     pick_greeter_user,
@@ -233,6 +240,10 @@ from tree_dump import (
     ssh_press_command,
     summarize,
 )
+
+# Tests load this file by path, with only the siblings they list in sys.modules.
+sys.path.append(str(Path(__file__).resolve().parent))
+import visual_receipt
 
 
 # QEMU's own GL display (egl-headless + virglrenderer on the host) can break
@@ -397,6 +408,7 @@ class ScreenRecorder:
         self.errors = 0
         self.started = None
         self._stop = threading.Event()
+        self._held = threading.Event()
         self._thread = None
         self._ffmpeg = None
 
@@ -412,6 +424,13 @@ class ScreenRecorder:
         self._thread = threading.Thread(target=self._loop, daemon=True)
         self._thread.start()
         return self
+
+    def hold(self, held):
+        """While held, take no screendump: the last frame repeats."""
+        if held:
+            self._held.set()
+        else:
+            self._held.clear()
 
     def mark(self, label):
         if self.started is not None:
@@ -432,7 +451,7 @@ class ScreenRecorder:
             if self.proc is not None and self.proc.poll() is not None:
                 break
             try:
-                frame = self.grab()
+                frame = last if self._held.is_set() else self.grab()
             except (DriverError, OSError) as exc:
                 self.errors += 1
                 if self.errors in (1, 10, 100):
@@ -576,7 +595,13 @@ def emergency_status(qmp, shots, boot):
     return True
 
 
-def ssh_access_args(public_key):
+# The arm64 lane runs under TCG. arm64-boot-probe.sh allows the same 2400 s
+# for a login prompt there.
+ARM64_SSH_TIMEOUT = 2400
+ARM64_STAMP_TIMEOUT = 1800
+
+
+def ssh_access_args(public_key, arch="amd64"):
     """QEMU arguments that give the harness SSH access, with no change to the medium.
 
     The medium ships no key and its images ship sshd disabled, so the first
@@ -607,6 +632,10 @@ def ssh_access_args(public_key):
         "AuthorizedKeysCommand /usr/bin/cat /etc/ssh/installer-e2e_authorized_keys\n"
         "f+ /etc/ssh/sshd_config.d/03-installer-e2e.conf 0600 root root - AuthorizedKeysCommandUser root\n"
     )
+    if arch == "arm64":
+        # The serial port of `virt` is ttyAMA0; the harness writes the guest
+        # journal to ttyS0.
+        tmpfiles += "L+ /dev/ttyS0 - - - - /dev/ttyAMA0\n"
     # Debian and Ubuntu name the unit ssh.service; a missing unit is no error.
     dropin = "[Unit]\nWants=sshd.service ssh.service\n"
     out = []
@@ -760,6 +789,11 @@ def start_swtpm(work, name):
 # 47129219542) and left no output: no line of bootc, no journal, no sign of
 # whether the pull moved, the guest was starved or SSH died.
 SWITCH_UNIT = "e2e-bootc-switch"
+# bootc runs in a second unit that systemd starts directly (tunaOS#6532). On
+# SELinux that puts it in install_t, as `sudo bootc` and uupd.service do, so it
+# may write a label that the booted policy does not have. Under /bin/sh in a
+# unit it stays unconfined_service_t and the kernel refuses that label.
+SWITCH_BOOTC_UNIT = "bootc-e2e-switch"
 SWITCH_LOG = "/var/log/e2e-bootc-switch.log"
 SWITCH_RC = "/run/e2e-bootc-switch.rc"
 SWITCH_BUDGET = 2400
@@ -798,6 +832,8 @@ SWITCH_DIAGNOSTICS = (
     "echo '--- memory and pressure'; free -m; cat /proc/pressure/cpu /proc/pressure/io /proc/pressure/memory 2>&1; "
     "echo '--- disk'; df -h / /sysroot /var 2>&1; du -sxm /sysroot/composefs/* 2>&1 | tail -n 10; "
     "echo '--- kernel'; dmesg 2>&1 | grep -iE 'oom|blocked for more|hung_task|segfault|i/o error|ext4|erofs|overlay' | tail -n 30; "
+    "echo '--- selinux'; getenforce 2>&1; ls -Z /usr/bin/bootc 2>&1; "
+    "dmesg 2>&1 | grep -iE 'avc:|selinux' | tail -n 20; "
     "echo '--- network'; ip -br addr 2>&1; cat /proc/net/dev; "
     "command -v curl >/dev/null && timeout 30 curl -s -o /dev/null -w 'ghcr.io %{http_code} in %{time_total}s\\n' https://ghcr.io/v2/; "
     "echo '--- journal tail'; journalctl -b --no-pager -o short-monotonic -n 400 2>&1 "
@@ -825,14 +861,16 @@ def watched_bootc_switch(
     switch_args = f"--transport {transport} {target}" if transport else target
     start = (
         f"rm -f {SWITCH_RC} {SWITCH_LOG}; ({SERIAL_JOURNAL}) 2>&1; "
-        f"systemd-run --unit={SWITCH_UNIT} --quiet --setenv=RUST_LOG=info --setenv=NO_COLOR=1 "
+        f"systemd-run --unit={SWITCH_UNIT} --quiet "
         f"-p StandardOutput=append:{SWITCH_LOG} -p StandardError=append:{SWITCH_LOG} "
         # No "$" here: systemd expands variables in the command of a unit.
         # Only the echo goes to SWITCH_RC. A redirect after `fi` also took
         # the stdout of bootc ("Queued for next boot: ..."), so the file
         # never read as a bare number and the harness waited the whole
         # budget after a switch that had succeeded (tunaOS#5406).
-        f"/bin/sh -c 'if bootc switch {switch_args}; then echo 0 > {SWITCH_RC}; else echo 1 > {SWITCH_RC}; fi'"
+        f"/bin/sh -c 'if systemd-run --unit={SWITCH_BOOTC_UNIT} --quiet --wait --pipe --collect "
+        "--setenv=RUST_LOG=info --setenv=NO_COLOR=1 "
+        f"bootc switch {switch_args}; then echo 0 > {SWITCH_RC}; else echo 1 > {SWITCH_RC}; fi'"
         " 2>&1"
     )
     result = {"rc": None, "output": "", "samples": []}
@@ -966,8 +1004,9 @@ def run_cell(args):
             frontend = "ocr-fallback" if args.no_atspi else "atspi"
             display = "virgl" if args.virgl else "vga"
             secure_boot = "on" if getattr(args, "secure_boot", False) else "off"
+            firmware = "AAVMF" if getattr(args, "arch", "amd64") == "arm64" else "OVMF"
             print(
-                f"boot {boot}: qemu OVMF swtpm={'on' if args.tpm else 'off'} {net} input={frontend} "
+                f"boot {boot}: qemu {firmware} swtpm={'on' if args.tpm else 'off'} {net} input={frontend} "
                 f"display={display} secure-boot={secure_boot}"
             )
             migrate = getattr(args, "btrfs_migrate", False)
@@ -980,7 +1019,8 @@ def run_cell(args):
                 if stage["id"] == "live-boot" and getattr(args, "btrfs_seed", False):
                     print("  probe seed-sprout: the live root is a btrfs sprout that can migrate")
                 if migrate:
-                    print("  probe seed-migrate: io.tunaos.Install.Migrate moves the live root to the target disk")
+                    who = "fishermand" if getattr(args, "fishermand_install", False) else "io.tunaos.Install.Migrate"
+                    print(f"  probe seed-migrate: {who} moves the live root to the target disk")
                     print("  probe seed-reboot: the target disk starts without the medium and keeps the live file")
                     print("  probe seed-switch-rollback: bootc switch and bootc rollback keep the live file")
                     print("  probe seed-upgrade-rollback: bootc upgrade and bootc rollback keep the live file")
@@ -1043,9 +1083,10 @@ def run_boot(args, boot, shots, evidence):
     vm = None
     # Opt-in: an args namespace built by hand (the tests) has no such field.
     record_fps = getattr(args, "record_fps", 0)
+    arch = getattr(args, "arch", "amd64")
     seed_records = []
     try:
-        if args.tpm:
+        if getattr(args, "vtpm", args.tpm):
             swtpm_proc, tpm_sock = start_swtpm(work, boot)
         vars_copy = work / f"ovmf-vars-{boot}.fd"
         shutil.copyfile(args.ovmf_vars, vars_copy)
@@ -1065,10 +1106,12 @@ def run_boot(args, boot, shots, evidence):
                 virgl=args.virgl,
                 disk_cache=getattr(args, "disk_cache", None),
                 kvm=args.kvm,
-                extra=ssh_access_args(Path(f"{args.ssh_key}.pub").read_text()),
+                extra=ssh_access_args(Path(f"{args.ssh_key}.pub").read_text(), arch),
+                arch=arch,
                 ovmf_vars=vars_copy,
                 serial=log,
                 record=bool(record_fps),
+                events=visual_receipt.wanted(getattr(args, "cell", None)),
                 secure_boot=getattr(args, "secure_boot", False),
             )
             # QEMU's own messages (its GL display among them) go on to the
@@ -1096,7 +1139,7 @@ def run_boot(args, boot, shots, evidence):
             nonlocal vm, swtpm_proc, tpm_sock
             stop(vm, graceful=180)
             stop_recording(boot)
-            if args.tpm:
+            if getattr(args, "vtpm", args.tpm):
                 stop(swtpm_proc)
                 swtpm_proc, tpm_sock = start_swtpm(work, boot)
             vm = start("disk", f"serial-{boot}-installed.log")
@@ -1120,7 +1163,8 @@ def run_boot(args, boot, shots, evidence):
                 print(f"boot screenshot: {exc}", file=sys.stderr)
 
         try:
-            wait_ssh(args.ssh_port, args.ssh_key, vm=vm, progress=boot_progress)
+            slow = {"timeout": ARM64_SSH_TIMEOUT} if arch == "arm64" else {}
+            wait_ssh(args.ssh_port, args.ssh_key, vm=vm, progress=boot_progress, **slow)
         except DriverError:
             # Root can answer where the live account does not. No answer at all
             # adds no record: the live-boot failure already says so.
@@ -1313,6 +1357,31 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
                     stage_results[-1]["disk-passphrase-asked"] = True
             return
         type_passphrase()
+
+    # The greeter restart of the visual receipt has its own fallback: a key
+    # that it types must still be there for stage 7.
+    receipt_tpm = []
+
+    def receipt_unlock():
+        """unlock() for that restart; True when a TPM lane asked for the passphrase."""
+        if not args.tpm:
+            type_passphrase()
+            return False
+        if not receipt_tpm:
+            keys = getattr(args, "recovery_key_candidates", None) or [getattr(args, "recovery_key", None)]
+            receipt_tpm.append(TpmFallback(keys, time.monotonic()))
+        if receipt_tpm[0].step(qmp, shots / f"{boot}-unlock-probe.ppm", time.monotonic()):
+            shot(f"unlock-receipt-recovery-key-{receipt_tpm[0].typed}")
+        return receipt_tpm[0].asked
+
+    def receipt_typed():
+        """Changes when either unlock path types: no splash frame after that."""
+        return typed_at[0], receipt_tpm[0].typed if receipt_tpm else 0
+
+    def splash_grab(number):
+        ppm = shots / f"{boot}-6-visual-splash-{number:03d}.ppm"
+        qmp.screendump(ppm)
+        return to_png(ppm, ppm.with_suffix(".png"))
 
     # sshd answers before the session starts: wait for the stamp.
     deadline = time.monotonic() + getattr(args, "stamp_timeout", STAMP_TIMEOUT)
@@ -1518,6 +1587,8 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
     png, dark = settled_shot(shot, "6-desktop-status")
     key_opens = recovery_key_opens_the_disk(args)
     unlock_verdict(stage_results, key_opens, getattr(args, "recovery_key_source", None))
+    if getattr(args, "vtpm", False) and not args.tpm:
+        nothing_sealed_verdict(stage_results, disk_has_tpm_token(args))
     # The desktop of a user is up when a session of class `user` is on a seat.
     # A greeter alone is the first-boot setup or a login that nobody drove.
     # The user's session stays listed when a greeter takes the display (#6047).
@@ -1583,6 +1654,18 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
     # Last: the language walk needs cosmic-initial-setup still running.
     if desktop:
         result["first-run-windows"] = first_run_picture(flavor, shot, qmp, root)
+    # After first_run_picture: a first-run window would cover the wallpaper.
+    if desktop and visual_receipt.wanted(args.cell):
+        result["visual-receipt"] = visual_receipt.record(
+            args.cell, boot, root, shot, medium=args.medium, booted=digest,
+            baseline=args.baseline, evidence=evidence, unlock=receipt_unlock,
+            greeter_wait=lambda: wait_for_greeter(args, timeout=SWITCH_GREETER_TIMEOUT),
+            login=lambda take: receipt_login_keys(args, boot, take, qmp),
+            watch=visual_receipt.BootWatch(Path(args.work) / EVENTS_QMP, splash_grab, receipt_typed),
+        )
+        # Kept here too: a receipt that could not be written must not lose it.
+        if receipt_tpm and receipt_tpm[0].asked:
+            result["visual-receipt"]["disk-passphrase-asked"] = True
     # Stage 7: bootc switch plus rollback (Utah phase rules).
     if not args.candidate:
         stage_results.append(
@@ -1605,6 +1688,8 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
         switch_and_roll_back(args, root, out, digest, record, unlock, picture)
         if desktop:
             record["status"] = "pass"
+        elif result["user-session"]:
+            record["error"] = f"stage 6 saw no desktop: {result['error']}"
         else:
             # The switch and the rollback booted, but stage 6 saw no desktop:
             # a picture of a greeter proves no desktop (like a black screen).
@@ -1714,7 +1799,9 @@ def seed_migrate_record(args, sprout):
     A timeout or an SSH failure is a failed record, never an exception."""
     start, stopped = time.monotonic(), None
     lane = "tpm" if getattr(args, "tpm", False) else "no-tpm"
-    command = f"sudo -n bash -c {shlex.quote(MIGRATE_PROBE)} migrate-probe {MIGRATE_LIMIT} {lane} 2>&1"
+    installer = "fishermand" if getattr(args, "fishermand_install", False) else "probe"
+    command = f"sudo -n bash -c {shlex.quote(MIGRATE_PROBE)} migrate-probe {MIGRATE_LIMIT} {lane}"
+    command += " fishermand 2>&1" if installer == "fishermand" else " 2>&1"
     try:
         _, out = ssh_run(args.ssh_port, args.ssh_key, command, timeout=MIGRATE_SSH_LIMIT, stdin=f"{E2E_PASSWORD}\n")
     except subprocess.TimeoutExpired as exc:
@@ -1728,10 +1815,11 @@ def seed_migrate_record(args, sprout):
     replies, output = migrate_replies(facts.pop("replies", ""))
     if stopped is None and not facts:
         stopped = f"the migration probe gave no answer: {out.strip()[-300:] or 'no output'}"
-    problems = [stopped] if stopped else migrate_problems(facts, replies, output, sprout)
+    problems = [stopped] if stopped else migrate_problems(facts, replies, output, sprout, installer == "fishermand")
     record = {
         "id": "seed-migrate",
         "status": "fail" if problems else "pass",
+        "installer": installer,
         **facts,
         "replies": replies,
         "elapsed-seconds": round(time.monotonic() - start, 1),
@@ -1838,6 +1926,7 @@ def seed_reboot_record(args, boot, migrated, qmp, shot, restart_from_disk, unloc
     timeout, an SSH failure or a VM that does not start is a failed record,
     never an exception."""
     start, facts, probe, error, installed = time.monotonic(), {}, {}, None, False
+    fault = None
     try:
         try:
             ssh_run(args.ssh_port, args.ssh_key, "sudo systemctl poweroff", timeout=30)
@@ -1846,6 +1935,7 @@ def seed_reboot_record(args, boot, migrated, qmp, shot, restart_from_disk, unloc
         restart_from_disk()
         installed, proof = wait_installed_system(args, shot, unlock=unlock)
         if installed:
+            fault = secure_boot_fault(args, boot, "installed")
             facts, probe = read_reboot_facts(args, migrated.get("marker", ""))
             if probe.pop("complete"):
                 error = "; ".join(seed_reboot_problems(facts, migrated))
@@ -1864,6 +1954,8 @@ def seed_reboot_record(args, boot, migrated, qmp, shot, restart_from_disk, unloc
             )
     except (DriverError, subprocess.SubprocessError, OSError) as exc:
         error = f"the restart from the migrated disk stopped: {exc}"
+    if fault:
+        error = f"{error}; {fault}" if error else fault
     tpm = {}
     if unlock.tpm:
         asked = unlock.boot_asked()
@@ -2837,9 +2929,20 @@ def middle_stages_atspi(args, shot, qmp, stage_results, app, a11y=None):
     marker_first(args)
     try:
         if not native:
+            if ocr_fallback.ocr_available():
+                leave_overview(
+                    shot, qmp.send_keys, lambda png: ocr_fallback.page_text(ocr_fallback.words(png))
+                )
             walk_install(driver, app, shot, act, qmp.send_keys)
-        # The copy runs; the next page is the recovery key or the done page.
-        driver.wait_for(app, {Page.RECOVERY_KEY, Page.COMPLETE}, timeout=900)
+        # The copy runs; the next page is the recovery key or the done page,
+        # with the disk passphrase page first where the TPM gets no key.
+        after_copy = driver.wait_for(
+            app, {Page.PASSPHRASE, Page.RECOVERY_KEY, Page.COMPLETE}, timeout=900
+        )
+        if after_copy is Page.PASSPHRASE:
+            shot("3-passphrase")
+            enter_disk_passphrase(driver, app, act, qmp.send_keys)
+            driver.wait_for(app, {Page.RECOVERY_KEY, Page.COMPLETE}, timeout=120)
     except DriverError as exc:
         log_snapshot(driver)
         error = str(exc)
@@ -3145,6 +3248,24 @@ def greeter_shot(args, shot, name, record):
     return settled_shot(shot, name)
 
 
+def receipt_login_keys(args, boot, shot, qmp):
+    """The GDM login of the visual receipt (#4103): choose the account, type its password.
+
+    It types only when GDM runs. The screen recording is held from the password
+    on; the returned callable releases it, once the session is proven.
+    """
+    _, probe = ssh_run(args.ssh_port, args.ssh_key, GREETER_PROBE, user="root")
+    if not probe.startswith("active"):
+        raise DriverError("GDM is not active: the password was not typed")
+    # pick_gdm_user names its frame as stage 5 does: keep that file.
+    pick_gdm_user(lambda _name: shot("6-visual-login-user"), qmp, gdm_user_rank(probe))
+    recorder = RECORDERS.get(boot)
+    if recorder is not None:
+        recorder.hold(True)
+    qmp.send_keys(*E2E_PASSWORD, "ret")
+    return lambda: recorder.hold(False) if recorder is not None else None
+
+
 def installer_account_login(args, shot, qmp, proof):
     """Stage 5 with an account that the install made: log in, return the stage result."""
     result = {
@@ -3153,9 +3274,9 @@ def installer_account_login(args, shot, qmp, proof):
         "guest": proof,
     }
     # Run 50945174477 (snapper:gnome) had a blank screen after the login on
-    # both lanes. The suspected cause is a password typed before the greeter
-    # existed. That is unproven, and so is the login itself, until an
-    # image-installer run passes this stage (tunaOS#5661).
+    # both lanes: the install had made no account. A password typed before the
+    # greeter exists is a separate risk, so Snapper waits for the greeter. The
+    # login passed on both lanes in run 52116840296 (tunaOS#5661).
     slow_first_boot = args.cell.startswith("snapper:")
     if slow_first_boot:
         wait = result["greeter-wait"] = wait_for_greeter(args)
@@ -3277,6 +3398,11 @@ def walk_ocr(shot, qmp, disk_page, max_steps=40, timeout=PAGE_TIMEOUT, tpm=False
             # OCR read "/dev/vda" as "/devi/vda" (run 45652764616) and as
             # "/devivda" (niri full screen, run 46308610826).
             row = next((w for w in found if re.search(r"/dev\w?/?vda", w[0])), None)
+            # COSMIC writes the path small and grey on a translucent window:
+            # OCR read "/dev/vda · 64 GiB · VirtIO" as "ae 64 gib virtlo" (run
+            # 51954301733). Only the 64 GiB target is on the virtio bus.
+            if row is None and re.search(r"\b64 gib\b", text):
+                row = next((w for w in found if re.fullmatch(r"virt[il1|]o", w[0].lower())), None)
             disk_page["text"] = text[:600]
             if row is not None:
                 disk_page["target"] = True
@@ -3607,6 +3733,19 @@ def finish(evidence, boot, stage_results, code, a11y=None):
     return code
 
 
+# The desktops whose installer frontend is gnome-setup.
+GNOME_SETUP_DESKTOPS = ("gnome", "tuna", "pantheon")
+
+
+def asks_passphrase_with_tpm(cell, secure_boot):
+    """Whether this install asks for a disk passphrase although there is a TPM.
+
+    gnome-setup does with Secure Boot off (patch 0013), and the installer
+    service seals nothing then (tuna-os/ohio#590)."""
+    desktop = cell.partition(":")[2].split("-")[0]
+    return not secure_boot and desktop in GNOME_SETUP_DESKTOPS
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cell", default="tromso:kde")
@@ -3614,6 +3753,12 @@ def main(argv=None):
     parser.add_argument("--work", default="e2e-out")
     parser.add_argument("--filesystem", choices=("xfs", "btrfs", "ext4"), default="btrfs")
     parser.add_argument("--boot", choices=("cdrom", "usb", "both"), default="both")
+    parser.add_argument(
+        "--arch",
+        choices=("amd64", "arm64"),
+        default="amd64",
+        help="guest architecture: arm64 boots qemu-system-aarch64 (virt, AAVMF)",
+    )
     parser.add_argument("--ssh-port", type=int, default=2222)
     parser.add_argument("--ssh-key", default="id_ed25519")
     parser.add_argument("--ovmf-code", default=None, help="OVMF code image (default: by --secure-boot)")
@@ -3642,9 +3787,9 @@ def main(argv=None):
     parser.add_argument(
         "--stamp-timeout",
         type=int,
-        default=STAMP_TIMEOUT,
+        default=None,
         help="seconds after SSH answers to wait for the frontend's readiness stamp "
-        "(a cell's installer_medium live_ready_timeout)",
+        f"(a cell's installer_medium live_ready_timeout; default {STAMP_TIMEOUT}, arm64 {ARM64_STAMP_TIMEOUT})",
     )
     parser.add_argument(
         "--btrfs-seed",
@@ -3659,6 +3804,13 @@ def main(argv=None):
         help="after the live boot, move the live system to the target disk with "
         "io.tunaos.Install.Migrate, start that disk without the medium, switch to --candidate, roll back, upgrade to --candidate, roll back and stop there: "
         "no installer stage runs (GRUB cells only, implies --btrfs-seed)",
+    )
+    parser.add_argument(
+        "--fishermand-install",
+        action="store_true",
+        default=False,
+        help="with --btrfs-migrate: fishermand makes the partitions, moves the live system and makes an account, "
+        "with the calls of an installer frontend (implies --btrfs-migrate)",
     )
     parser.add_argument("--virgl", dest="virgl", action="store_true", default=False)
     parser.add_argument("--no-virgl", dest="virgl", action="store_false")
@@ -3678,11 +3830,22 @@ def main(argv=None):
         return 0
     if args.secure_boot and args.virgl:
         parser.error(SECURE_BOOT_NEEDS_NO_VIRGL)
+    arm64 = args.arch == "arm64"
+    if arm64 and (args.secure_boot or args.virgl):
+        parser.error(ARM64_HAS_NO_SECURE_BOOT_OR_VIRGL)
+    if args.stamp_timeout is None:
+        args.stamp_timeout = ARM64_STAMP_TIMEOUT if arm64 else STAMP_TIMEOUT
+    args.btrfs_migrate = args.btrfs_migrate or args.fishermand_install
     if args.btrfs_migrate:
         if args.filesystem != "btrfs":
             parser.error(f"--btrfs-migrate needs a btrfs cell, not --filesystem {args.filesystem}")
         args.btrfs_seed = True
-    code, variables = OVMF_FILES[args.secure_boot]
+    # --tpm gives the VM a TPM. Whether the install seals the disk to it is
+    # another matter, and args.tpm below means that.
+    args.vtpm = args.tpm
+    if args.tpm and not args.btrfs_migrate and asks_passphrase_with_tpm(args.cell, args.secure_boot):
+        args.tpm = False
+    code, variables = AAVMF_FILES if arm64 else OVMF_FILES[args.secure_boot]
     args.ovmf_code = args.ovmf_code or code
     args.ovmf_vars = args.ovmf_vars or variables
     if args.dry_run:

@@ -1,0 +1,30 @@
+# The first start of a system that moved to the disk (tunaOS#4908): remove the
+# live account and what else the live session wrote, before anyone can log in.
+# On every other system /var/lib/medium-live/undo is absent and this does nothing.
+#
+# systemd-user-sessions.service requires this unit (Containerfile.live). If the
+# live account cannot be removed, that service does not start, so /run/nologin
+# stays and only root can log in. The next start tries again.
+[Unit]
+Description=Remove the live session from the installed system
+DefaultDependencies=no
+ConditionKernelCommandLine=!tunaos.live
+ConditionPathExists=/var/lib/medium-live/undo
+RequiresMountsFor=/var
+After=local-fs.target systemd-remount-fs.service ostree-remount.service systemd-sysusers.service
+# Before a login manager reads its config. No order with systemd-sysext.service
+# or systemd-tmpfiles-setup.service: with systemd-sysusers.service above, that
+# can be a cycle.
+Before=sysinit.target systemd-user-sessions.service
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/medium-live-undo run
+StandardOutput=journal+console
+
+[Install]
+WantedBy=sysinit.target
+RequiredBy=systemd-user-sessions.service

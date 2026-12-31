@@ -208,8 +208,11 @@ fi
 #   - kernel*: the versionlock above can fail without an error.
 #   - grub2*, shim*: installs and bootupd use the payload in
 #     /usr/lib/bootupd/updates, and the new files in /boot/efi do not stay.
-#   - selinux-policy*: the policy store is /etc/selinux, and the new modules go
-#     to /var/lib/selinux, which the base does not use.
+#
+# selinux-policy* is upgraded with the rest (tunaOS#6079), so that Skipjack
+# ships the current policy. The package writes to /var/lib/selinux and the base
+# compiles from /etc/selinux, so selinux-policy-store.sh moves the new modules
+# there and its check follows.
 #
 # --nobest: newer libsemanage and policycoreutils need libselinux 3.11, which the
 # ceiling above blocks, and best=True in the base's dnf.conf made that fail the
@@ -220,7 +223,7 @@ fi
 # over its edits of package files. lib/base-edits.sh puts them back. The home
 # label check runs here too: the base flavor has no later one.
 if [[ "$IMAGE_NAME" == "skipjack" ]]; then
-	held=('kernel*' 'grub2*' 'shim*' 'selinux-policy*')
+	held=('kernel*' 'grub2*' 'shim*')
 	held_before="$(rpm -qa "${held[@]}" | sort)"
 	# shellcheck source=build_scripts/lib/base-edits.sh
 	source /run/context/build_scripts/lib/base-edits.sh
@@ -229,6 +232,8 @@ if [[ "$IMAGE_NAME" == "skipjack" ]]; then
 	dnf_retry -y upgrade --nobest "${held[@]/#/--exclude=}"
 	base_edits_restore "$base_edits"
 	rm -rf "$base_edits"
+	/run/context/build_scripts/selinux-policy-store.sh
+	/run/context/build_scripts/checks/verify-selinux-policy-store.sh
 	/run/context/build_scripts/selinux-home-labels.sh
 	/run/context/build_scripts/checks/verify-selinux-home-labels.sh
 	held_after="$(rpm -qa "${held[@]}" | sort)"
@@ -290,6 +295,9 @@ gpgkey=https://repo.tunaos.org/public.gpg
 repo_gpgcheck=0
 priority=5
 REPO
+	# shellcheck disable=SC2016 # dnf expands $basearch, not the shell
+	sed -i "s/^repo_gpgcheck=.*/repo_gpgcheck=$(tunaos_repo_metadata_gpgcheck 'https://repo.tunaos.org/hummingbird/20251124-$basearch/')/" \
+		/etc/yum.repos.d/tunaos-hummingbird.repo
 	# --skip-broken as well as --skip-unavailable: the two are different
 	# misses and only one of them was covered. On 2026-09-03 (run
 	# 33699113444, both arches) tunaos-hummingbird began serving
@@ -761,6 +769,10 @@ EOF
 	if [[ -n "${alma_edits:-}" ]]; then
 		base_edits_restore "$alma_edits"
 		rm -rf "$alma_edits"
+		# tunaOS#6079: these transactions can replace selinux-policy, and the
+		# base flavor has no later step that moves its modules into the store.
+		/run/context/build_scripts/selinux-policy-store.sh
+		/run/context/build_scripts/checks/verify-selinux-policy-store.sh
 		# The home label check runs here too: the base flavor has no later one.
 		/run/context/build_scripts/selinux-home-labels.sh
 		/run/context/build_scripts/checks/verify-selinux-home-labels.sh

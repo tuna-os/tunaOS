@@ -77,6 +77,8 @@ record passes only when all of these are true:
   device and no missing device is in it. `btrfs device stats` names the devices.
 - The file written live has the same sha256.
 - The `boot_id` is not the one of the live session.
+- `live-left` is empty: no file of `/etc` names `liveuser`, and its sudo rule, its
+  home and the record of `medium-live-undo` are gone.
 - On a TPM lane, the disk opened with no passphrase prompt: `tpm-unlock` is
   `pass`. After 120 s the harness looks for a prompt. If there is one, it types
   the passphrase to collect the evidence, and the record fails with
@@ -307,6 +309,9 @@ Status, for `bonito:gnome` from USB:
   51607852357).
 - The restart from the migrated disk with a typed passphrase, with the live file
   intact: `proven` (run 51563357760).
+- The removal of the live session at the first start from the disk: `proven` on
+  `bonito:gnome` (run 52712199307). Not run in a VM: the other desktops, and an
+  install that makes an account, with files saved in the live session.
 - The TPM unlock with no prompt, without Secure Boot: `proven` (run
   51607852357).
 - `bootc switch` and rollback on the migrated disk, without Secure Boot:
@@ -324,7 +329,9 @@ Status, for `bonito:gnome` from USB:
   `secure_boot.installed`, because `scripts/installer-e2e/run_e2e.py` calls
   `secure_boot_fault(..., "installed")` only in the regular installer flow, not
   in the `btrfs_migrate` path; `serial-usb-installed.log` shows the shim boot
-  entry and kernel lockdown, not the `SecureBoot` EFI variable).
+  entry and kernel lockdown, not the `SecureBoot` EFI variable). The harness now
+  reads the variable on the migrated disk in `seed-reboot`, but no run with that
+  code exists.
 - The `--no-tpm` typed-passphrase path with `secure_boot=true`: `not run`.
 
 ## Boot files on the target
@@ -344,7 +351,16 @@ commands and writes to no disk. It does these steps:
    enrols nothing: the caller prepares the volume before `Run`.
 4. Remove `EFI/tunaos-live` from the target ESP.
 5. Fail if no boot entry names the new root and the LUKS volume.
-6. Add a firmware boot entry. If that fails, print a warning: the firmware must
+6. Run `post.d/30-medium-composefs-verity`. This step is unproven (tested with
+   a stub only), and no published cell can reach it: every composefs cell is
+   ext4, so it has no btrfs seed, and uses systemd-boot, so it has no separate
+   `/boot` and this script refuses it (`cells.md`). It does nothing on an ostree
+   root, also one that has `composefs/objects` (bootc unified storage).
+   On a composefs root it checks each object against its sha512 name, enables
+   fs-verity and makes the `composefs=?` or `composefs.digest=?` karg strict, in
+   the entries of `/boot` and of the ESP. A session that booted composefs fails
+   if there is no repository or no entry with the karg.
+7. Add a firmware boot entry. If that fails, print a warning: the firmware must
    then start `EFI/BOOT`.
 
 It refuses these cases before it writes to a disk, also with `--dry-run`. To
@@ -361,7 +377,9 @@ moment, or reads them where the live system has them mounted:
 - The ESP of the medium has no `EFI/BOOT` loader for this architecture.
 - A target partition is smaller than that of the medium, is mounted, or holds
   an open volume.
-- A tool that it needs, or `post_finish.py`, is absent.
+- A tool that it needs, `post_finish.py` or the verity hook is absent. A
+  composefs session also needs `fsverity` (package `fsverity-utils`). The medium
+  build does not install it.
 
 Limits:
 
@@ -373,13 +391,46 @@ Limits:
 - The copy keeps the UUIDs of `/boot` and the ESP, because the `grub.cfg` of the
   ESP can find `/boot` by UUID. Remove the medium before the restart. With both
   disks attached, two file systems have the same UUID.
-- The live root has no tmpfs overlay, so the changes of the live session stay on
-  the installed disk. These include the account `liveuser` with no password, its
-  sudo rule with no password, its automatic login and the medium-only sysext. No
-  step removes them yet. Do not offer this path to users before one does.
+- The live root has no tmpfs overlay, so the changes of the live session move to
+  the disk. The first start removes them: see "The live session on the disk".
 
 `post.d/10-medium-finish` is not part of this path. It changes the UUID of a
 root that is not mounted.
+
+## The live session on the disk
+
+The live session writes an account `liveuser` with no password, a sudo rule with
+no password, an automatic login and settings for each desktop. It runs as that
+account until the restart, so it cannot remove it. `/usr/libexec/medium-live-undo`
+does that at the first start from the disk:
+
+1. `medium-live-setup` calls `snapshot` before its first change and `record`
+   after its last hook. The record in `/var/lib/medium-live/undo` has the
+   content of each changed file of `/etc`, before and after. Only a seed medium
+   does this.
+2. `medium-migrate-btrfs` refuses a session with no complete record, so `Check`
+   says `supported: false`.
+3. `medium-live-undo.service` runs `medium-live-undo run` before
+   `systemd-user-sessions.service` and any login manager. It does nothing with
+   `tunaos.live` on the command line or without a record.
+
+What the last step does:
+
+- It removes the sudo rule first, then the account, its home and its records.
+- It puts back each file of `/etc` that nobody changed after the live setup. A
+  file that the install changed stays, for example one with the automatic login
+  of the new account. If it still names `liveuser`, it goes back.
+- The language, the time zone, the keyboard and the names of the computer stay.
+- It moves files that the person saved in the live session to `Live session` in
+  the home of the new account. Hidden files and settings are not kept. With no
+  account, or more than one, they go to `/var/lib/medium-live/Live session`,
+  which only root can read.
+- It removes the medium-only sysext.
+
+If the account or the sudo rule is still there after that, the service fails.
+`systemd-user-sessions.service` requires it, so only root can log in, and the
+next start tries again. The `seed-reboot` record of the `btrfs_migrate` lane
+fails when anything of the live session is left.
 
 ## Initrd slot
 
@@ -429,6 +480,10 @@ waits for no other install step. Each hook in
   the migrated root. See "Boot files on the target".
 - `medium-migrate.socket` and `medium-migrate.service` serve the Varlink
   interface `io.tunaos.Install.Migrate` in the live session.
+- `hooks/post.d/30-medium-composefs-verity` makes fs-verity strict on a
+  composefs root. `medium-migrate-finish` runs it. Tested only with a stub
+  `fsverity` on a fake tree. Its test in a VM, with a real `fsverity`, is
+  `not run`.
 
 ## Varlink interface
 
@@ -451,20 +506,21 @@ The socket is `/run/tunaos/io.tunaos.Install.Migrate`. A link to it is in
 
 These items remain:
 
-- Reading the `SecureBoot` EFI variable on the migrated (installed) disk in the
-  `btrfs_migrate` lane (`secure_boot.installed` is `unproven` in run
-  [52042711819](https://github.com/tuna-os/tunaOS/actions/runs/52042711819),
-  because `scripts/installer-e2e/run_e2e.py` calls `secure_boot_fault(..., "installed")`
-  only in the regular installer flow).
+- A VM run that records `SecureBoot` = 1 on the migrated (installed) disk. The
+  `btrfs_migrate` lane now reads the variable there: `seed-reboot` fails when it
+  is off or unreadable, and `<boot>-stages.json` gets `secure_boot.installed`.
+  No run with this code exists, so the value is `unproven`. Run
+  [52042711819](https://github.com/tuna-os/tunaOS/actions/runs/52042711819)
+  did not read it (#6594).
 - Secure Boot (`secure_boot=true`) on the `--no-tpm` typed-passphrase path, CD
   lane, and cells other than `bonito:gnome`: `not run`.
 - A seed in the default medium. Only a `btrfs_seed` or `btrfs_migrate` dispatch
   sets the flag, so `Check` reports `supported: false` on every other medium.
-- A caller. `fishermand` and the frontends do not call `Run` or
+- A caller. The pinned `fishermand` does not call `Run` or
   `medium-migrate-finish` yet. Only the probe does.
-- Removal of the live account and its settings from the migrated root.
 - TPM enrolment outside the probe.
-- fs-verity and the strict loader entry for composefs, and systemd-boot cells.
+- A VM test of `30-medium-composefs-verity` with a real `fsverity`, `fsverity`
+  in the live image of composefs cells, and systemd-boot cells.
 - New UUIDs for `/boot` and the ESP.
 
 ## Out of scope

@@ -608,3 +608,20 @@ def test_the_image_installs_the_expected_remotes_and_the_vm_test_checks_them():
     assert '"${brand.projectId}/flatpak-remotes.expected"' in module
     assert "./flatpak-remotes-expected.sh" in module
     assert "ok: [flatpak.remotes]" in (ROOT / "icefish/tests/install-boot.nix").read_text()
+
+
+def test_the_module_source_holds_every_file_a_module_reads_outside_icefish():
+    """A module is imported from the `ice` store source, so a `../../` path must stay inside it (#5496)."""
+    flake = FLAKE.read_text()
+    source = flake[flake.index("iceSource = lib.fileset.toSource"):flake.index('ice = "${iceSource}/icefish";')]
+    assert "root = ./.;" in source
+    outside = set()
+    for module in (ROOT / "icefish/modules").rglob("*.nix"):
+        code = "\n".join(line.split("#")[0] for line in module.read_text().splitlines())
+        for literal in re.findall(r"(?<![\w.])(?:\.\./)+[\w./-]+", code):
+            target = (module.parent / literal).resolve()
+            if not target.is_relative_to(ROOT / "icefish"):
+                outside.add(target.relative_to(ROOT).as_posix())
+    assert "build_scripts/lib/flathub.flatpakrepo" in outside
+    for path in outside:
+        assert f"./{path}\n" in source, path

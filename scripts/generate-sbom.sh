@@ -21,9 +21,17 @@
 #   SYFT_MEMORY_FLOOR_MIB     lower bound on the cgroup cap
 #
 # Writes sbom-${IMAGE_NAME}-${DEFAULT_TAG}-${SAFE_PLATFORM}.spdx.json to CWD.
+#
+# The SBOM backfill (attest-sbom.yml) scans a published digest instead: it sets
+# IMAGE_REF and SBOM_OUT, and the four image variables above are not read.
 set -euo pipefail
-IMAGE="${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}-${SAFE_PLATFORM}"
-OUT="sbom-${IMAGE_NAME}-${DEFAULT_TAG}-${SAFE_PLATFORM}.spdx.json"
+if [[ -n "${IMAGE_REF:-}" ]]; then
+	IMAGE="$IMAGE_REF"
+	OUT="${SBOM_OUT:?}"
+else
+	IMAGE="${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}-${SAFE_PLATFORM}"
+	OUT="sbom-${IMAGE_NAME}-${DEFAULT_TAG}-${SAFE_PLATFORM}.spdx.json"
+fi
 
 # Two bounds, because the two previous attempts each caught only one
 # failure mode and the scan has now escaped both:

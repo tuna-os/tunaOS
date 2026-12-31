@@ -115,25 +115,42 @@ def top_bar_clock(png):
 # of each was one colour on sailfin:cosmic, which showed only its wallpaper.
 PANEL_ROWS = (1, 3, 5, 29)
 PANEL_SHARE = 0.75
+PANEL_HEIGHT = 32
 
 
 def cosmic_panel(png):
-    """True when a bar of one colour spans the top of the screenshot, False when
-    it does not, None when the picture cannot be read."""
+    """True when a bar spans the top of the screenshot, False when it does not,
+    None when the picture cannot be read."""
     try:
         raw = ocr_fallback.raw_rgb(png) if png else b""
     except (subprocess.SubprocessError, OSError):
         return None
     if len(raw) != SCREEN_W * SCREEN_H * 3:
         return None
-    rows = [raw[y * SCREEN_W * 3:(y + 1) * SCREEN_W * 3] for y in PANEL_ROWS]
+
+    def row(y):
+        return raw[y * SCREEN_W * 3:(y + 1) * SCREEN_W * 3]
+
     # The median of the first row: the bar's colour, whatever the theme.
-    bar = [sorted(rows[0][channel::3])[SCREEN_W // 2] for channel in range(3)]
-    return all(
-        sum(all(abs(row[i + c] - bar[c]) <= 6 for c in range(3)) for i in range(0, len(row), 3))
-        >= SCREEN_W * PANEL_SHARE
-        for row in rows
-    )
+    bar = [sorted(row(PANEL_ROWS[0])[channel::3])[SCREEN_W // 2] for channel in range(3)]
+
+    def spans(tolerance):
+        return all(
+            sum(all(abs(r[i + c] - bar[c]) <= tolerance for c in range(3)) for i in range(0, len(r), 3))
+            >= SCREEN_W * PANEL_SHARE
+            for r in map(row, PANEL_ROWS)
+        )
+
+    if spans(6):
+        return True
+    # A translucent bar shows the wallpaper through it (bonito-rawhide:cosmic,
+    # run 51954301733: 57-61% of each row within 6, 99% within 18). A looser
+    # match alone also takes a dark wallpaper (the greeter of that run, 98%),
+    # so the bar must also end in a sharp edge: 100% of the columns there, 2%
+    # on the greeter.
+    last, below = row(PANEL_HEIGHT - 1), row(PANEL_HEIGHT)
+    edge = sum(max(abs(last[i + c] - below[i + c]) for c in range(3)) > 12 for i in range(0, len(last), 3))
+    return edge >= SCREEN_W * PANEL_SHARE and spans(18)
 
 
 SSH_TIMEOUT = 600
@@ -315,7 +332,7 @@ MIGRATE_SSH_LIMIT = MIGRATE_LIMIT + 300
 
 
 MIGRATE_DIAGNOSTICS = (
-    "echo '@@ journal'; sudo -n journalctl -b --no-pager -u medium-migrate.service 2>&1 | tail -n 50; "
+    "echo '@@ journal'; sudo -n journalctl -b --no-pager -u medium-migrate.service -u fishermand.service 2>&1 | tail -n 120; "
     "echo '@@ kernel'; sudo -n journalctl -b -k --no-pager 2>&1 | grep -i btrfs | tail -n 50; true"
 )
 
@@ -347,7 +364,33 @@ def stats_devices(text):
     return re.findall(r"^\[(.*)\]\.write_io_errs\s", text, re.MULTILINE)
 
 
-def migrate_problems(facts, replies, output, sprout):
+def install_problems(facts):
+    """What is wrong with the install that fishermand did; [] when it worked."""
+    events = []
+    for line in facts.get("install-events", "").splitlines():
+        try:
+            events.append(json.loads(line))
+        except ValueError:
+            pass  # The error of the client, which run-exit reports.
+    problems = []
+    last = events[-1] if events else {}
+    if last.get("event") != "complete":
+        problems.append(f"the last event of the install is not complete: {json.dumps(last)[:500]}")
+    # fishermand says this when the medium has no record of medium-live-undo.
+    problems += [
+        f"fishermand warns: {e['message']}" for e in events
+        if e.get("event") == "warning" and "stay on the installed system" in (e.get("message") or "")
+    ]
+    try:
+        handoff = json.loads(facts.get("handoff") or "{}")
+    except ValueError:
+        handoff = {}
+    if handoff.get("mode") != "migrate" or handoff.get("sessionKeepsRunning") is not True:
+        problems.append(f"the handoff did not keep the session: {handoff or 'no answer'}")
+    return problems
+
+
+def migrate_problems(facts, replies, output, sprout, by_fishermand=False):
     """The checks of the migration that failed, in words; [] when it worked."""
     if "problem" in facts:
         return [f"no migration started: {facts['problem']}"]
@@ -356,9 +399,12 @@ def migrate_problems(facts, replies, output, sprout):
     if status in ("124", "137"):
         problems.append(f"Run did not end in {MIGRATE_LIMIT} s")
     elif status != "0":
-        problems.append(f"Run exited {status or 'with no status'}: {output[-500:] or 'no message'}")
+        said = facts.get("install-events", "") if by_fishermand else output
+        problems.append(f"Run exited {status or 'with no status'}: {said[-500:] or 'no message'}")
     last = replies[-1] if replies else None
-    if last != {"step": "done", "progress": 100}:
+    if by_fishermand:
+        problems += install_problems(facts)
+    elif last != {"step": "done", "progress": 100}:
         problems.append(f"the last reply is not step done at 100: {last}")
     devices = stats_devices(facts.get("devices-after", ""))
     if len(devices) != 1 or devices[0] not in facts.get("mapper", "").split():
@@ -376,7 +422,7 @@ def migrate_problems(facts, replies, output, sprout):
     if facts.get("write-exit") != "0":
         problems.append("a new file below /var cannot be written and synced")
     # The guest runs the finish step only after a Run that worked.
-    if status == "0" and facts.get("finish-exit") != "0":
+    if status == "0" and not by_fishermand and facts.get("finish-exit") != "0":
         problems.append(
             f"medium-migrate-finish exited {facts.get('finish-exit') or 'with no status'}: "
             f"{facts.get('finish', '')[-500:] or 'no message'}"
@@ -430,6 +476,19 @@ def reboot_probe(marker):
         # A copy in another directory: the live /var was not the installed one.
         "echo '@@ marker-found'; t 20 find /sysroot/ostree/deploy -maxdepth 6 -name \"${m##*/}\" -print | head -n 5; "
         "echo '@@ user'; t 5 id; "
+        # medium-live-undo must have removed the live session (tunaOS#4908).
+        "echo '@@ live-left'; grep -lE '^liveuser:' /etc/passwd /etc/shadow /etc/group 2>/dev/null; "
+        "grep -rlsw liveuser /etc --exclude='*-'; "
+        "for f in /etc/sudoers.d/medium-live /var/home/liveuser /var/lib/medium-live/undo; do "
+        '[ ! -e "$f" ] || echo "$f"; done; '
+        # What an install by fishermand gives the person (--fishermand-install).
+        f"echo '@@ account'; getent passwd {E2E_USER}; id -nG {E2E_USER} 2>&1; "
+        f"echo '@@ account-password'; printf '%s\\0' {E2E_PASSWORD} | t 10 unix_chkpwd {E2E_USER} nullok; echo $?; "
+        f"echo '@@ account-file'; f=/var/home/{E2E_USER}/'Live session/Documents/letter.txt'; "
+        'stat -c %U "$f" 2>&1; cat "$f" 2>&1; '
+        "echo '@@ account-settings'; cat /etc/hostname 2>&1; grep ^LANG= /etc/locale.conf 2>&1; readlink /etc/localtime; "
+        "echo '@@ live-undo'; t 5 systemctl show -p Result --value medium-live-undo.service; "
+        "t 10 journalctl -b --no-pager -o cat -u medium-live-undo.service | tail -n 30; "
         "echo '@@ path'; echo \"$PATH\"; "
         "echo '@@ selinux'; if command -v getenforce >/dev/null; then t 5 getenforce; else echo 'no getenforce'; fi; "
         "echo '@@ mounts'; for p in /sysroot /var /var/tmp; do "
@@ -480,9 +539,28 @@ def reboot_summary(facts, probe, migrated):
     ))
 
 
+def account_problems(facts):
+    """What the installed system lacks of the choices that fishermand got."""
+    problems = []
+    account = facts.get("account", "").split("\n")
+    if not account[0].startswith(f"{E2E_USER}:"):
+        return [f"there is no account {E2E_USER}: {account[0] or 'no answer'}"]
+    if not {"wheel", "sudo"} & set(account[-1].split()):
+        problems.append(f"the account is no administrator: {account[-1]}")
+    if facts.get("account-password", "").split("\n")[-1] != "0":
+        problems.append(f"the account does not take its password: {facts.get('account-password') or 'no answer'}")
+    if facts.get("account-file") != f"{E2E_USER}\nsaved in the live session":
+        problems.append(f"the file saved in the live session is not with the account: {facts.get('account-file') or 'no answer'}")
+    settings = facts.get("account-settings", "")
+    for want in ("tunae2e", "LANG=en_GB.UTF-8", "Europe/Berlin"):
+        if want not in settings:
+            problems.append(f"the installed system has no {want}: {settings or 'no answer'}")
+    return problems
+
+
 def seed_reboot_problems(facts, migrated):
     """The checks of the restart that failed, in words; [] when it worked."""
-    problems = []
+    problems = account_problems(facts) if migrated.get("installer") == "fishermand" else []
     cmdline = facts.get("cmdline", "").split()
     if not cmdline:
         problems.append("the kernel command line was not read")
@@ -507,6 +585,11 @@ def seed_reboot_problems(facts, migrated):
     luks = migrated.get("luks-uuid")
     if not (luks and chain and "crypt" in chain[0] and any(c[-2:] == ["crypto_LUKS", luks] for c in chain)):
         problems.append(f"the root is not on the LUKS volume {luks or '(no UUID read)'} of the migration")
+    left = facts.get("live-left")
+    if left is None:
+        problems.append("the leftovers of the live session were not read")
+    elif left:
+        problems.append(f"the live session is still on the disk: {', '.join(dict.fromkeys(left.split(chr(10))))}")
     if not facts.get("boot-id") or facts["boot-id"] == migrated.get("boot-id-before"):
         problems.append(f"the boot_id does not show a restart: {facts.get('boot-id') or 'none'}")
     if not facts.get("sha") or facts["sha"] != migrated.get("sha-before"):
@@ -765,6 +848,39 @@ def recovery_key_opens_the_disk(args):
     return False
 
 
+LUKS_METADATA = (
+    "cryptsetup luksDump --dump-json-metadata "
+    "$(lsblk -nrpo NAME,FSTYPE | awk '$2==\"crypto_LUKS\"{print $1; exit}')"
+)
+
+
+def disk_has_tpm_token(args):
+    """True or False from the installed LUKS header, None when it was not read."""
+    proc = subprocess.run(
+        [*ssh_base(args.ssh_port, args.ssh_key, "root"), LUKS_METADATA],
+        capture_output=True, text=True, timeout=120, check=False,
+    )
+    if proc.returncode != 0 or '"keyslots"' not in proc.stdout:
+        return None
+    return '"systemd-tpm2"' in proc.stdout
+
+
+def nothing_sealed_verdict(stage_results, has_token):
+    """An install that must seal nothing to the TPM fails unless the header shows that.
+
+    Typing the passphrase at a prompt is not proof: a sealed disk shows no
+    prompt and boots all the same (tuna-os/ohio#590)."""
+    record = next((r for r in stage_results if r.get("id") == "unlock"), None)
+    if record is None or has_token is False:
+        return
+    record["status"] = "fail"
+    record["note"] = (
+        "the disk is sealed to the TPM with Secure Boot off"
+        if has_token
+        else "the LUKS header was not read, so nobody saw that nothing is sealed to the TPM"
+    )
+
+
 def live_kernel_args(cmdline):
     """The live-only arguments in a /proc/cmdline line.
 
@@ -963,6 +1079,11 @@ QT_ATSPI_NOISE = "GetApplicationBusAddress"
 # #5593). The journal section drops them before the tail.
 JOURNAL_NOISE = r"systemd\[1\]: varlink|audit\[[0-9]+\]: AUDIT11[0-9][0-9]|sudo\[[0-9]+\]: "
 
+# xfwl4 logs this about 40 times a second where the image has no cursor theme.
+# It filled the journal and frontend sections of wolffish:xfce (tunaOS#5352,
+# run 52962383785).
+CURSOR_NOISE = "Failed to find cursor for name"
+
 
 # The kernel's word on the disks: I/O errors, partition rescans, device-mapper
 # and LUKS, loop devices, file systems. A repart that wrote a table the kernel
@@ -1001,8 +1122,11 @@ DAEMON_SECTIONS = (
     (
         "journal",
         (
-            "sudo journalctl -b --no-pager -n 3000 -o short-monotonic "
-            f"| grep -v {QT_ATSPI_NOISE} | grep -vE '{JOURNAL_NOISE}' | tail -40"
+            # The whole boot: with -n, the lines that are dropped here count too,
+            # and 3000 cursor lines are about 80 seconds (tunaOS#5352).
+            "sudo journalctl -b --no-pager -o short-monotonic "
+            f"| grep -v {QT_ATSPI_NOISE} | grep -v '{CURSOR_NOISE}' "
+            f"| grep -vE '{JOURNAL_NOISE}' | tail -40"
         ),
         4000,
     ),
@@ -1016,7 +1140,7 @@ DAEMON_SECTIONS = (
             "coredumpctl --no-pager list 2>&1 | tail -5; "
             "journalctl --user -b --no-pager 2>&1 | "
             "grep -iE 'niri|medium-live|tuna-installer|org.tunaos|gnome-setup|panic|wgpu|vulkan|EGL' "
-            f"| grep -v '#[0-9]' | grep -v {QT_ATSPI_NOISE} | tail -40"
+            f"| grep -v '#[0-9]' | grep -v {QT_ATSPI_NOISE} | grep -v '{CURSOR_NOISE}' | tail -40"
         ),
         4000,
     ),
@@ -1030,6 +1154,21 @@ DAEMON_SECTIONS = (
             '[ -n "$f" ] && { echo "$f"; tail -c 3000 "$f"; }'
         ),
         3200,
+    ),
+    (
+        # polkit lets fishermand's calls through for an active, local session
+        # of the live user only. Which session is active, and the cgroup (and
+        # so the session) of the frontend (tunaOS#5352).
+        "session",
+        (
+            "loginctl list-sessions --no-legend; loginctl show-seat seat0 -p ActiveSession; "
+            "for s in $(loginctl list-sessions --no-legend | awk '{print $1}'); do "
+            'loginctl show-session "$s" -p Id -p Name -p Class -p Type -p Seat -p Active -p Remote '
+            "-p State | tr '\\n' ' '; echo; done; "
+            "for p in $(pgrep -f 'tuna-installer|gnome-setup'); do "
+            'echo "pid $p $(cat /proc/$p/cgroup)"; done'
+        ),
+        2000,
     ),
     (
         "fishermand",

@@ -1,6 +1,6 @@
 # tunaOS Variant Lifecycle Policy
 
-**Status**: DRAFT — proposed 2026-08-09 by the strategist agent for review
+**Status**: ADOPTED — by the maintainer on 2026-12-31 (proposed 2026-08-09)
 **Owner**: tuna-os (hanthor) / strategist
 **Tracks**: #1175 (promotion/exit), #1196 (admission/entry), #1763 (rebuild-config completeness)
 
@@ -120,17 +120,27 @@ must not be promoted or gain additional ISO coverage.
 
 | Addition (opened 2026-08-08) | Tracker | Owner | Incremental cells | Acceptance evidence | Status |
 |---|---|---|---:|---|---|
-| `grouper:gnome-zfs` | #1185 | ci-maintainer | 1 image; 0 ISO | Install-to-ZFS boot E2E (#625), LUKS E2E, desktop contract | Held pending capacity sign-off |
-| `marlin:gnome-nvidia` | #1191 | ci-maintainer | 1 image + 1 ISO (amd64) | NVIDIA driver load, boot gate, LUKS E2E, desktop contract | Held pending capacity sign-off |
-| `flounder:gnome-nvidia` | #1191 | ci-maintainer | 1 image + 1 ISO (amd64) | NVIDIA driver load, boot gate, LUKS E2E, desktop contract | Held pending capacity sign-off |
-| `bonito:gnome-t2` | #1270 | ci-maintainer | 1 image; 0 ISO (amd64) | T2 kernel/hardware modules, boot gate, desktop contract | Held pending capacity sign-off |
-| `flounder-sid:gnome-nvidia` | #1191 | ci-maintainer | 1 image; 0 ISO (amd64) | NVIDIA driver load, boot gate, LUKS E2E, desktop contract | Held pending capacity sign-off |
+| `grouper:gnome-zfs` | #1185 | ci-maintainer | 1 image; 0 ISO | Install-to-ZFS boot E2E (#625), LUKS E2E, desktop contract | Held by the maintainer, 2026-12-30 |
+| `marlin:gnome-nvidia` | #1191 | ci-maintainer | 1 image + 1 ISO (amd64) | NVIDIA driver load, boot gate, LUKS E2E, desktop contract | Held by the maintainer, 2026-12-30 |
+| `flounder:gnome-nvidia` | #1191 | ci-maintainer | 1 image + 1 ISO (amd64) | NVIDIA driver load, boot gate, LUKS E2E, desktop contract | Held by the maintainer, 2026-12-30 |
+| `bonito:gnome-t2` | #1270 | ci-maintainer | 1 image; 0 ISO (amd64) | T2 kernel/hardware modules, boot gate, desktop contract | Held by the maintainer, 2026-12-30 |
+| `flounder-sid:gnome-nvidia` | #1191 | ci-maintainer | 1 image; 0 ISO (amd64) | NVIDIA driver load, boot gate, LUKS E2E, desktop contract | Held by the maintainer, 2026-12-30 |
 | `hummingbird` (Fedora Rawhide rebuild) — `base`, `cosmic` | #1341, #1755, #1763 | hanthor / strategist | 2 images (amd64); 2 ISOs | Rebuild repo measured (`20251124-x86_64`). COSMIC manifest section present. The project excludes arm64 until the aarch64 rebuild repo has `xfsprogs` and the other mandatory packages. The project excludes KDE and Niri until their package sets exist | Admitted as experimental (#1755/#1763) |
-| `hummingbird:gnome` | #1755, #1763 | hanthor / strategist | 1 image (amd64); 1 ISO | Manifest section present, but item 5 fails: on 2026-09-24 the image had no `gdm` and no `gnome-shell`, and the boot Gate failed each night ([docs/HUMMINGBIRD.md](docs/HUMMINGBIRD.md)). Admission needs both packages in the image and a green Gate run | Held: essential desktop packages missing |
+| `hummingbird:gnome` | #1755, #1763 | hanthor / strategist | 1 image (amd64); 1 ISO | Manifest section present, but item 5 fails: on 2026-09-24 the image had no `gdm` and no `gnome-shell`, and the boot Gate failed each night ([docs/HUMMINGBIRD.md](docs/HUMMINGBIRD.md)). Admission needs both packages in the image and a green Gate run | Held by the maintainer, 2026-12-30 |
+
+| Addition (held 2026-12-30) | Tracker | Owner | Incremental cells | Acceptance evidence | Status |
+|---|---|---|---:|---|---|
+| `guppy:pantheon` | #5436 | hanthor | 1 image (amd64); 0 ISO; 0 LUKS | #5436: GPU-runner strict test, signed publish, installer cell | Held by the maintainer, 2026-12-30 |
 
 | Addition (opened 2026-08-25) | Tracker | Owner | Incremental cells | Acceptance evidence | Status |
 |---|---|---|---:|---|---|
 | `wahoo` (Fedora ELN / EL11 preview) — `base`, `gnome`, `kde`, `cosmic` | #2048; fedora-eln/eln#214 | hanthor | 0 nightly; 0 ISO; **3 LUKS** (gnome/kde/cosmic, monthly) | Base availability measured before the first commit (`eln-bootc` OCI index, 4 arches). Run 33041330231: all four flavors built on amd64/arm64, `TUNAOS_WISHLIST_OK misses=0` throughout; **base/gnome/kde Gate-green and Promoted**; cosmic built + signed but Promote held behind a Gate that could not launch (AWS `VcpuLimitExceeded`, g4dn limit 0). Desktop contract **waived, not passed** — `missing=1` on each desktop, always the codec gap | Admitted as experimental. Builds are enabled again since 2026-12-24, after a hold of one day (#6064). Still not Beta: §2 wants boot-gate green **and** a download entry; the boot gate is now green for gnome/kde but there is no download entry, and no flavor may be promoted as media-capable while the codec gap stands |
+
+**Maintainer decision, 2026-12-30** ([#6491](https://github.com/tuna-os/tunaOS/issues/6491)):
+these flavors stay held: `grouper:gnome-zfs`, `marlin:gnome-nvidia`,
+`flounder:gnome-nvidia`, `flounder-sid:gnome-nvidia`, `bonito:gnome-t2`,
+`hummingbird:gnome` and `guppy:pantheon`. Hummingbird GNOME now has its desktop
+packages and boots, but it failed the installer test of 2026-12-27.
 
 Wahoo is recorded here for the opposite reason to the four rows above: those
 were grandfathered in and needed a gate applied retroactively, whereas this
@@ -207,9 +217,10 @@ matrix revision:
 3. the available CI/runner envelope and the milestone work it could displace;
 4. the first review date and the rollback/descope trigger.
 
-For these four retroactive records, the interim decision is **no promotion or
-new ISO surface through 2026-09-30**. A later capacity sign-off may admit the
-existing cells without reopening the general Q3 flavor freeze.
+The retroactive records first had an interim limit: no promotion or new ISO
+surface through 2026-09-30. On 2026-12-30 the maintainer decided that the held
+flavors stay held. Only a new maintainer decision, with its capacity note,
+admits one of them.
 
 ### 2. Beta
 

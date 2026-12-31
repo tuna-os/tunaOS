@@ -17,9 +17,10 @@ The issue asks tunaOS to adopt the kernel and drivers of
 packages from Asahi Linux and its packagers today.
 
 `tunaos.toml` defines `gnome-asahi` for five variants. `bonito` and `grouper`
-build it. `yellowfin`, `albacore` and `skipjack` have it off, because their
-GNOME 50 package tier has no aarch64 index. A different kernel does not change
-that.
+build it. `yellowfin`, `albacore` and `skipjack` have it off, because the Asahi
+kernel and drivers on those bases are not reviewed yet
+([#5973](https://github.com/tuna-os/tunaos/issues/5973)). A different kernel does
+not remove that review.
 
 No tunaOS image has a proven boot on a real Mac, with either stack.
 
@@ -126,7 +127,7 @@ Until then it keeps its current stack, so that its nightly build does not stop.
 |---|---|---|---|
 | `bonito` | Fedora 44 | Fedora 45 (Fedora 44 is frozen) | Build the `gnome-asahi` image on Fedora 45, or move `bonito` to it |
 | `grouper` | Ubuntu 26.04 | Ubuntu 26.04 | Change `ubuntu-kernel.sh` |
-| `yellowfin`, `albacore`, `skipjack` | EL10 | none | Rebuild the Aurora packages for EL10. GNOME on aarch64 is also missing |
+| `yellowfin`, `albacore`, `skipjack` | EL10 | none | Rebuild the Aurora packages for EL10. Review the Asahi kernel and drivers on EL10 ([#5973](https://github.com/tuna-os/tunaos/issues/5973)) |
 
 Aurora also publishes for Arch Linux ARM and Debian. It has nothing for
 openSUSE, Gentoo or Wolfi. No published flavor builds these families; [Other
@@ -183,27 +184,16 @@ If Aurora deletes a pinned release, the build fails.
 
 ### Prerequisite: the boot sync service
 
-`asahi-bootbin-sync`, at the ref that `install-bootbin-sync.sh` pins, runs
-`update-m1n1 "$ESP/m1n1"`. That argument is a directory, but
-[`update-m1n1`][update-m1n1] expects the path of the output file. A run of the
-script at our pinned `asahi-scripts` ref, in a scratch directory, gave:
+Fixed in [#6132](https://github.com/tuna-os/tunaos/issues/6132). The script and
+unit are now in `build_scripts/asahi/`. The script passes
+`$ESP/m1n1/boot.bin` to [`update-m1n1`][update-m1n1], builds from the device
+trees of the running image, and writes its backup and restore copies with a
+flush before the rename. It restores only a `boot.bin` that changed, and writes
+no stamp unless `boot.bin` starts with the image's m1n1 and device trees. See
+[the failure entry](../ci-troubleshooting/failures/6132-asahi-bootbin-sync-never-refreshed-boot-bin.md).
+It affects the Asahi stack only. Aurora images do not ship this service.
 
-```
-sha512sum: .../esp/m1n1: Is a directory
-cp: -r not specified; omitting directory '.../esp/m1n1'
-rc=1
-```
-
-`boot.bin` did not change. With `$ESP/m1n1/boot.bin` as the argument, the script
-exits 0 and updates the file. The Fedora and EL10 packages of the script were not
-run. It affects the Asahi stack today. Aurora images do not ship this service.
-
-The failure path also copies `boot.bin.bak` over `boot.bin` in place, on every
-boot. A power cut during that copy can leave a short file. A fix of the argument
-alone would turn on a writer that has no version checks and never ran on a Mac.
-Decide in
-[bootc-installer-asahi](https://github.com/tuna-os/bootc-installer-asahi)
-between a repair and removal.
+The writer still has no version checks and never ran on a Mac.
 
 ### boot.bin on bootc
 

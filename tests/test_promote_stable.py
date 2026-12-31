@@ -8,12 +8,11 @@ the compare-and-set skip and the digest check are pinned without network.
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, date, datetime
 import importlib.util
 import json
-import json
 from pathlib import Path
-import json
 import os
 import re
 import subprocess
@@ -216,7 +215,7 @@ def test_an_image_with_no_commit_label_is_a_fact_error(monkeypatch):
 
 def test_candidate_without_a_stable_baseline_holds_soak_after(monkeypatch):
     monkeypatch.setattr(ps, "manifest", lambda _ref: None)
-    monkeypatch.setattr(ps, "probe", lambda _cell, _now: ([CANDIDATE], {CANDIDATE.digest: {}}))
+    monkeypatch.setattr(ps, "probe", lambda _cell, _now, _stable: ([CANDIDATE], {CANDIDATE.digest: {}}))
     monkeypatch.setattr(ps, "sweep_gate", lambda *_args: (True, "desktop contract pass"))
     monkeypatch.setattr(ps, "lifecycle_gate", lambda *_args: (True, "lifecycle pass"))
     facts = ps.Facts([], SWEEP, "", None, "")
@@ -421,17 +420,120 @@ def test_lifecycle_jobs_are_grouped_by_cell_and_beta_jobs_are_ignored():
     }
 
 
-def test_lifecycle_failure_holds_and_an_unchecked_cell_is_na():
+def test_lifecycle_failure_holds_and_names_the_arch_and_conclusion():
     lifecycle = ps.lifecycle_from_jobs("77", date(2026, 10, 29), LIFECYCLE_JOBS)
     assert ps.lifecycle_gate(cell("albacore", "gnome"), lifecycle) == (
         True, "lifecycle pass (run 77, 2026-10-29)")
     assert ps.lifecycle_gate(cell("albacore", "kde"), lifecycle) == (
-        False, "lifecycle: arm64 failed (run 77, 2026-10-29)")
-    assert not ps.lifecycle_gate(cell("yellowfin", "niri"), lifecycle)[0]
-    ok, why = ps.lifecycle_gate(cell("bonito-rawhide", "kde"), lifecycle)
-    assert ok and why == "lifecycle: n/a (cell not in run 77)"
-    ok, why = ps.lifecycle_gate(cell(), None)
-    assert ok and why.startswith("lifecycle: n/a (no completed scheduled bootc-lifecycle.yml run")
+        False, "lifecycle: arm64 failure (run 77, 2026-10-29)")
+
+
+@pytest.mark.parametrize("arches, why", [
+    ({"amd64": "cancelled", "arm64": "skipped"}, "amd64 cancelled, arm64 skipped"),
+    ({"amd64": "success", "arm64": "timed_out"}, "arm64 timed_out"),
+    ({"amd64": "success", "arm64": ""}, "arm64 has no conclusion"),
+    ({"amd64": "success"}, "arm64 not in run 77 yet"),
+    (None, "amd64 not in run 77 yet, arm64 not in run 77 yet"),
+])
+def test_lifecycle_holds_every_arch_that_did_not_succeed(arches, why):
+    found = {"albacore:gnome": arches} if arches else {}
+    lifecycle = ps.Lifecycle("77", date(2026, 10, 29), found)
+    assert ps.lifecycle_gate(cell(), lifecycle) == (
+        False, f"lifecycle: {why} (run 77, 2026-10-29)")
+
+
+def test_lifecycle_without_a_scheduled_run_holds_an_expected_cell():
+    assert ps.lifecycle_gate(cell(), None) == (
+        False, ("lifecycle: amd64, arm64 not tested (no completed scheduled "
+                "bootc-lifecycle.yml run)"))
+
+
+def test_the_summary_note_without_a_scheduled_run_reports_the_hold(monkeypatch):
+    """The note heads the rows that the gate decided, so it must agree with them."""
+    monkeypatch.setattr(ps, "blocker_issues", lambda _repo: [])
+    monkeypatch.setattr(ps, "latest_sweep", lambda _repo, _wanted: ps.Sweep({}))
+    monkeypatch.setattr(ps, "latest_lifecycle", lambda _repo: None)
+    facts, notes = ps.gather_facts("tuna-os/tunaOS", [cell()])
+    assert not ps.lifecycle_gate(cell(), facts.lifecycle)[0]
+    note = notes[ps.LIFECYCLE_WORKFLOW]
+    assert "hold" in note
+    assert "n/a" not in note
+
+
+@pytest.mark.parametrize("variant, flavor", [
+    ("bonito-rawhide", "kde"), ("flounder-sid", "gnome"), ("guppy", "gnome"),
+    ("bonito", "gnome-asahi"), ("bonito", "gnome-zfs"), ("albacore", "base"),
+    ("albacore", "base-nvidia"),
+])
+def test_a_cell_outside_the_lifecycle_matrix_is_na(variant, flavor):
+    lifecycle = ps.Lifecycle("77", date(2026, 10, 29), {})
+    for run in (lifecycle, None):
+        assert ps.lifecycle_gate(cell(variant, flavor), run) == (
+            True, "lifecycle: n/a (cell not in the bootc-lifecycle.yml matrix)")
+
+
+def test_expected_arches_match_the_lifecycle_workflow_matrix():
+    """Run the workflow's own jq program on the build config and compare."""
+    workflow = (ROOT / ".github/workflows/bootc-lifecycle.yml").read_text()
+    program = re.search(r"\n +matrix=\"\$\(.*?'(\{include: .*?\]\})'\)\"", workflow, re.DOTALL)[1]
+    config = tunaos_config.matrix(tunaos_config.load())
+    args = [arg for name in ("fv", "ff", "fa") for arg in ("--arg", name, "all")]
+    out = subprocess.run(["jq", "-c", *args, program], input=json.dumps(config),
+                         capture_output=True, text=True, check=True).stdout
+    tested = {(j["variant"], j["flavor"], j["arch"]) for j in json.loads(out)["include"]}
+    assert tested
+    assert {(c.variant, c.flavor, arch) for c in ps.cells_from_config(config, "ghcr.io/tuna-os")
+            for arch in ps.lifecycle_arches(c)} == tested
+
+
+def test_an_architecture_that_stable_lacks_does_not_hold_the_image_that_adds_it():
+    lifecycle = ps.lifecycle_from_jobs("77", date(2026, 10, 29), LIFECYCLE_JOBS)
+    kde = cell("albacore", "kde")
+    assert ps.lifecycle_gate(kde, lifecycle, frozenset({"arm64"})) == (
+        True, "lifecycle pass (run 77, 2026-10-29; arm64 is new to stable)")
+    assert not ps.lifecycle_gate(kde, lifecycle, frozenset({"amd64"}))[0]
+    niri = replace(cell("yellowfin", "niri"), platforms=("linux/amd64",))
+    ok, why = ps.lifecycle_gate(niri, lifecycle, frozenset({"amd64"}))
+    assert ok and why == "lifecycle: n/a (run 77; amd64 is new to stable)"
+
+
+def image_index(*arches):
+    return {"manifests": [{"digest": f"sha256:{a}", "platform": {"architecture": a}}
+                          for a in arches]}
+
+
+@pytest.mark.parametrize("stable, candidate, held", [
+    (("amd64",), ("amd64", "arm64"), False),
+    (("amd64", "arm64"), ("amd64", "arm64"), True),
+    (("amd64",), ("amd64",), True),
+    ((), ("amd64", "arm64"), True),
+])
+def test_evaluate_reads_the_architectures_of_stable_and_candidate(
+        monkeypatch, stable, candidate, held):
+    lifecycle = ps.lifecycle_from_jobs("77", date(2026, 10, 29), LIFECYCLE_JOBS)
+    monkeypatch.setattr(ps, "manifest", lambda _ref: ("sha256:old", image_index(*stable)))
+    monkeypatch.setattr(ps, "probe", lambda _cell, _now, _stable: (
+        [CANDIDATE], {CANDIDATE.digest: image_index(*candidate)}))
+    monkeypatch.setattr(ps, "sweep_gate", lambda *_args: (True, "desktop contract pass"))
+    monkeypatch.setattr(ps, "revision", lambda *_args: "a" * 40)
+    monkeypatch.setattr(ps, "commit_trailers", lambda *_args: (0, ()))
+    verdict = ps.evaluate(cell("albacore", "kde"), at("2026-10-30T06:00"),
+                          ps.Facts([], SWEEP, "", lifecycle, ""))
+    assert verdict.decision == ("HOLD" if held else "PROMOTE"), verdict.reason
+
+
+def test_a_failed_gh_call_is_retried(monkeypatch):
+    answers = [(1, "", "HTTP 502"), (0, "ok", "")]
+    sleeps = []
+    monkeypatch.setattr(ps.time_module, "sleep", sleeps.append)
+    monkeypatch.setattr(ps, "run", lambda cmd, **_kw: subprocess.CompletedProcess(
+        cmd, *answers.pop(0)))
+    assert ps.gh_json(["api", "x"]) == "ok"
+    assert sleeps == [10]
+    answers[:] = [(1, "", "HTTP 502")] * ps.GH_ATTEMPTS
+    with pytest.raises(ps.FactError, match="failed 3 times: HTTP 502"):
+        ps.gh_json(["api", "x"])
+    assert not answers
 
 
 def test_lifecycle_job_names_match_the_workflow():
@@ -651,6 +753,20 @@ def test_evaluate_in_promote_mode_plans_only_promote_cells(tmp_path, monkeypatch
     plan.unlink()
     assert ps.main([*args, "--mode", "dry-run"]) == 0
     assert not plan.exists()
+
+
+@pytest.mark.parametrize("issues, lifecycle_error", [(None, ""), ([], "lookup failed (502)")])
+def test_evaluate_fails_when_a_lookup_held_every_cell(
+        tmp_path, monkeypatch, capsys, issues, lifecycle_error):
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({"variants": [{
+        "id": "albacore", "platforms": ["linux/amd64"],
+        "flavors": [{"id": "gnome", "build_image": True}]}]}))
+    facts = ps.Facts(issues, ps.Sweep({}), "", None, lifecycle_error)
+    monkeypatch.setattr(ps, "gather_facts", lambda repo, cells: (facts, {"x": "why"}))
+    monkeypatch.setattr(ps, "evaluate", lambda c, now, got: ps.Verdict(c, "HOLD", "lookup"))
+    assert ps.main(["evaluate", "--config", str(config), "--registry", REG, "--summary", ""]) == 1
+    assert "::error::A lookup failed" in capsys.readouterr().out
 
 
 def test_rollback_plans_the_dated_tag_of_the_cell(tmp_path, monkeypatch, capsys):

@@ -94,7 +94,7 @@ rows on 2026-12-22.
 | Practice | TunaOS today | Verdict |
 | :--- | :--- | :--- |
 | Boot a throwaway image before publish | Every bootc cell boots in the Gate job of `reusable-build-image.yml` (`scripts/corral-boot-gate.sh`) before it is promoted. The BuildStream siblings do not: Brussels and Tromsø publish `latest` without a boot. | Gap for the siblings. The first Brussels boot test found four faults (session, network, SSH key, CD root). |
-| Gate the installer medium every night | `image-installer.yml` runs every night on the grid cells (`matrix.py --grid`), test only. | Partial. The nightly runs, but most cells are not green yet. |
+| Gate the installer medium every night | `image-installer.yml` runs the promoted cells Monday to Saturday and all grid cells (`matrix.py --grid`) on Sunday, test only. | Partial. The schedule runs, but most cells are not green yet. |
 | Two boots for a slow first boot | The corral gate and the e2e harness wait with long timeouts. | No change. |
 | Check the real mode, not the command line | The harness reads the root device of the installed system (`INSTALLED_PROBE`). | Done. |
 | Disposable images: `cache=unsafe`, four vCPUs | The harness sets `-smp 4` and has an opt-in `--disk-cache` flag. | Cache measured: `unsafe` was not faster in one pair of runs, so the default stays ([numbers](IMAGE-INSTALLER.md#stage-timing-and---disk-cache-tunaos5089)). Four vCPUs: done. |
@@ -336,7 +336,10 @@ the stages are in `snapper/ci.sh`.
 
 Status: the GNOME and KDE sessions start on the installed disk. Proven in the
 spike run 46966325294, with pictures and `snap list` in its evidence
-artifacts. The image is not a cell of the installer medium.
+artifacts. `snapper:gnome` is a cell of the installer medium, declared and
+not promoted. In `image-installer` run 52116840296 it passes stages 1 to 7 on
+USB and CD. There the installer makes the account, and no first-boot wizard
+runs.
 
 ### The workflow
 
@@ -411,8 +414,34 @@ artifacts. The image is not a cell of the installer medium.
   ("Welcome to Ubuntu") and the session name `ubuntu`.
 - Core manages the kernel and boot assets through the model. On Snapper,
   `bootc upgrade` replaces them.
-- Not run: the first-boot wizard of the release image and the installer
-  medium.
+- The first boot of a GNOME release image written with `bootc install` (#6008),
+  from run 52939629567 (pull request build, 4 vCPU, 6 GB). A report-only check
+  (`snapper/ci.sh firstboot`, keys in `snapper/firstboot-steps.txt`) runs on
+  pull requests that match the path list in `build-snapper.yml`. The picture
+  names are files in `evidence/firstboot/`.
+  - Proven: the first start shows a progress screen (`001-0020s-boot` to
+    `021-0421s-boot`). Its last line, "Starting the desktop", does not change
+    from 60 s on (`003-0060s-boot`), and `022-0441s-boot` is blank. The first
+    wizard page is up at 462 s (`023-0462s-boot`).
+  - Proven: the wizard pages advance to the end with no error dialog in the
+    pictures before and after each step (`025-0522s-locale-before` to
+    `040-0752s-telemetry-after`). The key step names `pro` and `timezone` are
+    both on the timezone page.
+  - Proven: the wizard makes the account. `account.txt` has the `snaptest`
+    line of the passwd file.
+  - Proven: that account gets a desktop session when the wizard ends
+    (`040-0752s-telemetry-after`, `041-0753s-desktop`). `last-report.txt` shows
+    its `gnome-shell` and its session on `seat0`.
+  - Proven: quick settings in that desktop has a "Wired" network tile
+    (`042-0758s-top-bar`), and nmcli reported `enp0s2:ethernet:connected`
+    (`last-report.txt`).
+  - Seen: the keyboard page has no layout selected, and Next is disabled until
+    one is (`029-0563s-keyboard-before`). The cause is not known.
+  - Not run: a login with the password at the login screen. The session opened
+    without one, so the check sent no login keys (`frames.log`).
+  - Unproven: power off. After the power-off request the guest still wrote
+    reports to `serial.log` (uptime 862 s). The cause is not known.
+- Not run: the installer medium of desktops other than GNOME.
 
 ### In-house session snaps (#5428)
 
@@ -462,7 +491,7 @@ Status of each desktop:
 
 | Desktop | Snap | Payload | Status |
 | :--- | :--- | :--- | :--- |
-| Xfce | `xfce-desktop-session` | Xfce 4.20 and `labwc` from the Ubuntu 26.04 archive | Proven: the boot gate, the lifecycle test and the live boot pass (run 48433508870). The picture shows the panel, the desktop icons and the dock. There is no wallpaper. |
+| Xfce | `xfce-desktop-session` | Xfce 4.20 and `labwc` from the Ubuntu 26.04 archive | The `devmode` snap passed the boot gate, the lifecycle test and the live boot (run 48433508870); the picture shows the panel, the desktop icons and the dock, with no wallpaper. In run 52670972520, with the `strict` snap, the session did not start. The return to `devmode` with the changes of #5608 is not run. |
 | Niri | `niri-desktop-session` | niri 26.04, built with `cargo` from the upstream tag (Ubuntu 26.04 does not ship it), and `waybar`, `fuzzel` and `foot` from the archive | The boot gate, the lifecycle test and the live boot pass (run 48433508870). They check the compositor process. niri skips software EGL renderers, so a runner without a GPU shows no display, as in the Icefish job without a GPU. Display: unproven. |
 | COSMIC | `cosmic-desktop-session` | COSMIC 1.12, the packages that System76 builds for Ubuntu 26.04 from the pop-os `debian/` packaging (`apt.pop-os.org/release`, suite `resolute`) | Proven: the boot gate, the lifecycle test and the live boot pass (runs 48401106450 and 48433508870). The picture shows the panel and the dock. |
 | Tuna | `tuna-desktop-session` | `tuna-desktop` 1.0.0~beta.3, which the package factory builds for Ubuntu 26.04 (the `ubuntu` apt repository of the `tuna` desktop in `tunaos.toml`) | Proven: the boot gate, the lifecycle test and the live boot pass (runs 48401106450 and 48433508870). The picture shows the shell overview. |
@@ -471,8 +500,48 @@ Status of each desktop:
 
 Limits of the first in-house snaps:
 
-- Their confinement is `devmode`. Nobody has written the interface sets for
-  strict sessions of these desktops yet (#5608).
+- Their confinement is `devmode`. `strict` is still to do (#5608).
+- A `strict` Xfce session did not start. Run 52425515838, with
+  `login-session-observe` connected, logged `Backend 'logind' failed to open
+  seat: Permission denied`, with no denial line of the session snap. In run
+  52670972520 the session did not come up either, and the report does not show
+  why: its report had only the first 60 lines of the session output (it has
+  200 now). The cause is not known. `run-session.sh` tries to read the session file and to call logind
+  before it starts labwc, and logs `cannot ...` when one is refused.
+- Groundwork for `strict`: `snapper/ci.sh` connects `login-session-control`
+  and `hardware-observe` for each in-house session, and `login-session-observe`
+  for Xfce (libseat reads `/run/systemd/sessions/*`; run 52356491836 logged
+  `Could not check if session was active: Permission denied` without it).
+- The devmode gate of run 52779447825 recorded what a strict Xfce session
+  would be denied. For it, the recipe has the `accountsservice`,
+  `mount-observe` and `shutdown` plugs and a `dbus` slot for each of the 12
+  bus names the session binds, and
+  `snapper/snapd/0005-session-snap-xfce-record.patch` adds rules for
+  `/dev/shm/wlroots-*`, the AppArmor query of `dbus-daemon` and the logind
+  `Ping`. Some recorded lines are still denied, and the file list of that run
+  is cut (384 lines, 150 shown). See
+  [the list](ci-troubleshooting/failures/5608-xfce-strict-session-gate.md#grouped-record-of-run-52779447825).
+  Strict Xfce is unproven.
+- Run 52883354798 recorded the session after those grants. Its file list is cut
+  too (301 lines, 150 shown), and `xfce4-session` still read the host's
+  `/etc/xdg/autostart/`. The recipe now binds `$SNAP/etc/xdg` to `/etc/xdg`.
+  Still open: `systemctl`, `ssh-agent`, `vconsole.conf`, `cpu.max`,
+  `/dev/udmabuf` and the seccomp calls. See
+  [that record](ci-troubleshooting/failures/5608-xfce-strict-session-gate.md#record-of-run-52883354798-after-the-grants).
+  No run has the layout, and strict Xfce is unproven.
+- The boot gate fails on a strict session's AppArmor denials. `snapper-report`
+  prints every `apparmor="DENIED"` line of the session snap's profiles in
+  `--- apparmor session denials`, and `boot()` in `snapper/ci.sh` fails on any
+  line, or on a report without the section, and saves the lines as
+  `session-denials.txt`. The check covers the session snap only: a denial of
+  another snap (pipewire, GNOME) does not fail it, also when its `peer_label`
+  names the session snap. A denial of `snap-update-ns.<session>`, the mount
+  helper of snapd, does not count either.
+- The boot gate also saves `session-allowed.txt`: what strict confinement
+  would block in a `devmode` session. It has the `ALLOWED` and seccomp lines of
+  the session snap's profiles, at most 400 file lines and 150 D-Bus and 150
+  seccomp lines. A `snapper-cut:` line gives the total of a kind that was cut. The
+  list does not fail the gate.
 - The login screen is GDM from the GNOME snap set, and the first-boot wizard
   is the GNOME wizard. These images seed the GNOME snaps for them.
 - Each session runs on a private session bus. The user bus of the host does not

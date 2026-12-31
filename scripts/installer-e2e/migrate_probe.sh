@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
 # Guest side of `run_e2e.py --btrfs-migrate` (tunaOS#4908).
 #
-# Usage: migrate_probe.sh LIMIT_SECONDS tpm|no-tpm <PASSPHRASE   (as root, in the live session)
+# Usage: migrate_probe.sh LIMIT_SECONDS tpm|no-tpm [fishermand] <PASSPHRASE   (as root, in the live session)
 #
 # Puts an ESP, a /boot and one LUKS volume on the empty target disk and asks
 # the Varlink service io.tunaos.Install.Migrate to move the live root there.
 # Then medium-migrate-finish makes the disk bootable. It prints one "@@ NAME"
 # line before each fact; run_e2e.py judges them. A "@@ problem" section means
 # that it stopped before the migration. GRUB cells only.
+#
+# With `fishermand` the installer daemon does all of that itself: this script
+# makes the calls of an installer frontend, with the account `tester`, and saves
+# a file as the live user. The passphrase is also the password of the account.
 #
 # It wipes a disk, so the target is only ever the QEMU serial TARGET, and only
 # when that disk is empty and is not the medium. The passphrase is the first
@@ -18,6 +22,7 @@ set -uo pipefail
 
 limit="$1"
 lane="${2:-}"
+installer="${3:-probe}"
 finish=/usr/libexec/medium-migrate-finish
 esp_type=c12a7328-f81f-11d2-ba4b-00a0c93ec93b
 boot_type=bc13c2ff-59e6-4262-a352-b275fd6f7172
@@ -100,45 +105,46 @@ cat /proc/sys/kernel/random/boot_id
 say devices-before
 devices
 
-# --- the unlocked target
-out="$(printf '%s\n' "size=${esp_mib}MiB, type=$esp_type" "size=${boot_mib}MiB, type=$boot_type" "type=$root_type" |
-	sfdisk --quiet --label gpt "$disk" 2>&1)" || fail "sfdisk failed: $out"
-udevadm settle --timeout=30
-part="$(parts "$disk" "$root_type")"
-[ -n "$part" ] && [ "$(wc -l <<<"$part")" = 1 ] || fail "$disk has not one root partition: $part"
-n=0
-while [ -e "/dev/mapper/medium-migrate$n" ]; do n=$((n + 1)); done
-mapper="/dev/mapper/medium-migrate$n"
-key="$(umask 077 && mktemp /run/medium-migrate-key.XXXXXX)" || fail "no key file"
-trap 'rm -f -- "$key"' EXIT
-# No newline: the key file must equal what is typed at the prompt.
-printf '%s' "$passphrase" >"$key" || fail "cannot write the key file"
-unset passphrase
-out="$(cryptsetup luksFormat --batch-mode --type luks2 --key-file "$key" "$part" 2>&1)" ||
-	fail "cryptsetup luksFormat failed: $out"
-if [ "$lane" = tpm ]; then
-	out="$(systemd-cryptenroll --unlock-key-file="$key" --tpm2-device=auto --tpm2-pcrs=7 "$part" 2>&1)" ||
-		fail "systemd-cryptenroll failed: $out"
-	header="$(cryptsetup luksDump "$part" 2>&1)" || fail "cryptsetup luksDump failed"
-	# The types of the tokens only: the header also has the sealed blob.
-	tokens="$(sed -n '/^Tokens:/,/^Digests:/s/^ *[0-9][0-9]*: *\([a-z0-9-]*\)$/\1/p' <<<"$header")"
-	say luks-tokens
-	echo "$tokens"
-	grep -qx systemd-tpm2 <<<"$tokens" || fail "the LUKS header has no systemd-tpm2 token after the enrolment"
-fi
-out="$(cryptsetup open --type luks2 --key-file "$key" "$part" "${mapper##*/}" 2>&1)" ||
-	fail "cryptsetup open failed: $out"
-rm -f -- "$key"
-udevadm settle --timeout=30
-say mapper
-echo "$mapper"
-readlink -f -- "$mapper"
-say luks-uuid
-cryptsetup luksUUID "$part"
+by_probe() {
+	# --- the unlocked target
+	out="$(printf '%s\n' "size=${esp_mib}MiB, type=$esp_type" "size=${boot_mib}MiB, type=$boot_type" "type=$root_type" |
+		sfdisk --quiet --label gpt "$disk" 2>&1)" || fail "sfdisk failed: $out"
+	udevadm settle --timeout=30
+	part="$(parts "$disk" "$root_type")"
+	[ -n "$part" ] && [ "$(wc -l <<<"$part")" = 1 ] || fail "$disk has not one root partition: $part"
+	n=0
+	while [ -e "/dev/mapper/medium-migrate$n" ]; do n=$((n + 1)); done
+	mapper="/dev/mapper/medium-migrate$n"
+	key="$(umask 077 && mktemp /run/medium-migrate-key.XXXXXX)" || fail "no key file"
+	trap 'rm -f -- "$key"' EXIT
+	# No newline: the key file must equal what is typed at the prompt.
+	printf '%s' "$passphrase" >"$key" || fail "cannot write the key file"
+	unset passphrase
+	out="$(cryptsetup luksFormat --batch-mode --type luks2 --key-file "$key" "$part" 2>&1)" ||
+		fail "cryptsetup luksFormat failed: $out"
+	if [ "$lane" = tpm ]; then
+		out="$(systemd-cryptenroll --unlock-key-file="$key" --tpm2-device=auto --tpm2-pcrs=7 "$part" 2>&1)" ||
+			fail "systemd-cryptenroll failed: $out"
+		header="$(cryptsetup luksDump "$part" 2>&1)" || fail "cryptsetup luksDump failed"
+		# The types of the tokens only: the header also has the sealed blob.
+		tokens="$(sed -n '/^Tokens:/,/^Digests:/s/^ *[0-9][0-9]*: *\([a-z0-9-]*\)$/\1/p' <<<"$header")"
+		say luks-tokens
+		echo "$tokens"
+		grep -qx systemd-tpm2 <<<"$tokens" || fail "the LUKS header has no systemd-tpm2 token after the enrolment"
+	fi
+	out="$(cryptsetup open --type luks2 --key-file "$key" "$part" "${mapper##*/}" 2>&1)" ||
+		fail "cryptsetup open failed: $out"
+	rm -f -- "$key"
+	udevadm settle --timeout=30
+	say mapper
+	echo "$mapper"
+	readlink -f -- "$mapper"
+	say luks-uuid
+	cryptsetup luksUUID "$part"
 
-# --- the migration
-client="$(
-	cat <<'PY'
+	# --- the migration
+	client="$(
+		cat <<'PY'
 import json, socket, sys
 
 address, method, target = sys.argv[1:]
@@ -162,21 +168,104 @@ with socket.socket(socket.AF_UNIX) as s:
         if not reply.get("continues"):
             break
 PY
-)"
-say replies
-parameters="{\"target\":\"$mapper\"}"
-# varlinkctl gives up after 45 s with no reply. A version with no --timeout
-# cannot be told to wait, so the socket client takes its place.
-case "$(varlinkctl --help 2>/dev/null)" in
-*--timeout*)
-	timeout --kill-after=10 "$limit" varlinkctl call --more --timeout=infinity --json=short \
-		"$address" "$method" "$parameters" 2>&1
-	;;
-*) timeout --kill-after=10 "$limit" python3 -c "$client" "$address" "$method" "$mapper" 2>&1 ;;
+	)"
+	say replies
+	parameters="{\"target\":\"$mapper\"}"
+	# varlinkctl gives up after 45 s with no reply. A version with no --timeout
+	# cannot be told to wait, so the socket client takes its place.
+	case "$(varlinkctl --help 2>/dev/null)" in
+	*--timeout*)
+		timeout --kill-after=10 "$limit" varlinkctl call --more --timeout=infinity --json=short \
+			"$address" "$method" "$parameters" 2>&1
+		;;
+	*) timeout --kill-after=10 "$limit" python3 -c "$client" "$address" "$method" "$mapper" 2>&1 ;;
+	esac
+	run_rc=$?
+	say run-exit
+	echo "$run_rc"
+}
+
+# --- an install as a frontend asks for it
+by_fishermand() {
+	local client saved=/var/home/liveuser/Documents/letter.txt
+	install -d -o liveuser -g liveuser "${saved%/*}"
+	{ echo 'saved in the live session' >"$saved" && chown liveuser:liveuser "$saved" && sync "$saved"; } ||
+		fail "cannot save a file as the live user"
+	client="$(
+		cat <<'PY'
+import json, socket, sys
+
+disk, lane = sys.argv[1:]
+secret = sys.stdin.read()
+name = "io.tunaos.Fisherman"
+s = socket.socket(socket.AF_UNIX)
+s.connect("/run/fisherman/" + name)
+buf = b""
+
+
+def call(method, parameters, more=False):
+    global buf
+    message = {"method": f"{name}.{method}", "parameters": parameters}
+    if more:
+        message["more"] = True
+    s.sendall(json.dumps(message).encode() + b"\0")
+    while True:
+        while b"\0" not in buf:
+            chunk = s.recv(4096)
+            if not chunk:
+                sys.exit(f"ERROR: fishermand closed the connection of {method}")
+            buf += chunk
+        head, _, buf = buf.partition(b"\0")
+        reply = json.loads(head)
+        if "error" in reply:
+            sys.exit(f"ERROR: {reply['error']} {json.dumps(reply.get('parameters'))}")
+        yield reply.get("parameters") or {}
+        if not reply.get("continues"):
+            return
+
+
+def show(section, value):
+    print(f"\n@@ {section}\n{json.dumps(value)}", flush=True)
+
+
+show("fishermand-probe", {k: v for k, v in next(call("Probe", {})).items() if k in ("handoff", "live", "tpm")})
+user = {"username": "tester", "fullName": "Tester", "password": secret, "admin": True}
+target = {"user": user, "hostname": "tunae2e", "locale": "en_GB.UTF-8", "keymap": "us", "timeZone": "Europe/Berlin"}
+reply = next(call("ConfigureTarget", target))
+show("configure-target", reply)
+if not reply.get("configured"):
+    sys.exit("ERROR: ConfigureTarget refused the choices")
+kind = "tpm2_luks_passphrase" if lane == "tpm" else "luks_passphrase"
+config = {"disk": disk, "installMode": "erase", "encryption": {"type": kind, "passphrase": secret}}
+print("\n@@ install-events", flush=True)
+for event in call("Install", {"config": config, "confirmed": True}, more=True):
+    print(json.dumps(event), flush=True)
+if event.get("event") != "complete":
+    sys.exit("ERROR: the install did not complete")
+show("handoff", next(call("Handoff", {})))
+PY
+	)"
+	printf '%s' "$passphrase" | timeout --kill-after=10 "$limit" python3 -c "$client" "$disk" "$lane" 2>&1
+	run_rc=${PIPESTATUS[1]}
+	unset passphrase
+	say run-exit
+	echo "$run_rc"
+	mapper="$(lsblk -nrpo NAME,TYPE "$disk" | awk '$2 == "crypt" { print $1 }' | sort -u)"
+	say mapper
+	echo "$mapper"
+	[ -z "$mapper" ] || readlink -f -- "$mapper"
+	part="$(parts "$disk" "$root_type")"
+	say luks-uuid
+	cryptsetup luksUUID "$part" 2>&1
+	say luks-tokens
+	cryptsetup luksDump "$part" 2>&1 | sed -n '/^Tokens:/,/^Digests:/s/^ *[0-9][0-9]*: *\([a-z0-9-]*\)$/\1/p'
+}
+
+case "$installer" in
+probe) by_probe ;;
+fishermand) by_fishermand ;;
+*) fail "the third argument is '$installer', not fishermand" ;;
 esac
-run_rc=$?
-say run-exit
-echo "$run_rc"
 
 # --- what is true now
 say devices-after
@@ -194,7 +283,7 @@ say write-exit
 echo "$rc"
 
 # --- the boot files, only on a disk that has the root
-if [ "$run_rc" = 0 ]; then
+if [ "$run_rc" = 0 ] && [ "$installer" = probe ]; then
 	say finish
 	"$finish" "$disk" 2>&1
 	rc=$?

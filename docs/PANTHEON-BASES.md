@@ -27,10 +27,10 @@ session settings, default settings, icon theme, terminal and settings daemon.
 | bonito-rawhide | Fedora Rawhide / 45 | None. `gala` and `wingpanel` are orphaned in dist-git (`dead.package`: "Orphaned for 6+ weeks"); F45 and rawhide repos carry only granite, plank, slingshot, icon theme | **Unsupported** until Fedora re-adopts them. F44 loses them at its own EOL for the same reason |
 | albacore, yellowfin, skipjack | AlmaLinux 10 / Kitten / CentOS Stream 10 | None. EPEL 10 matched zero Pantheon names (not even `plank`); BaseOS/AppStream have none | **Unsupported for now.** Packaging the whole stack in `tunaos-packages` (as for `xfce-wayland`) is the only route; it is large (granite, gala against EL10's mutter, switchboard plugs, greeter). Needs a maintainer decision |
 | flounder, flounder-sid | Debian 13 / sid | Archive has `plank` and `elementary-icon-theme` only (trixie 8.1.0, sid 8.2.0). No gala, wingpanel, switchboard, greeter | **Unsupported** unless built in-house (Tideforge). `PACKAGE-SOURCING.md` forbids using the Ubuntu PPA |
-| grouper | Ubuntu 26.04 resolute | Archive: `plank`, icon theme only. PPA publishes `gala` for resolute but not wingpanel, greeter, initial-setup, polkit agent, settings-daemon | **Unsupported** (already recorded in `tunaos.toml`). Revisit when the PPA publishes the rest for 26.04 |
+| grouper | Ubuntu 26.04 resolute | Archive: `plank`, icon theme only. Tideforge builds the stack (see [grouper](#grouper-the-apt-stack-from-tideforge)) | **Declared, held from promotion.** Running it is unproven |
 | stingray | Ubuntu rolling (26.10 stonking) | Archive: `plank`, icon theme only. PPA publishes nothing for stonking | **Unsupported** |
 | sailfin | openSUSE Tumbleweed | Partial: `pantheon-*` apps, `switchboard` 8.0.3, `pantheon-agent-polkit`, `pantheon-settings-daemon`, `pantheon-dock`, lightdm. No `gala`, `wingpanel`, greeter, initial-setup. `X11:Pantheon` OBS repo returns 404 | **Unsupported** without in-house `gala`/`wingpanel`/greeter packages |
-| guppy | Gentoo | Not in `::gentoo`. Third-party overlay `pimvullers/elementary` (listed in the Gentoo overlay index, last push 2026-11-24) has gala 8.6.2, wingpanel, pantheon-greeter 8.1.2, pantheon-meta | **In progress.** The ebuilds live in the in-repo `gentoo-overlay/` (owner decision 2026-12-04, #5436). The pantheon profile has an `emerge` section (unproven in an image build). `guppy:pantheon` is not declared yet. The overlay set, plugs included, resolves and builds (proven). Running the desktop is unproven (see below) |
+| guppy | Gentoo | Not in `::gentoo`. Third-party overlay `pimvullers/elementary` (listed in the Gentoo overlay index, last push 2026-11-24) has gala 8.6.2, wingpanel, pantheon-greeter 8.1.2, pantheon-meta | **In progress.** The ebuilds live in the in-repo `gentoo-overlay/` (owner decision 2026-12-04, #5436). The pantheon profile has an `emerge` section. The overlay set, plugs included, resolves and builds (proven). The `guppy:pantheon` image builds and passes its desktop checks (proven, run 52568048210). The flavor is declared and held from promotion. Running the desktop is unproven (see below) |
 | wahoo | Fedora ELN (tracks Rawhide) | Not measured directly; ELN follows Rawhide, where `gala`/`wingpanel` are retired | **Unsupported** (inference from Rawhide) |
 | hummingbird | Rawhide fork | Ships no desktop by design (`docs/HUMMINGBIRD.md`) and Rawhide has no gala | **Unsupported** |
 
@@ -84,6 +84,33 @@ Super+T and enables the session user units, because only
 `Containerfile.ubuntu` runs `configure-desktop-runtime.sh`. The installer
 medium sets the X11 login default only when the image has an X11 Pantheon
 session (`installer-medium/live-pantheon-session.sh`).
+
+## grouper: the apt stack from Tideforge
+
+`grouper:pantheon` installs `[desktops.pantheon.packages.apt]`, which takes the
+Pantheon packages from the Tideforge `ubuntu` index
+([tunaos-packages](https://github.com/tuna-os/tunaos-packages), #5433). The
+table above is the 2026-11-25 measurement, and this section is newer.
+
+Measured on 2026-12-31, amd64: the dependency closure of the list resolves
+against resolute `main` and `universe` plus the served Tideforge index (622
+packages). The session is Wayland only: `io.elementary.session-settings` 9.1.0
+ships `pantheon-wayland.desktop` and no X11 session, and the greeter runs
+`gala --wayland`.
+
+Not installed, because neither source has it:
+
+- the Switchboard plugs, so Settings has no panels of its own from elementary
+- `io.elementary.mail`, so its dock launcher stays empty
+- the elementary wallpapers (the TunaOS wallpaper is the default)
+- `touchegg`, so there are no multi-touch gestures
+
+The flavor is declared as an image-only cell with `promotion_hold`. The image
+build, the desktop checks, the running desktop, the GPU-runner strict test, the
+signed publish and the installer cell are **not run** (unproven).
+
+stingray, flounder and flounder-sid have no Pantheon packages in their
+Tideforge indexes (2026-12-31).
 
 ## Version limits for the guppy overlay
 
@@ -171,14 +198,15 @@ desktop is unproven.
    worth it for a flavor that will retire.
 3. Mark these bases unsupported for Pantheon, for the reasons above.
    They are bonito-rawhide, EL10 (albacore, yellowfin, skipjack), flounder,
-   flounder-sid, grouper, stingray, sailfin, wahoo and hummingbird. Record
+   flounder-sid, stingray, sailfin, wahoo and hummingbird. Record
    them in the coverage page that #4730 tracks. Revisit a base when its
    package route changes. For example, the PPA publishes for 26.04, Fedora
    adopts gala again, or a maintainer approves in-house builds.
 4. **guppy** takes the stack from the in-repo `gentoo-overlay/` (#5436). The
-   pantheon profile has an `emerge` section, which is unproven in an image
-   build. The `guppy:pantheon` flavor is not there yet, and the About plug is
-   left out (see above). Running the desktop is unproven.
+   pantheon profile has an `emerge` section, and it builds in an image (see the
+   image probe below). The `guppy:pantheon` flavor is declared and held from
+   promotion (`promotion_hold`), and the About plug is left out (see above).
+   Running the desktop is unproven.
 
    The workflow `.github/workflows/guppy-pantheon-overlay-probe.yml` measures
    the overlay build. It runs on pull requests that change the overlay or the
@@ -199,14 +227,21 @@ desktop is unproven.
    `emerge_package_use` of the pantheon profile. A test keeps the two equal.
 
    The workflow `.github/workflows/guppy-pantheon-image-probe.yml` measures the
-   image build before `guppy:pantheon` is declared. It is dispatch-only
-   (`workflow_dispatch`), builds `guppy:pantheon` with no layer cache
+   uncached `guppy:pantheon` image build. It runs by hand
+   (`workflow_dispatch`) and on pull requests that change `gentoo-overlay/`,
+   `Containerfile.gentoo`, `build_scripts/desktop/pantheon-*.sh` or the workflow.
+   It builds `guppy:pantheon` with no layer cache
    (`SKIP_RECHUNK=1`, `--layers`, no `--cache-from` or `--cache-to`), runs
    `verify-desktop-experience.sh pantheon` and `verify-desktop-wallpaper.sh
    pantheon`, records the LightDM greeter configuration, and publishes nothing.
-   Its build time and verify result are **not run** (unproven).
 
-## guppy: work before the flavor
+   Run
+   [52568048210](https://github.com/tuna-os/tunaOS/actions/runs/52568048210)
+   (pull request #6412, head `ad2c062fb`) succeeded on 2026-12-29. It is proven
+   that the image builds and passes both desktop checks. The job ran from
+   16:51:12Z to 19:22:56Z, about 2h32m, with no layer cache.
+
+## guppy: build cache and promotion
 
 ### Build cache plan
 
@@ -225,47 +260,40 @@ How a guppy build caches today:
   there, so each build of the layer compiles all of them.
 - **Time limit.** A guppy build stops after 330 minutes, and its job after 360.
 
-Probe run 51903548195 resolved and built the overlay set on a hosted runner. The
-whole workflow run took about 47 minutes. The probe is not the image build: it
-installs less, and it does not use the layer cache.
+Image probe run 52568048210 built `guppy:pantheon` on a hosted runner with no
+cached desktop layer. The whole job, with the desktop checks, took about 2h32m
+(2026-12-29).
 
 The plan:
 
-1. Add no new cache for the first build. The measured time leaves room under
-   the 330-minute limit, and the registry layer cache already covers a rebuild
-   with no changes.
-2. Measure one `guppy:pantheon` image build on a hosted runner, with no cached
-   desktop layer. `.github/workflows/guppy-pantheon-image-probe.yml` runs this
-   measurement: it is dispatch-only (start it from Actions or with
-   `gh workflow run guppy-pantheon-image-probe.yml`), builds with no layer
-   cache (`SKIP_RECHUNK=1`, `--layers`, no `--cache-from` or `--cache-to`), runs
-   both desktop verification scripts, and dumps the LightDM greeter config.
-   Build time and verify result: **not run** (unproven). Record the run id and
-   the measured time here once dispatched.
-3. If that time is too close to the limit, publish signed binary packages of the
-   overlay set to a TunaOS binhost, and name it in `binrepos` of the `emerge`
-   section, as the `tuna` profile does. A publish needs the owner's OK.
+1. Add no new cache and no binhost. The measured time is under the 330-minute
+   limit, and the registry layer cache already covers a rebuild with no changes.
+2. To measure again, run `gh workflow run guppy-pantheon-image-probe.yml`. It
+   also runs on pull requests that change `gentoo-overlay/`,
+   `Containerfile.gentoo`, `build_scripts/desktop/pantheon-*.sh` or the
+   workflow. A change to other inputs, such as `tunaos.toml` or
+   `install-desktop.sh`, needs a manual run.
+3. If a later build gets too close to the limit, publish signed binary packages
+   of the overlay set to a TunaOS binhost, and name it in `binrepos` of the
+   `emerge` section, as the `tuna` profile does. A publish needs the owner's OK.
 
-### Before `guppy:pantheon` is declared
+### Before `guppy:pantheon` is promoted
 
-- **The image build passes.** The `emerge` section has not been built in an
-  image (**not run**; `.github/workflows/guppy-pantheon-image-probe.yml` runs
-  this build on dispatch).
-- **Session setup for Gentoo: wired, not yet built.** The `pantheon` profile
-  runs `pantheon-session-setup` (greeter refresh, user units, wallpaper,
-  Super+T) from `after_install`, `install-desktop.sh` runs the branding script
-  and `verify-desktop-wallpaper.sh pantheon` for it, and `Containerfile.gentoo`
-  has a `pantheon` target. `tests/test_guppy_pantheon_emerge_profile.py` runs
-  the helpers on a Gentoo-shaped tree (upstream `gnome-settings-daemon`, no
-  `terminal` key) and passes the Super+T and user-unit contract checks. No
-  image has been built, so the same checks on real ebuild output are unproven
-  (**not run**).
-- **Greeter.** Which greeter LightDM starts on Gentoo is unproven (**not run**;
-  `guppy-pantheon-image-probe.yml` writes `/usr/share/xgreeters/` and the
-  LightDM configuration to its step summary).
-- **Live ISO.** The live session on guppy is not run.
+`guppy:pantheon` is declared as an image-only cell (no ISO, qcow2 or LUKS test).
+`promotion_hold` stays until a built candidate has been pushed and signed, and a
+boot gate has logged in through LightDM.
+
+- **Image build: proven.** Run 52568048210 built the `emerge` section and passed
+  `verify-desktop-experience.sh pantheon` and
+  `verify-desktop-wallpaper.sh pantheon`. The session setup
+  (`pantheon-session-setup`: greeter refresh, user units, wallpaper, Super+T)
+  is part of that build.
+- **Greeter.** Which greeter LightDM starts at boot is unproven (**not run**).
+- **Boot gate login.** **Not run** (unproven).
+- **Running desktop.** **Not run** (unproven).
+- **Live ISO.** The live session on guppy is **not run** (unproven).
 - **Proof.** The GPU-runner strict test, the signed publish and the installer
-  cell.
+  cell are **not run** (unproven).
 
 ## Reproduce
 

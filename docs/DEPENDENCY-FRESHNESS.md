@@ -87,9 +87,11 @@ In tunaOS, these updates have this problem:
 passes on the head of the PR. Then the merge queue runs the required checks.
 The workflow does not arm a PR when one of these conditions is true:
 
-- Renovate did not open the PR in this repository.
+- The PR is not from this repository.
+- Renovate did not open it, and its branch is not `automation/base-image-*`.
 - The PR changes a different file.
 - The head of the PR moved after the run.
+- A closed or merged PR of the same variant had the same base image digest.
 
 A new push to the PR disarms auto-merge. The next run that passes arms it again.
 
@@ -111,13 +113,37 @@ A regression test fails if the rule is missing.
   - `grouper`. Its PR also changes `snapper/Containerfile`. Check Build Snapper.
   - `flounder`. Its PR also changes the toolchain, and needs the refresh below.
 - When you hold a variant, end a hold or pin a new variant, update the two branch
-  lists in the workflow. `tests/test_renovate_gated_automerge.py` fails until
-  they are correct.
+  lists in the workflow, for both branch prefixes.
+  `tests/test_renovate_gated_automerge.py` fails until they are correct.
 - The org limit of three open Renovate PRs also applies to these PRs. Merge or
   close them, or they hold back other updates.
 - A `debian:trixie` update fails Unit Tests until you refresh the package
   observation. Use `scripts/observe-package-base.py`, then
   `scripts/refresh-package-observation.py`.
+
+### The daily bump workflow
+
+Renovate's limit of three open PRs and `prPriority: -1` can hold back base image
+PRs for weeks. `bump-base-images.yml` runs every day (and by dispatch) and does
+not have that limit.
+
+- `scripts/bump-base-images.py --list` names the variants that the gate can prove
+  and whose tag has a new digest. The new image must have every platform of the
+  variant.
+- The workflow opens or updates one PR per variant, on
+  `automation/base-image-<variant>`. It does not arm auto-merge; the gate does.
+- It does not push the same digest again.
+- It does not propose a digest again after a PR with that digest was closed or
+  merged, so a rejected or reverted image does not come back. This covers the
+  `automation/` and `renovate/` PRs of the variant, also when the branch is
+  deleted. PRs that Renovate closed itself (`- autoclosed`) do not count. To
+  take such a digest after all, update the pin or merge a PR by hand.
+- It does not overwrite an open PR that has commits of a person.
+- The run fails when it cannot check the tag of a variant.
+- Renovate can open a PR for the same update. Merge one, then close the other.
+  If you close one first, the gate reads that as a rejection and does not arm
+  the other.
+- Without `BST_BOT_TOKEN` or `BOT_TOKEN`, the checks of its PRs do not start.
 
 ### When upstream publishes no newer image
 
@@ -129,17 +155,18 @@ helps then, so the builds of these variants update the packages of the base:
 | `grouper`, `stingray` | `apt-get upgrade` in `Containerfile.ubuntu`, before the bootc toolchain copy | Installed from the archive, so it is current |
 | `skipjack` | `dnf upgrade` in `build_scripts/10-base-packages.sh` | Stays at the version of the base image |
 
-- The Skipjack upgrade excludes `kernel*`, `grub2*`, `shim*` and
-  `selinux-policy*`. These stay at the version of the base image, and their
-  fixes reach Skipjack only with a newer base image:
+- The Skipjack upgrade excludes `kernel*`, `grub2*` and `shim*`. These stay at
+  the version of the base image, and their fixes reach Skipjack only with a newer
+  base image:
   - GRUB and shim are installed from the payload in `/usr/lib/bootupd/updates`.
     The compose made it, and the build does not make it again. After an upgrade
     the rpm database would show a version that no install gets.
-  - The base keeps its SELinux module store in `/etc/selinux`. A newer
-    `selinux-policy` writes its modules to `/var/lib/selinux`, so the effective
-    policy would not change.
 - The Skipjack build fails if the upgrade changes one of those packages or moves
   libselinux off its pin in `image-versions.yaml`.
+- The upgrade includes `selinux-policy*`. The base keeps its SELinux module
+  store in `/etc/selinux`, and the package writes to `/var/lib/selinux`, so
+  `build_scripts/selinux-policy-store.sh` moves the new modules and compiles the
+  policy. `verify-selinux-policy-store.sh` fails the build if they differ.
 - Skipjack does not get every non-kernel update. The upgrade uses `--nobest`, so
   `dnf` skips a package that needs a newer libselinux than the pin. On
   2026-12-24 these were `libsemanage`, `python3-libsemanage`, `policycoreutils`,
@@ -162,8 +189,8 @@ helps then, so the builds of these variants update the packages of the base:
 A bootc base is composed by rpm-ostree, which edits and removes files that
 packages own. An upgrade in the build writes the packaged copies back. On the
 pinned `centos-bootc:stream10`, an upgrade of all packages but the kernel undid
-these, among others. `selinux-policy*` and `grub2*` are now excluded, so the
-first and last rows show what the same upgrade does to any package not held:
+these, among others. `grub2*` is now excluded, so the last row shows what the
+same upgrade does to any package not held:
 
 | Path | The base's edit | Effect when lost |
 |---|---|---|
@@ -176,8 +203,11 @@ first and last rows show what the same upgrade does to any package not held:
 the lost edits again after it. It keeps no list of files. Changed content gets
 the base's copy back, so a newer package's change to that file is not applied.
 A change of mode or owner only restores the mode and owner, not the content.
-`*.pyc` files are left out. Use these functions for any other in-build upgrade
-of a bootc base.
+`*.pyc` files are left out. So are the SELinux module store and the compiled
+policy (`/var/lib/selinux/*`, `/etc/selinux/*/active/*`,
+`/etc/selinux/*/policy/*`). Use these functions for any other in-build upgrade
+of a bootc base, and run `build_scripts/selinux-policy-store.sh` yourself after
+the restore.
 
 ## Downloads with a checksum
 
@@ -262,30 +292,40 @@ The rollout is complete only when each existing repository passes this list.
 The project-starter gate protects new repositories but does not prove the
 migration of older repositories.
 
+## Health report
+
+`renovate-health.yml` runs each Monday. It runs `scripts/renovate-health.py`,
+which reads every repository of the organization and gives each active one a
+status:
+
+| Status | Meaning |
+|---|---|
+| halted | Renovate cannot propose updates: a config error issue is open, or the onboarding PR is not merged |
+| stalled | An update PR has been open more than 14 days |
+| not configured | Not a fork, and no Renovate config or activity |
+| warning | The Dependency Dashboard reports a fault, or the config does not extend the org preset |
+
+The report is in one tunaOS issue, `[deps] Renovate health across tuna-os`. The
+workflow closes it when no repository is halted or stalled. The report is not
+committed. Run it by hand with `python3 scripts/renovate-health.py`.
+
+It needs only the workflow's `GITHUB_TOKEN`, so it does not see:
+
+- Private repositories.
+- Renovate's run logs, which are in the Mend developer portal. A repository that
+  Mend stopped scanning shows no fault here. Check the date of its last PR.
+
 ## Monthly health check
 
-The supply-chain owner runs a fleet check monthly and after a change to the
-shared preset. Derive the report from GitHub each time; do not commit a
-hand-maintained repository-status table.
+The supply-chain owner reads the health report monthly and after a change to the
+shared preset. The report does not cover these items. Check them by hand:
 
 ```bash
-# Configuration failures raised by Renovate
-gh search issues --owner tuna-os --state open --match title \
-  '"Action Required: Fix Renovate Configuration"'
-
-# Open bot queues; inspect age, failing checks, and duplicate ecosystems
+# Open bot queues; inspect failing checks and duplicate ecosystems
 gh search prs --owner tuna-os --state open --author app/renovate
 gh search prs --owner tuna-os --state open --author app/dependabot
-
-# Configs that declare the shared preset (compare with the live repo inventory)
-gh search code --owner tuna-os --filename renovate.json \
-  '"local>tuna-os/.github"'
-gh repo list tuna-os --limit 200 --json name,isArchived
 ```
 
-The report records the command timestamp, halted configurations, oldest open
-bot PR, unreviewed major updates, policy-check failures, missing active-repo
-coverage, and remediation issue or PR. List archived repos in the report, but
-do not run automation for them. A healthy month has no halted config and no
-local bypass of major-update review. Each stale bot PR has an owner and an
-unblock condition.
+Record unreviewed major updates, policy-check failures and the remediation
+issue or PR. A healthy month has no halted repository and no local bypass of
+major-update review. Each stale bot PR has an owner and an unblock condition.

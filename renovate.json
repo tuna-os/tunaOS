@@ -636,6 +636,12 @@
       "groupName": "akmods kernel",
       "groupSlug": "akmods-nvidia-open",
       "automerge": false
+    },
+    {
+      "description": "Quay deletes replaced fedora-bootc manifests, so the Aurora trial base stays on the tag (tunaOS#6500). This overrides docker:pinDigests from config:best-practices.",
+      "matchFileNames": ["build_scripts/asahi/Containerfile.aurora-trial"],
+      "matchPackageNames": ["quay.io/fedora/fedora-bootc"],
+      "pinDigests": false
     }
   ]
 }

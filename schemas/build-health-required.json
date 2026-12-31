@@ -1,5 +1,5 @@
 {
-  "coverageDigest": "sha256:533788b2a45f50b7e2335c679762a11070b8e99f9579fc0ba4137dda0105cf86",
+  "coverageDigest": "sha256:24790afd5a7b45ec74dbfe6e8ce29224b0e8dc6a117b93328485e49bec666236",
   "kind": "required-targets",
   "schemaVersion": 1,
   "targets": [
@@ -1840,6 +1840,34 @@
     {
       "publication": {
         "repository": "ghcr.io/tuna-os/grouper",
+        "tag": "pantheon"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "x86-64",
+        "flavor": "pantheon",
+        "hardwareScope": "generic",
+        "platform": "linux/amd64",
+        "variant": "grouper"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/grouper",
+        "tag": "pantheon"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "armv8-a",
+        "flavor": "pantheon",
+        "hardwareScope": "generic",
+        "platform": "linux/arm64",
+        "variant": "grouper"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/grouper",
         "tag": "tuna"
       },
       "required": true,
@@ -1972,6 +2000,34 @@
       "target": {
         "cpuBaseline": "armv8-a",
         "flavor": "kde",
+        "hardwareScope": "generic",
+        "platform": "linux/arm64",
+        "variant": "guppy"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/guppy",
+        "tag": "pantheon"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "x86-64",
+        "flavor": "pantheon",
+        "hardwareScope": "generic",
+        "platform": "linux/amd64",
+        "variant": "guppy"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/guppy",
+        "tag": "pantheon"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "armv8-a",
+        "flavor": "pantheon",
         "hardwareScope": "generic",
         "platform": "linux/arm64",
         "variant": "guppy"
@@ -3016,6 +3072,20 @@
     {
       "publication": {
         "repository": "ghcr.io/tuna-os/skipjack",
+        "tag": "gnome-nvidia-hwe"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "x86-64-v3",
+        "flavor": "gnome-nvidia-hwe",
+        "hardwareScope": "generic",
+        "platform": "linux/amd64",
+        "variant": "skipjack"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/skipjack",
         "tag": "kde"
       },
       "required": true,
@@ -4002,6 +4072,20 @@
       "target": {
         "cpuBaseline": "x86-64-v3",
         "flavor": "gnome-nvidia",
+        "hardwareScope": "generic",
+        "platform": "linux/amd64",
+        "variant": "yellowfin"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/yellowfin",
+        "tag": "gnome-nvidia-hwe"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "x86-64-v3",
+        "flavor": "gnome-nvidia-hwe",
         "hardwareScope": "generic",
         "platform": "linux/amd64",
         "variant": "yellowfin"

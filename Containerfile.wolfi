@@ -169,8 +169,8 @@ RUN --mount=type=bind,from=context,source=/,target=/run/context \
 
 # Shared bootc layout (build_scripts/bootc/ostree-layout.sh): the /var wipe,
 # the alias symlinks, tmpfiles.d, prepare-root.conf, no /usr/etc, and a root
-# shell the image has. Wolfi keeps its apk database in /usr/lib/apk, so the
-# /var wipe loses only the per-package SBOMs in /var/lib/db/sbom.
+# shell the image has. Wolfi keeps its apk database in /usr/lib/apk; the script
+# moves the per-package SBOMs from /var/lib/db/sbom to /usr/lib/sysimage.
 RUN --mount=type=bind,from=context,source=/,target=/run/context \
     /run/context/build_scripts/bootc/ostree-layout.sh
 

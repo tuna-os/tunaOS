@@ -69,7 +69,32 @@ A repo enters the allowlist only when all of the following hold:
 
 ### Allowlist (current)
 
-No third-party package source has an active admission in this table now.
+The maintainer signed off these sources on 2026-12-30 ([#6491](https://github.com/tuna-os/tunaOS/issues/6491)).
+The next review is the quarterly refresh due on 2027-04-07.
+
+| Source | Justification | Consumers | Next review |
+|---|---|---|---|
+| `rpmfusion` (free + nonfree) | Codecs and drivers that Fedora does not carry | `bonito`; EL10 codecs (free only) as the fallback for negativo17 | 2027-04-07 |
+| `negativo17` (`epel-multimedia`, `fedora-nvidia`, `epel-nvidia`) | Codecs and NVIDIA drivers | EL10 images and the `*-nvidia` flavors | 2027-04-07 |
+| `pkgs.tailscale.com` | The vendor's own repository for the VPN client | Every base with a Tailscale repository | 2027-04-07 |
+| COPR `@asahi/fedora-remix-branding`, COPR `@asahi/u-boot`, CentOS Hyperscale SIG | Apple Silicon kernel, boot chain and branding | `*-asahi` flavors only | 2027-04-07 |
+| `ppa:ubuntu-asahi/ubuntu-asahi` | Apple Silicon kernel and hardware enablement | `*-asahi` flavors on Ubuntu only | 2027-04-07 |
+| COPR `sharpenedblade/t2linux` | Kernel and hardware enablement for T2 Macs | `*-t2` flavors only | 2027-04-07 |
+| CachyOS repositories | The distribution's own repository for the CachyOS kernel and tuning packages. The bootstrap packages and their key are pinned | `*-cachyos` flavors only | 2027-04-07 |
+| openSUSE Virtualization (`Virtualization:containers` on OBS) | Container and boot tools for the `sailfin` base. The key is committed, and the image build removes the repository | `sailfin` | 2027-04-07 |
+
+### Not admitted (decided 2026-12-30)
+
+| Source | Decision | What changes it |
+|---|---|---|
+| niri COPRs: `avengemedia/danklinux`, `avengemedia/dms-git`, `yselkowitz/wlroots-epel` | Rejected, still in use | Move the packages to Tideforge |
+| COPR `yselkowitz/cosmic-epel` | Not signed off; missing from the 2026-12-30 list | niri on EL10 takes greetd and `adw-gtk3-theme` from it, and `[desktops.xfce]` takes greetd from it too. Move the packages to Tideforge or ask the maintainer |
+| `ppa:avengemedia/danklinux`, `ppa:avengemedia/dms` | Rejected | No image uses them now |
+| Gentoo GURU overlay | Rejected | No image uses it now |
+| OBS `home:mrkcee` | Rejected | No image uses it now |
+| `ppa:elementary-os/stable` | Rejected | No image uses it: gurnard is retired, and `grouper:pantheon` takes the stack from Tideforge (#5433) |
+| Aurora Silicon `fedora-aurora` | Deferred | Decide before an image that uses it is published |
+| Packman Essentials | Deferred | The audit of 2026-08-13 missed it. It is in the audit table now, with a recommendation. The maintainer decides |
 
 ## Audit findings (2026-08-13, ahead of the 08-22 checkpoint)
 
@@ -85,27 +110,27 @@ migration performed by this audit**.
 | `pkgs.tailscale.com` (vendor repo) | Tailscale VPN mesh client | `build_scripts/20-packages.sh` | Needs clarification | Repo file is written then immediately `enabled=0`'d — unclear if this definition is load-bearing or dead code; flag for the script owner, not necessarily a sourcing violation |
 | ~~COPR `trixieua/morewaita-icon-theme`~~ | `morewaita-icon-theme` (GNOME icon theme) | `build_scripts/20-packages.sh` (gnome flavors) | **Migrated** | Was a single-maintainer personal COPR with no allowlist entry. Now built from upstream `somepaulo/MoreWaita` source directly — `install.sh` just copies static icon files, no build step, so cloning the real project at a pinned tag removes the third-party repackage entirely |
 | ~~COPR `ublue-os/packages`~~ | `krunner-bazaar` | `build_scripts/desktop/kcm-ublue.sh` | **Migrated** | Was a regression against ROADMAP.md's Q2 goal "ublue-os/packages COPR eliminated" (#436) — this one package still pulled from it on Fedora. Unified onto the source-build path EL10 already used in the same script (a ~10s CMake KF6 plugin build), retiring the last Fedora call site of that COPR |
-| ~~COPR `jreilly1821/c10s-gnome-50-fresh`, `jreilly1821/c10s-gnome-50`~~ | GNOME 50 desktop stack on EL10 | `manifests/desktops/gnome.yaml` (el10) | **Migrated** (2026-09-03) | Replaced by the tunaos-packages `gnome50-el10-x86_64` build chain: the same 50.0 builds, made in GitHub Actions in a CentOS Stream 10 mock root, delivered as an OCI image of the createrepo_c output (`ghcr.io/tuna-os/tunaos-packages:gnome50-el10-x86_64`) and consumed **by digest** -- pinned in `image-versions.yaml`, bind-mounted at `/run/gnome50-el10-packages`, `unsigned: true` because the digest is the signature. Exactly the utah-packages shape, which is the maintainer directive: no more COPR, build in GitHub. Measured before the switch, the COPR entry had never taken effect anyway -- every EL10 GNOME image shipped the base's 49 (tunaOS#2324). The interim https tier at `repo.tunaos.org/gnome50/10-stream-x86_64` was dropped: that prefix was an rclone mirror of the COPR, signed with the COPR project key, so a gpgcheck=1 consumer could not install from it (run 33750514082). x86_64 only until the chain grows an aarch64 cell |
-| COPR `zirconium/packages`, `yalter/niri-git`, `avengemedia/danklinux`, `avengemedia/dms-git`, `yselkowitz/wlroots-epel`, `ligenix/enterprise-cosmic` | niri itself, DankMaterialShell suite, wlroots-epel, COSMIC-on-EL10 backport | `build_scripts/desktop/niri.sh` (Fedora/EL10 niri build) | **Violation — largest gap found** | The niri desktop's core WM binary ships from an individual's git-build COPR (`yalter/niri-git`), not Fedora's own `niri` package. Six distinct COPRs feed one desktop flavor. Migrating this is a real Tideforge packaging project, not a quick fix — flagging scope honestly instead of understating it |
+| ~~COPR `jreilly1821/c10s-gnome-50-fresh`, `jreilly1821/c10s-gnome-50`~~ | GNOME 50 desktop stack on EL10 | `manifests/desktops/gnome.yaml` (el10) | **Migrated** (2026-09-03) | Replaced by the tunaos-packages `gnome50-el10-x86_64` build chain: the same 50.0 builds, made in GitHub Actions in a CentOS Stream 10 mock root, delivered as an OCI image of the createrepo_c output (`ghcr.io/tuna-os/tunaos-packages:gnome50-el10-x86_64`) and consumed **by digest** -- pinned in `image-versions.yaml`, bind-mounted at `/run/gnome50-el10-packages`, `unsigned: true` because the digest is the signature. Exactly the utah-packages shape, which is the maintainer directive: no more COPR, build in GitHub. Measured before the switch, the COPR entry had never taken effect anyway -- every EL10 GNOME image shipped the base's 49 (tunaOS#2324). The interim https tier at `repo.tunaos.org/gnome50/10-stream-x86_64` was dropped: that prefix was an rclone mirror of the COPR, signed with the COPR project key, so a gpgcheck=1 consumer could not install from it (run 33750514082). arm64 builds mount the `gnome50-el10-aarch64` sibling, selected by `TARGETARCH` (tunaOS#5973). The `gnome` flavors build amd64 and arm64; `gnome-hwe` stays amd64-only |
+| COPR `avengemedia/danklinux`, `avengemedia/dms-git`, `yselkowitz/wlroots-epel`, `yselkowitz/cosmic-epel` | DankMaterialShell suite, and EL10 packages that EL10 and EPEL lack | `[desktops.niri]` in `tunaos.toml` | **Violation** | niri itself comes from Fedora (Fedora images) or Tideforge (EL10). DMS and Quickshell still come from these COPRs, because Tideforge does not publish them for Fedora or EL10 |
 | COPR `@asahi/fedora-remix-branding`, `@asahi/u-boot`; CentOS Hyperscale SIG repos; OBS `home:mrkcee` | Apple Silicon (Asahi) hardware enablement: branding, u-boot, kernel | `build_scripts/overlay/asahi.sh` | Tier-3 candidate, scoped exception | Upstream Asahi Linux project's own infrastructure for hardware this org doesn't control the kernel for — narrow, hardware-gated (only applies to `*-asahi` builds), well-precedented pattern for this class of variant |
-| `ppa:elementary-os/stable` | Pantheon desktop environment | `build_scripts/desktop/install-desktop.sh` (Gurnard/Pantheon) | Tier-3 candidate, scoped exception | Official upstream elementary OS PPA — the canonical source for Pantheon on Ubuntu, not a third-party mirror |
 | Manifest-driven `packages.<os>.copr[]` block (`install-desktop.sh`) | General per-desktop COPR mechanism | Any desktop manifest that declares a `copr:` block | Mechanism, not a violation itself | This is *how* a desktop opts into a COPR — the entries above are what uses it. Worth a lint step (see §Enforcement) so new `copr:` blocks need a matching allowlist entry, not just code review |
 | `ppa:ubuntu-asahi/ubuntu-asahi` | Asahi kernel and hardware enablement | `build_scripts/ubuntu-kernel.sh` (Asahi builds) | Tier-3 candidate, hardware-scoped | Upstream Asahi project infrastructure; applies only to Apple Silicon variants and is not a general package source |
 | Aurora Silicon `fedora-aurora`, release `testing-f45-20261224.2` | Apple Silicon kernel, Mesa and boot chain, and the packages they require | `build_scripts/asahi/install-aurora-stack.sh` (`ASAHI_STACK=aurora`), run only by `.github/workflows/aurora-trial.yml`. No published consumer | Tier-3 candidate, trial only, hardware-scoped | [ADR 0020](docs/adr/0020-apple-silicon-kernel-and-mesa-stack.md). One pinned release, not the moving feed. The script checks the key fingerprint, the sha256 and the signature of the metadata archive, and dnf checks each RPM. An `includepkgs` list keeps out the forks that the dependencies do not need, and the repository does not stay in the image. Admission is required before an image is published |
 | `ppa:avengemedia/danklinux`, `ppa:avengemedia/dms` | Niri/DankMaterialShell packages on Ubuntu | `build_scripts/desktop/niri.sh` (Ubuntu Niri) | Tier-3 candidate, variant-scoped | Supplies packages absent from the Ubuntu archive; migrate to Tideforge where feasible, or admit explicitly before adding new consumers |
 | `sharpenedblade/t2linux` COPR | T2 kernel and hardware enablement | `[hardware.t2]` in `tunaos.toml` (`build_scripts/overlay/hardware-profile.sh`) | Tier-3 candidate, hardware-scoped | Required for Apple T2 hardware support; never enabled on non-T2 images |
-| CachyOS repositories | CachyOS kernel and tuning packages | `build_scripts/overlay/cachyos.sh` | Tier-3 candidate, hardware/performance-scoped | Distribution-owned repositories used only by CachyOS overlays; pin and review independently of generic Arch packages |
+| CachyOS repositories | CachyOS kernel and tuning packages | `build_scripts/overlay/cachyos.sh` | Tier-3 candidate, hardware/performance-scoped | Distribution-owned repositories used only by CachyOS overlays; pin and review independently of generic Arch packages. The bootstrap packages carry SHA-256 pins, and pacman verifies them against the committed key (`config/package-keys/`) |
 | Gentoo GURU overlay | Niri and related Gentoo ebuilds | No published consumer | **Tier-3 candidate** | Community overlay supplies packages missing from Gentoo main, but no current manifest enables it; admission is required before adding a consumer. |
 | `duxlabs-dev/dux-shell`, `duxlabs-dev/dux-gop`, `InioX/matugen` source, at pinned commits | Dux Modular Shell (DMS), its process list and its color generator | `build_scripts/opensuse/build-dms.sh`, the `dms-build` stage of `Containerfile.opensuse` (sailfin:niri) | Built in-house from upstream source | Tumbleweed has none of the three. Upstream's openSUSE packages are on OBS and are not admitted. The factory's `quickshell` RPM fits one Qt release only, and Tumbleweed moved on from it (Qt 6.11 to 6.12), so the image build compiles against the Qt it installs. Arch has DMS in `extra` (`dux-shell`) |
-| openSUSE Virtualization repository | Container tooling on openSUSE | `Containerfile.opensuse` | Tier-3 candidate, base-scoped | Official openSUSE project repository, but separate from the base system repos; verify package necessity and signing before admission |
+| openSUSE Virtualization repository | Container tooling on openSUSE | `Containerfile.opensuse` | Tier-3 candidate, base-scoped | Official openSUSE project repository, but separate from the base system repos. The build imports the committed key and keeps the signature check on |
+| Packman Essentials (`ftp.gwdg.de` mirror) | Full codec builds of FFmpeg, GStreamer and VLC libraries for `sailfin` | `Containerfile.opensuse`, `build_scripts/desktop/install-desktop.sh` | Tier-3 candidate, base-scoped | Community third party, not openSUSE. The repository stays enabled in the published image. The build imports the committed key (fingerprint `F887 5B88 0D51 8B6B 8C53 0D13 45A1 D067 1ABD 1AFB`), which expires on 2027-03-31. A closure planned for 2026-12-31 was [reported cancelled on 2026-11-10](https://victorhckinthefreeworld.com/2026/11/10/la-comunidad-seguira-manteniendo-el-repositorio-packman/): long-time contributors take over, and the move of the infrastructure was still open. **Recommendation:** admit it for `sailfin` only, and review it again before 2027-03-31. openSUSE's own FFmpeg does not decode H.264 or HEVC, so the image would lose that without it |
 | In-repo `gentoo-overlay/` (repo name `tunaos`) | `gnome-extra/gnome-initial-setup` 50.1 | `Containerfile.gentoo` (desktop-build stage), `[desktops.gnome.packages.emerge]` in `tunaos.toml` | Built in-house from the upstream GNOME release tarball | No ebuild exists in ::gentoo or any overlay (tunaOS#4426). The ebuild compiles the upstream tarball, whose BLAKE2B/SHA256/SHA512 are pinned in the overlay's Manifest (SHA256 equals download.gnome.org's published sha256sum); no third-party binaries |
-| In-repo `gentoo-overlay/` (repo name `tunaos`) | The Pantheon stack for guppy (#5436): `dev-libs/granite`, `x11-wm/gala`, `x11-misc/{wingpanel*,switchboard}`, `pantheon-base/*`, `pantheon-extra/*` | `[desktops.pantheon.packages.emerge]` in `tunaos.toml`; no guppy flavor declares it yet | Built in-house from the upstream elementary release tarballs | `::gentoo` has only granite 7 of the Pantheon stack. Each ebuild compiles the upstream tarball, whose BLAKE2B/SHA256/SHA512 are pinned in the overlay's Manifest; no third-party binaries. The `pimvullers/elementary` overlay was read for dependencies only and is not a source. Probe run [51871970108](https://github.com/tuna-os/tunaOS/actions/runs/51871970108) resolved and built every Pantheon ebuild then in the overlay, and the whole set (proven). Eleven Switchboard plugs (`x11-misc/switchboard-plug-*`) were added after that run; run [51903548195](https://github.com/tuna-os/tunaOS/actions/runs/51903548195) resolved and built them (proven). The `emerge` section is unproven in an image build. The About plug is not carried: it needs PackageKit, which `::gentoo` lacks. Running the desktop is unproven |
+| In-repo `gentoo-overlay/` (repo name `tunaos`) | The Pantheon stack for guppy (#5436): `dev-libs/granite`, `x11-wm/gala`, `x11-misc/{wingpanel*,switchboard}`, `pantheon-base/*`, `pantheon-extra/*` | `[desktops.pantheon.packages.emerge]` in `tunaos.toml`; `guppy:pantheon`, held from promotion | Built in-house from the upstream elementary release tarballs | `::gentoo` has only granite 7 of the Pantheon stack. Each ebuild compiles the upstream tarball, whose BLAKE2B/SHA256/SHA512 are pinned in the overlay's Manifest; no third-party binaries. The `pimvullers/elementary` overlay was read for dependencies only and is not a source. Probe run [51871970108](https://github.com/tuna-os/tunaOS/actions/runs/51871970108) resolved and built every Pantheon ebuild then in the overlay, and the whole set (proven). Eleven Switchboard plugs (`x11-misc/switchboard-plug-*`) were added after that run; run [51903548195](https://github.com/tuna-os/tunaOS/actions/runs/51903548195) resolved and built them (proven). Run [52568048210](https://github.com/tuna-os/tunaOS/actions/runs/52568048210) (2026-12-29, about 2h32m, no layer cache) built the `guppy:pantheon` image and passed its desktop checks (proven). The boot gate login, the GPU-runner strict test, the signed publish and the installer cell are not run. The About plug is not carried: it needs PackageKit, which `::gentoo` lacks. Running the desktop is unproven |
 
 The follow-up inventory above covers the previously unreviewed apt, Arch,
 openSUSE, and Gentoo paths. It found no additional AUR or OBS source used by a
 published package path beyond the scoped repositories listed here. These are
-classifications, not admissions: each candidate still needs maintainer/security
-sign-off or migration to Tideforge before it is treated as approved.
+classifications, not admissions. The decisions of 2026-12-30 are in
+[Third-party allowlist admission](#third-party-allowlist-admission).
 
 ## R2 build dependency inventory (`repo.tunaos.org`)
 
@@ -148,15 +173,15 @@ The "Cell" names are `tunaos-packages` planner ids (`scripts/plan-package-factor
 | `rpm/rawhide/x86_64/` | `desktops.tuna.packages.rawhide` | Add the Tideforge OCI lane |
 | `rpm/rawhide/$basearch/` | `desktops.niri.packages.fedora` | Same step as the row above |
 | `rpm/opensuse-tumbleweed/$basearch/` | `desktops.niri.packages.zypper`, `desktops.tuna.packages.zypper` | Add the Tideforge OCI lane. Then prove that `zypper` accepts a bind-mounted `file:` repository with `pkg_gpgcheck=1` |
-| `tideforge/ubuntu/` | `desktops.cosmic.packages.apt`, `desktops.tuna.packages.apt` | APT is not an OCI client. Test an OCI-hosted flat repository as a `file:` apt source and run the build against it |
+| `tideforge/ubuntu/` | `desktops.cosmic.packages.apt`, `desktops.pantheon.packages.apt`, `desktops.tuna.packages.apt` | APT is not an OCI client. Test an OCI-hosted flat repository as a `file:` apt source and run the build against it |
 | `tideforge/ubuntu-rolling/` | `desktops.tuna.packages.apt` | Same step as `tideforge/ubuntu/` |
 | `tideforge/debian-sid/` | `desktops.tuna.packages.apt` | Same step as `tideforge/ubuntu/` |
 | `tideforge/debian-trixie/` | `desktops.tuna.packages.apt` | Same step as `tideforge/ubuntu/` |
 | `tideforge/ubuntu-noble/` | `desktops.tuna.packages.noble` | Same step as `tideforge/ubuntu/` |
-| `pacman/arch/$arch` | `Containerfile.arch` | Pacman is not an OCI client. Test an OCI-hosted `file:` repository in the `tuna` stage |
+| `pacman/arch/$arch` | `arch-tunaos-repo.sh` | Pacman is not an OCI client. Test an OCI-hosted `file:` repository in the `tuna` stage |
 | `gentoo/binpkgs/amd64` | `desktops.tuna.packages.emerge` | Portage is not an OCI client. Test an OCI-hosted signed gpkg `file:` binrepo in the `tuna` stage |
 | `public.gpg` | `10-base-packages.sh`, `install-desktop.sh` | Commit the key with a pinned SHA-256 and import that file. People who keep the HTTP `.repo` files still need the URL |
-| `tideforge/ubuntu/tideforge.gpg` | `desktops.cosmic.packages.apt`, `desktops.tuna.packages.apt` | Commit the keyring with a pinned SHA-256 and read it from the repository |
+| `tideforge/ubuntu/tideforge.gpg` | `desktops.cosmic.packages.apt`, `desktops.pantheon.packages.apt`, `desktops.tuna.packages.apt` | Commit the keyring with a pinned SHA-256 and read it from the repository |
 | `tideforge/ubuntu-rolling/tideforge.gpg` | `desktops.tuna.packages.apt` | Same step as the Ubuntu keyring |
 | `tideforge/debian-sid/tideforge.gpg` | `desktops.tuna.packages.apt` | Same step as the Ubuntu keyring |
 | `tideforge/debian-trixie/tideforge.gpg` | `desktops.tuna.packages.apt` | Same step as the Ubuntu keyring |
@@ -216,8 +241,10 @@ Add `--offline` to print only the scan.
   `--no-gpgcheck`, `--gpg-auto-import-keys`, `SigLevel = Never|TrustAll`,
   `gpgcheck=0`, `--nogpgcheck` or `--nosignature`. A source that stays verified
   another way (a digest-pinned `file://` mount) carries
-  `package-source-exempt: <reason>` on the line. Sites already on main stay
-  inventory until they are fixed.
+  `package-source-exempt: <reason>` on the line. The Sailfin and CachyOS
+  bootstrap sites now import committed keys and verify signatures; remaining
+  legacy or digest-pinned sites stay listed in `EXEMPT_SCRIPT_INVENTORY` inside
+  `scripts/check-package-sources.py` until each site moves to a pinned source.
 
 ---
 

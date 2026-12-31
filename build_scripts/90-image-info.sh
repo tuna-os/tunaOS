@@ -371,10 +371,10 @@ PYEOF
 	# The installer now defaults omitted filesystems to btrfs, so every leaf
 	# names its root filesystem explicitly using the same rule as
 	# scripts/lib/installer_medium.py and installer-medium/evidence/images.json:
-	# xfs on EL10 bases, ext4 when declared/measured on a composefs cell, and
+	# xfs on EL10 and ELN bases, ext4 when declared/measured on a composefs cell, and
 	# btrfs on every other base.
 	CATALOG_IS_EL10=false
-	if [[ "${IS_ALMALINUX:-false}" == true || "${IS_ALMALINUXKITTEN:-false}" == true || "${IS_CENTOS:-false}" == true || "${IS_RHEL:-false}" == true ]] && [[ "${IS_HUMMINGBIRD:-false}" != true && "${IS_ELN:-false}" != true ]]; then
+	if [[ "${IS_ALMALINUX:-false}" == true || "${IS_ALMALINUXKITTEN:-false}" == true || "${IS_CENTOS:-false}" == true || "${IS_RHEL:-false}" == true ]] && [[ "${IS_HUMMINGBIRD:-false}" != true ]] || [[ "${IS_ELN:-false}" == true ]]; then
 		CATALOG_IS_EL10=true
 	fi
 	python3 - "${RECIPE_FILE%/*}/images.json" "${IMAGE_PRETTY_NAME}" "${RECIPE_IMGREF}" "/run/context" "${VARIANT_KEY}:${TUNAOS_IMAGE_FLAVOR:-${IMAGE_FLAVOR}}" "${CATALOG_IS_EL10}" "${BASE_IMAGE}" <<'PYEOF'
@@ -548,6 +548,22 @@ for icon_dir in /usr/share/pixmaps /usr/share/icons/hicolor/scalable/apps; do
 		install -Dm0644 "${icon_dir}/tunaos.svg" "${icon_dir}/${TUNAOS_PROJECT_ID}.svg"
 	fi
 done
+
+# GNOME Settings > About ignores LOGO on the RPM bases: gnome-control-center
+# loads paths compiled into it (EL: fedora-logo.png, system-logo-white.png;
+# Fedora: *_med.png). The GNOME stage copies projectbluefin/common's Bluefin art
+# over them, so yellowfin's About showed the Bluefin logo (#4103, run
+# 52655278304). GTK reads the format from the bytes, so the SVG mark serves under
+# the .png name. Only existing paths are replaced.
+# >>> distributor logo
+if [[ -f "/usr/share/tunaos/logos/${VARIANT_KEY}.svg" ]]; then
+	for name in fedora-logo system-logo-white fedora_logo_med fedora_whitelogo_med; do
+		if [[ -e "/usr/share/pixmaps/${name}.png" ]]; then
+			install -m0644 "/usr/share/tunaos/logos/${VARIANT_KEY}.svg" "/usr/share/pixmaps/${name}.png"
+		fi
+	done
+fi
+# <<< distributor logo
 
 # projectbluefin/common's shared layer aliases fastfetch, neofetch and
 # neowofetch to ublue-fastfetch, which runs Bluefin's config, logos and colour

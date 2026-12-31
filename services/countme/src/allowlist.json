@@ -42,6 +42,11 @@
   {
     "variant": "albacore",
     "flavor": "gnome",
+    "arch": "aarch64"
+  },
+  {
+    "variant": "albacore",
+    "flavor": "gnome",
     "arch": "x86_64"
   },
   {
@@ -501,6 +506,11 @@
   },
   {
     "variant": "grouper",
+    "flavor": "pantheon",
+    "arch": "x86_64"
+  },
+  {
+    "variant": "grouper",
     "flavor": "tuna",
     "arch": "x86_64"
   },
@@ -527,6 +537,11 @@
   {
     "variant": "guppy",
     "flavor": "kde",
+    "arch": "x86_64"
+  },
+  {
+    "variant": "guppy",
+    "flavor": "pantheon",
     "arch": "x86_64"
   },
   {
@@ -792,6 +807,11 @@
   {
     "variant": "skipjack",
     "flavor": "gnome",
+    "arch": "aarch64"
+  },
+  {
+    "variant": "skipjack",
+    "flavor": "gnome",
     "arch": "x86_64"
   },
   {
@@ -802,6 +822,11 @@
   {
     "variant": "skipjack",
     "flavor": "gnome-nvidia",
+    "arch": "x86_64"
+  },
+  {
+    "variant": "skipjack",
+    "flavor": "gnome-nvidia-hwe",
     "arch": "x86_64"
   },
   {
@@ -1037,6 +1062,11 @@
   {
     "variant": "yellowfin",
     "flavor": "gnome",
+    "arch": "aarch64"
+  },
+  {
+    "variant": "yellowfin",
+    "flavor": "gnome",
     "arch": "x86_64"
   },
   {
@@ -1047,6 +1077,11 @@
   {
     "variant": "yellowfin",
     "flavor": "gnome-nvidia",
+    "arch": "x86_64"
+  },
+  {
+    "variant": "yellowfin",
+    "flavor": "gnome-nvidia-hwe",
     "arch": "x86_64"
   },
   {

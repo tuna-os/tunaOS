@@ -22,8 +22,10 @@ concurrency:
 # This repository's own pull requests run these checks on the cluster, in
 # seconds, without waiting for a hosted runner: .tekton/actions-security.yaml,
 # check "Pipelines as Code CI / tunaos-actions-security".
-# The jobs here are skipped for them. A fork's code never runs on the cluster,
-# so forks stay here. Keep tool versions and commands the same in both files.
+# `lockfile` is skipped for them here. `zizmor` also runs here, because it is a
+# required check on main and a skipped required check counts as passed, while
+# the cluster check is not required. A fork's code never runs on the cluster,
+# so forks run both here. Keep tool versions and commands the same in both files.
 jobs:
   # Fails when .github/workflows/actions.lock is out of sync with the
   # workflows or a locked pin no longer verifies upstream.
@@ -41,9 +43,8 @@ jobs:
       - run: gh extension install github/gh-actions-lock --pin v0.4.1
       - run: gh actions-lock --verify
 
-  # Security lint for workflows. Fails on any finding.
+  # Security lint for workflows. Fails on any finding. Required on main.
   zizmor:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     permissions:
       contents: read

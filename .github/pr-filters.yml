@@ -83,6 +83,8 @@ filters:
     - 'requirements-branding.txt'
     - 'requirements-pytest.txt'
     - 'requirements-test.txt'
+    - 'requirements-vncdotool.txt'
+    - 'requirements-vncdotool-build.txt'
     - 'requirements-yaml.txt'
     - 'image-versions.yaml'
     - 'registry-map.yaml'

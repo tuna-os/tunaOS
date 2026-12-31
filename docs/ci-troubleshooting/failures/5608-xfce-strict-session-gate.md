@@ -1,0 +1,207 @@
+---
+symptom: "boot gate: the xfce session did not start in 30 min"
+area: "boot"
+---
+
+# #5608: the strictly confined Xfce session never starts
+
+## Symptom
+
+`gate (xfce)` of `build-snapper.yml` (run 52356491836, artifact
+`snapper-xfce-evidence`) with `confinement: strict` on
+`xfce-desktop-session`:
+
+```
+::error::boot gate: the xfce session did not start in 30 min
+[libseat] [libseat/backend/logind.c:604] Could not check if session was active: Permission denied
+[libseat] [libseat/libseat.c:58] Backend 'logind' failed to open seat: Permission denied
+[backend/backend.c:399] Failed to start a DRM session
+[../src/server.c:467] unable to create backend
+```
+
+The session wrapper had started labwc (`xfce-desktop-session: starting labwc +
+xfce4-session`), so `xfce4-panel`, the process the gate waits for, never ran.
+The gnome, cosmic, niri, pantheon and tuna gates passed in the same run. GNOME
+uses the upstream `strict` recipe; the other four are `devmode`.
+
+## Cause
+
+Measured in that artifact: `connections.txt` has `login-session-control` and
+`hardware-observe` for `xfce-desktop-session` and no `login-session-observe`.
+libseat's logind backend calls `sd_session_is_active`, which reads
+`/run/systemd/sessions/<id>`. In snapd, `login-session-observe` grants
+`/run/systemd/sessions/ r` and `login-session-control` does not. The report
+holds no `snap.xfce-desktop-session` line among its six denial lines, so the
+artifact shows the error and the missing connection, not an audit line for it.
+
+**The plug was not enough.** Run 52425515838 (`connections.txt` has the
+`login-session-observe` line) no longer logs `Could not check if session was
+active`, and still ends with:
+
+```
+[libseat] [libseat/libseat.c:58] Backend 'logind' failed to open seat: Permission denied
+[backend/session/session.c:83] Unable to create seat: Permission denied
+[backend/backend.c:399] Failed to start a DRM session
+```
+
+The report's `apparmor session denials` section is empty, and `serial.log` has
+no `DENIED` line that names the Xfce snap. The cause of this error is not known.
+
+libseat 0.9 `logind_open_seat()` returns without a log line when
+`sd_session_get_seat` or `sd_bus_default_system` fails; its other failures log a
+message, and none is in the journal. So one of those two calls is the likely
+source. `run-session.sh` now reads the session file and calls logind over the
+system bus before labwc: look for `xfce-desktop-session: cannot` in
+`serial.log` of the next run.
+
+Not measured: whether labwc is then denied `/dev/shm/wlroots-XXXXXX` (wlroots
+`util/shm.c`). No run got that far, so no snapd rule for it is carried. Add one
+only with the denial line.
+
+The gate also had no check for denials: a green gate proved only that the
+panel ran, and a denial that the session survived went unnoticed.
+
+## Every gate exits 1 after the session is up
+
+**Symptom.** Run 52670972520: the gnome, cosmic, niri, pantheon and tuna
+`Boot gate` steps failed with no `::error::` line. The gnome evidence has
+`SNAPPER-SESSION-UP` in `serial.log`. Reproduced here in a fresh process:
+`snapper/ci.sh: line N: LOCAL_SNAPS: unbound variable`.
+
+**Cause.** `build-snapper.yml` runs each `ci.sh` subcommand in its own process,
+under `set -euo pipefail`. The denial check in `boot()` read `LOCAL_SNAPS`, and
+`boot()` never called `desktop_specs`, which sets it.
+
+**Fix.** The check is `session_denials_gate()`, which calls `desktop_specs`
+itself. Its test starts `ci.sh` in a new process.
+
+## Xfce in run 52670972520
+
+The session did not come up: `serial.log` has no `SNAPPER-SESSION-UP`, and the
+report lists no labwc or Xfce process. The script logged `starting labwc +
+xfce4-session`. No `cannot` line and no libseat line is in the evidence, but
+the report of that run had only the first 60 lines of the session output (it has
+200 now) and they ended
+less than a second after the start. So the evidence does not name a refusal,
+and the recipe is `devmode` again. `strict` is still to do.
+
+## Fix
+
+- `login-session-observe` plug on the session app, connected for Xfce by
+  `seed_overlay()` in `snapper/ci.sh` (the other four recipes do not declare it).
+- `snapper-report` prints every `apparmor="DENIED"` line of the session snap's
+  profiles in `--- apparmor session denials`; `boot()` fails on any line, or on a
+  report without the section, and saves the lines as `session-denials.txt`.
+- The filter is `snapper/rootfs/usr/libexec/snapper-session-denials` and the
+  gate check is `snapper/check-session-denials`. Both match only the session
+  snap's own `profile=` or `label=`, never `peer_label=`.
+- Tests: `tests/regressions/test_issue_5608_xfce_session_snap_is_strict.py`.
+
+## What a devmode session would be denied
+
+The boot gate saves `session-allowed.txt` in the `snapper-<desktop>-evidence`
+artifact, also when the session did not start, if `serial.log` has a complete
+report. It lists the `apparmor="ALLOWED"` lines of the session snap's profiles
+and the seccomp lines of those profiles (`subj=`), without duplicates. The
+report section is `--- apparmor session allowed`. It has at most 400 file lines,
+and 150 D-Bus and 150 seccomp lines. A `snapper-cut:` line gives the total of a
+kind that was cut. The list does not fail the gate. The kernel can drop audit lines
+under load, so the list can be incomplete.
+
+## Grouped record of run 52779447825
+
+Artifact `snapper-xfce-evidence`, `devmode` session, `gate (xfce)` passed.
+`session-allowed.txt` has one cut: `snapper-cut: file: 384 lines, first 150
+shown`. The list is sorted, so the lines after `file_perm` for
+`/sys/kernel/security/apparmor/features/mount/` are missing, among them every
+`open`, `mknod` and `unlink` line. The D-Bus and seccomp lines are not cut.
+
+### Plugs of existing interfaces (granted)
+
+| Recorded lines | Plug and connection |
+| --- | --- |
+| `Accounts.FindUserByName`, `Properties.Set` on `User1000` | `accountsservice`, to `accountsservice:accountsservice` |
+| `/proc/*/mounts`, `/proc/*/mountinfo`, `/etc/fstab`, `/run/mount/utab` | `mount-observe` |
+| `login1.Manager.Can{PowerOff,Reboot,Suspend,Hibernate,HybridSleep}`, labwc `bind` of `@*/bus/labwc/system` | `shutdown` |
+
+### Bus names (granted)
+
+A `dbus` slot on the session bus for each `dbus_bind` line:
+`org.freedesktop.FileManager1`, `org.freedesktop.Notifications`,
+`org.gtk.Settings`, `org.kde.StatusNotifierWatcher`, and `org.xfce.`
+`FileManager`, `Notifyd`, `Panel`, `SessionManager`, `SettingsDaemon`,
+`Thunar`, `Xfconf`, `xfdesktop`.
+
+### No interface gives it (`snapper/snapd/0005-session-snap-xfce-record.patch`)
+
+| Recorded lines | Rule |
+| --- | --- |
+| `/dev/shm/wlroots-*`: labwc `chmod` and `mmap` (wr), its clients `mmap` (r) | wayland permanent slot, `owner`, `rw` |
+| `dbus-daemon`, `/sys/kernel/security/apparmor/.access` (r, w) | wayland permanent slot, `rw` |
+| `login1` `org.freedesktop.DBus.Peer.Ping` | `shutdown` |
+
+### Still denied under `strict`
+
+The gate fails on any denial, so each of these needs an answer before the flip.
+
+- `snap run` inside the session. `dbus-daemon` logged the caller
+  `/snap/bin/ubuntu-desktop-session.xdg-user-dirs-gtk` with the Xfce label.
+  The lines of the `ubuntu-desktop-` command fit it: `/run/snapd.socket`, exec
+  of `snap-seccomp` and `systemctl`, `StartTransientUnit`, the AppArmor feature
+  files, `/snap/snapd/` and `/snap/ubuntu-desktop-session/` files.
+- `xfce4-session` reads `/etc/xdg/autostart/`. Only the `desktop` slot grants
+  it. The session reading the host entries is the likely source of the
+  `snap run` above: not measured.
+- `systemctl` run by `labwc` and `sh`, `ssh-agent` run by `xfce4-session`, and
+  the lines of their `//null-` profiles.
+- `/etc/writable/vconsole.conf`, read by `sed` in `run-session.sh`. Without it
+  the keyboard layout is `us`.
+- `/sys/fs/cgroup/user.slice/**/cpu.max`. `systemd-user-control` grants it and
+  `/run/snapd.socket`, and much more, so it is not plugged.
+- `/dev/udmabuf`, recorded as a descriptor that `systemctl` inherited.
+  `opengl` does not grant it.
+- seccomp: `setpriority` (141) and `sched_setaffinity` (203) by `labwc`,
+  `pidfd_send_signal` (424) by `snap`, `lsm_get_self_attr` (459) by
+  `dbus-daemon`.
+
+Not proven: no `strict` session has run with these grants.
+
+## Record of run 52883354798 (after the grants)
+
+Artifact `snapper-xfce-evidence` of `gate (xfce)`, `devmode` session.
+`session-denials.txt` is empty, which says nothing about `strict`: `devmode`
+denies nothing. `session-allowed.txt` still has one cut:
+`snapper-cut: file: 301 lines, first 150 shown`. The list is sorted and ends
+inside the `file_perm` lines, so the other 151 file lines are not known. The
+file cap is now 400, above the 384 and 301 lines of the two records. The next
+gate is the first that can show the whole list.
+
+The D-Bus list is one line (`StartTransientUnit`), and the record has no line
+for the bus names, `Accounts` or login1 `Ping`. The seccomp list is the same
+four calls as above.
+
+**Host autostart.** `xfce4-session` read `/etc/xdg/`, `/etc/xdg/autostart/` and
+two entries, `user-dirs-update-gtk.desktop` and `xdg-user-dirs.desktop`,
+although the recipe sets `XDG_CONFIG_DIRS: $SNAP/etc/xdg`. The recipe now has a
+layout that binds `$SNAP/etc/xdg` to `/etc/xdg`, so the session sees only the
+entries of its own packages. `run-session.sh` already runs
+`xdg-user-dirs-update`. The GTK dialog that renames the user directories after a
+language change no longer runs in this session. The installer's live entry is
+not affected: `snapper/medium-payload.sh` moves it out of `/etc/xdg/autostart`.
+
+Not measured: no run has this layout. The `snap run` lines (`ubuntu-desktop-`,
+`snap-seccomp`, `/run/snapd.socket`, `StartTransientUnit`, the AppArmor feature
+files) should be gone from the next record if the host entry is their source.
+
+### Still open after this record
+
+| Recorded lines | Why it stays open |
+| --- | --- |
+| `systemctl` by `labwc` and `sh`, `ssh-agent` by `xfce4-session` | A grant is an exec rule or `systemd-user-control`, both broad. |
+| `/etc/writable/vconsole.conf` by `sed` | The file is owned by root, so an owner-scoped rule does not match it. |
+| `cpu.max` under `/sys/fs/cgroup/user.slice/` | Only `systemd-user-control` grants it. |
+| `/dev/udmabuf` inherited by `systemctl` | `opengl` does not grant it. |
+| seccomp 141, 203, 459 | `labwc` and `dbus-daemon`. Not examined. The boot gate reads AppArmor lines only. |
+| seccomp 424 by `snap` | Comes with `snap run`; see above. |
+
+Strict Xfce is unproven.

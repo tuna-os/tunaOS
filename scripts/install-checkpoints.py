@@ -73,6 +73,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from xml.etree import ElementTree
 import socket
 import time
 import uuid
@@ -1154,6 +1155,7 @@ def journey_assets(variant):
         raise ValueError("canonical splash frame declaration unavailable or inconsistent")
     return {
         "variant": variant, "project": config["project"]["id"],
+        "project_name": config["project"]["name"],
         "display_name": (canonical.get("publish_name") or variant).capitalize(),
         "os_variant": canonical.get("publish_name") or variant,
         "theme": theme,
@@ -1166,17 +1168,113 @@ def journey_assets(variant):
     }
 
 
+def about_contract(release, display_name):
+    """What About must show for this installed os-release: (problem, words, version).
+
+    GNOME shows PRETTY_NAME, which must name the canonical variant of
+    tunaos.toml. VERSION_ID is on that page only when PRETTY_NAME carries it as
+    a word of its own. `problem` is None or (outcome, detail).
+    """
+    empty = [key for key in ("NAME", "PRETTY_NAME", "VERSION_ID")
+             if not str(release.get(key) or "").strip()]
+    if empty:
+        return ("blocked", f"os-release has an empty {', '.join(empty)}"), None, None
+    pretty, version = release["PRETTY_NAME"].strip(), release["VERSION_ID"].strip()
+    words = [word for word in re.split(r"[\s()\[\],]+", pretty) if word]
+    if not words or words[0] != display_name:
+        return ("failed", f"PRETTY_NAME {pretty!r} does not name the variant {display_name!r}"), None, None
+    shown = version in words[1:]
+    return None, {"product-name": pretty}, {
+        "version_id": version,
+        "asserted_on_about": shown,
+        "note": ("PRETTY_NAME carries VERSION_ID, so About must show it" if shown else
+                 "PRETTY_NAME has no VERSION_ID: the About page does not show it; not verified"),
+    }
+
+
+# The booted initramfs: bootc keeps it beside the kernel modules, not in /boot.
+INITRAMFS = ("img=/boot/initramfs-$(uname -r).img; "
+             "[ -e \"$img\" ] || img=/usr/lib/modules/$(uname -r)/initramfs.img; ")
+
+
+def splash_consumer(observe, assets):
+    """The selected Plymouth theme, and its bytes in the built initramfs.
+
+    `observe` runs one command in the installed guest. ValueError is a wrong
+    theme or wrong bytes; any error of `observe` is an unreadable guest.
+    """
+    def embedded_digest(path):
+        return observe("bash -o pipefail -c '" + INITRAMFS
+                       + f"lsinitrd -f {path} \"$img\" | sha256sum'").split()[0]
+
+    theme = assets["theme"]
+    selected = observe("plymouth-set-default-theme")
+    if selected != theme:
+        raise ValueError("selected Plymouth theme differs from canonical config")
+    evidence = {"selected_theme": selected, "files": {}}
+    evidence["initramfs_sha256"] = observe(
+        "bash -c '" + INITRAMFS + "sha256sum \"$img\"'").split()[0]
+    evidence["kernel"] = observe("uname -r")
+    paths = [
+        f"usr/share/plymouth/themes/{theme}/{theme}.plymouth",
+        f"usr/share/plymouth/themes/{theme}/{theme}.script",
+        assets["splash"].removeprefix("system_files/"),
+    ]
+    if assets["splash_frame_count"] > 1:
+        paths.append(assets["splash_motion"].removeprefix("system_files/"))
+    for path in paths:
+        source = os.path.join(REPO_ROOT, "system_files", path)
+        expected = {InstalledJourney.digest(source)}
+        if path.endswith(".plymouth"):
+            # The image build runs dracut before 90-image-info.sh fills the
+            # identity token, so its initramfs holds the source bytes. A later
+            # dracut run (installer-medium/Containerfile.live) copies the
+            # filled file (run 52775386550).
+            with open(source, "rb") as stream:
+                filled = stream.read().replace(b"@TUNAOS_PROJECT_NAME@", assets["project_name"].encode())
+            expected.add(hashlib.sha256(filled).hexdigest())
+        actual = embedded_digest(path)
+        if actual not in expected:
+            raise ValueError(f"built initramfs canonical asset mismatch: {path} (sha256 {actual[:16]})")
+        evidence["files"][path] = actual
+    listing = observe("bash -c '" + INITRAMFS + "lsinitrd \"$img\"'")
+    plugins = re.findall(r"(?:^|\s)(/?usr/lib(?:64)?/plymouth/script\.so)\s*$", listing, re.M)
+    if not plugins:
+        raise ValueError("built initramfs selected script plugin unavailable")
+    plugin = plugins[0].lstrip("/")
+    embedded = embedded_digest(plugin)
+    if embedded != observe(f"sha256sum /{plugin}").split()[0]:
+        raise ValueError("built initramfs plugin bytes differ from installed image")
+    evidence["plugin"] = {"path": plugin, "sha256": embedded}
+    return evidence
+
+
+def _native_size(path):
+    """(width, height) a shipped asset declares."""
+    if path.endswith(".svg"):
+        root = ElementTree.parse(path).getroot()
+        return float(root.get("width")), float(root.get("height"))
+    with _pil_image().open(path) as img:
+        return img.size
+
+
 def journey_geometry(cp, assets, frames):
-    """Native-centered Plymouth and GNOME's configured zoom, not stretched assets."""
+    """Native-centered Plymouth and GDM art and GNOME's configured zoom, not stretched assets."""
     image_mod = _pil_image()
-    if image_mod is None or not frames or cp["id"] not in ("visual-splash", "visual-wallpaper"):
+    role = {"visual-splash": "splash", "visual-wallpaper": "wallpaper",
+            "visual-greeter": "mark"}.get(cp["id"])
+    if image_mod is None or not frames or role is None:
         return
-    role = "splash" if cp["id"] == "visual-splash" else "wallpaper"
-    with image_mod.open(frames[0]) as frame, image_mod.open(
-            os.path.join(REPO_ROOT, assets[role])) as asset:
+    with image_mod.open(frames[0]) as frame:
         fw, fh = frame.size
-        aw, ah = asset.size
+    aw, ah = _native_size(os.path.join(REPO_ROOT, assets[role]))
     region = cp["regions"][0]
+    if role == "mark":
+        # GDM's login-screen logo. 44 px measured at 1280x800, GNOME 50.
+        if aw > fw or ah + 44 > fh:
+            raise ValueError("canonical lettermark exceeds captured mode")
+        region["box"] = [(fw - aw) / (2 * fw), (fh - 44 - ah) / fh, aw / fw, ah / fh]
+        return
     if role == "splash":
         if aw > fw or ah > fh:
             raise ValueError("canonical splash asset exceeds captured mode")
@@ -1626,48 +1724,12 @@ class InstalledJourney:
         def splash():
             if not find_frames(self.root, "visual-splash"):
                 raise FileNotFoundError("actual early-boot frame unavailable; splash not run")
-            theme = self.assets["theme"]
-            selected = self.observe_state("plymouth-set-default-theme")
-            if selected != theme:
-                raise ValueError("selected Plymouth theme differs from canonical config")
-            evidence = {"selected_theme": selected, "files": {}}
-            evidence["initramfs_sha256"] = self.observe_state(
-                "sha256sum /boot/initramfs-$(uname -r).img").split()[0]
-            evidence["kernel"] = self.observe_state("uname -r")
+            evidence = splash_consumer(self.observe_state, self.assets)
             path = find_frames(self.root, "visual-splash")[0]
             evidence["frame_sha256"] = self.digest(path)
             self.receipt["operations"].append({
                 "operation": "capture", "label": "visual-splash",
                 "sha256": self.digest(path), "source": "pre-unlock-boot-frame"})
-            paths = [
-                f"usr/share/plymouth/themes/{theme}/{theme}.plymouth",
-                f"usr/share/plymouth/themes/{theme}/{theme}.script",
-                self.assets["splash"].removeprefix("system_files/"),
-            ]
-            if self.assets["splash_frame_count"] > 1:
-                paths.append(self.assets["splash_motion"].removeprefix("system_files/"))
-            for path in paths:
-                source = os.path.join(REPO_ROOT, "system_files", path)
-                expected = self.digest(source)
-                actual = self.observe_state(
-                    "bash -o pipefail -c 'img=/boot/initramfs-$(uname -r).img; "
-                    f"lsinitrd -f {path} \"$img\" | sha256sum'").split()[0]
-                if actual != expected:
-                    raise ValueError(f"built initramfs canonical asset mismatch: {path}")
-                evidence["files"][path] = actual
-            listing = self.observe_state("lsinitrd /boot/initramfs-$(uname -r).img")
-            plugins = re.findall(r"(?:^|\s)(/?usr/lib(?:64)?/plymouth/script\.so)\s*$",
-                                 listing, re.M)
-            if not plugins:
-                raise ValueError("built initramfs selected script plugin unavailable")
-            plugin = plugins[0].lstrip("/")
-            embedded = self.observe_state(
-                "bash -o pipefail -c 'img=/boot/initramfs-$(uname -r).img; "
-                f"lsinitrd -f {plugin} \"$img\" | sha256sum'").split()[0]
-            native = self.observe_state(f"sha256sum /{plugin}").split()[0]
-            if embedded != native:
-                raise ValueError("built initramfs plugin bytes differ from installed image")
-            evidence["plugin"] = {"path": plugin, "sha256": embedded}
             return evidence
 
         self.assertion("exact-installed-identity", identity)
@@ -1909,6 +1971,8 @@ def main():
     journey_receipt = None
     assets = None
     blocked_identity = {}
+    wrong_identity = {}
+    about_version = None
     if args.visual_journey:
         if family != "gnome":
             print("visual journey is supported only for GNOME", file=sys.stderr)
@@ -1952,14 +2016,16 @@ def main():
                             region["keywords"] = [user_name]
                     if cp["id"] == "visual-about":
                         osr = journey_receipt.get("os_release", {})
-                        missing = [key for key in ("NAME", "VERSION_ID", "LOGO")
+                        missing = [key for key in ("NAME", "PRETTY_NAME", "VERSION_ID", "LOGO")
                                    if not isinstance(osr.get(key), str) or not osr[key].strip()]
                         if missing:
                             blocked_identity[cp["id"]] = "installed os-release identity missing: " + ", ".join(missing)
-                        elif region["id"] == "product-name":
-                            region["keywords"] = [osr["NAME"]]
-                        elif region["id"] == "os-version":
-                            region["keywords"] = [osr["VERSION_ID"]]
+                            continue
+                        problem, words, about_version = about_contract(osr, assets["display_name"])
+                        if problem:
+                            wrong_identity[cp["id"]] = problem[1]
+                        elif region["id"] in words:
+                            region["keywords"] = [words[region["id"]]]
             if journey_receipt.get("scope") != {"variant": args.variant, "flavor": args.flavor}:
                 raise ValueError("journey scope mismatch")
             bindings = {row["label"]: row["sha256"]
@@ -2060,6 +2126,8 @@ def main():
         record = {"id": cid, "phase": cp.get("phase"), "required": required,
                   "frames": [os.path.basename(p) for p in frames],
                   "matched": [], "forbidden": [], "rendered": None}
+        if cid == "visual-about" and about_version:
+            record["os_version"] = about_version
         regions = cp.get("regions") or []
         if regions:
             record["regions"] = [
@@ -2071,6 +2139,12 @@ def main():
                 region.update(outcome="blocked", reason="required-identity-missing",
                               detail=blocked_identity[cid])
             conclude(record, ("blocked", "required-identity-missing", blocked_identity[cid]),
+                     fails_before)
+            results.append(record)
+            continue
+
+        if cid in wrong_identity:
+            conclude(record, ("failed", "installed-identity-wrong", wrong_identity[cid]),
                      fails_before)
             results.append(record)
             continue

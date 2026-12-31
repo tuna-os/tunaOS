@@ -210,8 +210,8 @@ _td_install_companions() {
 			echo "baseurl=$(tunaos_repo_url "${url}")"
 			echo "enabled=1"
 			echo "gpgcheck=1"
-			# No repomd.xml.asc is published. Each package is signed.
-			echo "repo_gpgcheck=0"
+			# Each package is signed; see the helper for the metadata.
+			echo "repo_gpgcheck=$(tunaos_repo_metadata_gpgcheck "${url}")"
 			echo "gpgkey=$(tunaos_repo_url https://repo.tunaos.org/public.gpg)"
 			echo "priority=200"
 			if [[ "${family}" == zypper ]]; then
@@ -893,6 +893,20 @@ if [[ "${_TD_OS}" == "pacman" ]]; then
 		pacman -S --noconfirm --needed "${_TD_PKGS[@]}"
 	fi
 
+	# >>> tunaos portal
+	# The portal must be the TunaOS build, even when a base layer already has
+	# Arch's: name the repository and leave out --needed (tunaOS#6206).
+	if [[ " ${_TD_PKGS[*]} " == *" xdg-desktop-portal-gnome "* ]]; then
+		pacman -S --noconfirm tunaos/xdg-desktop-portal-gnome
+		_td_want=$(LC_ALL=C pacman -Si tunaos/xdg-desktop-portal-gnome | awk '$1 == "Version" { print $3 }')
+		_td_have=$(pacman -Q xdg-desktop-portal-gnome | awk '{ print $2 }')
+		if [[ -z "${_td_want}" || "${_td_have}" != "${_td_want}" ]]; then
+			echo "ERROR: xdg-desktop-portal-gnome is ${_td_have}, [tunaos] has ${_td_want:-none}" >&2
+			exit 1
+		fi
+	fi
+	# <<< tunaos portal
+
 	# Enable display manager
 	_TD_DM=$($YQ -r '.display_manager' "${_TD_MANIFEST}")
 	if [[ -n "${_TD_DM}" ]]; then
@@ -1026,7 +1040,7 @@ if [[ "${_TD_OS}" == "el10" || "${_TD_OS}" == "fedora" || "${_TD_OS}" == "rawhid
 				echo "gpgcheck=1"
 				echo "gpgkey=$(tunaos_repo_url https://repo.tunaos.org/public.gpg)"
 			fi
-			echo "repo_gpgcheck=0"
+			echo "repo_gpgcheck=$(tunaos_repo_metadata_gpgcheck "${_TD_RB}")"
 			echo "skip_if_unavailable=False"
 			[[ -n "${_TD_RP}" && "${_TD_RP}" != "null" ]] && echo "priority=${_TD_RP}"
 		} >"/etc/yum.repos.d/${_TD_RN}.repo"

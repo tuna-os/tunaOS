@@ -2284,6 +2284,24 @@ def test_recorder_keeps_wall_clock_time_and_indexes_stage_shots(tmp_path):
     assert (tmp_path / "rec" / "usb-live.mp4").stat().st_size == index["frames"] * len(_frame(0))
 
 
+def test_a_held_recorder_takes_no_screendump(tmp_path):
+    grabs = [0]
+
+    def grab():
+        grabs[0] += 1
+        return _frame(grabs[0])
+
+    rec = run_e2e.ScreenRecorder(tmp_path / "s", tmp_path / "v.mp4", 20, grab=grab, encoder=_copy_encoder)
+    rec.hold(True)
+    rec.start()
+    time.sleep(0.3)
+    assert grabs[0] == 0
+    rec.hold(False)
+    time.sleep(0.3)
+    rec.stop()
+    assert grabs[0] > 0
+
+
 def test_recorder_survives_grab_errors_and_a_vm_that_ends(tmp_path):
     calls = [0]
 
@@ -3348,6 +3366,60 @@ def test_each_failed_migrate_check_is_named(monkeypatch, changes, message):
     assert "error removing device" in record["journal"] and "BTRFS" in record["kernel"]
 
 
+INSTALLED = {
+    **{k: v for k, v in MIGRATED.items() if k not in ("replies", "finish", "finish-exit")},
+    "install-events": '{"event": "step_started", "stepId": "install_os"}\n{"event": "complete", "overallPct": 100}',
+    "handoff": '{"mode": "migrate", "started": true, "sessionKeepsRunning": true}',
+}
+STAYS = '{"event": "warning", "message": "the account of the live session stay on the installed system"}\n'
+
+
+@pytest.mark.parametrize(
+    "changes, message",
+    [
+        ({}, None),
+        ({"install-events": '{"event": "failed", "message": "no space"}', "run-exit": "1"}, "no space"),
+        ({"install-events": STAYS + INSTALLED["install-events"]}, "fishermand warns"),
+        ({"handoff": '{"mode": "reboot", "sessionKeepsRunning": false}'}, "handoff"),
+        ({"handoff": ""}, "handoff"),
+        ({"devices-after": _stats("/dev/zram0")}, "zram"),
+    ],
+)
+def test_an_install_by_fishermand_is_judged_by_its_events(monkeypatch, changes, message):
+    sent = _guest(monkeypatch, (0, _sections({**INSTALLED, **changes})))
+    record = run_e2e.seed_migrate_record(_seed_args(fishermand_install=True), SPROUT)
+    assert record["installer"] == "fishermand" and " fishermand " in sent[0][-40:]
+    assert record["status"] == ("fail" if message else "pass"), record.get("error")
+    assert message is None or message in record["error"]
+
+
+ACCOUNT = {
+    "account": "tester:x:1001:1001:Tester:/home/tester:/bin/bash\ntester wheel",
+    "account-password": "0",
+    "account-file": "tester\nsaved in the live session",
+    "account-settings": "tunae2e\nLANG=en_GB.UTF-8\n../usr/share/zoneinfo/Europe/Berlin",
+}
+
+
+@pytest.mark.parametrize(
+    "changes, message",
+    [
+        ({}, None),
+        ({"account": ""}, "no account"),
+        ({"account": "tester:x:1001:1001::/home/tester:/bin/bash\ntester"}, "no administrator"),
+        ({"account-password": "7"}, "password"),
+        ({"account-file": "root\nsaved in the live session"}, "file saved"),
+        ({"account-settings": "bonito\nLANG=en_GB.UTF-8\nEurope/Berlin"}, "tunae2e"),
+    ],
+)
+def test_the_choices_of_the_install_are_on_the_disk(changes, message):
+    facts = {**REBOOTED, **ACCOUNT, **changes}
+    problems = run_e2e.seed_reboot_problems(facts, {**MIGRATED, "installer": "fishermand"})
+    assert (problems == []) if message is None else message in problems[0]
+    # The other lane makes no account.
+    assert run_e2e.seed_reboot_problems(facts, MIGRATED) == []
+
+
 def test_the_mapper_may_show_as_its_dm_node(monkeypatch):
     after = MIGRATED["devices-after"].replace("/dev/mapper/medium-migrate0", "/dev/dm-0")
     _guest(monkeypatch, (0, _sections({**MIGRATED, "devices-after": after})))
@@ -3424,6 +3496,12 @@ REBOOTED = {
     "marker-error": "",
     "marker-found": "/sysroot/ostree/deploy/default/var/tmp/medium-migrate-marker.abc",
     "user": "uid=0(root) gid=0(root)",
+    "live-left": "",
+    "account": "",
+    "account-password": "7",
+    "account-file": "",
+    "account-settings": "bonito",
+    "live-undo": "success",
     "path": "/usr/bin",
     "selinux": "Enforcing",
     "mounts": f"/sysroot {LUKS_NAME} btrfs rw",
@@ -3616,6 +3694,7 @@ def test_ssh_run_still_returns_the_status_and_the_output(monkeypatch):
         ({"sha": "", "marker-exit": "1", "marker-error": "No such file", "marker-found": "/sysroot/x"}, "sha256"),
         ({"chain": "/dev/vda3 part btrfs 2\n/dev/vda disk"}, "LUKS"),
         ({"chain": REBOOTED["chain"].replace("LUKS 3", "LUKS 4")}, "LUKS"),
+        ({"live-left": "/etc/passwd"}, "live session is still on the disk"),
     ],
 )
 def test_each_failed_reboot_check_is_named(monkeypatch, tmp_path, changes, message):
@@ -3691,6 +3770,79 @@ def test_only_a_lane_with_no_tpm_types_the_passphrase_at_once(monkeypatch, tmp_p
         # A typed passphrase is what this lane expects. The third look comes
         # less than 45 s after the second, so it types nothing.
         assert (len(typed), lines, asked) == (3, [], [False, False])
+
+
+SB_ON, SB_OFF = (0, "   6   0   0   0   1\n"), (0, "   6   0   0   0   0\n")
+
+
+@pytest.mark.parametrize(
+    "secure_boot,installed,status,value",
+    [
+        (True, SB_ON, "pass", 1),
+        (True, SB_OFF, "fail", 0),
+        (True, (1, "od: SecureBoot: No such file or directory\n"), "fail", None),
+        (True, subprocess.TimeoutExpired("ssh", 60), "fail", None),
+        (False, SB_OFF, "pass", None),
+    ],
+)
+def test_a_migrate_lane_reads_secure_boot_on_the_migrated_disk(
+    monkeypatch, tmp_path, secure_boot, installed, status, value
+):
+    reads, restarted = [], []
+
+    def ssh_run(_port, _key, command, user="liveuser", timeout=120):
+        if "SecureBoot-" in command:
+            reads.append("installed" if restarted else "live")
+            answer = installed if restarted else SB_ON
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        if command == run_e2e.SEED_PROBE:
+            return 0, _probe_output()
+        return 0, "app_id=org.gnome.Setup\n" if command == run_e2e.STAMP_LOOKUP else ""
+
+    monkeypatch.setattr(run_e2e, "SECURE_BOOT_RECORDS", {})
+    monkeypatch.setattr(run_e2e, "Qmp", lambda _p: types.SimpleNamespace(screendump=lambda _ppm: None))
+    monkeypatch.setattr(run_e2e, "ssh_run", ssh_run)
+    monkeypatch.setattr(
+        run_e2e, "ssh_result", lambda *_a, **_k: subprocess.CompletedProcess("ssh", 0, _sections(REBOOTED), "")
+    )
+    monkeypatch.setattr(run_e2e, "to_png", lambda _ppm, png: png)
+    monkeypatch.setattr(run_e2e, "blank", lambda _png: False)
+    monkeypatch.setattr(run_e2e, "locale_state", lambda *_a: "")
+    monkeypatch.setattr(run_e2e.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(run_e2e, "wait_installed_system", lambda *_a, **_k: (True, "installed"))
+    monkeypatch.setattr(run_e2e, "seed_migrate_record", lambda *_a: {"id": "seed-migrate", "status": "pass", **MIGRATED})
+    for name in ("switch", "upgrade"):
+        record = {"id": f"seed-{name}-rollback", "status": "pass"}
+        monkeypatch.setattr(run_e2e, f"seed_{name}_rollback_record", lambda *_a, r=record: dict(r))
+    args = _seed_args(
+        work=str(tmp_path), virgl=False, tpm=False, no_atspi=False, stamp_timeout=-1,
+        btrfs_seed=True, btrfs_migrate=True, secure_boot=secure_boot,
+    )
+    code = run_e2e.run_stages(args, "usb", tmp_path, tmp_path, lambda: restarted.append(True))
+    stages = json.loads((tmp_path / "usb-stages.json").read_text())
+    reboot = next(s for s in stages["stages"] if s["id"] == "seed-reboot")
+    assert reboot["status"] == status, reboot
+    assert (code == 0) is (status == "pass")
+    if not secure_boot:
+        assert reads == [] and "secure_boot" not in stages
+        return
+    assert reads == ["live", "installed"]
+    assert stages["secure_boot"]["installed"]["value"] == value
+    assert stages["secure_boot"]["installed"]["enabled"] is (status == "pass")
+    if status == "fail":
+        assert "installed system does not run with Secure Boot on" in reboot["error"]
+
+
+@pytest.mark.parametrize("asked", [False, True])
+def test_a_secure_boot_fault_keeps_the_other_reboot_errors(monkeypatch, tmp_path, asked):
+    monkeypatch.setattr(run_e2e, "secure_boot_fault", lambda *_a: "Secure Boot is off")
+    wrong = _sections({**REBOOTED, "sha": "c" * 64})
+    record, _ = _reboot(monkeypatch, tmp_path, wrong, tpm=True, asked=asked)
+    assert record["status"] == "fail"
+    assert "sha256" in record["error"] and "Secure Boot is off" in record["error"]
+    assert (run_e2e.TPM_ASKED in record["error"]) is asked
 
 
 # --- bootc switch and rollback on the migrated disk -------------------------
@@ -4108,10 +4260,11 @@ def test_the_workflow_wires_btrfs_migrate_and_never_publishes_it():
     assert "!inputs.btrfs_migrate" in terms and "!inputs.btrfs_seed" in terms
     steps = {s.get("name"): s for s in job["steps"]}
     seed = steps["Build the medium"]["env"]["MEDIUM_BTRFS_SEED"].strip("${} ")
-    assert seed == "(inputs.btrfs_seed || inputs.btrfs_migrate) && '1' || '0'"
+    assert seed == "(inputs.btrfs_seed || inputs.btrfs_migrate || inputs.fishermand_install) && '1' || '0'"
     e2e = steps["End-to-end with screenshots"]
     assert "inputs.btrfs_migrate" in e2e["env"]["BTRFS_MIGRATE"]
     assert "seed+=(--btrfs-migrate)" in e2e["run"]
+    assert "!inputs.fishermand_install" in terms and "seed+=(--fishermand-install)" in e2e["run"]
 
 
 def test_the_evidence_readers_accept_a_migrate_lane(tmp_path, capsys):
@@ -4663,9 +4816,9 @@ class SwitchGuest:
         self.pictures.setdefault(Path(ppm).stem.removeprefix("usb-"), self.up())
 
 
-def run_stage_7(monkeypatch, tmp_path, seat):
+def run_stage_7(monkeypatch, tmp_path, seat, cell="example:none", guest_type=SwitchGuest, **overrides):
     """Run every stage on a fake guest: (guest, exit code, the stage 7 record)."""
-    guest = SwitchGuest(seat)
+    guest = guest_type(seat)
     clock = {**vars(time), "monotonic": lambda: guest.now, "sleep": guest.sleep}
     monkeypatch.setattr(run_e2e, "time", types.SimpleNamespace(**clock))
     monkeypatch.setattr(run_e2e, "Qmp", lambda _sock: guest)
@@ -4684,7 +4837,9 @@ def run_stage_7(monkeypatch, tmp_path, seat):
                         lambda *_a: {"rc": 0, "samples": [], "output": ""})
     args = types.SimpleNamespace(
         work=tmp_path, virgl=False, tpm=False, no_atspi=False, ssh_port=2222, ssh_key="id",
-        cell="example:none", filesystem="xfs", baseline="", candidate=guest.CANDIDATE)
+        cell=cell, filesystem="xfs", baseline="", candidate=guest.CANDIDATE,
+        medium=tmp_path / "medium.iso")
+    vars(args).update(overrides)
     code = run_e2e._run_stages(args, "usb", tmp_path, tmp_path, lambda: None, [], {})
     stages_seen = json.loads((tmp_path / "usb-stages.json").read_text())["stages"]
     assert stages_seen[-1]["id"] == "switch-rollback"
@@ -4817,6 +4972,97 @@ def test_stage_7_accepts_a_session_that_the_image_logged_in(monkeypatch, tmp_pat
     assert [(w["ready"], w["greeter"]) for w in record["greeter-wait"]] == [(True, False)] * 2
 
 
+@pytest.mark.parametrize("cell,listing,runs", [
+    ("yellowfin:gnome", None, True),
+    ("yellowfin:kde", None, False),
+    ("yellowfin:gnome", "", False),  # no desktop
+])
+def test_the_visual_receipt_follows_the_first_run_picture(monkeypatch, tmp_path, cell, listing, runs):
+    """#4103: yellowfin:gnome only, on a desktop, before stage 7 reboots."""
+    if listing is not None:
+        monkeypatch.setattr(SwitchGuest, "TESTER", listing)
+    calls = []
+
+    def first_run(*_args):
+        calls.append("first-run")
+        return {}
+
+    def record(*args, **kwargs):
+        # args[2] is root(): boot-0 is the first boot, before stage 7 restarts.
+        boot_id = args[2]("cat /proc/sys/kernel/random/boot_id")[1]
+        # The greeter capture restarts the guest, so it needs both hooks.
+        assert callable(kwargs["unlock"]) and callable(kwargs["greeter_wait"])
+        calls.append(("receipt", args[0], args[1], kwargs["booted"], boot_id))
+        return {"outcome": "not-run"}
+
+    monkeypatch.setattr(run_e2e, "first_run_picture", first_run)
+    monkeypatch.setattr(run_e2e.visual_receipt, "record", record)
+    monkeypatch.setattr(run_e2e, "missing_shell", lambda *_a: [])
+    monkeypatch.setattr(run_e2e, "picture_verdict", lambda *_a: (True, {}))
+    run_stage_7(monkeypatch, tmp_path, lambda _boot, _up: SwitchGuest.GREETER, cell=cell)
+    stages = json.loads((tmp_path / "usb-stages.json").read_text())["stages"]
+    desktop = next(s for s in stages if s["id"] == "desktop-status")
+    assert ("visual-receipt" in desktop) is runs
+    receipts = [c for c in calls if c[0] == "receipt"]
+    if not runs:
+        assert receipts == []
+        return
+    assert receipts == [("receipt", cell, "usb", SwitchGuest.BASELINE, "boot-0")]
+    assert calls.index("first-run") < calls.index(receipts[0])
+
+
+class TpmSwitchGuest(SwitchGuest):
+    """The TPM does not open the disk on the boot after `bootc switch`."""
+
+    def __init__(self, seat):
+        super().__init__(seat)
+        self.locked, self.typed = False, []
+
+    def ssh_run(self, port, key, command, user="liveuser", timeout=120):
+        if command.startswith("cat /proc/sys/kernel/random/boot_id") and self.locked:
+            return 1, ""
+        if command == "systemctl reboot":
+            self.locked = self.boot == 0
+        return super().ssh_run(port, key, command, user, timeout)
+
+    def type_line(self, text):
+        self.typed.append(text)
+        self.locked = False
+
+
+def test_a_disk_prompt_on_the_greeter_restart_leaves_stage_7_its_key(monkeypatch, tmp_path):
+    """#4103: the restart of the visual receipt has its own recovery-key state."""
+    clock = []
+
+    def record(*_args, **kwargs):
+        unlock = kwargs["unlock"]
+        assert not unlock()  # inside the grace of the TPM
+        clock[0].sleep(run_e2e.TPM_GRACE)
+        assert unlock()  # the prompt: the key is typed
+        return {"outcome": "not-run"}
+
+    def guest_type(seat):
+        clock.append(TpmSwitchGuest(seat))
+        return clock[0]
+
+    monkeypatch.setattr(run_e2e.visual_receipt, "record", record)
+    monkeypatch.setattr(run_e2e, "disk_prompt_on_screen", lambda *_a: True)
+    monkeypatch.setattr(run_e2e, "recovery_key_opens_the_disk", lambda _args: None)
+    monkeypatch.setattr(run_e2e, "missing_shell", lambda *_a: [])
+    monkeypatch.setattr(run_e2e, "picture_verdict", lambda *_a: (True, {}))
+    guest, code, switch = run_stage_7(
+        monkeypatch, tmp_path, lambda _boot, _up: SwitchGuest.GREETER, cell="yellowfin:gnome",
+        guest_type=guest_type, tpm=True, recovery_key="the-key")
+    assert guest.typed == ["the-key", "the-key"]
+    assert code == 0 and switch["status"] == "pass"
+    assert switch["disk-passphrase-asked"] is True
+    stages = json.loads((tmp_path / "usb-stages.json").read_text())["stages"]
+    desktop = next(s for s in stages if s["id"] == "desktop-status")
+    assert desktop["visual-receipt"]["disk-passphrase-asked"] is True
+    warnings = evidence_checks.judge("yellowfin:gnome", stages, known=[])["warnings"]
+    assert any(w.startswith("desktop-status:") and "passphrase" in w for w in warnings)
+
+
 # ohio:tuna, run 50838111534: GDM took the seat after the login (#6047).
 GREETER_OVER_DESKTOP = (
     " 45  1000 tester      seat0 3496 user          tty2 no -\n"
@@ -4932,3 +5178,189 @@ def test_the_old_shell_picture_import_path_still_resolves():
     for name in old:
         assert getattr(shell_picture, name) == getattr(guest_checks, name), name
     assert run_e2e.cosmic_panel is shell_picture.cosmic_panel
+
+
+def test_stage_7_names_what_stage_6_missed_when_a_user_session_ran(monkeypatch, tmp_path):
+    """Run 51954301733 (bonito-rawhide:cosmic): tester was on seat0, and stage 7
+    still said "stage 6 found no user session"."""
+    monkeypatch.setattr(run_e2e, "picture_verdict", lambda *_a: (False, {"cosmic-panel-on-screen": False}))
+    _, _, record = run_stage_7(monkeypatch, tmp_path, lambda _boot, _up: SwitchGuest.GREETER)
+    assert record["status"] == "fail"
+    assert "no user session" not in record["error"]
+    assert "COSMIC panel" in record["error"]
+
+
+# --- the arm64 lane, --arch arm64 (tunaOS#6221) ------------------------------
+
+
+def _arm64_cmd(tmp_path, boot, **kwargs):
+    kwargs.setdefault("kvm", False)
+    return run_e2e.build_qemu_cmd(
+        "m.iso", "t.qcow2", tmp_path, 2222, boot, "/code.fd",
+        ovmf_vars=tmp_path / "vars.fd", arch="arm64", **kwargs,
+    )
+
+
+def test_arm64_qemu_cmd_boots_the_virt_machine_under_tcg(tmp_path):
+    cmd = _arm64_cmd(tmp_path, "usb", tpm_sock="/tmp/tpm.sock")
+    flat = " ".join(cmd)
+    assert cmd[0] == "qemu-system-aarch64"
+    assert cmd[cmd.index("-machine") + 1] == "virt"
+    # `max` under TCG offers FEAT_MOPS, which QEMU 8.2.2 emulates wrongly (#2989).
+    assert cmd[cmd.index("-cpu") + 1] == "neoverse-n1" and cmd[cmd.index("-accel") + 1] == "tcg"
+    assert "virtio-gpu-pci" in cmd and "-vga" not in cmd
+    # `virt` has no PS/2 keyboard: without usb-kbd QMP send-key reaches nothing.
+    assert cmd.index("qemu-xhci,id=xhci") < cmd.index("usb-kbd")
+    assert "tpm-tis-device,tpmdev=tpm0" in cmd and "tpm-crb" not in flat
+    assert "usb-storage,drive=usb,serial=MEDIUM,bootindex=0" in cmd
+    assert f"if=pflash,format=raw,unit=1,file={tmp_path / 'vars.fd'}" in cmd
+
+
+def test_arm64_cdrom_is_a_scsi_cd_and_the_installed_disk_boots_first(tmp_path):
+    cd = _arm64_cmd(tmp_path, "cdrom")
+    assert "-cdrom" not in cd
+    assert "virtio-scsi-pci,id=scsi" in cd and "scsi-cd,drive=medium,bootindex=0" in cd
+    disk = _arm64_cmd(tmp_path, "disk")
+    assert "virtio-blk-pci,drive=target,serial=TARGET,bootindex=0" in disk
+    assert "m.iso" not in " ".join(disk)
+
+
+@pytest.mark.parametrize("flag", ["secure_boot", "virgl"])
+def test_arm64_refuses_secure_boot_and_virgl(tmp_path, flag):
+    with pytest.raises(ValueError, match="arm64"):
+        _arm64_cmd(tmp_path, "usb", **{flag: True})
+    with pytest.raises(SystemExit):
+        run_e2e.main(["--arch", "arm64", "--dry-run", f"--{flag.replace('_', '-')}"])
+
+
+def test_the_default_arch_is_amd64_and_its_command_is_unchanged(tmp_path):
+    default = run_e2e.build_qemu_cmd("m.iso", "t.qcow2", tmp_path, 2222, "cdrom", "/code.fd", kvm=False)
+    amd64 = run_e2e.build_qemu_cmd(
+        "m.iso", "t.qcow2", tmp_path, 2222, "cdrom", "/code.fd", kvm=False, arch="amd64"
+    )
+    assert default == amd64
+    assert default[0] == "qemu-system-x86_64" and "-cdrom" in default and "usb-kbd" not in default
+
+
+@pytest.mark.parametrize(
+    "argv,arch,code,stamp",
+    [
+        ([], "amd64", qemu_cmd.OVMF_FILES[False][0], 300),
+        (["--arch", "arm64"], "arm64", "/usr/share/AAVMF/AAVMF_CODE.fd", 1800),
+        (["--arch", "arm64", "--stamp-timeout", "60"], "arm64", "/usr/share/AAVMF/AAVMF_CODE.fd", 60),
+    ],
+)
+def test_the_arch_flag_picks_firmware_and_waits(monkeypatch, argv, arch, code, stamp):
+    seen = []
+    monkeypatch.setattr(run_e2e, "run_cell", lambda args: seen.append(args) or 0)
+    assert run_e2e.main([*argv, "--dry-run"]) == 0
+    assert (seen[0].arch, seen[0].ovmf_code, seen[0].stamp_timeout) == (arch, code, stamp)
+
+
+def test_arm64_guest_gets_ttys0_on_the_virt_serial_port():
+    arm = " ".join(run_e2e.ssh_access_args("ssh-ed25519 AAAA t", arch="arm64"))
+    amd = " ".join(run_e2e.ssh_access_args("ssh-ed25519 AAAA t"))
+    decode = lambda flat: __import__("base64").b64decode(
+        re.search(r"tmpfiles\.extra=([A-Za-z0-9+/=]+)", flat).group(1)
+    ).decode()
+    assert "L+ /dev/ttyS0 - - - - /dev/ttyAMA0\n" in decode(arm)
+    assert "ttyAMA0" not in decode(amd)
+
+
+def test_the_arm64_job_runs_the_seven_stages_and_publishes_nothing():
+    doc, _ = _installer_workflow()
+    job = doc["jobs"]["arm64-medium"]
+    steps = {s.get("name"): s for s in job["steps"]}
+    e2e = steps["End-to-end with screenshots"]["run"]
+    for term in ("--arch arm64", '--cell "$CELL"', "--boot usb", "--no-kvm", "--tpm", "--filesystem ext4"):
+        assert term in e2e
+    assert steps["Upload evidence"]["with"]["name"] == "image-installer-marlin-gnome-arm64"
+    assert steps["Upload evidence"]["if"] == "always()"
+    assert steps["Show the evidence of a failed lane"]["if"] == "failure()"
+    assert job["steps"][-1]["name"] == "Lane verdicts" and job["steps"][-1]["if"] == "always()"
+    for package in ("qemu-system-arm", "qemu-efi-aarch64", "swtpm-tools", "tesseract-ocr"):
+        assert package in steps["Prepare arm64 host"]["run"]
+    assert job["timeout-minutes"] <= 360
+    assert job["permissions"] == {"contents": "read"}
+
+
+def test_the_events_monitor_is_added_only_when_asked(tmp_path):
+    def cmd(**kwargs):
+        return " ".join(run_e2e.build_qemu_cmd(
+            "m.iso", "t.qcow2", tmp_path, 2222, "cdrom", "/code.fd", **kwargs))
+
+    assert f"unix:{tmp_path}/qmp-events.sock,server=on,wait=off" in cmd(events=True)
+    assert "qmp-events.sock" not in cmd()
+
+
+@pytest.mark.parametrize("cell, wanted", [("yellowfin:gnome", True), ("yellowfin:kde", False)])
+def test_only_the_receipt_cell_gets_the_events_monitor(tmp_path, monkeypatch, cell, wanted):
+    seen = {}
+
+    def no_qemu(*args, **kwargs):
+        seen.update(kwargs)
+        raise OSError("no QEMU in this test")
+
+    monkeypatch.setattr(run_e2e, "build_qemu_cmd", no_qemu)
+    monkeypatch.setattr(run_e2e, "finish", lambda *a, **k: 1)
+    for name in ("target-usb.qcow2", "vars.fd", "id.pub"):
+        (tmp_path / name).write_text("x")
+    args = types.SimpleNamespace(
+        work=str(tmp_path), tpm=False, ovmf_vars=str(tmp_path / "vars.fd"), medium="m.iso",
+        ssh_port=2222, ssh_key=str(tmp_path / "id"), ovmf_code="/code.fd", offline=True,
+        virgl=False, kvm=False, cell=cell)
+    assert run_e2e.run_boot(args, "usb", tmp_path, tmp_path) == 1
+    assert seen["events"] is wanted
+
+
+@pytest.mark.parametrize("tpm", [False, True])
+def test_stage_6_hands_the_receipt_a_boot_watch_that_sees_typing(tmp_path, monkeypatch, tpm):
+    """Both unlock paths of the greeter restart must change what the watch calls typed()."""
+    given = {}
+    stubs = {
+        "ssh_run": lambda *a, **k: (0, "app_id=installer"),
+        "secure_boot_fault": lambda *a, **k: None,
+        "blank": lambda *a, **k: False,
+        "locale_state": lambda *a, **k: "",
+        "flatpak_state": lambda *a, **k: "",
+        "add_seed_record": lambda *a, **k: None,
+        "middle_stages_atspi": lambda *a, **k: 0,
+        "wait_installed_system": lambda *a, **k: (True, ""),
+        "installer_made_account": lambda *a, **k: True,
+        "installer_account_login": lambda *a, **k: {"id": "first-boot-setup", "status": "pass"},
+        "apply_el10_cmdline_check": lambda args, result: result,
+        "root_shell": lambda args: lambda command, timeout=120: (0, ""),
+        "bootc_digest": lambda out: "sha256:" + "a" * 64,
+        "mac_state": lambda *a, **k: {},
+        "settled_shot": lambda *a, **k: (None, False),
+        "recovery_key_opens_the_disk": lambda *a, **k: None,
+        "unlock_verdict": lambda *a, **k: None,
+        "login_screen": lambda *a, **k: False,
+        "user_session": lambda *a, **k: True,
+        "missing_shell": lambda *a, **k: [],
+        "picture_verdict": lambda *a, **k: (True, {}),
+        "first_run_picture": lambda *a, **k: [],
+        "finish": lambda *a, **k: 0,
+        "type_disk_passphrase": lambda *a, **k: True,
+        "disk_prompt_on_screen": lambda *a, **k: True,
+        "TPM_GRACE": 0,
+    }
+    for name, stub in stubs.items():
+        monkeypatch.setattr(run_e2e, name, stub)
+    typed = []
+    monkeypatch.setattr(run_e2e.Qmp, "screendump", lambda self, ppm, png=True: ppm)
+    monkeypatch.setattr(run_e2e.Qmp, "type_line", lambda self, text: typed.append(text))
+    monkeypatch.setattr(run_e2e.visual_receipt, "record",
+                        lambda *a, **k: given.update(k) or {"outcome": "not-run"})
+    args = types.SimpleNamespace(
+        work=str(tmp_path), virgl=False, tpm=tpm, recovery_key="key", cell="yellowfin:gnome",
+        ssh_port=2222, ssh_key="id", btrfs_migrate=False, no_atspi=False, filesystem="ext4",
+        medium="m.iso", baseline="", candidate="")
+    run_e2e._run_stages(args, "usb", tmp_path, tmp_path, lambda: None, [], {})
+    watch = given["watch"]
+    assert watch.events_sock == tmp_path / "qmp-events.sock"
+    assert Path(watch.grab(7)).name.startswith("usb-6-visual-splash-007.")
+    before = watch.typed()
+    given["unlock"]()
+    assert watch.typed() != before
+    assert typed == (["key"] if tpm else [])

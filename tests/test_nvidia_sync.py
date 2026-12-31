@@ -51,7 +51,7 @@ def _clone_toml_with_delivery(
     cutover_lines: list[str],
     retained: list[str] | None = None,
     *,
-    unhold: tuple[str, str] | None = None,
+    hold: tuple[str, str] | None = None,
 ) -> Path:
     text = (ROOT / "tunaos.toml").read_text(encoding="utf-8")
     open_idx, close_idx = NVIDIA_SYNC._find_cutover_array_span(text)
@@ -63,13 +63,13 @@ def _clone_toml_with_delivery(
     end = text.index("]", start) + 1
     text = text[:start] + f"retained_r2_isos = {retained_json}" + text[end:]
 
-    if unhold is not None:
-        variant_id, flavor_id = unhold
+    if hold is not None:
+        variant_id, flavor_id = hold
         marker = f"[variants.{variant_id}]"
         v_pos = text.index(marker)
         f_pos = text.index(f'id = "{flavor_id}"', v_pos)
-        b_pos = text.index("build_image = false", f_pos)
-        text = text[:b_pos] + "build_image = true" + text[b_pos + len("build_image = false") :]
+        b_pos = text.index("build_image = true", f_pos)
+        text = text[:b_pos] + "build_image = false" + text[b_pos + len("build_image = true") :]
 
     toml_path = tmp_path / "tunaos.toml"
     toml_path.write_text(text, encoding="utf-8")
@@ -149,15 +149,15 @@ def test_held_nvidia_flavor_is_not_synced_until_unheld(tmp_path):
         f'qualification = "browser-qualified", qualified_at = "2026-12-02", evidence = "{ev}" }},'
     )
 
-    held_toml = _clone_toml_with_delivery(tmp_path, [entry])
+    held_toml = _clone_toml_with_delivery(
+        tmp_path, [entry], hold=("yellowfin", "gnome-nvidia-hwe")
+    )
     assert _run_sync(held_toml, receipts, "--check").returncode == 0
     assert _run_sync(held_toml, receipts).stdout == ""
 
     unheld_dir = tmp_path / "unheld"
     unheld_dir.mkdir()
-    unheld_toml = _clone_toml_with_delivery(
-        unheld_dir, [entry], unhold=("yellowfin", "gnome-nvidia-hwe")
-    )
+    unheld_toml = _clone_toml_with_delivery(unheld_dir, [entry])
     res = _run_sync(unheld_toml, receipts, "--check")
     assert res.returncode == 1
     assert "yellowfin:gnome-nvidia-hwe/linux/amd64" in res.stderr
