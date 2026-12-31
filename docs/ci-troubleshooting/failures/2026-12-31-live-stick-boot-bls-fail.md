@@ -1,5 +1,5 @@
 ---
-symptom: "TUNAOS_BRANDING_FAIL failed=boot.bls on a live USB stick"
+symptom: "no boot loader entries under /boot, /boot/efi, /efi or an unmounted ESP"
 area: "branding"
 ---
 
