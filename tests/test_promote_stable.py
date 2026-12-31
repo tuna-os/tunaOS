@@ -215,7 +215,7 @@ def test_an_image_with_no_commit_label_is_a_fact_error(monkeypatch):
 
 def test_candidate_without_a_stable_baseline_holds_soak_after(monkeypatch):
     monkeypatch.setattr(ps, "manifest", lambda _ref: None)
-    monkeypatch.setattr(ps, "probe", lambda _cell, _now: ([CANDIDATE], {CANDIDATE.digest: {}}))
+    monkeypatch.setattr(ps, "probe", lambda _cell, _now, _stable: ([CANDIDATE], {CANDIDATE.digest: {}}))
     monkeypatch.setattr(ps, "sweep_gate", lambda *_args: (True, "desktop contract pass"))
     monkeypatch.setattr(ps, "lifecycle_gate", lambda *_args: (True, "lifecycle pass"))
     facts = ps.Facts([], SWEEP, "", None, "")
@@ -512,7 +512,7 @@ def test_evaluate_reads_the_architectures_of_stable_and_candidate(
         monkeypatch, stable, candidate, held):
     lifecycle = ps.lifecycle_from_jobs("77", date(2026, 10, 29), LIFECYCLE_JOBS)
     monkeypatch.setattr(ps, "manifest", lambda _ref: ("sha256:old", image_index(*stable)))
-    monkeypatch.setattr(ps, "probe", lambda _cell, _now: (
+    monkeypatch.setattr(ps, "probe", lambda _cell, _now, _stable: (
         [CANDIDATE], {CANDIDATE.digest: image_index(*candidate)}))
     monkeypatch.setattr(ps, "sweep_gate", lambda *_args: (True, "desktop contract pass"))
     monkeypatch.setattr(ps, "revision", lambda *_args: "a" * 40)
