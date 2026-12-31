@@ -7471,7 +7471,8 @@ desktop = "none"
 schema_version = 1
 # .flatpakrepo of the project's own Flatpak remote, registered as `tuna-os` in
 # images and live ISOs. Empty registers no remote. TunaOS runs none: its apps
-# are published to FlatPark.
+# are published to FlatPark. The file needs a GPGKey, and with Url=oci+... also
+# a SignatureLookaside, or the image build fails (tunaOS#5266).
 remote_url = ""
 # The GTK Office Suite (tuna-os/gtk-office-suite): Letters, Tables and Decks,
 # on every desktop, from FlatPark.

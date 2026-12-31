@@ -2,6 +2,9 @@
 
 With TUNAOS_FLATPAK_SIGNATURE_MODE unset, the real gate rejects an unsigned
 remote and accepts the signed flathub and FlatPark drop-ins.
+
+Falsification: behavioural. The test runs the real gate on an unsigned `oci+`
+remote; a gate that only warns by default exits 0 and the test is red.
 """
 
 import base64
