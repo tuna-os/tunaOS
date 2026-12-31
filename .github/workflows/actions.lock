@@ -239,6 +239,8 @@ workflows:
     '.github/workflows/renovate-checksum-pins.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/renovate-gated-automerge.yml': []
+    '.github/workflows/renovate-health.yml':
+        - 'actions/checkout@v7.0.1'
     '.github/workflows/renovate-pr-age.yml': []
     '.github/workflows/rerun-infra-failures.yml': []
     '.github/workflows/rerun-startup-failures.yml':
