@@ -160,3 +160,55 @@ def test_stable_outside_the_history_needs_a_descendant_revision(monkeypatch, sta
     verdict, _ = world.evaluate(11)
     assert verdict.decision == decision, verdict.reason
     assert world.reads <= ps.LOOKBACK_DAYS + 2
+
+
+def fail(*_args):
+    raise ps.FactError("injected read failure")
+
+
+def break_revision(monkeypatch, number):
+    real = ps.revision
+    monkeypatch.setattr(ps, "revision", lambda i, digest, raw: fail()
+                        if digest == f"sha256:{number}" else real(i, digest, raw))
+
+
+def break_range(monkeypatch, base, head):
+    real = ps.commit_trailers
+    monkeypatch.setattr(ps, "commit_trailers", lambda b, h: fail()
+                        if (b, h) == (base, head) else real(b, h))
+
+
+UNREADABLE = [lambda m: break_revision(m, 10), lambda m: break_range(m, "2", "10")]
+
+
+@pytest.mark.parametrize("broken", UNREADABLE, ids=["config", "commit-range"])
+@pytest.mark.parametrize("blockers", [(), (BLOCKER,)], ids=["closed", "open"])
+def test_an_unreadable_older_image_holds_and_is_never_skipped(monkeypatch, broken, blockers):
+    """The fixed build 10 qualifies on day 18; 3-9 are bad. A failed read of
+    build 10 must not promote one of them, or name one in a dry run."""
+    world = rolled_back(monkeypatch)
+    broken(monkeypatch)
+    verdict, _ = world.evaluate(18, blockers=blockers)
+    assert verdict.decision == "HOLD", verdict.reason
+    assert verdict.candidate.startswith("tuna-20261215")
+    assert "older :testing images not checked: tuna-20261211: " in verdict.reason
+    assert "injected read failure" in verdict.reason and "instead" not in verdict.reason
+
+
+def test_an_unfinished_descendant_check_holds(monkeypatch):
+    """Stable has no dated tag, and build 3 cannot be compared with it."""
+    world = World(monkeypatch)
+    world.first_tag, world.stable = 2, 1
+    break_range(monkeypatch, "3", "1")
+    verdict, _ = world.evaluate(11)
+    assert verdict.decision == "HOLD", verdict.reason
+    assert "not checked: tuna-20261204: injected read failure" in verdict.reason
+
+
+def test_an_unreadable_newest_candidate_searches_no_older_image(monkeypatch):
+    """The runbook's "Soak-After not checked" row: the image is unknown."""
+    world = rolled_back(monkeypatch)
+    break_revision(monkeypatch, 10)
+    held, _ = world.evaluate(14, blockers=[BLOCKER])
+    assert held.decision == "HOLD"
+    assert "Soak-After not checked: " in held.reason and "instead" not in held.reason

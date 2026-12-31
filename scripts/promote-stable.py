@@ -584,7 +584,8 @@ def soak_after_fallback(cell: Cell, gens: list[Generation], waiting: Generation,
 
     Forward means a later dated tag than stable's. When stable has no dated tag
     in the lookback, its revision must be an ancestor of the candidate's. A
-    generation that cannot be read or compared does not qualify."""
+    generation that cannot be read or compared raises FactError and ends the
+    search: it can be the fixed image, and an older one the bad image."""
     end = next((i for i, g in enumerate(gens) if g.digest == stable), None)
     for older in gens[gens.index(waiting) + 1:end]:
         try:
@@ -596,8 +597,8 @@ def soak_after_fallback(cell: Cell, gens: list[Generation], waiting: Generation,
                 tail = revision(cell.image, stable, raws[stable])
                 if commit_trailers(head, tail)[0] or not commit_trailers(tail, head)[0]:
                     continue
-        except FactError:
-            continue
+        except FactError as exc:
+            raise FactError(f"{older.tag}: {exc}") from exc
         return older, result
     return None
 
@@ -663,7 +664,10 @@ def evaluate(cell: Cell, now: datetime, facts: Facts) -> Verdict:
         # Searched also when another gate holds, so that a dry run shows what
         # clearing that hold (closing a release-blocker) would promote.
         if checked and not soak_after[0] and not selection.ahead and stable:
-            found = soak_after_fallback(cell, gens, candidate, stable, raws, now)
+            try:
+                found = soak_after_fallback(cell, gens, candidate, stable, raws, now)
+            except FactError as exc:
+                found, waiting = None, f"; older :testing images not checked: {exc}"
             if found and not blockers and sweep_result[0] and lifecycle_result[0]:
                 waiting = f"; newer {candidate.tag} waits: {soak_after[1]}"
                 candidate, soak_after = found

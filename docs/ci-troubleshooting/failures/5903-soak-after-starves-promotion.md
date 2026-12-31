@@ -18,6 +18,7 @@ trailer never left the range.
 
 **Fix.** When only Soak-After holds the newest soaked candidate, the script takes
 the newest older generation that moves stable forward and has served the
-trailers of its own range. See
+trailers of its own range. A failed read of an older generation ends the search
+and holds the cell, so it cannot select a still older image. See
 [PIPELINE.md](../../PIPELINE.md#stable-promotion) and
 `tests/regressions/test_issue_5903_soak_after_starvation.py`.
