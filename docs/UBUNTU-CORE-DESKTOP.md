@@ -519,6 +519,13 @@ Limits of the first in-house snaps:
   is cut (384 lines, 150 shown). See
   [the list](ci-troubleshooting/failures/5608-xfce-strict-session-gate.md#grouped-record-of-run-52779447825).
   Strict Xfce is unproven.
+- Run 52883354798 recorded the session after those grants. Its file list is cut
+  too (301 lines, 150 shown), and `xfce4-session` still read the host's
+  `/etc/xdg/autostart/`. The recipe now binds `$SNAP/etc/xdg` to `/etc/xdg`.
+  Still open: `systemctl`, `ssh-agent`, `vconsole.conf`, `cpu.max`,
+  `/dev/udmabuf` and the seccomp calls. See
+  [that record](ci-troubleshooting/failures/5608-xfce-strict-session-gate.md#record-of-run-52883354798-after-the-grants).
+  No run has the layout, and strict Xfce is unproven.
 - The boot gate fails on a strict session's AppArmor denials. `snapper-report`
   prints every `apparmor="DENIED"` line of the session snap's profiles in
   `--- apparmor session denials`, and `boot()` in `snapper/ci.sh` fails on any
@@ -529,8 +536,8 @@ Limits of the first in-house snaps:
   helper of snapd, does not count either.
 - The boot gate also saves `session-allowed.txt`: what strict confinement
   would block in a `devmode` session. It has the `ALLOWED` and seccomp lines of
-  the session snap's profiles, at most 150 of each kind (file, D-Bus,
-  seccomp). A `snapper-cut:` line gives the total of a kind that was cut. The
+  the session snap's profiles, at most 400 file lines and 150 D-Bus and 150
+  seccomp lines. A `snapper-cut:` line gives the total of a kind that was cut. The
   list does not fail the gate.
 - The login screen is GDM from the GNOME snap set, and the first-boot wizard
   is the GNOME wizard. These images seed the GNOME snaps for them.

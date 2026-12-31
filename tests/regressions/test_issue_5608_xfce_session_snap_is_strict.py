@@ -425,15 +425,15 @@ def test_the_session_output_keeps_the_later_lines(tmp_path):
 
 def test_a_cut_allowed_list_keeps_every_kind_and_says_so(tmp_path):
     files = [
-        audit("1.1:1", 1, FILE_BODY.replace("shm/x", f"shm/{n}")) for n in range(320)
+        audit("1.1:1", 1, FILE_BODY.replace("shm/x", f"shm/{n}")) for n in range(420)
     ]
     calls = SECCOMP.format(stamp="3.1:1", pid=5, ip="0x7f01")
     report = session_sections(tmp_path, [*files, calls, DBUS_ALLOWED])
     text = save_allowed(tmp_path, "xfce", report).read_text(encoding="utf-8")
     assert "syscall=41" in text
     assert 'name="org.example"' in text
-    assert "snapper-cut: file: 320 lines, first 150 shown" in text.splitlines()
-    assert sum('name="/dev/shm/' in line for line in text.splitlines()) == 150
+    assert "snapper-cut: file: 420 lines, first 400 shown" in text.splitlines()
+    assert sum('name="/dev/shm/' in line for line in text.splitlines()) == 400
 
 
 def test_a_cut_denial_list_says_so(tmp_path):
@@ -603,3 +603,30 @@ def test_the_recorded_plugs_are_connected_for_xfce_only(snap):
     assert lines
     for plug in XFCE_RECORDED_CONNECTIONS:
         assert not [line for line in lines if f":{plug} " in line], lines
+
+
+@pytest.mark.parametrize("total", [301, 384], ids=["run-52883354798", "run-52779447825"])
+def test_the_report_shows_every_file_line_of_a_recorded_run(tmp_path, total):
+    # The file totals the two Xfce records reported when they were cut to 150.
+    journal = [
+        f'{FILE_BODY[:-1]}{n}" requested_mask="r"'
+        for n in range(total)
+    ]
+    out = session_sections(tmp_path, journal)
+    assert "snapper-cut:" not in out
+    assert sum('name="/dev/shm/x' in line for line in out.splitlines()) == total
+
+
+def test_the_report_still_caps_the_dbus_lines_at_150(tmp_path):
+    journal = [DBUS_ALLOWED.replace("org.example", f"org.n{n}") for n in range(151)]
+    out = session_sections(tmp_path, journal)
+    assert "snapper-cut: dbus: 151 lines, first 150 shown" in out
+
+
+def test_the_xfce_session_does_not_see_the_hosts_xdg_config():
+    # xfce4-session read the host's /etc/xdg/autostart although
+    # XDG_CONFIG_DIRS names only the snap's (run 52883354798), and no plug
+    # but `desktop` grants that. The layout puts the snap's own /etc/xdg
+    # there, with the autostart entries of its packages.
+    layout = recipe(SESSION)["layout"]
+    assert layout["/etc/xdg"] == {"bind": "$SNAP/etc/xdg"}

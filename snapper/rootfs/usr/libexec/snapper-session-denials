@@ -1,5 +1,5 @@
 #!/bin/sh
-# usage: snapper-session-denials SESSION [denied|allowed [LIMIT]] <journal
+# usage: snapper-session-denials SESSION [denied|allowed [LIMIT [FILE_LIMIT]]] <journal
 # The AppArmor denials of the session snap's own profiles, snap.SESSION.*
 # (#5608). A kernel line names the denied profile in profile=, a D-Bus line in
 # label=. The leading space or ^ keeps peer_label= out: a denial of another
@@ -16,7 +16,7 @@
 #
 # With LIMIT: at most that many lines of each kind (file, dbus, seccomp), and a
 # "snapper-cut:" line, first, for each kind that was cut. A later run of this
-# filter keeps those lines.
+# filter keeps those lines. FILE_LIMIT replaces LIMIT for the file kind.
 own="(^| )(profile|label)=\"snap[.]$1[.]"
 subj="(^| )subj=\"?=?snap[.]$1[.]"
 
@@ -39,15 +39,16 @@ select_lines() {
 			s#/proc/[0-9]+/#/proc/*/#g'
 }
 
-select_lines "$2" "$1" | sort -u | awk -v limit="${3:-0}" '
+select_lines "$2" "$1" | sort -u | awk -v limit="${3:-0}" -v file_limit="${4:-0}" '
+	function cap(kind) { return kind == "file" && file_limit ? file_limit : limit }
 	/^snapper-cut: / { print; next }
 	{
 		kind = /syscall=/ && !/apparmor=/ ? "seccomp" : /operation="dbus_/ ? "dbus" : "file"
-		if (++total[kind] <= limit || !limit) kept[++n] = $0
+		if (++total[kind] <= cap(kind) || !cap(kind)) kept[++n] = $0
 	}
 	END {
 		for (kind in total)
-			if (limit && total[kind] > limit)
-				printf "snapper-cut: %s: %d lines, first %d shown\n", kind, total[kind], limit
+			if (cap(kind) && total[kind] > cap(kind))
+				printf "snapper-cut: %s: %d lines, first %d shown\n", kind, total[kind], cap(kind)
 		for (i = 1; i <= n; i++) print kept[i]
 	}'
