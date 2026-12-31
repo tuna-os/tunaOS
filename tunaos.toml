@@ -1581,7 +1581,7 @@ branding = { accent = "#294172", gnome_accent = "blue", base = "Fedora ELN", hom
 upstream_track = "experimental"
 description = "Based on Fedora ELN (EL11 preview, rolling)"
 experimental = true
-base_image = "registry.fedoraproject.org/eln-bootc:latest@sha256:459a3dd0f11c3489b7bdb15a34413bfeaf6b3f8016ea4817aa0e35e9d8264939"
+base_image = "registry.fedoraproject.org/eln-bootc:latest@sha256:430a4cb41a744ec4f4fbcd97d915802f6f0b2456f404389e7887b4976d6ca0ac"
 # No alias: `eln` is Fedora's identifier for a moving development target,
 # and an alias tag is a stability promise this lane deliberately does not
 # make. Revisit if/when ELN gains a versioned publish.
