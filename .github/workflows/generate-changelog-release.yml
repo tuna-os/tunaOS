@@ -44,6 +44,11 @@ env:
   # not for a fortnight. If nothing shipped AND the newest published release
   # is older than this, the Releases page is rotting and the run goes red.
   MAX_RELEASE_AGE_DAYS: "8"
+  # A release is cut from the newest usable SBOM, even an old one, until it
+  # leaves the lookback window. From 2026-12-11 the yellowfin:niri build failed,
+  # releases went on from the 12-10 SBOM, and the run stayed green until the
+  # stream stopped on 12-17 (run 50110146848). Fail while there is still time.
+  SBOM_STALE_DAYS: "3"
 concurrency:
   group: generate-release-${{ github.repository }}
   cancel-in-progress: false
@@ -218,6 +223,7 @@ jobs:
               echo "packages=${PKG_COUNT}"
               echo "run_id=${RUN_ID}"
               echo "run_url=https://github.com/${REPO}/actions/runs/${RUN_ID}"
+              echo "created=${CREATED_AT}"
             } >> "$GITHUB_OUTPUT"
             FOUND=true
             break
@@ -562,6 +568,7 @@ jobs:
           ARTIFACT:        ${{ steps.sbom.outputs.artifact }}
           SBOM_RUN_URL:    ${{ steps.sbom.outputs.run_url }}
           SBOM_PACKAGES:   ${{ steps.sbom.outputs.packages }}
+          SBOM_CREATED:    ${{ steps.sbom.outputs.created }}
           RELEASE_OUTCOME: ${{ steps.release.outcome }}
           EXISTS:          ${{ steps.existing.outputs.exists }}
           DRY_RUN:         ${{ inputs.dry_run }}
@@ -583,6 +590,14 @@ jobs:
               else
                 OUTCOME="SBOM was available but Create Release did not succeed (${RELEASE_OUTCOME})"
                 STATUS="fail"
+              fi
+              if [[ "${STATUS}" == "ok" && "${DRY_RUN}" != "true" ]]; then
+                SBOM_AGE=$(( ( $(date -u +%s) - $(date -u -d "${SBOM_CREATED}" +%s) ) / 86400 ))
+                if [[ "${SBOM_AGE}" -ge "${SBOM_STALE_DAYS}" ]]; then
+                  OUTCOME="${OUTCOME}; but that SBOM is ${SBOM_AGE} day(s) old, so no newer ${VARIANT}:${STREAM}"
+                  OUTCOME="${OUTCOME} build has produced one and this stream stops at ${SBOM_LOOKBACK_DAYS} days"
+                  STATUS="fail"
+                fi
               fi
               ;;
             no-build)

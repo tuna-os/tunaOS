@@ -51,16 +51,23 @@ on:
       - Build Marlin
       - Build Sailfin
       - Build Skipjack
-      - "Build Stingray [experimental]"
-      - "Build Wolffish [experimental]"
-      - "Build Wahoo [experimental]"
+      - "Build Stingray (experimental)"
+      - "Build Wolffish (experimental)"
+      - "Build Wahoo (experimental)"
       - Build Yellowfin
     types: [completed]
+  # Daily coverage check and backfill (ROADMAP "SBOM attestation on every
+  # published image"). The trigger above misses some images: a workflow_run
+  # does not fire for a build that github-actions[bot] dispatched (run
+  # 51945433908), and an image whose attestation failed stays :stable without one.
+  schedule:
+    - cron: "40 4 * * *"
   workflow_dispatch:
     inputs:
       run_id:
-        description: "Build run ID whose SBOMs should be attested"
-        required: true
+        description: "Build run ID whose SBOMs should be attested; empty runs the coverage backfill"
+        required: false
+        default: ""
         type: string
 
 permissions:
@@ -68,7 +75,7 @@ permissions:
 
 concurrency:
   # Keyed on the build run, so the same run is never attested twice at once.
-  group: attest-sbom-${{ github.event.workflow_run.id || inputs.run_id }}
+  group: attest-sbom-${{ github.event.workflow_run.id || inputs.run_id || 'coverage' }}
   cancel-in-progress: false
 
 jobs:
@@ -80,8 +87,9 @@ jobs:
     # act on -- a cancelled run (no verdict on anything, tunaOS#1730) and a
     # pull request, which never publishes and never uploads a digest artifact.
     if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.conclusion != 'cancelled' &&
+      (github.event_name == 'workflow_dispatch' && inputs.run_id != '') ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion != 'cancelled' &&
        github.event.workflow_run.conclusion != 'skipped' &&
        github.event.workflow_run.event != 'pull_request' &&
        github.event.workflow_run.head_repository.full_name == github.repository)
@@ -351,3 +359,113 @@ jobs:
             exit 1
           fi
           echo "Attested ${attested} SPDX SBOM(s)."
+
+  # ── Coverage backfill ──────────────────────────────────────────────────────
+  # It lives in this file so that it signs with the same certificate identity
+  # as `attest`. A second identity would break every `verify-attestation`.
+  plan:
+    name: Find unattested images
+    if: >-
+      (github.event_name == 'schedule' ||
+       (github.event_name == 'workflow_dispatch' && inputs.run_id == '')) &&
+      github.ref == 'refs/heads/main' && github.repository == 'tuna-os/tunaOS'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      matrix: ${{ steps.check.outputs.matrix }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check SBOM coverage
+        id: check
+        run: |
+          set -uo pipefail
+          rc=0
+          scripts/check-sbom-coverage.py --matrix matrix.json >>"$GITHUB_STEP_SUMMARY" || rc=$?
+          # 1 is "there are gaps" and 2 is "some answers are missing"; both
+          # leave a matrix to work on. `coverage` below gives the verdict.
+          [[ -f matrix.json ]] || exit "$rc"
+          echo "matrix=$(<matrix.json)" >>"$GITHUB_OUTPUT"
+
+  backfill:
+    name: ${{ matrix.name }}
+    needs: plan
+    if: needs.plan.outputs.matrix != '[]' && needs.plan.outputs.matrix != ''
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        include: ${{ fromJson(needs.plan.outputs.matrix) }}
+    env:
+      COSIGN_YES: "true"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Syft
+        id: setup-syft
+        uses: anchore/sbom-action/download-syft@v0.24.4
+        with:
+          syft-version: v1.39.0
+
+      - name: Install Cosign
+        run: .github/scripts/install-cosign.sh v3.1.6
+
+      - name: Login to GitHub Container Registry
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GITHUB_TOKEN" | cosign login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+
+      - name: Generate SBOM from the published digest
+        env:
+          SYFT_CMD: ${{ steps.setup-syft.outputs.cmd }}
+          IMAGE_REF: ${{ matrix.ref }}
+          SBOM_OUT: sbom.spdx.json
+          GOMEMLIMIT: 3GiB
+          GOGC: "25"
+          SYFT_MEMORY_RESERVE_MIB: "5120"
+          SYFT_MEMORY_FLOOR_MIB: "2048"
+        run: scripts/generate-sbom.sh
+
+      - name: Attest and verify
+        env:
+          IMAGE_REF: ${{ matrix.ref }}
+          SIGN_DEADLINE_MINUTES: "10"
+          SIGN_BACKOFF_CAP_SECONDS: "120"
+        run: |
+          set -euo pipefail
+          source .github/scripts/cosign-retry.sh
+          .github/scripts/sbom-for-rekor.sh sbom.spdx.json rekor.spdx.json
+          cosign_retry cosign attest --type spdxjson --predicate rekor.spdx.json "$IMAGE_REF"
+          # The verified payload is megabytes on one line; keep it off the log (#5964).
+          cosign_retry cosign verify-attestation "$IMAGE_REF" --type spdxjson \
+            --certificate-identity "https://github.com/${GITHUB_WORKFLOW_REF}" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null
+
+  coverage:
+    name: SBOM coverage
+    needs: [plan, backfill]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Every published image has an SBOM attestation
+        run: |
+          set -o pipefail
+          scripts/check-sbom-coverage.py | tee -a "$GITHUB_STEP_SUMMARY"

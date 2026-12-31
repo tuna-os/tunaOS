@@ -448,7 +448,29 @@ the first unsuccessful result.
 
 The receipt outcome is `passed` only when every assertion passed. It records no stage verdict and sets no exit code. A `failed`
 or `blocked` assertion prints a warning. No receipt means that nothing was
-proven.
+proven. Only a qualification run (below) fails on the receipt.
+
+### Qualification run
+
+A dispatch of `image-installer.yml` with `visual_qualify=true` and
+`cell=yellowfin:gnome` measures the `:testing` build. Any other cell stops the
+run.
+
+- The live layer of the medium is built from `yellowfin:gnome-testing`, read
+  once to a digest and pinned (`MEDIUM_SOURCE_IMAGE`). The installed system
+  still tracks `yellowfin:gnome`.
+- The receipt records `source_ref` and `source_image`. Its class stays
+  `modified-canary`.
+- The run never publishes, whatever `publish` says.
+- After the evidence upload, the job fails unless each booted lane has a receipt
+  with outcome `passed` for that source. A missing receipt, or a `failed`,
+  `blocked` or `not-run` assertion, fails it. Stage verdicts do not change.
+
+```bash
+gh workflow run image-installer.yml -f cell=yellowfin:gnome -f visual_qualify=true
+```
+
+This input has not been run yet.
 
 ### Mark regions
 
@@ -457,8 +479,9 @@ proven.
 | greeter lettermark | the SVG's native size, centred, 44 px above the bottom, on `#222226` | the frames of run 52655278304, where the canonical asset matches at distance 0 |
 | About mark | 128x128 at (698, 166), on `#fafafb` | GNOME 50 and GTK 4.22 source, and the About layout of run 52655278304; no real frame with the right mark yet |
 
-Run 52775386550 (below) is the first with a passing greeter. The About mark and
-the splash are **unproven** until a later run shows otherwise.
+Run 52775386550 (below) is the first with a passing greeter, and run
+52814314737 the first with a passing splash. The About mark is **unproven**
+until a later run shows otherwise.
 
 GNOME 50 Settings shows `PRETTY_NAME` as the OS name. Ours is the variant name
 alone (`Yellowfin`), and that stays: it is the declared visible identity. The
@@ -518,6 +541,25 @@ VM. See
 
 The About fix reaches this lane when `yellowfin:gnome` holds a build that has
 it. Stage 7 failed in `bootc switch`, a separate fault.
+
+### Run 52814314737
+
+`yellowfin:gnome` amd64 on `main`, CD-ROM and USB lanes, class
+`modified-canary`. It is not proof of a shipped image. The medium is built from
+`ghcr.io/tuna-os/yellowfin:gnome` (created 2026-12-19, revision `2e9eb48`),
+which predates the About fix (`cff9bcb21`).
+
+| Assertion | Outcome on both lanes | Status |
+|---|---|---|
+| wallpaper | `passed` | proven |
+| greeter | `passed` | proven |
+| splash | `passed` | proven |
+| cleanup, image binding | `passed` | proven |
+| About | `failed` (canonical mark, distance 32) | unproven |
+
+`yellowfin:gnome-testing` (revision `4c05f95`, 2026-12-30) has the About fix.
+The qualification run above measures it. Login from the greeter into the session
+is not run.
 
 ## Adding a desktop — the calibration procedure
 

@@ -11,12 +11,14 @@ The medium is built in the same run, so its class is `modified-canary`.
 
 from __future__ import annotations
 
+import argparse
 import copy
 import importlib.util
 import json
 import os
 import re
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -24,6 +26,8 @@ from guest_checks import AS_USER, E2E_USER
 from qmp_client import QmpEvents
 
 CELL = "yellowfin:gnome"
+# Every assertion that a qualification run needs `passed`.
+REQUIRED = ("wallpaper", "about", "cleanup", "image-binding", "greeter", "splash")
 REPO = Path(__file__).resolve().parents[2]
 SPEC = REPO / "tests" / "install-pipeline-screens.yaml"
 WALLPAPER_URI = "file:///usr/share/backgrounds/tunaos/tunaos-default.jpg"
@@ -450,6 +454,9 @@ def collect(cell, boot, root, shot, *, medium, booted, baseline, evidence,
         "booted_digest": booted,
         "baseline_digest": baseline,
         "medium_sha256": ic.file_digest(str(medium)),
+        # Set only when the medium was built from a pinned source (visual_qualify).
+        "source_ref": os.environ.get("VISUAL_SOURCE_REF") or None,
+        "source_image": os.environ.get("MEDIUM_SOURCE_IMAGE") or None,
         "boot_id": confirmed[0] if confirmed else None,
         "run_id": os.environ.get("GITHUB_RUN_ID"),
         "attempt": os.environ.get("GITHUB_RUN_ATTEMPT"),
@@ -483,3 +490,44 @@ def record(cell, boot, root, shot, **kwargs):
         why = why.replace("%", "%25")
         print(f"::warning title={cell} {boot}::visual receipt not proven: {note['assertions']} -- {why}")
     return note
+
+
+def qualification_problems(evidence, boot, source_ref, source_image):
+    """Why the receipts of the booted lanes do not qualify the source; [] when they do."""
+    problems = []
+    if not source_ref or not source_image:
+        problems.append("the run names no source ref and digest")
+    for lane in ("cdrom", "usb") if boot == "both" else (boot,):
+        try:
+            receipt = json.loads(Path(evidence, f"{lane}-visual-receipt.json").read_text())
+            rows = {r["id"]: r["outcome"] for r in receipt["assertions"]}
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            problems.append(f"{lane}: no readable visual receipt ({type(exc).__name__})")
+            continue
+        for key, want in (("cell", CELL), ("boot", lane), ("source_ref", source_ref),
+                          ("source_image", source_image), ("outcome", "passed")):
+            if receipt.get(key) != want:
+                problems.append(f"{lane}: {key} is {receipt.get(key)!r}, not {want!r}")
+        for name in (*REQUIRED, *(set(rows) - set(REQUIRED))):
+            if rows.get(name) != "passed":
+                problems.append(f"{lane}: {name}: {rows.get(name, 'missing')}")
+    return problems
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Fail unless every booted lane qualified (#4103).")
+    parser.add_argument("evidence")
+    parser.add_argument("--boot", required=True, choices=("both", "cdrom", "usb"))
+    parser.add_argument("--source-ref", required=True)
+    parser.add_argument("--source-image", required=True)
+    args = parser.parse_args(argv)
+    problems = qualification_problems(args.evidence, args.boot, args.source_ref, args.source_image)
+    for problem in problems:
+        print(f"::error title={CELL} visual qualification::{problem}")
+    if not problems:
+        print(f"{CELL}: every visual receipt passed for {args.source_image}")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
