@@ -5105,6 +5105,8 @@ after_install = [
 
 [desktops.niri.packages.fedora]
 required = [
+  # The compositor, from Fedora's own repository.
+  "niri",
   "greetd",
   "greetd-selinux",
   "wl-clipboard",
@@ -5192,12 +5194,6 @@ optional = [
   "xdg-native-messaging-proxy",
   "xwayland-satellite",
   "yubikey-manager",
-]
-
-[[desktops.niri.packages.fedora.copr]]
-repo = "yalter/niri-git"
-packages = [
-  "niri",
 ]
 
 [[desktops.niri.packages.fedora.copr]]
@@ -5318,12 +5314,6 @@ required = [
 ]
 
 [[desktops.niri.packages.el10.copr]]
-repo = "yalter/niri-git"
-packages = [
-  "niri",
-]
-
-[[desktops.niri.packages.el10.copr]]
 repo = "yselkowitz/wlroots-epel"
 packages = [
   "wl-clipboard",
@@ -5368,19 +5358,21 @@ options = "--enablerepo=copr:copr.fedorainfracloud.org:yselkowitz:cosmic-epel"
 repo = "avengemedia/danklinux"
 packages = [
   "matugen",
-  "danksearch",
-  "dgop",
   "cava",
   "xwayland-satellite",
 ]
 
-# Zirconium's tools that EL10 lacks, built by Tideforge (tunaos-packages #1567).
+# niri, the DMS process list and file search, and Zirconium's tools that EL10
+# lacks, built by Tideforge (tunaos-packages #1567).
 # Only these packages come from the index, and the repo does not ship.
 [[desktops.niri.packages.el10.repos]]
 name = "tunaos-niri-tools"
 baseurl = "https://repo.tunaos.org/repo/10/x86_64/"
 arch = "x86_64"
 packages = [
+  "niri",
+  "dgop",
+  "danksearch",
   "iio-niri",
   "maple-mono-nf-fonts",
   "satty",
@@ -5392,6 +5384,9 @@ name = "tunaos-niri-tools-aarch64"
 baseurl = "https://repo.tunaos.org/rpm/el10/aarch64/"
 arch = "aarch64"
 packages = [
+  "niri",
+  "dgop",
+  "danksearch",
   "iio-niri",
   "maple-mono-nf-fonts",
   "satty",
@@ -7863,7 +7858,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "12541009366566a51e389514ffc8fc955a68bd1e8562c046ae321ad37edbc375"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "a69015b78043dd401475d5664353ec41239166b4db165e84496640731d200a89"
+target_observation_sha256 = "cba3d6f38e85d191a5af74775cc6426940bcedc4697499333e1a630c25cf6473"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"

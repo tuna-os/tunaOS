@@ -13,7 +13,7 @@ These pins break in ways a build log reads as something else entirely:
   scripts/ghcr-repo-shim.py (docs/adr/0019-packages-from-ghcr.md). They are
   probed through that same shim, so a missing route or artifact fails here.
 - COPR projects are personal infrastructure. jreilly1821/c10s-gnome-50 is a
-  declared single point of failure (#391); yalter/niri-git and the
+  declared single point of failure (#391); the
   avengemedia repos are other people's. A deleted COPR 404s at dnf time,
   mid-build, per flavor.
 - PPAs and the tideforge APT repo fail the same way for the apt family.
