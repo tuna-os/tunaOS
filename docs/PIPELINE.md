@@ -417,7 +417,7 @@ Revisit it when tunaOS builds an installer payload that Aurora's installer can r
 
 ### PR canary cells (TUNA-2)
 
-`tuna-pr-images.yml` builds five canary cells from the checkout: albacore:gnome, bonito:kde, marlin:cosmic, flounder:xfce and hummingbird:cosmic, one per package family. The cells build only when a pull request changes a top-level `Containerfile*`, a file under `build_scripts/`, or `tunaos.toml` (`.github/scripts/canary-cell-inputs.sh`). Each cell builds for amd64, does not publish, and runs `verify-desktop-experience.sh` on the built image (`Desktop contract (PR gate)`). Then the PR gate step boots the image, except for the cosmic cells. The check is not required.
+`tuna-pr-images.yml` builds five canary cells from the checkout: albacore:gnome, bonito:kde, marlin:cosmic, flounder:xfce and hummingbird:cosmic, one per package family. The cells build only when a pull request changes a top-level `Containerfile*`, a file under `build_scripts/`, or `tunaos.toml` (`.github/scripts/canary-cell-inputs.sh`). Each cell builds for amd64, does not publish, and runs `verify-desktop-experience.sh` on the built image (`Desktop contract (PR gate)`). Then the PR gate step boots the image, except for the cosmic cells. The check is not required. On the same changes, the `arm64 <variant>:gnome` jobs build yellowfin, albacore and skipjack GNOME for arm64 and publish nothing. The build runs the desktop contract, which fails below GNOME 50. These jobs do not boot the image (#5973).
 
 `tuna-pr-images.yml` skips a draft pull request. It starts when you mark the draft ready. The selector (`.github/scripts/tuna-pr-build-inputs.sh`) also selects no cell when no pull-request build reads the changed file:
 

@@ -244,6 +244,7 @@ PR_WRITE_SCOPE_ALLOWED: dict[tuple[str, str], str] = {
     ),
     ("tuna-pr-images.yml", "tuna_pr_images"): "reusable image build; packages/id-token for the PR image registry",
     ("tuna-pr-images.yml", "canary_cells"): "reusable image build; packages/id-token for the PR image registry",
+    ("tuna-pr-images.yml", "arm64_el10_gnome"): "reusable image build with publish false; same scopes as canary_cells",
 }
 PUSH_ONLY_GUARDS = (
     "github.event_name == 'push'",

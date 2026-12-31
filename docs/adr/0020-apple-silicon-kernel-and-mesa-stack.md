@@ -17,10 +17,10 @@ The issue asks tunaOS to adopt the kernel and drivers of
 packages from Asahi Linux and its packagers today.
 
 `tunaos.toml` defines `gnome-asahi` for five variants. `bonito` and `grouper`
-build it. `yellowfin`, `albacore` and `skipjack` have it off, because no arm64
-GNOME image build has passed there yet
+build it. `yellowfin`, `albacore` and `skipjack` have it off, because the Asahi
+kernel and drivers on those bases are not reviewed yet
 ([#5973](https://github.com/tuna-os/tunaos/issues/5973)). A different kernel does
-not change that.
+not remove that review.
 
 No tunaOS image has a proven boot on a real Mac, with either stack.
 
@@ -127,7 +127,7 @@ Until then it keeps its current stack, so that its nightly build does not stop.
 |---|---|---|---|
 | `bonito` | Fedora 44 | Fedora 45 (Fedora 44 is frozen) | Build the `gnome-asahi` image on Fedora 45, or move `bonito` to it |
 | `grouper` | Ubuntu 26.04 | Ubuntu 26.04 | Change `ubuntu-kernel.sh` |
-| `yellowfin`, `albacore`, `skipjack` | EL10 | none | Rebuild the Aurora packages for EL10. No arm64 GNOME image build has passed yet |
+| `yellowfin`, `albacore`, `skipjack` | EL10 | none | Rebuild the Aurora packages for EL10. Review the Asahi kernel and drivers on EL10 ([#5973](https://github.com/tuna-os/tunaos/issues/5973)) |
 
 Aurora also publishes for Arch Linux ARM and Debian. It has nothing for
 openSUSE, Gentoo or Wolfi. No published flavor builds these families; [Other

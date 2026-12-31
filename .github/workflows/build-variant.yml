@@ -179,9 +179,11 @@ jobs:
           # build-config were still being BUILT here, and they fail, because
           # they are off for reasons that make them unbuildable:
           #
-          #   albacore/yellowfin/skipjack gnome-asahi  arm64 leg of an
-          #       amd64-only gnome. "no image found in image index for
-          #       architecture arm64" on every attempt (run 34726078460).
+          #   albacore/yellowfin/skipjack gnome-asahi  the Asahi kernel and
+          #       drivers are not reviewed (tunaOS#5973). While gnome was
+          #       amd64-only, this arm64 leg also failed every attempt: "no
+          #       image found in image index for architecture arm64" (run
+          #       34726078460).
           #   flounder gnome, gnome-nvidia            both legs fail, and
           #       took flounder's run conclusion to `failure` while all five
           #       published flavors promoted (run 34657636354).
