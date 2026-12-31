@@ -58,10 +58,15 @@ of the old ISO rejects that value; the medium end-to-end harness reads only `app
 
 | Desktop | Frontend | Owner |
 |---|---|---|
-| `gnome` | gnome-setup from `gnome-setup/` (pinned upstream plus patch series) | this directory |
-| `pantheon` | the same gnome-setup build, plus LightDM autologin | this directory |
-| `tuna` | the GNOME frontend under its own name: Tuna Desktop runs gnome-shell behind GDM | this directory |
+| `gnome` | our installer on Rune, built from the commit in `gnome/PIN` (tuna-os/installer `gnome-rune/`); the Snapper and Icefish media take gnome-setup | this directory |
+| `pantheon` | gnome-setup from `gnome-setup/` (pinned upstream plus patch series), plus LightDM autologin | this directory |
+| `tuna` | gnome-setup under its own name: Tuna Desktop runs gnome-shell behind GDM | this directory |
 | `kde`, `cosmic`, `niri`, `xfce` | native ports (Flatpak, pinned in `pin.env`) | `frontend-common.sh` and `live-session.sh` |
+
+Our installer on Rune is a native binary at `/usr/bin/bootc-installer-gnome`,
+not a Flatpak: it reads the firmware's Secure Boot variable. It writes the
+readiness stamp itself. To move it, change `INSTALLER_PIN` in `gnome/PIN`.
+`MEDIUM_GNOME_FRONTEND=gnome-setup` gives the gnome frontend gnome-setup.
 
 `gnome/pages.conf` puts the live flow in gnome-setup: language, keyboard,
 try or install, installer, disk passphrase, recovery key, done. The finish

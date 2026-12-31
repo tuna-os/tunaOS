@@ -114,7 +114,7 @@ filters:
     - 'docs/ci-troubleshooting/**'
   gnome-setup:
     - 'installer-medium/frontends/gnome-setup/**'
-    - 'installer-medium/frontends/gnome/build.sh'
+    - 'installer-medium/frontends/gnome-setup/build.sh'
     - 'installer-medium/Containerfile.live'
     # The check's own definition and the code that decides it.
     - '.github/workflows/gnome-setup-series.yml'

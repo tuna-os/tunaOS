@@ -18,8 +18,9 @@
 # The one application icon of every installer: the fish emoji (branding
 # app-icon/), under the icon name of gnome-setup. The decorative icon has no
 # label of its own; the app name is the accessible name.
+# fe_install_app_icon [ID]: under the icon name ID.
 fe_install_app_icon() {
-	local icons="${MEDIUM_FRONTENDS}/gnome/app-icon" id=org.gnome.Setup size
+	local icons="${MEDIUM_FRONTENDS}/gnome/app-icon" id="${1:-org.gnome.Setup}" size
 	local theme=/usr/share/icons/hicolor
 	(cd "${icons}" && sha256sum --check --quiet SHA256SUMS) || fe_die "app-icon does not match SHA256SUMS"
 	fe_install 0644 "${icons}/fish.svg" "${theme}/scalable/apps/${id}.svg"

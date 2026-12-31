@@ -71,6 +71,11 @@ def fake_gnome_payload(tmp_path):
         (p / rel).parent.mkdir(parents=True, exist_ok=True)
         (p / rel).write_text("")
     (p / "usr/bin/gnome-setup").chmod(0o755)
+    # The gnome frontend installs our installer instead; the hook is the same.
+    rune = tmp_path / "payload/gnome-rune/usr/bin/bootc-installer-gnome"
+    rune.parent.mkdir(parents=True, exist_ok=True)
+    rune.write_text("")
+    rune.chmod(0o755)
     return tmp_path / "payload"
 
 

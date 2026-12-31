@@ -472,7 +472,12 @@ LIVE_MARKER = "/var/tmp/installer-e2e-live-marker"
 NATIVE_APP_PREFIX = "org.tunaos.Installer"
 
 
-NATIVE_NAMES = ("Install now", "Erase and Install", "Install", "Get started", "Next", "Continue")
+# Our installer on Rune: walked like a native frontend. Its last button before
+# the copy is "Erase everything" or "Install", in a dialog.
+RUNE_APP_PREFIX = "org.bootcinstaller.Installer"
+
+
+NATIVE_NAMES = ("Erase everything", "Install now", "Erase and Install", "Install", "Get started", "Next", "Continue")
 
 
 ENTRY_ROLES = ("text", "entry", "password text")
@@ -481,13 +486,16 @@ ENTRY_ROLES = ("text", "entry", "password text")
 def installer_made_account(app, cell):
     """True when the install made the account, so stage 5 logs in as it.
 
-    Native frontends (org.tunaos.Installer*) always do. Snapper GNOME does
-    too (pages-snapper.conf with the user page, tunaOS#5661), even though its
+    Native frontends (org.tunaos.Installer*) always do. Our installer on Rune
+    asks for an account only where the image has no first-boot setup, so on a
+    GNOME cell gnome-initial-setup makes it (run 52936010060). Snapper GNOME
+    carries the user page (pages-snapper.conf, tunaOS#5661), even though its
     app id is org.gnome.Setup: without this the harness would drive a
-    first-boot wizard that never runs (the account exists) and record
-    unverified.
+    first-boot wizard that never runs and record unverified.
     """
-    return app.startswith(NATIVE_APP_PREFIX) or cell.startswith("snapper:")
+    if cell.startswith("snapper:") or app.startswith(NATIVE_APP_PREFIX):
+        return True
+    return app.startswith(RUNE_APP_PREFIX) and not cell.partition(":")[2].startswith("gnome")
 
 
 def entry_value(node):
@@ -671,6 +679,28 @@ FIRST_BOOT_DIAGNOSTICS = (
 )
 
 
+def is_rune(nodes):
+    """Whether the tree is that of our installer on Rune (tuna-os/installer)."""
+    return any(
+        n.get("role") == "application" and (n.get("name") or "").startswith("bootc-installer")
+        for n in nodes
+    )
+
+
+def shown_nodes(nodes):
+    """The nodes a person sees. Our installer on Rune puts Back and Next at the
+    sides of the window and reports them as visible but not showing."""
+    from atspi_match import is_showing
+
+    rune = is_rune(nodes)
+    return [
+        n
+        for n in nodes
+        if is_showing(n)
+        or (rune and n.get("name") in ("Back", "Next") and "visible" in n.get("states", []))
+    ]
+
+
 def walk_native(driver, app, shot, act, keys, record, max_steps=60, timeout=PAGE_TIMEOUT, a11y=None):
     """From the first page of a native frontend to the running install.
 
@@ -686,7 +716,7 @@ def walk_native(driver, app, shot, act, keys, record, max_steps=60, timeout=PAGE
     steps, filled, tried = 0, {}, {}
     while time.monotonic() < deadline and steps < max_steps:
         page = driver.poll(app)
-        nodes = [n for n in driver.last_nodes if is_showing(n)]
+        nodes = shown_nodes(driver.last_nodes)
         if page is Page.FAILURE:
             raise DriverError(f"installer failed: {[n.get('name') for n in nodes if n.get('name')][:40]!r}")
         if page in (Page.PROGRESS, Page.RECOVERY_KEY, Page.COMPLETE):
@@ -725,6 +755,17 @@ def walk_native(driver, app, shot, act, keys, record, max_steps=60, timeout=PAGE
             # empty gets the keyboard.
             key = (node.get("path"), node.get("name"))
             filled[key] = filled.get(key, 0) + 1
+            if is_rune(driver.last_nodes):
+                # Our installer on Rune does not report what an entry holds,
+                # so each entry gets its value once. A password entry takes
+                # no text over AT-SPI: it gets the keyboard.
+                if filled[key] == 1:
+                    if node.get("role") == "password text" or not act(app, "settext", node, value):
+                        act(app, "focus", node)
+                        time.sleep(1)
+                        keys(*value)
+                    wrote = True
+                continue
             if filled[key] == 1:
                 act(app, "settext", node, value)
                 wrote = True
@@ -744,6 +785,18 @@ def walk_native(driver, app, shot, act, keys, record, max_steps=60, timeout=PAGE
         if page is Page.DISK and not radios:
             radios = disk_radio_by_label(nodes)
         chosen = any("checked" in n.get("states", []) for n in radios)
+        # Our installer on Rune: a disk is a button, its size and path are the
+        # description, and pressing it goes on.
+        row = None
+        if page is Page.DISK and not radios:
+            row = next(
+                (
+                    n
+                    for n in nodes
+                    if n.get("role") in PRESS_ROLES and TARGET_RE.search(text_of(n)) and is_sensitive(n)
+                ),
+                None,
+            )
         if page is Page.DISK and radios and not chosen:
             # The press action first, then the keyboard: Qt sends no toggled()
             # signal for an accessible action, and the model reads that signal.
@@ -754,6 +807,9 @@ def walk_native(driver, app, shot, act, keys, record, max_steps=60, timeout=PAGE
                 act(app, "focus", radios[0])
                 keys("spc")
             node = radios[0]
+        elif row is not None:
+            node = row
+            driver.press(app, node)
         else:
             node = next(
                 (
