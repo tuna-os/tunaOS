@@ -22,15 +22,15 @@ let
   sr0Script = pkgs.writeShellScript "medium-sr0" (builtins.readFile "${sr0Dir}/medium-sr0.sh");
   # The medium's own identifiers, read from installer-medium rather than
   # written here: the kernel argument of a live boot (the condition of its
-  # units) and the frontend's autostart entry (live-session.sh ls_entry).
+  # units) and the frontend's autostart entry (frontends/lib.sh FE_AUTOSTART).
   liveArg = builtins.head (
     builtins.match ".*ConditionKernelCommandLine=([^[:space:]]+).*" (
       builtins.readFile "${sr0Dir}/medium-sr0@.service"
     )
   );
   autostart = builtins.head (
-    builtins.match ".*ls_entry=/etc/(xdg/autostart/[^[:space:]]+\\.desktop).*" (
-      builtins.readFile "${cfg.source}/installer-medium/frontends/live-session.sh"
+    builtins.match ".*FE_AUTOSTART=\"/etc/(xdg/autostart/[^[:space:]\"]+\\.desktop)\".*" (
+      builtins.readFile "${cfg.source}/installer-medium/frontends/lib.sh"
     )
   );
   brandName = config.icefish.brand.name;

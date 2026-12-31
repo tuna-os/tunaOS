@@ -38,9 +38,9 @@ LIVE_KARG = "tunaos.live"
 # never falls back to a default (AGENTS.md, "A detection default is a silent
 # fallback").
 FRONTENDS = {
-    "gnome": "gnome-setup",
+    "gnome": "org.bootcinstaller.Installer",
     "tuna": "gnome-setup",
-    "pantheon": "gnome-setup",
+    "pantheon": "org.tunaos.InstallerPantheon",
     "kde": "org.tunaos.InstallerKde",
     "cosmic": "org.tunaos.InstallerCosmic",
     "niri": "org.tunaos.InstallerNiri",

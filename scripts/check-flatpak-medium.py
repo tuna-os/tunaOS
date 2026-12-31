@@ -136,13 +136,10 @@ def main(argv: list[str]) -> int:
     source.add_argument("--store", type=Path, help="a Flatpak installation directory (FLATPAK_SYSTEM_DIR), such as <root>/var/lib/flatpak")
     source.add_argument("--app", action="append", help="a baked app ID (repeatable)")
     parser.add_argument("--policy", type=Path, default=DEFAULT_POLICY, help="the generated flatpak-preinstall.tsv")
-    # The native installer frontend is a Flatpak in the same store, pinned by
-    # installer-medium/frontends/<desktop>/pin.env, not by tunaos.toml.
     # An arm64 medium leaves out the apps its remote publishes for no aarch64
     # build (bake-flatpaks.sh); each one is named here and only that one is excused.
     parser.add_argument("--absent", action="append", default=[], metavar="APP_ID",
                         help="a declared app the medium leaves out on purpose (repeatable)")
-    parser.add_argument("--installer", help="the cell's installer app ID; left out of the comparison")
     args = parser.parse_args(argv)
     try:
         expected = expected_set(args.policy, args.desktop)
@@ -157,8 +154,6 @@ def main(argv: list[str]) -> int:
         return 2
     for app in args.absent:
         expected.pop(app, None)
-    if args.installer:
-        baked.pop(args.installer, None)
     problems = diff(expected, baked)
     if problems:
         print(f"check-flatpak-medium: the {args.desktop} medium differs from {args.policy.name}:", file=sys.stderr)
