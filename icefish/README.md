@@ -244,6 +244,23 @@ can change.
 - None of these updates brings a new glibc, so none includes a nixpkgs bump.
   These figures do not show the cost of one.
 
+## CI binary cache
+
+Decision record, 2026-12-31
+([#5241](https://github.com/tuna-os/tunaOS/issues/5241)).
+
+- CI has no Nix binary cache yet.
+- A home-grown `file://` cache kept in the GitHub Actions cache was tried in
+  [PR #6409](https://github.com/tuna-os/tunaOS/pull/6409) and dropped.
+- A future cache must hold complete closures. Nix refused a path whose
+  references the cache lacked (reproduced in review with Nix 2.32.9). Any
+  eviction must keep the closures complete.
+- Jobs that publish images must accept only signed substitutes. Keep the
+  signing key away from build steps, and do not use `trusted=true`.
+- Prove the cache with a real Nix: a second run must substitute from the first.
+- A signed cache needs a key or a hosted service. That is a separate decision
+  on #5241.
+
 ## Layout
 
 | Path | Contents |

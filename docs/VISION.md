@@ -76,4 +76,5 @@ Icefish, the NixOS-based image ([`icefish/`](../icefish/README.md)), is a sealed
 - [Universal Blue](https://universal-blue.org/) — proved bootc-based desktop images work at scale
 - [Project Bluefin](https://projectbluefin.io) — showed that "opinionated defaults + bootc" is a valid product
 - [NixOS](https://nixos.org/) — declarative system configuration (we want the DX without the Nix complexity)
+- [Icefish](../icefish/README.md) — a sealed appliance image built on bootc from a NixOS flake, not a Nix-user distribution (`nixos-rebuild` and the Nix daemon are off; updates happen only via `bootc upgrade`), shipped as experimental GHCR-only builds with no stable channel until composefs rollback (#5245) is settled
 - [Talos Linux](https://www.talos.dev/) — a "Linux distribution" that's just a manifest + an image factory
