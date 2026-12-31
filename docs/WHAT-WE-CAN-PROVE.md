@@ -30,7 +30,7 @@ The pictures and stage records are in the program evidence folder, outside this 
 
 Read this before you trust a row.
 
-- At the status date, `main` still built `fishermand` from `tuna-os/fisherman` at `4968eaae` (`fisherman_ref` in `tunaos.toml` names the pin of today). Since 2026-12-30 the pin is a `tuna-os/fisherman` `dev` commit again, and no run on this page used it.
+- At the status date, `main` still built `fishermand` from `tuna-os/fisherman` at `4968eaae` (`fisherman_ref` in `tunaos.toml` names the pin of today). Since 2026-12-30 the pin is a `tuna-os/fisherman` `dev` commit again. Run 53026017407 used the `dev` pin `34e1104b` and passed, on the seed-migrate lane, not the seven-stage test ([below](#seed-medium-install-through-fishermand)). `wolffish:xfce` run 52987549899 ran on a `main` with that pin and failed stage 3. No passed seven-stage run on this page is recorded with a `dev` pin of 2026-12-30 or later.
   The installer pull requests 495, 517 and 518 wait for the owner, and so does tunaOS#5135, the pin move. The owner must merge the installer pull requests as merge commits. A squash drops the pinned commit.
 - Every run after 2026-11-27 in the tables below ran on a temporary branch. The branch held `main`, plus the `fishermand` pin from `tuna-os/installer`, plus the open fixes that the row names.
   A row that names `main` is an exception, for example the Secure Boot runs 51318804315, 51487071813 and 51590463938.

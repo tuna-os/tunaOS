@@ -260,11 +260,12 @@ Ventoy ISO mode support: its initrd does not have `medium-exfat`.
 - `medium-migrate.socket`: the Varlink interface `io.tunaos.Install.Migrate`.
   It runs `hooks/medium-migrate-btrfs`. No medium uses it by default.
 - `seed-medium.sh`: marks the btrfs root of a finished medium as a seed. It is
-  an opt-in: `MEDIUM_BTRFS_SEED=1`, or the `btrfs_seed` input of
-  `image-installer.yml`. Such a medium is never published. It is proven on
+  an opt-in: `MEDIUM_BTRFS_SEED=1`, or the `btrfs_seed`, `btrfs_migrate` or
+  `fishermand_install` input of `image-installer.yml`. Such a medium is never published. It is proven on
   `bonito:gnome` only (run 51563357760).
 - `hooks/medium-migrate-finish`: puts the boot files on the disk that the live
-  system moved to. GRUB cells only, and only the `btrfs_migrate` probe calls it.
+  system moved to. GRUB cells only. The `btrfs_migrate` probe calls it, and so
+  does `fishermand` (run 53026017407).
   On a composefs root it then runs `post.d/30-medium-composefs-verity`, which
   makes fs-verity strict. That needs `fsverity` in the live image. This step is
   unproven (tested with a stub only), and no published cell can reach it: the
