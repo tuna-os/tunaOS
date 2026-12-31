@@ -787,7 +787,12 @@ def walk_native(driver, app, shot, act, keys, record, max_steps=60, timeout=PAGE
         ]
         if page is Page.DISK and not radios:
             radios = disk_radio_by_label(nodes)
-        chosen = any("checked" in n.get("states", []) for n in radios)
+        # Our installer on Rune: the row it marks has no "checked" state on every
+        # desktop, but "Next" is off until a disk is chosen
+        # (marlin:pantheon pressed the row 60 times, run 53037585594).
+        chosen = (is_rune(driver.last_nodes) and ready) or any(
+            {"checked", "selected"} & set(n.get("states", [])) for n in radios
+        )
         # Our installer on Rune: a disk is a button, its size and path are the
         # description, and pressing it goes on.
         row = None

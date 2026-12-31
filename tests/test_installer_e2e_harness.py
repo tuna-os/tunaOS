@@ -5393,6 +5393,39 @@ def test_our_rune_installer_is_read_by_its_headings():
         assert classify_rune([_rune_node("heading", heading)]) is page, heading
 
 
+def test_the_rune_installer_goes_on_when_the_disk_is_chosen(monkeypatch):
+    """Its row of the disk has no "checked" state, and "Next" is off without a
+    disk (marlin:pantheon, run 53037585594)."""
+    from atspi_match import Page
+
+    monkeypatch.setattr(stage_walkers.time, "sleep", lambda _s: None)
+    pressed = []
+
+    class Driver:
+        poll_interval = 0
+        last_nodes = ()
+
+        def poll(self, _app):
+            if "Next" in pressed:
+                return Page.PROGRESS
+            on = ("showing", "sensitive")
+            self.last_nodes = [
+                _rune_node("application", "bootc-installer-pantheon", states=()),
+                _rune_node("heading", "Choose a disk", states=on),
+                _rune_node("list item", "Virtual disk, 64 GiB · VirtIO · /dev/vda", states=on),
+                _rune_node("button", "Next", states=on if pressed else ("showing",)),
+            ]
+            return Page.DISK
+
+        def press(self, _app, node):
+            pressed.append(node["name"])
+
+    monkeypatch.setattr(stage_walkers, "photograph_progress", lambda *_a: None)
+    stage_walkers.walk_native(
+        Driver(), "org.tunaos.InstallerPantheon", lambda _n: None, lambda *_a: True, lambda *_k: None, lambda _n: None)
+    assert pressed == ["Virtual disk, 64 GiB · VirtIO · /dev/vda", "Next"]
+
+
 def test_the_side_buttons_of_the_rune_installer_are_seen():
     """It reports Back and Next at the sides of the window as not showing."""
     from stage_walkers import shown_nodes
