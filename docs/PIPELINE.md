@@ -249,7 +249,36 @@ The sweep records these checks in `bootc_status` and `bootc_reason` in `result.j
 
 `bootc_status` is `pass`, `fail` or `untested`. A `fail` makes the sweep run red, and `scheduled-failure-alert.yml` then opens an issue. It does not change `status` or `omissions_status`, so it does not hold a stable promotion. `guppy` is always `untested` ([#657](https://github.com/tuna-os/tunaOS/issues/657), [#658](https://github.com/tuna-os/tunaOS/issues/658)).
 
-**Not yet measured.** The issue asks for a before/after comparison over at least 7 days: job-minutes per day, jobs per run, peak concurrent slots, wall critical path and failure rate. Nobody has done it yet, so this page claims no saving. Expect far less than the 500-1,150 job-minutes per day in the issue, because the three builds and the sweep stay daily. To measure it, dispatch `measure-ci-cadence.yml` after 2026-12-30. By default it compares 2026-12-16 to 2026-12-22 with 2026-12-24 to 2026-12-30 and leaves out 2026-12-23, the day the change merged.
+**Measured once.** This is a dated record of [run 52990218505](https://github.com/tuna-os/tunaOS/actions/runs/52990218505), measured on 2026-12-31. It is not current status. The run compared 7 days before (2026-12-16 to 2026-12-22) with 7 days after (2026-12-24 to 2026-12-30).
+
+| Workflow | Window | Runs | Job-min/day | Jobs/run | Peak slots | Wall time median (min) | Wall time max (min) | Failure rate | Cancelled runs |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `build-sailfin.yml` | before | 8 | 345.7 | 48.2 | 12 | 279.8 | 682.8 | 4/8 (50.0%) | 0 |
+| `build-sailfin.yml` | after | 7 | 322.1 | 47.4 | 13 | 69.9 | 153.1 | 1/7 (14.3%) | 0 |
+| `build-yellowfin.yml` | before | 8 | 486.6 | 61.5 | 22 | 166.8 | 954.4 | 8/8 (100.0%) | 0 |
+| `build-yellowfin.yml` | after | 7 | 460.7 | 59.1 | 23 | 65.3 | 214.0 | 1/7 (14.3%) | 0 |
+| `build-skipjack.yml` | before | 8 | 464.6 | 60.5 | 17 | 274.6 | 678.1 | 8/8 (100.0%) | 0 |
+| `build-skipjack.yml` | after | 7 | 366.9 | 45.1 | 19 | 124.3 | 145.9 | 3/7 (42.9%) | 0 |
+| `desktop-contract-sweep.yml` | before | 8 | 179.6 | 62.6 | 8 | 101.8 | 345.6 | 5/8 (62.5%) | 0 |
+| `desktop-contract-sweep.yml` | after | 7 | 155.3 | 62.6 | 8 | 23.0 | 123.0 | 2/7 (28.6%) | 0 |
+| `daily-verify.yml` | before | 7 | 5.0 | 4.0 | 3 | 8.6 | 66.5 | 0/7 (0.0%) | 0 |
+| `daily-verify.yml` | after | 0 | 0.0 | n/a | 0 | n/a | n/a | n/a | 0 |
+| **All** | before | 39 | 1481.6 | 48.5 | 25 | 137.7 | 954.4 | 25/39 (64.1%) | 0 |
+| **All** | after | 28 | 1305.0 | 53.6 | 32 | 68.0 | 214.0 | 7/28 (25.0%) | 0 |
+
+- Only runs with the event `schedule`, created in the window (UTC, both days inclusive), and all their attempts.
+- Job-minutes: run time of the jobs that ran, divided by the days in the window. Skipped jobs and jobs that never started count as zero.
+- Jobs/run: skipped jobs are excluded.
+- Peak slots: the most jobs that ran at the same time. It covers only the workflows in this table, not the whole organization.
+- Wall time: observed, from the first job start to the last job end of a run, including any wait before a new attempt. It stands for the "wall critical path" in the issue.
+- Failure rate: runs that concluded `failure`, `timed_out` or `startup_failure`, out of all completed runs. A run has the conclusion of its last attempt. Cancelled runs are in the total and also have their own column.
+
+How to read it:
+
+- Total job-minutes per day fell from 1481.6 to 1305.0. The drop is 176.6 (12%), well short of the 500-1,150 estimate in the issue.
+- The three builds and the sweep stayed daily. The cadence change removed only the scheduled `daily-verify.yml` runs, which used 5.0 job-minutes per day before.
+- The cadence change did not alter their schedules. Do not credit it with their differences in job-minutes, failure rates or wall times.
+- Two totals went up: peak concurrent slots from 25 to 32, and jobs per run from 48.5 to 53.6. The second total also reflects that the small `daily-verify.yml` runs left the average.
 
 ---
 
