@@ -55,9 +55,9 @@ What is not the same, and not finished: the kernel, the package set and the rele
 
 | Variant | Base OS | Registry Path | Desktops | Architectures |
 | :--- | :--- | :--- | :--- | :--- |
-| 🐠 **Yellowfin** | AlmaLinux Kitten 10 | `ghcr.io/tuna-os/yellowfin` | GNOME (x86_64 only, see note), KDE, COSMIC, Niri, Tuna (x86_64 only), XFCE | x86_64, x86_64/v2, arm64 |
-| 🐟 **Albacore** | AlmaLinux 10 (RHEL 10) | `ghcr.io/tuna-os/albacore` | GNOME (x86_64 only, see note), KDE, COSMIC, Niri, Tuna (x86_64 only), XFCE | x86_64, x86_64/v2, arm64 |
-| 🍣 **Skipjack** | CentOS Stream 10 | `ghcr.io/tuna-os/skipjack` | GNOME (x86_64 only, see note), KDE, COSMIC, Niri, Tuna (x86_64 only), XFCE | x86_64, arm64 |
+| 🐠 **Yellowfin** | AlmaLinux Kitten 10 | `ghcr.io/tuna-os/yellowfin` | GNOME, KDE, COSMIC, Niri, Tuna (x86_64 only), XFCE | x86_64, x86_64/v2, arm64 |
+| 🐟 **Albacore** | AlmaLinux 10 (RHEL 10) | `ghcr.io/tuna-os/albacore` | GNOME, KDE, COSMIC, Niri, Tuna (x86_64 only), XFCE | x86_64, x86_64/v2, arm64 |
+| 🍣 **Skipjack** | CentOS Stream 10 | `ghcr.io/tuna-os/skipjack` | GNOME, KDE, COSMIC, Niri, Tuna (x86_64 only), XFCE | x86_64, arm64 |
 | 🎣 **Bonito** | Fedora 44 | `ghcr.io/tuna-os/bonito` | GNOME, KDE, COSMIC, Niri, Tuna (x86_64 only), XFCE | x86_64, arm64 |
 | 🐉 **Bonito Rawhide** | Fedora Rawhide | `ghcr.io/tuna-os/bonito:*-rawhide` | GNOME, KDE, COSMIC, Niri, Tuna (x86_64 only), XFCE | x86_64, arm64 |
 | 🐦 **Hummingbird** | Fedora Hummingbird (experimental) | `ghcr.io/tuna-os/hummingbird` | Base, GNOME, COSMIC, Tuna | x86_64 (see note) |
@@ -77,10 +77,10 @@ What is not the same, and not finished: the kernel, the package set and the rele
 | **Snapper** | Ubuntu Core Desktop snaps (snapd, composefs bootc; experimental), built in this repository from [`snapper/`](snapper/) | `ghcr.io/tuna-os/snapper` | GNOME, KDE, XFCE, COSMIC, Niri, Tuna, Pantheon | x86_64 |
 
 GNOME on the EL10 variants comes from the tunaOS GNOME 50 package tier.
-GitHub Actions builds this tier without COPR. The tier has x86_64 and aarch64
-repositories, but no arm64 GNOME image build has passed yet. So the `gnome` and
-`gnome-hwe` images have only x86_64 support, and the `gnome-asahi` image is off
-([#5973](https://github.com/tuna-os/tunaos/issues/5973)).
+GitHub Actions builds this tier without COPR, for x86_64 and aarch64. The
+`gnome` images build for both. An arm64 boot, desktop and install are unproven.
+The `gnome-hwe` images have only x86_64 support, and the `gnome-asahi` image is
+off ([#5973](https://github.com/tuna-os/tunaos/issues/5973)).
 Every GNOME image uses GNOME 50 or newer. The project does not promote older versions.
 
 Hummingbird is x86_64 only. This includes its base. The aarch64 package

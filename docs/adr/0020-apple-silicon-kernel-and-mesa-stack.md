@@ -17,10 +17,10 @@ The issue asks tunaOS to adopt the kernel and drivers of
 packages from Asahi Linux and its packagers today.
 
 `tunaos.toml` defines `gnome-asahi` for five variants. `bonito` and `grouper`
-build it. `yellowfin`, `albacore` and `skipjack` have it off, because no arm64
-GNOME image build has passed there yet
+build it. `yellowfin`, `albacore` and `skipjack` have it off, because the Asahi
+kernel and drivers on those bases are not reviewed yet
 ([#5973](https://github.com/tuna-os/tunaos/issues/5973)). A different kernel does
-not change that.
+not remove that review.
 
 No tunaOS image has a proven boot on a real Mac, with either stack.
 

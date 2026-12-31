@@ -788,12 +788,9 @@ luks_e2e = false
 id = "gnome"
 # GNOME 50 on EL10 comes from the tunaos-packages tier at
 # ghcr.io/tuna-os/tunaos-packages (manifests/desktops/gnome.yaml).
-# The gnome50-el10-aarch64 repository is pinned and arm64 builds mount
-# it, but no arm64 image build has passed yet (tunaOS#5973). Add
-# linux/arm64 here after one does, and delete the variant from
-# tests/test_el10_gnome_comes_from_the_github_built_tier.py's pin set
-# in the same change.
-platforms = ["linux/amd64", "linux/amd64/v2"]
+# arm64 builds mount the pinned gnome50-el10-aarch64 repository; the PR
+# builds them in tuna-pr-images.yml (tunaOS#5973).
+platforms = ["linux/amd64", "linux/amd64/v2", "linux/arm64"]
 stage = 2
 build_image = true
 build_iso = true
@@ -838,9 +835,8 @@ platforms = ["linux/amd64", "linux/amd64/v2"]
 # ── Stage 3 ────────────────────────────────────────────────────────────
 # HWE: no ISO — install the standard ISO then `bootc switch` to *-hwe
 id = "gnome-hwe"
-# Layers on gnome, which is amd64-only until an arm64 image build
-# passes (see gnome above). -hwe on arm64 also needs its own review
-# of the kernel and drivers (tunaOS#5973).
+# amd64 only: -hwe on arm64 needs its own review of the kernel and
+# drivers (tunaOS#5973).
 platforms = ["linux/amd64", "linux/amd64/v2"]
 stage = 3
 build_image = true
@@ -854,9 +850,8 @@ build_qcow2 = false
 id = "gnome-asahi"
 stage = 3
 platforms = ["linux/arm64"]
-# Off while gnome is amd64-only: this is the arm64 leg of gnome, and
-# no arm64 gnome image build has passed yet (see gnome above). Its
-# kernel and drivers also need their own review (tunaOS#5973).
+# Off: the Asahi kernel and drivers need their own review on top of
+# the arm64 gnome image (tunaOS#5973).
 build_image = false
 build_iso = false
 build_qcow2 = false
@@ -1065,12 +1060,9 @@ luks_e2e = false
 id = "gnome"
 # GNOME 50 on EL10 comes from the tunaos-packages tier at
 # ghcr.io/tuna-os/tunaos-packages (manifests/desktops/gnome.yaml).
-# The gnome50-el10-aarch64 repository is pinned and arm64 builds mount
-# it, but no arm64 image build has passed yet (tunaOS#5973). Add
-# linux/arm64 here after one does, and delete the variant from
-# tests/test_el10_gnome_comes_from_the_github_built_tier.py's pin set
-# in the same change.
-platforms = ["linux/amd64", "linux/amd64/v2"]
+# arm64 builds mount the pinned gnome50-el10-aarch64 repository; the PR
+# builds them in tuna-pr-images.yml (tunaOS#5973).
+platforms = ["linux/amd64", "linux/amd64/v2", "linux/arm64"]
 stage = 2
 build_image = true
 build_iso = true
@@ -1115,9 +1107,8 @@ platforms = ["linux/amd64", "linux/amd64/v2"]
 # ── Stage 3 ────────────────────────────────────────────────────────────
 # HWE: no ISO — install the standard ISO then `bootc switch` to *-hwe
 id = "gnome-hwe"
-# Layers on gnome, which is amd64-only until an arm64 image build
-# passes (see gnome above). -hwe on arm64 also needs its own review
-# of the kernel and drivers (tunaOS#5973).
+# amd64 only: -hwe on arm64 needs its own review of the kernel and
+# drivers (tunaOS#5973).
 platforms = ["linux/amd64", "linux/amd64/v2"]
 stage = 3
 build_image = true
@@ -1131,9 +1122,8 @@ build_qcow2 = false
 id = "gnome-asahi"
 stage = 3
 platforms = ["linux/arm64"]
-# Off while gnome is amd64-only: this is the arm64 leg of gnome, and
-# no arm64 gnome image build has passed yet (see gnome above). Its
-# kernel and drivers also need their own review (tunaOS#5973).
+# Off: the Asahi kernel and drivers need their own review on top of
+# the arm64 gnome image (tunaOS#5973).
 build_image = false
 build_iso = false
 build_qcow2 = false
@@ -1342,12 +1332,9 @@ luks_e2e = false
 id = "gnome"
 # GNOME 50 on EL10 comes from the tunaos-packages tier at
 # ghcr.io/tuna-os/tunaos-packages (manifests/desktops/gnome.yaml).
-# The gnome50-el10-aarch64 repository is pinned and arm64 builds mount
-# it, but no arm64 image build has passed yet (tunaOS#5973). Add
-# linux/arm64 here after one does, and delete the variant from
-# tests/test_el10_gnome_comes_from_the_github_built_tier.py's pin set
-# in the same change.
-platforms = ["linux/amd64", "linux/amd64/v2"]
+# arm64 builds mount the pinned gnome50-el10-aarch64 repository; the PR
+# builds them in tuna-pr-images.yml (tunaOS#5973).
+platforms = ["linux/amd64", "linux/amd64/v2", "linux/arm64"]
 stage = 2
 build_image = true
 build_iso = true
@@ -1392,9 +1379,8 @@ platforms = ["linux/amd64"]
 # ── Stage 3 ────────────────────────────────────────────────────────────
 # HWE: no ISO — install the standard ISO then `bootc switch` to *-hwe
 id = "gnome-hwe"
-# Layers on gnome, which is amd64-only until an arm64 image build
-# passes (see gnome above). -hwe on arm64 also needs its own review
-# of the kernel and drivers (tunaOS#5973).
+# amd64 only: -hwe on arm64 needs its own review of the kernel and
+# drivers (tunaOS#5973).
 platforms = ["linux/amd64", "linux/amd64/v2"]
 stage = 3
 build_image = true
@@ -1408,9 +1394,8 @@ build_qcow2 = false
 id = "gnome-asahi"
 stage = 3
 platforms = ["linux/arm64"]
-# Off while gnome is amd64-only: this is the arm64 leg of gnome, and
-# no arm64 gnome image build has passed yet (see gnome above). Its
-# kernel and drivers also need their own review (tunaOS#5973).
+# Off: the Asahi kernel and drivers need their own review on top of
+# the arm64 gnome image (tunaOS#5973).
 build_image = false
 build_iso = false
 build_qcow2 = false
