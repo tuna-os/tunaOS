@@ -48,7 +48,7 @@ UPLOAD="${REPO_ROOT}/.github/workflows/coverage-upload.yml"
     | select(((.value.permissions // {})["id-token"] // $top) == "write")
     | .key' "$tuna")"
   [ "$(yq -r '.permissions["id-token"] // "none"' "$tuna")" = none ]
-  [ "$(printf '%s\n' "$holders" | sort | tr '\n' ' ')" = "canary_cells tuna_pr_images " ]
+  [ "$(printf '%s\n' "$holders" | sort | tr '\n' ' ')" = "arm64_el10_gnome canary_cells tuna_pr_images " ]
   [ "$(yq -r '.jobs.tuna_pr_images | has("steps")' "$tuna")" = false ]
   [ "$(yq -r '.jobs.canary_cells | has("steps")' "$tuna")" = false ]
   # The upload job itself: actions only, no `run:` step.

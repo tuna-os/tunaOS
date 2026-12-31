@@ -2281,6 +2281,24 @@ def test_recorder_keeps_wall_clock_time_and_indexes_stage_shots(tmp_path):
     assert (tmp_path / "rec" / "usb-live.mp4").stat().st_size == index["frames"] * len(_frame(0))
 
 
+def test_a_held_recorder_takes_no_screendump(tmp_path):
+    grabs = [0]
+
+    def grab():
+        grabs[0] += 1
+        return _frame(grabs[0])
+
+    rec = run_e2e.ScreenRecorder(tmp_path / "s", tmp_path / "v.mp4", 20, grab=grab, encoder=_copy_encoder)
+    rec.hold(True)
+    rec.start()
+    time.sleep(0.3)
+    assert grabs[0] == 0
+    rec.hold(False)
+    time.sleep(0.3)
+    rec.stop()
+    assert grabs[0] > 0
+
+
 def test_recorder_survives_grab_errors_and_a_vm_that_ends(tmp_path):
     calls = [0]
 
@@ -3749,6 +3767,79 @@ def test_only_a_lane_with_no_tpm_types_the_passphrase_at_once(monkeypatch, tmp_p
         # A typed passphrase is what this lane expects. The third look comes
         # less than 45 s after the second, so it types nothing.
         assert (len(typed), lines, asked) == (3, [], [False, False])
+
+
+SB_ON, SB_OFF = (0, "   6   0   0   0   1\n"), (0, "   6   0   0   0   0\n")
+
+
+@pytest.mark.parametrize(
+    "secure_boot,installed,status,value",
+    [
+        (True, SB_ON, "pass", 1),
+        (True, SB_OFF, "fail", 0),
+        (True, (1, "od: SecureBoot: No such file or directory\n"), "fail", None),
+        (True, subprocess.TimeoutExpired("ssh", 60), "fail", None),
+        (False, SB_OFF, "pass", None),
+    ],
+)
+def test_a_migrate_lane_reads_secure_boot_on_the_migrated_disk(
+    monkeypatch, tmp_path, secure_boot, installed, status, value
+):
+    reads, restarted = [], []
+
+    def ssh_run(_port, _key, command, user="liveuser", timeout=120):
+        if "SecureBoot-" in command:
+            reads.append("installed" if restarted else "live")
+            answer = installed if restarted else SB_ON
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        if command == run_e2e.SEED_PROBE:
+            return 0, _probe_output()
+        return 0, "app_id=org.gnome.Setup\n" if command == run_e2e.STAMP_LOOKUP else ""
+
+    monkeypatch.setattr(run_e2e, "SECURE_BOOT_RECORDS", {})
+    monkeypatch.setattr(run_e2e, "Qmp", lambda _p: types.SimpleNamespace(screendump=lambda _ppm: None))
+    monkeypatch.setattr(run_e2e, "ssh_run", ssh_run)
+    monkeypatch.setattr(
+        run_e2e, "ssh_result", lambda *_a, **_k: subprocess.CompletedProcess("ssh", 0, _sections(REBOOTED), "")
+    )
+    monkeypatch.setattr(run_e2e, "to_png", lambda _ppm, png: png)
+    monkeypatch.setattr(run_e2e, "blank", lambda _png: False)
+    monkeypatch.setattr(run_e2e, "locale_state", lambda *_a: "")
+    monkeypatch.setattr(run_e2e.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(run_e2e, "wait_installed_system", lambda *_a, **_k: (True, "installed"))
+    monkeypatch.setattr(run_e2e, "seed_migrate_record", lambda *_a: {"id": "seed-migrate", "status": "pass", **MIGRATED})
+    for name in ("switch", "upgrade"):
+        record = {"id": f"seed-{name}-rollback", "status": "pass"}
+        monkeypatch.setattr(run_e2e, f"seed_{name}_rollback_record", lambda *_a, r=record: dict(r))
+    args = _seed_args(
+        work=str(tmp_path), virgl=False, tpm=False, no_atspi=False, stamp_timeout=-1,
+        btrfs_seed=True, btrfs_migrate=True, secure_boot=secure_boot,
+    )
+    code = run_e2e.run_stages(args, "usb", tmp_path, tmp_path, lambda: restarted.append(True))
+    stages = json.loads((tmp_path / "usb-stages.json").read_text())
+    reboot = next(s for s in stages["stages"] if s["id"] == "seed-reboot")
+    assert reboot["status"] == status, reboot
+    assert (code == 0) is (status == "pass")
+    if not secure_boot:
+        assert reads == [] and "secure_boot" not in stages
+        return
+    assert reads == ["live", "installed"]
+    assert stages["secure_boot"]["installed"]["value"] == value
+    assert stages["secure_boot"]["installed"]["enabled"] is (status == "pass")
+    if status == "fail":
+        assert "installed system does not run with Secure Boot on" in reboot["error"]
+
+
+@pytest.mark.parametrize("asked", [False, True])
+def test_a_secure_boot_fault_keeps_the_other_reboot_errors(monkeypatch, tmp_path, asked):
+    monkeypatch.setattr(run_e2e, "secure_boot_fault", lambda *_a: "Secure Boot is off")
+    wrong = _sections({**REBOOTED, "sha": "c" * 64})
+    record, _ = _reboot(monkeypatch, tmp_path, wrong, tpm=True, asked=asked)
+    assert record["status"] == "fail"
+    assert "sha256" in record["error"] and "Secure Boot is off" in record["error"]
+    assert (run_e2e.TPM_ASKED in record["error"]) is asked
 
 
 # --- bootc switch and rollback on the migrated disk -------------------------

@@ -10,6 +10,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import subprocess
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -60,6 +61,8 @@ class Api:
         self.jobs = jobs or {}
         self.missing = {}  # path fragment -> items GitHub counts but does not return
         self.fail = None  # path fragment whose request fails
+        self.error = "gh: Server Error (HTTP 502)"  # what gh writes when it fails
+        self.failures = None  # how many matching requests fail; None means all
         self.event = "schedule"  # the event every run listing must ask for
         self.paths = []
 
@@ -67,8 +70,10 @@ class Api:
         assert argv[:2] == ["gh", "api"] and len(argv) == 3, argv
         path = argv[2]
         self.paths.append(path)
-        if self.fail and self.fail in path:
-            return subprocess.CompletedProcess(argv, 1, "", "gh: Server Error (HTTP 502)")
+        if self.fail and self.fail in path and self.failures != 0:
+            if self.failures:
+                self.failures -= 1
+            return subprocess.CompletedProcess(argv, 1, "", self.error)
         url = urlparse(path)
         query = {key: value[0] for key, value in parse_qs(url.query).items()}
         parts = url.path.split("/")
@@ -84,6 +89,14 @@ class Api:
         page, size = int(query["page"]), int(query["per_page"])
         body = {"total_count": total, key: items[(page - 1) * size : page * size]}
         return subprocess.CompletedProcess(argv, 0, json.dumps(body), "")
+
+
+@pytest.fixture(autouse=True)
+def sleeps(monkeypatch):
+    """The waits between retries, recorded instead of slept."""
+    waits = []
+    monkeypatch.setattr(time, "sleep", waits.append)
+    return waits
 
 
 @pytest.fixture
@@ -181,6 +194,58 @@ def test_a_truncated_or_failed_listing_is_an_error(cli, listing):
     api.missing, api.fail = {}, listing
     code, err = cli(api)
     assert code == 1 and "HTTP 502" in err
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        "gh: HTTP 500",
+        "gh: Server Error (HTTP 502)",
+        "gh: Service Unavailable (HTTP 503)",
+        "gh: Gateway Timeout (HTTP 504)",
+        'Get "https://api.github.com/x": net/http: TLS handshake timeout',
+        'Get "https://api.github.com/x": dial tcp 192.0.2.1:443: i/o timeout',
+        'Get "https://api.github.com/x": read tcp 192.0.2.2:1->192.0.2.1:443: read: connection reset by peer',
+    ],
+)
+def test_a_transient_error_is_retried_into_the_same_result(cli, sleeps, tmp_path, error):
+    api = Api({"a.yml": [run(10)]}, {10: [job(1, "01:00", "01:10")]})
+    clean, _ = cli(api)
+    (tmp_path / "cadence.json").unlink()
+    (tmp_path / "summary.md").unlink()
+    api.fail, api.error, api.failures = "runs/10/jobs", error, 2
+    api.paths = []
+    retried, _ = cli(api)
+    assert retried == clean
+    assert sleeps == [2, 4]
+    # Run 10 is in the "before" window only: two failed requests and one good one.
+    assert sum("runs/10/jobs" in path for path in api.paths) == 3
+
+
+def test_a_persistent_502_fails_after_the_last_attempt(cli, sleeps):
+    api = Api({"a.yml": [run(10)]}, {10: [job(1, "01:00", "01:10")]})
+    api.fail = "runs/10/jobs"
+    code, err = cli(api)
+    assert code == 1 and "no result" in err and "HTTP 502" in err
+    assert sum("runs/10/jobs" in path for path in api.paths) == 5
+    assert sleeps == [2, 4, 8, 16]
+    assert err.count("retrying") == 4
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        "gh: Bad credentials (HTTP 401)",
+        "gh: Not Found (HTTP 404)",
+        "gh: API rate limit exceeded for installation (HTTP 403)",
+    ],
+)
+def test_a_lasting_error_is_tried_only_once(cli, sleeps, error):
+    api = Api({"a.yml": [run(10)]})
+    api.fail, api.error = "workflows/a.yml/runs", error
+    code, err = cli(api)
+    assert code == 1 and error in err
+    assert len(api.paths) == 1 and sleeps == []
 
 
 def test_an_unfinished_run_is_named(cli):

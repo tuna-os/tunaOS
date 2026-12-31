@@ -152,7 +152,8 @@ Steps in order:
    `verify-cell-layout.sh` then runs the probe inside that image.
 2. `build-to-disk.sh`: `bootc install to-disk` writes the live layer image
    to a blank disk with the cell backend and bootloader. The script sizes the
-   disk from the image (x1.25, plus `MEDIUM_FLATPAK_RESERVE_MB`, 6144 by default,
+   disk from the image (x1.25, plus `MEDIUM_FLATPAK_RESERVE_MB`, 6144 by default
+   or 10240 for a cell with `flatpak_set = "image"`,
    and `MEDIUM_BOOT_RESERVE_MB`); `MEDIUM_RAW_SIZE` overrides.
 3. `add-live-entry.sh`: writes the live boot entry. GRUB cells get a BLS
    entry, and copies of the kernel and initrd on the ESP. Systemd-boot cells get a
@@ -169,6 +170,10 @@ Steps in order:
    `[flatpak_preinstall]` into `/var/lib/flatpak`, then
    `scripts/check-flatpak-medium.py --store` reads the deployed store
    (`flatpak list`) and proves it equals the generated policy.
+   A cell with `flatpak_set = "image"` (`ohio:tuna`) bakes what its own image
+   declares in `preinstall.d` instead (`flatpak/image-set.py`), runtimes
+   included, and the check compares the store with that set. A declared ref
+   that neither Flathub nor FlatPark carries stops an x86_64 build.
    With `MEDIUM_BTRFS_SEED=1` only, `seed-medium.sh` runs next.
 7. `publish/chunk-publish.py`: chunks, compresses, and writes the OCI
    layout that `tacklebox write-medium` reads.
@@ -260,6 +265,11 @@ Ventoy ISO mode support: its initrd does not have `medium-exfat`.
   `bonito:gnome` only (run 51563357760).
 - `hooks/medium-migrate-finish`: puts the boot files on the disk that the live
   system moved to. GRUB cells only, and only the `btrfs_migrate` probe calls it.
+  On a composefs root it then runs `post.d/30-medium-composefs-verity`, which
+  makes fs-verity strict. That needs `fsverity` in the live image. This step is
+  unproven (tested with a stub only), and no published cell can reach it: the
+  composefs cells are ext4, so they have no btrfs seed, and they use
+  systemd-boot, which `medium-migrate-finish` refuses (`installer-medium/docs/cells.md`).
   On `bonito:gnome` from USB without Secure Boot, the restart from that disk
   with a TPM unlock and `bootc switch` with rollback are proven (run
   51607852357), and so are `bootc upgrade` and rollback (run 51994636608). Under

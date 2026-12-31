@@ -1122,6 +1122,11 @@ QT_ATSPI_NOISE = "GetApplicationBusAddress"
 # #5593). The journal section drops them before the tail.
 JOURNAL_NOISE = r"systemd\[1\]: varlink|audit\[[0-9]+\]: AUDIT11[0-9][0-9]|sudo\[[0-9]+\]: "
 
+# xfwl4 logs this about 40 times a second where the image has no cursor theme.
+# It filled the journal and frontend sections of wolffish:xfce (tunaOS#5352,
+# run 52962383785).
+CURSOR_NOISE = "Failed to find cursor for name"
+
 
 # The kernel's word on the disks: I/O errors, partition rescans, device-mapper
 # and LUKS, loop devices, file systems. A repart that wrote a table the kernel
@@ -1130,6 +1135,17 @@ DISK_KMSG = "I/O error|blk_update|Buffer I/O|vda|device-mapper|dm-[0-9]|crypt|lo
 
 
 DAEMON_SECTIONS = (
+    (
+        # Did userspace start again inside this boot (tunaOS#5352, run
+        # 52987549899), and what stopped it? greetd.run dates the first greetd.
+        "restarts",
+        (
+            "systemctl show -p SoftRebootsCount -p UserspaceTimestamp; stat -c '%y %n' /run/greetd.run; "
+            "sudo journalctl -b --no-pager -o short-monotonic | grep -E "
+            "'soft.?reboot|Shutting down|Stopping (Greeter|User Manager|OpenSSH)|greetd\\[' | head -n 40"
+        ),
+        3000,
+    ),
     (
         # Whether the guest was starved while it did not answer: pressure
         # stall information, memory, hung tasks.
@@ -1160,8 +1176,11 @@ DAEMON_SECTIONS = (
     (
         "journal",
         (
-            "sudo journalctl -b --no-pager -n 3000 -o short-monotonic "
-            f"| grep -v {QT_ATSPI_NOISE} | grep -vE '{JOURNAL_NOISE}' | tail -40"
+            # The whole boot: with -n, the lines that are dropped here count too,
+            # and 3000 cursor lines are about 80 seconds (tunaOS#5352).
+            "sudo journalctl -b --no-pager -o short-monotonic "
+            f"| grep -v {QT_ATSPI_NOISE} | grep -v '{CURSOR_NOISE}' "
+            f"| grep -vE '{JOURNAL_NOISE}' | tail -40"
         ),
         4000,
     ),
@@ -1175,7 +1194,7 @@ DAEMON_SECTIONS = (
             "coredumpctl --no-pager list 2>&1 | tail -5; "
             "journalctl --user -b --no-pager 2>&1 | "
             "grep -iE 'niri|medium-live|tuna-installer|org.tunaos|gnome-setup|panic|wgpu|vulkan|EGL' "
-            f"| grep -v '#[0-9]' | grep -v {QT_ATSPI_NOISE} | tail -40"
+            f"| grep -v '#[0-9]' | grep -v {QT_ATSPI_NOISE} | grep -v '{CURSOR_NOISE}' | tail -40"
         ),
         4000,
     ),
@@ -1189,6 +1208,21 @@ DAEMON_SECTIONS = (
             '[ -n "$f" ] && { echo "$f"; tail -c 3000 "$f"; }'
         ),
         3200,
+    ),
+    (
+        # polkit lets fishermand's calls through for an active, local session
+        # of the live user only. Which session is active, and the cgroup (and
+        # so the session) of the frontend (tunaOS#5352).
+        "session",
+        (
+            "loginctl list-sessions --no-legend; loginctl show-seat seat0 -p ActiveSession; "
+            "for s in $(loginctl list-sessions --no-legend | awk '{print $1}'); do "
+            'loginctl show-session "$s" -p Id -p Name -p Class -p Type -p Seat -p Active -p Remote '
+            "-p State | tr '\\n' ' '; echo; done; "
+            "for p in $(pgrep -f 'tuna-installer|gnome-setup'); do "
+            'echo "pid $p $(cat /proc/$p/cgroup)"; done'
+        ),
+        2000,
     ),
     (
         "fishermand",

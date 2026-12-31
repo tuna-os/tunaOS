@@ -14,7 +14,8 @@ This reads live state from the Actions API. Checked are the workflows under
   * its newest scheduled run is not older than the smallest
     `freshness_sla_days` of the criteria it gates, or twice its cron interval
     when it gates none. A reusable gate has no schedule and gets only the
-    state check.
+    state check. With no scheduled run yet, the same limit counts from when
+    the `schedule:` trigger reached the default branch (#6603).
 
 .github/gate-liveness-exceptions.yml excuses a workflow until a date, with a
 reason. An expired exception is a violation again.
@@ -32,7 +33,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 import importlib.util
 import json
 import os
@@ -92,7 +93,7 @@ def load_exceptions(path: Path = EXCEPTIONS) -> dict[str, dict]:
     return out
 
 
-def problem(subject: Subject, state: str | None, created: datetime | None,
+def problem(subject: Subject, state: str | None, since: datetime | None,
             last: datetime | None, now: datetime) -> str:
     """What is wrong with one workflow, or "" when it is healthy."""
     if state is None:
@@ -104,8 +105,8 @@ def problem(subject: Subject, state: str | None, created: datetime | None,
         return ""
     limit = subject.limit_days
     if last is None:
-        # A new workflow has no run until its first cron.
-        if created and (now - created).total_seconds() <= limit * 86400:
+        # A new schedule has no run until its first cron.
+        if since and (now - since).total_seconds() <= limit * 86400:
             return ""
         return "it is active and has a schedule, but has no scheduled run"
     age = (now - last).total_seconds() / 86400
@@ -116,13 +117,15 @@ def problem(subject: Subject, state: str | None, created: datetime | None,
 
 
 def evaluate(found: list[Subject], states: dict[str, dict], runs: dict[str, datetime | None],
-             exceptions: dict[str, dict], now: datetime) -> tuple[dict[str, tuple[Subject, str]],
-                                                                  list[str]]:
+             exceptions: dict[str, dict], now: datetime,
+             added: dict[str, datetime] | None = None,
+             ) -> tuple[dict[str, tuple[Subject, str]], list[str]]:
     """(violations by workflow name, notes about excused workflows)."""
     violations, notes = {}, []
     for subject in found:
         live = states.get(subject.path) or {}
-        why = problem(subject, live.get("state"), live.get("created"), runs.get(subject.path), now)
+        since = (added or {}).get(subject.path) or live.get("created")
+        why = problem(subject, live.get("state"), since, runs.get(subject.path), now)
         excuse = exceptions.get(subject.path)
         if excuse and not why:
             notes.append(f"{subject.name}: healthy; remove its exception")
@@ -171,6 +174,35 @@ def last_scheduled(repo: str, path: str) -> datetime | None:
     return moment(out) if out else None
 
 
+def scheduled_since(repo: str, path: str, cutoff: datetime) -> datetime | None:
+    """When the `schedule:` trigger of `path` reached the default branch.
+
+    Walks the file's commits, newest first, and stops at the first one without
+    a schedule or at the first scheduled one that landed before `cutoff`.
+    """
+    out = gh(["api", f"repos/{repo}/commits?path={path}&per_page=100",
+              "--jq", ".[] | {sha, date: .commit.committer.date}"])
+    since = None
+    for row in (json.loads(line) for line in out.splitlines() if line.strip()):
+        try:
+            text = gh(["api", f"repos/{repo}/contents/{path}?ref={row['sha']}",
+                       "-H", "Accept: application/vnd.github.raw+json"])
+        except RuntimeError as error:
+            if "HTTP 404" not in str(error):
+                raise
+            break  # this commit removed the file
+        if "schedule" not in contract.triggers(yaml.safe_load(text)):
+            break
+        # A commit can be much older than its merge.
+        merged = gh(["api", f"repos/{repo}/commits/{row['sha']}/pulls", "--jq",
+                     "[.[] | select(.base.ref == .base.repo.default_branch) "
+                     "| .merged_at | values] | min // empty"]).strip()
+        since = moment(merged or row["date"])
+        if since <= cutoff:
+            break
+    return since
+
+
 def sync_issues(violations: dict[str, tuple[Subject, str]], repo: str, run_url: str) -> None:
     listed = json.loads(gh(["issue", "list", "--repo", repo, "--state", "open", "--label", LABEL,
                             "--limit", "500", "--json", "number,title"]))
@@ -212,7 +244,15 @@ def main(argv: list[str] | None = None) -> int:
     states = live_states(args.repo)
     runs = {s.path: last_scheduled(args.repo, s.path)
             for s in found if s.scheduled and s.path in states}
-    violations, notes = evaluate(found, states, runs, exceptions, datetime.now(UTC))
+    now = datetime.now(UTC)
+    added = {}
+    for s in found:
+        live = states.get(s.path) or {}
+        if s.scheduled and live.get("state") == "active" and runs[s.path] is None:
+            cutoff = now - timedelta(days=s.limit_days)
+            if live["created"] < cutoff:  # a newer workflow is excused anyway
+                added[s.path] = scheduled_since(args.repo, s.path, cutoff)
+    violations, notes = evaluate(found, states, runs, exceptions, now, added)
     text = report(violations, notes, len(found))
     print(text)
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):

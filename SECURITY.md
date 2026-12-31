@@ -56,10 +56,23 @@ TunaOS images are:
 - Scanned for vulnerabilities via GitHub's built-in scanning
 - Published with signed SPDX SBOM attestations
 
-There is no long-lived TunaOS signing key or password to leak or rotate.
 Fulcio issues a short-lived certificate for the GitHub Actions OIDC identity,
 and the signature is recorded in Sigstore's transparency infrastructure. See
 [`docs/VERIFY-ARTIFACTS.md`](docs/VERIFY-ARTIFACTS.md) for verification commands.
+
+TunaOS also has one long-lived release key, because the container policy on a
+device cannot match the keyless identity. The private half is the
+`COSIGN_PRIVATE_KEY` Actions secret; the public half is
+[`icefish/keys/tuna-os.pub`](icefish/keys/tuna-os.pub).
+
+| Image | Release-key signature | Checked on the device |
+|---|---|---|
+| Icefish | Yes | Yes |
+| Variant images | Yes, when a publish from the default branch promotes the image | No ([#4695](https://github.com/tuna-os/tunaOS/issues/4695)) |
+| Snapper | No | No |
+
+An installed variant system still accepts an unsigned `ghcr.io/tuna-os` image,
+also with `--enforce-container-sigpolicy`.
 
 ## Supply Chain Security
 
@@ -72,6 +85,11 @@ and the signature is recorded in Sigstore's transparency infrastructure. See
   authentication (for example, `http.extraheader`) when a private checkout
   is required
 - RPM packages from official AlmaLinux/CentOS/Fedora repositories and verified COPRs
+- Preinstalled Flatpak apps come from Flathub and FlatPark over GPG-signed
+  remotes. These are the signing keys of those projects, not TunaOS keys. The
+  FlatPark key is pinned by fingerprint in `tunaos.toml`. The image build fails
+  for a remote with no signature requirement. TunaOS runs no Flatpak remote of
+  its own.
 
 ## Disclosure Policy
 

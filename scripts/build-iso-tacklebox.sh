@@ -255,6 +255,20 @@ if [[ "$DEV" == "1" ]]; then
 	touch "${CUSTOMIZE_DIR}/.enable-sshd"
 fi
 
+# BEGIN installer-test-bundle
+# Off by default. Set only by the test lane (installer-rune-xfce.yml,
+# tunaOS#6612): an XFCE ISO with an unpublished installer Flatpak in place of
+# the pinned one. Never set it for media that ships.
+if [[ -n "${TUNAOS_INSTALLER_TEST_BUNDLE:-}" ]]; then
+	if [[ "$FLAVOR" != xfce* || ! -s "$TUNAOS_INSTALLER_TEST_BUNDLE" ]]; then
+		echo "ERROR: TUNAOS_INSTALLER_TEST_BUNDLE needs an xfce flavor and a non-empty file (${FLAVOR}: ${TUNAOS_INSTALLER_TEST_BUNDLE})" >&2
+		exit 1
+	fi
+	cp "$TUNAOS_INSTALLER_TEST_BUNDLE" "${CUSTOMIZE_DIR}/installer-test.flatpak"
+	touch "${CUSTOMIZE_DIR}/.installer-test-bundle"
+fi
+# END installer-test-bundle
+
 # `desktop` maps an env to its session manager so livesys-* sets autologin
 # correctly. Approximation from build_scripts/desktop/{gnome,kde,niri,cosmic,xfce}.sh.
 DESKTOP="gnome"

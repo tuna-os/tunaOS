@@ -85,6 +85,12 @@ rmdir "$last" && ln -s "$T/disk/$tree" "$last"
     "unshare": 'echo "unshare $*" >>"$T/calls"; while [ "$1" != -- ]; do shift; done; shift; exec "$@"',
     "efibootmgr": 'echo "efibootmgr $*" >>"$T/calls"; [ -z "${NO_EFIVARS-}" ]',
     "btrfstune": 'echo "btrfstune $*" >>"$T/calls"',
+    # The objects of the fixture have no verity yet; `digest` agrees with the name.
+    "fsverity": """
+echo "fsverity $*" >>"$T/calls"
+for last; do :; done
+case "$1" in measure) exit 1 ;; digest) d="${last%/*}"; echo "${d##*/}${last##*/}" ;; esac
+""",
     "sync": 'echo sync >>"$T/calls"',
 }
 
@@ -125,6 +131,7 @@ def moved(tmp_path):
                 "PATH": f"{fakes}:{os.environ['PATH']}", "T": str(tmp_path), "OLD": OLD, "NEW": NEW, "LUKS": LUKS,
                 "MIGRATE_CMDLINE": str(tmp_path / "cmdline"), "MIGRATE_RUN": str(tmp_path / "run"),
                 "MEDIUM_POST_FINISH": str(MEDIUM / "hooks/post_finish.py"),
+                "MEDIUM_VERITY_HOOK": str(MEDIUM / "hooks/post.d/30-medium-composefs-verity"),
                 "MIGRATE_SYS_BLOCK": str(tmp_path / "sys"), **env,
             },
         )
@@ -327,6 +334,82 @@ def test_no_firmware_entry_is_a_warning(moved):
     done, calls = run("/dev/vdb", NO_EFIVARS="1")
     assert any(c.startswith("efibootmgr") for c in calls)
     assert done.returncode == 0 and "WARNING" in done.stderr and "EFI/BOOT" in done.stderr
+
+
+def _composefs(tmp):
+    """A composefs session: the karg is optional, the repository has one object."""
+    (tmp / "cmdline").write_text("quiet tunaos.live composefs=?abc\n")
+    entry = tmp / "medium/boot/loader/entries/ostree-1.conf"
+    entry.write_text(entry.read_text().replace(" rw ", " rw composefs=?abc "))
+    obj = tmp / "disk/root/composefs/objects/ab" / ("c" * 126)
+    obj.parent.mkdir(parents=True)
+    obj.write_text("x")
+
+
+def _host_tools_without(tmp, name):
+    """A directory of links to every tool on PATH except `name`, which a host may have."""
+    host = tmp / "host"
+    host.mkdir()
+    for directory in os.environ["PATH"].split(os.pathsep):
+        for tool in Path(directory).glob("*"):
+            if tool.name != name and not (host / tool.name).is_symlink():
+                (host / tool.name).symlink_to(tool.absolute())
+    return host
+
+
+def test_an_ostree_root_with_a_composefs_repository_is_left_alone(moved):
+    """bootc unified storage fills composefs/objects, but no entry has the karg."""
+    tmp, run = moved
+    obj = tmp / "disk/root/composefs/objects/ab" / ("c" * 126)
+    obj.parent.mkdir(parents=True)
+    obj.write_text("x")
+    done, calls = run("/dev/vdb")
+    assert done.returncode == 0, done.stderr
+    assert "no boot entry has a composefs karg, nothing to do" in done.stdout
+    assert [c for c in calls if c.startswith("efibootmgr")]
+    assert not [c for c in calls if c.startswith("fsverity")]
+
+
+def test_the_finish_makes_composefs_verity_strict_on_the_migrated_disk(moved):
+    tmp, run = moved
+    _composefs(tmp)
+    done, calls = run("/dev/vdb")
+    assert done.returncode == 0, done.stderr
+    assert any(c.startswith("fsverity enable --hash-alg=sha512 --block-size=4096 ") for c in calls), done.stdout
+    text = (tmp / "disk/boot/loader/entries/ostree-1.conf").read_text()
+    assert " composefs=abc " in text and "composefs=?" not in text
+
+
+def test_a_composefs_session_without_a_repository_is_a_failure(moved):
+    tmp, run = moved
+    (tmp / "cmdline").write_text("quiet tunaos.live composefs.digest=?v1-sha512-12:abc\n")
+    done, calls = run("/dev/vdb")
+    assert done.returncode == 1 and "no composefs repository" in done.stderr, done.stderr
+    assert not [c for c in calls if c.startswith("efibootmgr")]
+
+
+def test_a_dry_run_reaches_the_verity_step_and_changes_nothing(moved):
+    tmp, run = moved
+    _composefs(tmp)
+    done, calls = run("--dry-run", "/dev/vdb")
+    assert done.returncode == 0, done.stderr
+    assert "30-medium-composefs-verity /dev/vdb" in done.stdout
+    assert not [c for c in calls if c.startswith("fsverity")]
+
+
+@pytest.mark.parametrize("dry", [[], ["--dry-run"]], ids=["real", "dry"])
+@pytest.mark.parametrize("missing", ["hook", "fsverity"])
+def test_a_missing_verity_tool_is_refused_before_a_write(moved, dry, missing):
+    tmp, run = moved
+    _composefs(tmp)
+    env = {"MEDIUM_VERITY_HOOK": "/absent/hook"}
+    if missing == "fsverity":
+        (tmp / "bin/fsverity").unlink()
+        env = {"PATH": f"{tmp / 'bin'}:{_host_tools_without(tmp, 'fsverity')}"}
+    done, calls = run(*dry, "/dev/vdb", **env)
+    message = "/absent/hook" if missing == "hook" else "no fsverity"
+    assert done.returncode == 2 and message in done.stderr, done.stderr
+    assert writes(calls) == []
 
 
 def test_the_live_layer_installs_the_script_executable():

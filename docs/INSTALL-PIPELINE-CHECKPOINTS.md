@@ -407,18 +407,45 @@ the hashes of the harness, contract, config, assets and judged frames.
 | image binding | same boot, expected digest, all bindings present |
 | greeter | captured after a restart, before any login; bound to its own boot ID and digest |
 | splash | frames of the greeter restart, and the theme, asset and plugin bytes in the built initramfs |
+| login | typed at the greeter after its frame; not yet run in a VM |
 
-The greeter comes last. The harness restarts the installed system, answers the
-disk prompt if there is one, and takes the frame when seat0 has a greeter. It
-types no login, changes no setting and ends no session. A seat with a session and
-no greeter is `not-run`. A seat that gets no greeter in time, or that a
-first-boot wizard holds, is `blocked`. A wrong mark, a frame without the
+The greeter restart comes after the session surfaces. The harness restarts the
+installed system, answers the disk prompt if there is one, and takes the frame
+when seat0 has a greeter. The greeter assertion itself types no login, changes no
+setting and ends no session. A seat with a session and no greeter is `not-run`. A
+seat that gets no greeter in time, or that a first-boot wizard holds, is
+`blocked`. A wrong mark, a frame without the
 account's name or another digest is `failed`. Stage 7 starts from this new boot,
 so a guest that does not come back also fails stage 7.
 
 This restart keeps its own recovery-key state, so stage 7 can still type the key.
 On a TPM lane, a passphrase prompt here is recorded as `disk-passphrase-asked`
 and printed as a warning. It changes no verdict.
+
+### Login from the greeter
+
+The lane types a login. This is not yet run in a VM.
+
+After the greeter passed, and after the splash is judged, the harness chooses the
+test account in GDM's list and types its password over QMP, as stage 5 does. It
+adds no autologin, injects no session and changes no guest setting.
+
+`login` is `passed` when logind shows an active graphical session of class `user`
+on seat0 for the test account, its desktop is GNOME, and the boot ID and booted
+digest are those of the greeter. The wait is 120 seconds.
+
+| Outcome | When |
+|---|---|
+| `not-run` | the greeter did not pass, so no secret was typed |
+| `blocked` | the login could not be typed, no session appeared in time, or logind gave no answer |
+| `failed` | a session of another account or desktop, a changed boot ID or another digest |
+
+No frame is taken from the password until the session is proven, and the screen
+recording (`record`) repeats its last frame meanwhile. When the login is not
+proven, the receipt takes no further frame and the recording of that lane stays
+held. A proven login is followed by one frame of the session, which no check
+judges. Stage 7 then starts from a boot with a logged-in session and restarts the
+guest itself.
 
 ### Splash frames
 
@@ -470,18 +497,18 @@ run.
 gh workflow run image-installer.yml -f cell=yellowfin:gnome -f visual_qualify=true
 ```
 
-This input has not been run yet.
+[Run 52942411227](#run-52942411227-qualification) is the first qualification run.
 
 ### Mark regions
 
 | Region | Box at 1280x800 | Source |
 |---|---|---|
 | greeter lettermark | the SVG's native size, centred, 44 px above the bottom, on `#222226` | the frames of run 52655278304, where the canonical asset matches at distance 0 |
-| About mark | 128x128 at (698, 166), on `#fafafb` | GNOME 50 and GTK 4.22 source, and the About layout of run 52655278304; no real frame with the right mark yet |
+| About mark | 128x128 at (698, 166), on `#fafafb` | GNOME 50 and GTK 4.22 source, and the About layout of run 52655278304; the frames of run 52942411227 pass with the yellowfin mark |
 
 Run 52775386550 (below) is the first with a passing greeter, and run
-52814314737 the first with a passing splash. The About mark is **unproven**
-until a later run shows otherwise.
+52814314737 the first with a passing splash, and run 52942411227 the first
+with a passing About mark.
 
 GNOME 50 Settings shows `PRETTY_NAME` as the OS name. Ours is the variant name
 alone (`Yellowfin`), and that stays: it is the declared visible identity. The
@@ -530,7 +557,7 @@ fix (`cff9bcb21`). The tag was read after the run. The receipt's
 | About: mark | `failed` | unproven | the Bluefin wordmark; the image predates the fix |
 | cleanup, image binding | `passed` | proven | |
 | greeter | `passed` | proven | "Tester" and the yellowfin lettermark, before any login |
-| login from the greeter into the session | | not run | this lane types no login |
+| login from the greeter into the session | | not run | the lane typed no login in this run |
 | splash | `failed` | unproven | the canonical fish (`cdrom` frame 013, `usb` frame 018) |
 
 The splash `failed` on a harness fault: the check did not accept the `.plymouth`
@@ -558,8 +585,60 @@ which predates the About fix (`cff9bcb21`).
 | About | `failed` (canonical mark, distance 32) | unproven |
 
 `yellowfin:gnome-testing` (revision `4c05f95`, 2026-12-30) has the About fix.
-The qualification run above measures it. Login from the greeter into the session
+Run 52942411227 (below) measured it. Login from the greeter into the session
 is not run.
+
+### Run 52942411227 (qualification)
+
+`image-installer.yml` with `visual_qualify=true` on `main`
+`fc6cb13a67e1eb3bf0db3b7a4cfc4a27f4c98bf3`, `yellowfin:gnome` amd64, CD-ROM and
+USB lanes, attempt 1, no TPM. The Visual qualification gate passed. Both
+receipts have outcome `passed`.
+
+The class is `modified-canary`. The medium's live layer was built from the pinned
+`:gnome-testing` digest, and the harness injects SSH access. It is not proof of a
+shipped image.
+
+| Receipt field | Value (both lanes) |
+|---|---|
+| `source_ref` | `ghcr.io/tuna-os/yellowfin:gnome-testing` |
+| `source_image` | `ghcr.io/tuna-os/yellowfin@sha256:52f16dfaa1c5b96ac1950d034a7a3f3dca60e4fe4c8c8348e38fd5d6b870a15a` |
+| `booted_digest` | `sha256:0f47c00b981853c093622ce50fd82e905098ff6f97bc0c6e9b2812740f315b6d` |
+| `baseline_digest` | `sha256:52f16dfaa1c5b96ac1950d034a7a3f3dca60e4fe4c8c8348e38fd5d6b870a15a` |
+| `medium_sha256` | `a7fb1bbbc762d5e9bc3c0ac8447d97a01b36c62f25a3f355b172a51a9237c899` |
+
+| Boot ID | CD-ROM | USB |
+|---|---|---|
+| wallpaper and About | `f00bb121-0b18-4a6c-93d2-89829b057fe0` | `87b83b80-5f68-4f5c-b9db-4e7b0054f696` |
+| greeter and splash | `343027f9-e451-4cd4-b2d3-c7cf8d0abcb3` | `bc0b1f52-2e54-47d7-8cd6-54199d0220bd` |
+
+| Assertion | CD-ROM | USB | Status | What the frames show |
+|---|---|---|---|---|
+| wallpaper | `passed` | `passed` | proven | the yellowfin wallpaper in the session |
+| About: product name and mark | `passed` | `passed` | proven | the yellowfin fish and "Operating System: Yellowfin" |
+| cleanup, image binding | `passed` | `passed` | proven | |
+| greeter | `passed` | `passed` | proven | "Tester" and the yellowfin lettermark, before any login |
+| splash | `passed` | `passed` | proven | the canonical fish above the disk passphrase prompt (frame 018 and frame 031) |
+| login from the greeter into the session | | | not run | the lane typed no login in this run |
+
+The sha256 of each frame that a receipt names matches the file in the artifact.
+
+- About took 2 attempts on both lanes. `first_failure`: "blocked: stale frame:
+  identical to an earlier surface".
+- The greeter took 2 attempts on both lanes. `first_failure`: "blocked: the
+  surface never painted: screen does not say the keywords".
+- Neither receipt has a `disk-passphrase-asked` note. That note is for TPM lanes,
+  and these lanes had none, so the passphrase prompt is expected.
+- The splash check kept 10 frames (CD-ROM) and 18 frames (USB). Only the last one
+  matched the artwork. The others show firmware, the boot menu, kernel messages
+  or a blank screen.
+- `VERSION_ID` (10) is not asserted on About.
+
+The wallpaper was read in the harness's test account only. Existing-user
+behaviour is not run. All other variants, desktops and arm64 are not run.
+
+The artifact `image-installer-yellowfin-gnome` of the run holds the receipts and
+frames. It expires on 2027-01-09.
 
 ## Adding a desktop — the calibration procedure
 

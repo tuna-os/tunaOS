@@ -94,7 +94,7 @@ cutover_targets = [
   { variant = "grouper", flavor = "gnome", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-12", evidence = "sha256:afbf6cc65fd841cad1cbbc8f508048bddd4ce7e5b288e4c03e962834dc7f6990" },
   # iso-builder run 42433495020 attempt 1: plain + LUKS strict legs on one
   # browser-built ISO (tunaOS#3797, #4090). amd64 only: an amd64 receipt
-  # proves no arm64 install (yellowfin:gnome builds amd64/amd64-v2 only).
+  # proves no arm64 install.
   { variant = "yellowfin", flavor = "gnome", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-08", evidence = "sha256:27ca38794686c4a40fee4ebf80ac5d42bc4ecbf73e9999915f96fef0a07049ed" },
   # iso-builder run 43156118769 attempt 1: plain + LUKS strict legs on one
   # browser-built ISO (tunaOS#3797, #4090). amd64 only; sailfin has no native
@@ -774,8 +774,8 @@ build_qcow2 = false
 
 [[variants.yellowfin.flavors]]
 # Tuna Desktop (tuna_rollout above, tunaOS#3195): el10 package target.
-# amd64 only: gtkgreet is published for EL10 x86_64 only, and the
-# boot gate and session qualification run on amd64.
+# amd64 only: rpm/el10/aarch64 holds tuna-desktop up to beta.2 and the el10
+# section pins beta.3 (tunaOS#5973). Boot and session qualification run on amd64.
 id = "tuna"
 stage = 2
 platforms = ["linux/amd64"]
@@ -788,12 +788,9 @@ luks_e2e = false
 id = "gnome"
 # GNOME 50 on EL10 comes from the tunaos-packages tier at
 # ghcr.io/tuna-os/tunaos-packages (manifests/desktops/gnome.yaml).
-# The gnome50-el10-aarch64 repository is pinned and arm64 builds mount
-# it, but no arm64 image build has passed yet (tunaOS#5973). Add
-# linux/arm64 here after one does, and delete the variant from
-# tests/test_el10_gnome_comes_from_the_github_built_tier.py's pin set
-# in the same change.
-platforms = ["linux/amd64", "linux/amd64/v2"]
+# arm64 builds mount the pinned gnome50-el10-aarch64 repository; the PR
+# builds them in tuna-pr-images.yml (tunaOS#5973).
+platforms = ["linux/amd64", "linux/amd64/v2", "linux/arm64"]
 stage = 2
 build_image = true
 build_iso = true
@@ -801,10 +798,10 @@ build_qcow2 = true
 
 [[variants.yellowfin.flavors]]
 id = "cosmic"
-# COSMIC on EL10 comes from the Tideforge tier at
-# repo.tunaos.org/repo/10-stream-x86_64 (manifests/desktops/
-# cosmic.yaml), which publishes x86_64 only -- same shape as xfce.
-platforms = ["linux/amd64"]
+# COSMIC on EL10 comes from the Tideforge tier: repo/10-stream-x86_64 and
+# rpm/el10/aarch64 (manifests/desktops/cosmic.yaml). The PR builds arm64
+# in tuna-pr-images.yml (tunaOS#5973).
+platforms = ["linux/amd64", "linux/arm64"]
 stage = 2
 build_image = true
 build_iso = true
@@ -830,17 +827,17 @@ stage = 2
 build_image = true
 build_iso = true
 build_qcow2 = false
-# tunaOS xfce-wayland stack comes from repo.tunaos.org, which only
-# publishes EL10 x86_64 packages — no aarch64 until the repo grows one.
-platforms = ["linux/amd64", "linux/amd64/v2"]
+# EL10 XFCE comes from xfce/10-stream-x86_64 and xfce/10-stream-aarch64
+# (manifests/desktops/xfce.yaml). The PR builds arm64 in
+# tuna-pr-images.yml (tunaOS#5973).
+platforms = ["linux/amd64", "linux/amd64/v2", "linux/arm64"]
 
 [[variants.yellowfin.flavors]]
 # ── Stage 3 ────────────────────────────────────────────────────────────
 # HWE: no ISO — install the standard ISO then `bootc switch` to *-hwe
 id = "gnome-hwe"
-# Layers on gnome, which is amd64-only until an arm64 image build
-# passes (see gnome above). -hwe on arm64 also needs its own review
-# of the kernel and drivers (tunaOS#5973).
+# amd64 only: -hwe on arm64 needs its own review of the kernel and
+# drivers (tunaOS#5973).
 platforms = ["linux/amd64", "linux/amd64/v2"]
 stage = 3
 build_image = true
@@ -854,9 +851,8 @@ build_qcow2 = false
 id = "gnome-asahi"
 stage = 3
 platforms = ["linux/arm64"]
-# Off while gnome is amd64-only: this is the arm64 leg of gnome, and
-# no arm64 gnome image build has passed yet (see gnome above). Its
-# kernel and drivers also need their own review (tunaOS#5973).
+# Off: the Asahi kernel and drivers need their own review on top of
+# the arm64 gnome image (tunaOS#5973).
 build_image = false
 build_iso = false
 build_qcow2 = false
@@ -914,8 +910,8 @@ build_qcow2 = false
 
 [[variants.yellowfin.flavors]]
 id = "cosmic-hwe"
-# Layers on cosmic, which is amd64-only while the Tideforge COSMIC
-# tier has no aarch64 index (see cosmic above).
+# amd64 only: -hwe on arm64 needs its own review of the kernel and
+# drivers (tunaOS#5973), although cosmic below it builds arm64.
 platforms = ["linux/amd64"]
 stage = 3
 build_image = true
@@ -984,8 +980,8 @@ stage = 3
 build_image = true
 build_iso = false
 build_qcow2 = false
-# tunaOS xfce-wayland stack comes from repo.tunaos.org, which only
-# publishes EL10 x86_64 packages — no aarch64 until the repo grows one.
+# No arm64: -hwe on arm64 needs its own review of the kernel and
+# drivers (tunaOS#5973), although xfce below it builds arm64.
 platforms = ["linux/amd64", "linux/amd64/v2"]
 
 [[variants.yellowfin.flavors]]
@@ -994,8 +990,7 @@ stage = 3
 build_image = true
 build_iso = true
 build_qcow2 = false
-# x86_64 only. The xfce-wayland repo constraint (no aarch64) applied
-# already; the nvidia overlay narrows further — no amd64/v2, because
+# x86_64 only: the nvidia overlay has no arm64 and no amd64/v2, because
 # Kitten v2 kernels are ARCH=x86_64_v2 and the akmods kmods are
 # x86_64 builds, so the exact-EVR kmod install can never match there
 # (overrides/nvidia/10-kernel-swap.sh hard-fails off x86_64).
@@ -1051,8 +1046,8 @@ build_qcow2 = false
 
 [[variants.albacore.flavors]]
 # Tuna Desktop (tuna_rollout above, tunaOS#3196): el10 package target.
-# amd64 only: gtkgreet is published for EL10 x86_64 only, and the
-# boot gate and session qualification run on amd64.
+# amd64 only: rpm/el10/aarch64 holds tuna-desktop up to beta.2 and the el10
+# section pins beta.3 (tunaOS#5973). Boot and session qualification run on amd64.
 id = "tuna"
 stage = 2
 platforms = ["linux/amd64"]
@@ -1065,12 +1060,9 @@ luks_e2e = false
 id = "gnome"
 # GNOME 50 on EL10 comes from the tunaos-packages tier at
 # ghcr.io/tuna-os/tunaos-packages (manifests/desktops/gnome.yaml).
-# The gnome50-el10-aarch64 repository is pinned and arm64 builds mount
-# it, but no arm64 image build has passed yet (tunaOS#5973). Add
-# linux/arm64 here after one does, and delete the variant from
-# tests/test_el10_gnome_comes_from_the_github_built_tier.py's pin set
-# in the same change.
-platforms = ["linux/amd64", "linux/amd64/v2"]
+# arm64 builds mount the pinned gnome50-el10-aarch64 repository; the PR
+# builds them in tuna-pr-images.yml (tunaOS#5973).
+platforms = ["linux/amd64", "linux/amd64/v2", "linux/arm64"]
 stage = 2
 build_image = true
 build_iso = true
@@ -1078,10 +1070,10 @@ build_qcow2 = true
 
 [[variants.albacore.flavors]]
 id = "cosmic"
-# COSMIC on EL10 comes from the Tideforge tier at
-# repo.tunaos.org/repo/10-stream-x86_64 (manifests/desktops/
-# cosmic.yaml), which publishes x86_64 only -- same shape as xfce.
-platforms = ["linux/amd64"]
+# COSMIC on EL10 comes from the Tideforge tier: repo/10-stream-x86_64 and
+# rpm/el10/aarch64 (manifests/desktops/cosmic.yaml). The PR builds arm64
+# in tuna-pr-images.yml (tunaOS#5973).
+platforms = ["linux/amd64", "linux/arm64"]
 stage = 2
 build_image = true
 build_iso = true
@@ -1107,17 +1099,17 @@ stage = 2
 build_image = true
 build_iso = true
 build_qcow2 = false
-# tunaOS xfce-wayland stack comes from repo.tunaos.org, which only
-# publishes EL10 x86_64 packages — no aarch64 until the repo grows one.
-platforms = ["linux/amd64", "linux/amd64/v2"]
+# EL10 XFCE comes from xfce/10-stream-x86_64 and xfce/10-stream-aarch64
+# (manifests/desktops/xfce.yaml). The PR builds arm64 in
+# tuna-pr-images.yml (tunaOS#5973).
+platforms = ["linux/amd64", "linux/amd64/v2", "linux/arm64"]
 
 [[variants.albacore.flavors]]
 # ── Stage 3 ────────────────────────────────────────────────────────────
 # HWE: no ISO — install the standard ISO then `bootc switch` to *-hwe
 id = "gnome-hwe"
-# Layers on gnome, which is amd64-only until an arm64 image build
-# passes (see gnome above). -hwe on arm64 also needs its own review
-# of the kernel and drivers (tunaOS#5973).
+# amd64 only: -hwe on arm64 needs its own review of the kernel and
+# drivers (tunaOS#5973).
 platforms = ["linux/amd64", "linux/amd64/v2"]
 stage = 3
 build_image = true
@@ -1131,9 +1123,8 @@ build_qcow2 = false
 id = "gnome-asahi"
 stage = 3
 platforms = ["linux/arm64"]
-# Off while gnome is amd64-only: this is the arm64 leg of gnome, and
-# no arm64 gnome image build has passed yet (see gnome above). Its
-# kernel and drivers also need their own review (tunaOS#5973).
+# Off: the Asahi kernel and drivers need their own review on top of
+# the arm64 gnome image (tunaOS#5973).
 build_image = false
 build_iso = false
 build_qcow2 = false
@@ -1191,8 +1182,8 @@ build_qcow2 = false
 
 [[variants.albacore.flavors]]
 id = "cosmic-hwe"
-# Layers on cosmic, which is amd64-only while the Tideforge COSMIC
-# tier has no aarch64 index (see cosmic above).
+# amd64 only: -hwe on arm64 needs its own review of the kernel and
+# drivers (tunaOS#5973), although cosmic below it builds arm64.
 platforms = ["linux/amd64"]
 stage = 3
 build_image = true
@@ -1261,8 +1252,8 @@ stage = 3
 build_image = true
 build_iso = false
 build_qcow2 = false
-# tunaOS xfce-wayland stack comes from repo.tunaos.org, which only
-# publishes EL10 x86_64 packages — no aarch64 until the repo grows one.
+# No arm64: -hwe on arm64 needs its own review of the kernel and
+# drivers (tunaOS#5973), although xfce below it builds arm64.
 platforms = ["linux/amd64", "linux/amd64/v2"]
 
 [[variants.albacore.flavors]]
@@ -1271,8 +1262,7 @@ stage = 3
 build_image = true
 build_iso = true
 build_qcow2 = false
-# x86_64 only. The xfce-wayland repo constraint (no aarch64) applied
-# already; the nvidia overlay narrows further — no amd64/v2, because
+# x86_64 only: the nvidia overlay has no arm64 and no amd64/v2, because
 # Kitten v2 kernels are ARCH=x86_64_v2 and the akmods kmods are
 # x86_64 builds, so the exact-EVR kmod install can never match there
 # (overrides/nvidia/10-kernel-swap.sh hard-fails off x86_64).
@@ -1328,8 +1318,8 @@ build_qcow2 = false
 
 [[variants.skipjack.flavors]]
 # Tuna Desktop (tuna_rollout above, tunaOS#3197): el10 package target.
-# amd64 only: gtkgreet is published for EL10 x86_64 only, and the
-# boot gate and session qualification run on amd64.
+# amd64 only: rpm/el10/aarch64 holds tuna-desktop up to beta.2 and the el10
+# section pins beta.3 (tunaOS#5973). Boot and session qualification run on amd64.
 id = "tuna"
 stage = 2
 platforms = ["linux/amd64"]
@@ -1342,12 +1332,9 @@ luks_e2e = false
 id = "gnome"
 # GNOME 50 on EL10 comes from the tunaos-packages tier at
 # ghcr.io/tuna-os/tunaos-packages (manifests/desktops/gnome.yaml).
-# The gnome50-el10-aarch64 repository is pinned and arm64 builds mount
-# it, but no arm64 image build has passed yet (tunaOS#5973). Add
-# linux/arm64 here after one does, and delete the variant from
-# tests/test_el10_gnome_comes_from_the_github_built_tier.py's pin set
-# in the same change.
-platforms = ["linux/amd64", "linux/amd64/v2"]
+# arm64 builds mount the pinned gnome50-el10-aarch64 repository; the PR
+# builds them in tuna-pr-images.yml (tunaOS#5973).
+platforms = ["linux/amd64", "linux/amd64/v2", "linux/arm64"]
 stage = 2
 build_image = true
 build_iso = true
@@ -1355,10 +1342,10 @@ build_qcow2 = true
 
 [[variants.skipjack.flavors]]
 id = "cosmic"
-# COSMIC on EL10 comes from the Tideforge tier at
-# repo.tunaos.org/repo/10-stream-x86_64 (manifests/desktops/
-# cosmic.yaml), which publishes x86_64 only -- same shape as xfce.
-platforms = ["linux/amd64"]
+# COSMIC on EL10 comes from the Tideforge tier: repo/10-stream-x86_64 and
+# rpm/el10/aarch64 (manifests/desktops/cosmic.yaml). The PR builds arm64
+# in tuna-pr-images.yml (tunaOS#5973).
+platforms = ["linux/amd64", "linux/arm64"]
 stage = 2
 build_image = true
 build_iso = true
@@ -1384,17 +1371,17 @@ stage = 2
 build_image = true
 build_iso = true
 build_qcow2 = false
-# tunaOS xfce-wayland stack comes from repo.tunaos.org, which only
-# publishes EL10 x86_64 packages — no aarch64 until the repo grows one.
-platforms = ["linux/amd64"]
+# EL10 XFCE comes from xfce/10-stream-x86_64 and xfce/10-stream-aarch64
+# (manifests/desktops/xfce.yaml). The PR builds arm64 in
+# tuna-pr-images.yml (tunaOS#5973).
+platforms = ["linux/amd64", "linux/arm64"]
 
 [[variants.skipjack.flavors]]
 # ── Stage 3 ────────────────────────────────────────────────────────────
 # HWE: no ISO — install the standard ISO then `bootc switch` to *-hwe
 id = "gnome-hwe"
-# Layers on gnome, which is amd64-only until an arm64 image build
-# passes (see gnome above). -hwe on arm64 also needs its own review
-# of the kernel and drivers (tunaOS#5973).
+# amd64 only: -hwe on arm64 needs its own review of the kernel and
+# drivers (tunaOS#5973).
 platforms = ["linux/amd64", "linux/amd64/v2"]
 stage = 3
 build_image = true
@@ -1408,9 +1395,8 @@ build_qcow2 = false
 id = "gnome-asahi"
 stage = 3
 platforms = ["linux/arm64"]
-# Off while gnome is amd64-only: this is the arm64 leg of gnome, and
-# no arm64 gnome image build has passed yet (see gnome above). Its
-# kernel and drivers also need their own review (tunaOS#5973).
+# Off: the Asahi kernel and drivers need their own review on top of
+# the arm64 gnome image (tunaOS#5973).
 build_image = false
 build_iso = false
 build_qcow2 = false
@@ -1472,8 +1458,8 @@ build_qcow2 = false
 
 [[variants.skipjack.flavors]]
 id = "cosmic-hwe"
-# Layers on cosmic, which is amd64-only while the Tideforge COSMIC
-# tier has no aarch64 index (see cosmic above).
+# amd64 only: -hwe on arm64 needs its own review of the kernel and
+# drivers (tunaOS#5973), although cosmic below it builds arm64.
 platforms = ["linux/amd64"]
 stage = 3
 build_image = true
@@ -1627,7 +1613,7 @@ build_qcow2 = false
 [[variants.wahoo.flavors]]
 # COSMIC 1.6.0 from eln-extras — 23 of 24 manifest packages present
 # (only cosmic-wallpapers absent). Notably needs NO extra repo, unlike
-# the el10 section's x86_64-only repo.tunaos.org Tideforge tier, so it
+# the el10 section's repo.tunaos.org Tideforge tier, so it
 # keeps arm64: ELN has fprintd-1.94.5-6.eln158 in eln-appstream (#2049).
 id = "cosmic"
 stage = 2
@@ -2483,7 +2469,8 @@ build_qcow2 = false
 # gurnard (Ubuntu 24.04 + Pantheon) is retired (tunaOS#4731): Pantheon is
 # marlin:pantheon now. Its published ghcr.io/tuna-os/gurnard tags stay frozen
 # and keep working; nothing builds them. Ubuntu Pantheon users move to
-# grouper:pantheon once tunaOS#5433 lands. See docs/PANTHEON-BASES.md.
+# grouper:pantheon (tunaOS#5433), which is held until it is proven. See
+# docs/PANTHEON-BASES.md.
 [variants.grouper]
 emoji = "🪸"
 asahi_verify = true
@@ -2592,8 +2579,7 @@ build_iso = true
 # nothing else — no arm64 build of cosmic-session/cosmic-comp/etc exists
 # for any series (Launchpad getPublishedBinaries). grouper otherwise
 # builds both arches, so the arm64 job was the ONLY failure in run
-# 31088031074 while amd64 built clean. Same shape as the amd64 cosmic
-# pin on the EL10 variants for the x86_64-only Tideforge tier.
+# 31088031074 while amd64 built clean.
 #
 # This PPA dependency is tracked for removal in tunaOS#964 — see the
 # status note at the top of manifests/desktops/cosmic.yaml's apt:
@@ -2608,6 +2594,19 @@ id = "xfce"
 stage = 2
 build_image = true
 build_iso = true
+
+[[variants.grouper.flavors]]
+# The Pantheon stack that Tideforge builds for resolute (tunaOS#5433),
+# Wayland only. Held from promotion until a built candidate has passed the
+# GPU-runner strict test, a signed publish and the installer cell. None has run.
+id = "pantheon"
+stage = 2
+platforms = ["linux/amd64"]
+build_image = true
+build_iso = false
+build_qcow2 = false
+luks_e2e = false
+promotion_hold = true
 
 # ── Ubuntu interim (rolling non-LTS) ─────────────────────────────────────
 # Stingray is the one non-LTS Ubuntu variant. It follows Ubuntu's current
@@ -3748,9 +3747,17 @@ optional = [
   "cosmic-store",
 ]
 
+# One index per machine: `arch` is matched against `uname -m`.
 [[desktops.cosmic.packages.el10.repos]]
 name = "tunaos-cosmic"
 baseurl = "https://repo.tunaos.org/repo/10-stream-x86_64/"
+arch = "x86_64"
+priority = 10
+
+[[desktops.cosmic.packages.el10.repos]]
+name = "tunaos-cosmic-aarch64"
+baseurl = "https://repo.tunaos.org/rpm/el10/aarch64/"
+arch = "aarch64"
 priority = 10
 
 [desktops.cosmic.packages.zypper]
@@ -5107,6 +5114,8 @@ after_install = [
 
 [desktops.niri.packages.fedora]
 required = [
+  # The compositor, from Fedora's own repository.
+  "niri",
   "greetd",
   "greetd-selinux",
   "wl-clipboard",
@@ -5194,12 +5203,6 @@ optional = [
   "xdg-native-messaging-proxy",
   "xwayland-satellite",
   "yubikey-manager",
-]
-
-[[desktops.niri.packages.fedora.copr]]
-repo = "yalter/niri-git"
-packages = [
-  "niri",
 ]
 
 [[desktops.niri.packages.fedora.copr]]
@@ -5320,12 +5323,6 @@ required = [
 ]
 
 [[desktops.niri.packages.el10.copr]]
-repo = "yalter/niri-git"
-packages = [
-  "niri",
-]
-
-[[desktops.niri.packages.el10.copr]]
 repo = "yselkowitz/wlroots-epel"
 packages = [
   "wl-clipboard",
@@ -5370,19 +5367,21 @@ options = "--enablerepo=copr:copr.fedorainfracloud.org:yselkowitz:cosmic-epel"
 repo = "avengemedia/danklinux"
 packages = [
   "matugen",
-  "danksearch",
-  "dgop",
   "cava",
   "xwayland-satellite",
 ]
 
-# Zirconium's tools that EL10 lacks, built by Tideforge (tunaos-packages #1567).
+# niri, the DMS process list and file search, and Zirconium's tools that EL10
+# lacks, built by Tideforge (tunaos-packages #1567).
 # Only these packages come from the index, and the repo does not ship.
 [[desktops.niri.packages.el10.repos]]
 name = "tunaos-niri-tools"
 baseurl = "https://repo.tunaos.org/repo/10/x86_64/"
 arch = "x86_64"
 packages = [
+  "niri",
+  "dgop",
+  "danksearch",
   "iio-niri",
   "maple-mono-nf-fonts",
   "satty",
@@ -5394,6 +5393,9 @@ name = "tunaos-niri-tools-aarch64"
 baseurl = "https://repo.tunaos.org/rpm/el10/aarch64/"
 arch = "aarch64"
 packages = [
+  "niri",
+  "dgop",
+  "danksearch",
   "iio-niri",
   "maple-mono-nf-fonts",
   "satty",
@@ -5626,28 +5628,10 @@ packages = [
 
 # Pantheon Desktop Manifest (elementary OS)
 #
-# Pantheon is NOT in the Ubuntu archive. Verified against ubuntu:resolute with
-# main+universe+restricted+multiverse all enabled: gala, wingpanel,
-# pantheon-session and switchboard are all ABSENT; only `plank` exists. The
-# desktop comes exclusively from elementary's own PPA.
-#
-# That PPA publishes the full set for noble (24.04). For resolute (26.04) it
-# had only seven sources on 2026-11-27, with no wingpanel, greeter, dock or
-# files. This is why Pantheon is a variant on a noble base rather than a
-# grouper flavour: grouper is Ubuntu 26.04, where this desktop cannot be
-# installed today.
-#
-# Every package name below was verified published for noble via the Launchpad
-# API (getPublishedBinaries, exact_match, status=Published) rather than
-# guessed. Names in this ecosystem are not guessable — the reverse-DNS
-# `io.elementary.*` scheme is used for some components and bare names for
-# others, and several obvious guesses resolve to nothing:
-#   pantheon-desktop            -> does not exist
-#   pantheon-session            -> does not exist (see io.elementary.session)
-#   io.elementary.files         -> not published for noble in this PPA
-#   pantheon-session-settings   -> not published for noble in this PPA
-# Do not add an unverified name here. An unresolvable name is what shipped a
-# desktop-less image in tunaos-packages#132.
+# Pantheon is not in the Ubuntu or Debian archives. grouper takes it from
+# Tideforge (the apt section below), Arch and Gentoo from their own profiles.
+# Do not add an unverified package name to the apt list: one unresolvable name
+# fails the whole transaction (tunaos-packages#132).
 [desktops.pantheon]
 display_manager = "lightdm"
 after_install = [
@@ -5724,110 +5708,74 @@ required = [
 ]
 
 [desktops.pantheon.packages.apt]
+# grouper (Ubuntu resolute, tunaOS#5433). The archive has no Pantheon, so
+# Tideforge (tuna-os/tunaos-packages) builds it from elementary's sources; the
+# rest of this list is in resolute main or universe. Every name was read from
+# the served Packages indexes on 2026-12-31 (amd64), and the dependency closure
+# of the list resolved there (622 packages).
+#
+# Not installed, because no source has it for resolute: the Switchboard plugs,
+# io.elementary.mail, the elementary wallpapers and touchegg (multi-touch
+# gestures).
 required = [
-  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
-  "orca",
+  # The shell. No metapackage is built, so each part is named. wingpanel
+  # without its indicators draws an empty bar, and the dock without the apps
+  # behind its launchers draws an empty dock (tunaOS#5149).
   "gala",
   "io.elementary.wingpanel",
-  "wingpanel",
-  # The shell and what it shows. The image had gala, wingpanel and the greeter
-  # and nothing else: wingpanel logged "Unable to scan indicators folder
-  # /usr/lib/x86_64-linux-gnu/wingpanel" (no indicator packages), the dock
-  # logged 10x dock_app_system_add_app 'app_info != NULL' (none of its pinned
-  # launchers had a .desktop), and the stage 6 picture of gurnard:pantheon run
-  # 46122173243 was wallpaper plus a lone '+' (tunaOS#5149). elementary's own
-  # `elementary-desktop` meta Recommends all of these plus printers, hplip,
-  # fwupd and ~40 hunspell packages, so the shell-level meta and the named
-  # indicators are installed instead. Every name was read from the Packages
-  # index of ppa:elementary-os/stable for noble (amd64 and arm64, both present)
-  # on 2026-11-28; touchegg comes from noble universe.
-  #   pantheon-shell Depends: gala, io.elementary.dock, io.elementary.notifications,
-  #   io.elementary.wingpanel, pantheon-xsession-settings, touchegg.
-  #   elementary-desktop Recommends exactly these indicators + quick-settings.
-  "pantheon-shell",
-  "wingpanel-indicator-bluetooth",
-  # wingpanel-indicator-bluetooth needs the GSettings schema
-  # io.elementary.desktop.bluetooth, which io.elementary.bluetooth-daemon ships.
-  # Without it wingpanel dies on a fatal GLib-GIO-ERROR ("Settings schema ... is
-  # not installed", SIGTRAP) and is restarted every second: gurnard:pantheon
-  # run 46154695400 (no top bar). Reproduced headless in ubuntu:24.04 (Xvfb +
-  # gala + wingpanel): with the indicator alone it aborts, with the daemon it runs.
+  "io.elementary.dock",
+  "io.elementary.notifications",
+  "io.elementary.applications-menu",
+  "io.elementary.panel.bluetooth",
+  # The bluetooth indicator needs the GSettings schema that this daemon ships.
+  # Without it wingpanel dies on a fatal GLib-GIO-ERROR and restarts forever
+  # (gurnard:pantheon run 46154695400).
   "io.elementary.bluetooth-daemon",
-  "wingpanel-indicator-datetime",
-  "wingpanel-indicator-keyboard",
-  "wingpanel-indicator-network",
-  "wingpanel-indicator-nightlight",
-  "wingpanel-indicator-notifications",
-  "wingpanel-indicator-power",
-  "wingpanel-indicator-sound",
+  "io.elementary.panel.datetime",
+  "io.elementary.panel.keyboard",
+  "io.elementary.panel.network",
+  "io.elementary.panel.nightlight",
+  "io.elementary.panel.notifications",
+  "io.elementary.panel.power",
+  "io.elementary.panel.sound",
   "io.elementary.quick-settings",
-  # Icons, stylesheet, wallpapers, sounds, fonts (Depends/Recommends of
-  # elementary-artwork).
-  "elementary-artwork",
+  "io.elementary.stylesheet",
+  "elementary-icon-theme",
+  "elementary-default-settings",
   "io.elementary.settings",
-  # The dock's default launchers (io.elementary.dock gschema, `launchers`):
-  # files, epiphany, mail, tasks, calendar, music, videos, photos, appcenter
-  # (io.elementary.installer is pinned too and is not installed on purpose).
+  "io.elementary.settings-daemon",
+  "io.elementary.portals",
+  # The apps behind the dock's default launchers.
   "pantheon-files",
-  "io.elementary.mail",
   "io.elementary.tasks",
   "maya-calendar",
   "pantheon-photos",
-  # NOT installed on purpose: appcenter, org.gnome.epiphany, io.elementary.music
-  # and io.elementary.videos. They are flatpak stubs (no .desktop in the deb);
-  # the PPA's org.gnome.epiphany adds the system flatpak remote `appcenter`, and
-  # tunaos.toml configures only flathub and tuna-os, so verify-flatpak-remotes
-  # stops the build (Build Gurnard 46146029995). Ubuntu's epiphany-browser
-  # cannot be installed next to the PPA (libgranite-7-7, 46141782177). Their
-  # dock launchers stay empty until a flatpak install.
+  "io.elementary.terminal",
   "io.elementary.greeter",
   # The greeter's only account-creation path: with no user on the installed
-  # disk, io.elementary.greeter 8.1.2 (src/MainWindow.vala load_users) runs
-  # `io.elementary.initial-setup`, and nothing in this list depends on it.
-  # Without it the bundled installer (which creates no account) leaves a
-  # system nobody can log in to.
+  # disk, io.elementary.greeter (src/MainWindow.vala load_users) runs
+  # `io.elementary.initial-setup`, and nothing else depends on it.
   "io.elementary.initial-setup",
-  # The screen reader (standard line A6). It also brings gir1.2-atspi-2.0,
-  # which the installer e2e harness needs to read the pages: without it,
-  # gurnard:pantheon run 45826234346 stopped at stage 2 with "Namespace
-  # Atspi not available".
-  "orca",
-  # The live-ISO customize step needs pkexec and the polkit daemon. Its
-  # container has no DNS, so installing them there fails ("Package 'pkexec'
-  # has no installation candidate"; Build Gurnard 46164859591, #4505).
-  "polkitd",
-  "pkexec",
   "pantheon-agent-polkit",
-  "elementary-default-settings",
-  "elementary-icon-theme",
-  "io.elementary.terminal",
-  "io.elementary.settings-daemon",
+  # The session files. resolute's gnome-session has no X11 session, and this
+  # ships pantheon-wayland.desktop only.
   "pantheon-xsession-settings",
-  # pantheon-xsession-settings Depends on gnome-session-bin, and the Pantheon
-  # session requires org.gnome.SettingsDaemon.* components.
-  # Nothing here pulls in the package that ships them (the noble archive's
-  # gnome-settings-daemon: /usr/libexec/gsd-* and the .desktop files; only
-  # wingpanel-indicator-sound and io.elementary.settings.display name it, and
-  # this list names neither). Measured in the live session (iso-builder run
-  # 43540046366): gnome-session logs "Unable to find required component
-  # 'org.gnome.SettingsDaemon.*'" for all 16, starts gnome-session-failed,
-  # and the user sees "Oh no! Something has gone wrong" before gala ever
-  # launches. at-spi2-core provides the org.a11y.Bus service the same session
-  # logged as missing.
+  # The session requires org.gnome.SettingsDaemon.* components and nothing
+  # above depends on the package that ships them. at-spi2-core provides
+  # org.a11y.Bus (gurnard, iso-builder run 43540046366).
   "gnome-settings-daemon",
   "at-spi2-core",
-  # gnome-session-bin only Recommends gnome-session-common, which ships the
-  # systemd user units (gnome-session-x11@.target, gnome-session@.target,
-  # gnome-session-manager@.service) that gala's units (io.elementary.gala.target,
-  # io.elementary.gala@x11.service) hang off. Measured in the live session
-  # (iso-builder run 43558956094): with the gsd packages present, gnome-session
-  # logs "Unit gnome-session-x11@pantheon.target not found", falls back to the
-  # non-systemd startup, waits 90 s for gala.desktop to register, then
-  # "Unrecoverable failure in required component gala.desktop" and
-  # gnome-session-failed shows "Oh no!". Verified in a noble container:
-  # apt --no-install-recommends gala pantheon-xsession-settings installs
-  # gnome-session-bin but leaves /usr/lib/systemd/user without gnome-session-*.
+  # gnome-session-bin only Recommends this; it ships the systemd user units
+  # (gnome-session@.target) that the session hangs off (gurnard, iso-builder
+  # run 43558956094).
   "gnome-session-common",
+  # A screen reader. Every desktop image has one:
+  # tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
+  # The live-ISO customize step needs pkexec and the polkit daemon, and its
+  # container has no DNS (#4505).
+  "polkitd",
+  "pkexec",
   "lightdm",
   "xserver-xorg",
   "accountsservice",
@@ -5840,8 +5788,11 @@ required = [
   "gvfs-fuse",
 ]
 
-[[desktops.pantheon.packages.apt.ppa]]
-repo = "ppa:elementary-os/stable"
+[[desktops.pantheon.packages.apt.repos]]
+name = "tideforge"
+uri = "https://repo.tunaos.org/tideforge/ubuntu/"
+suite = "./"
+keyring_url = "https://repo.tunaos.org/tideforge/ubuntu/tideforge.gpg"
 condition = "ubuntu"
 
 # Tuna Desktop (formerly Roost, renamed in tuna-desktop#536) on every TunaOS
@@ -5967,14 +5918,30 @@ required = [
   "adwaita-sans-fonts",
 ]
 
+# One index per machine: `arch` is matched against `uname -m`. The aarch64
+# index has no tuna-desktop beta.3 yet, so the tuna cells stay amd64.
 [[desktops.tuna.packages.el10.repos]]
 name = "tunaos-el10"
 baseurl = "https://repo.tunaos.org/repo/10/x86_64/"
+arch = "x86_64"
 priority = 100
 
 [[desktops.tuna.packages.el10.repos]]
 name = "tunaos-xfce"
 baseurl = "https://repo.tunaos.org/xfce/10-stream-x86_64/"
+arch = "x86_64"
+priority = 100
+
+[[desktops.tuna.packages.el10.repos]]
+name = "tunaos-el10-aarch64"
+baseurl = "https://repo.tunaos.org/rpm/el10/aarch64/"
+arch = "aarch64"
+priority = 100
+
+[[desktops.tuna.packages.el10.repos]]
+name = "tunaos-xfce-aarch64"
+baseurl = "https://repo.tunaos.org/xfce/10-stream-aarch64/"
+arch = "aarch64"
 priority = 100
 
 [desktops.tuna.packages.fedora]
@@ -6795,10 +6762,27 @@ optional = [
   "ristretto",
 ]
 
+# One index per machine: `arch` is matched against `uname -m`.
 [[desktops.xfce.packages.el10.repos]]
 name = "tunaos-xfce"
 baseurl = "https://repo.tunaos.org/xfce/10-stream-x86_64/"
+arch = "x86_64"
 priority = 10
+
+[[desktops.xfce.packages.el10.repos]]
+name = "tunaos-xfce-aarch64"
+baseurl = "https://repo.tunaos.org/xfce/10-stream-aarch64/"
+arch = "aarch64"
+priority = 10
+
+# greetd on aarch64. Priority 100, so the COPR below (99) still wins as it does
+# on x86_64: this greetd ships no greeter account and no PAM services, and xfce
+# does not run greetd-system-integration.
+[[desktops.xfce.packages.el10.repos]]
+name = "tunaos-el10-aarch64"
+baseurl = "https://repo.tunaos.org/rpm/el10/aarch64/"
+arch = "aarch64"
+priority = 100
 
 [[desktops.xfce.packages.el10.copr]]
 repo = "yselkowitz/cosmic-epel"
@@ -7528,7 +7512,8 @@ desktop = "none"
 schema_version = 1
 # .flatpakrepo of the project's own Flatpak remote, registered as `tuna-os` in
 # images and live ISOs. Empty registers no remote. TunaOS runs none: its apps
-# are published to FlatPark.
+# are published to FlatPark. The file needs a GPGKey, and with Url=oci+... also
+# a SignatureLookaside, or the image build fails (tunaOS#5266).
 remote_url = ""
 # The GTK Office Suite (tuna-os/gtk-office-suite): Letters, Tables and Decks,
 # on every desktop, from FlatPark.
@@ -7662,6 +7647,9 @@ bootloader = "systemd-boot"
 backend = "composefs"
 reason = "BuildStream sibling image built in tuna-os/ohio; composefs with kernel 7.3.7, older than the btrfs fs-verity fix"
 secure_boot = "tunaos-key"
+# Ohio declares its default apps in its own preinstall.d (Blueshell, its only
+# terminal, among them), so the medium bakes that set (#6621).
+flatpak_set = "image"
 secure_boot_reason = "BuildStream image built without secure_boot_signing: gnome-build-meta's systemd-boot carries a public test key, so tunaOS CI signs (tunaOS#4955)"
 
 # Snapper: the Ubuntu Core Desktop snaps as a bootc image, built in this
@@ -7862,7 +7850,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "12541009366566a51e389514ffc8fc955a68bd1e8562c046ae321ad37edbc375"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "a69015b78043dd401475d5664353ec41239166b4db165e84496640731d200a89"
+target_observation_sha256 = "7817b1a02272b64f9ef38935df220b340bf5c1b287e48dcf6d6763a302321bf7"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"

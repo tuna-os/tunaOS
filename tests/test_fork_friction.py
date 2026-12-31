@@ -71,8 +71,8 @@ ACME_EDITS = (
      'remote_url = "https://acme.example/flatpak/acme.flatpakrepo"\n'),
     ('codename = "Thunnus albacares"\nbranding = { accent = "#FFC702", gnome_accent = "yellow",',
      'codename = "Wile E"\nbranding = { accent = "#E87D0D", gnome_accent = "orange",'),
-    ('platforms = ["linux/amd64", "linux/amd64/v2", "linux/arm64"]\n\n[[variants.yellowfin.flavors]]',
-     'platforms = ["linux/amd64", "linux/amd64/v2", "linux/arm64"]\n\n[variants.yellowfin.packages]\nadd = ["tree"]\n\n[[variants.yellowfin.flavors]]'),
+    ('aliases = ["almalinux-kitten"]\nplatforms = ["linux/amd64", "linux/amd64/v2", "linux/arm64"]\n\n[[variants.yellowfin.flavors]]',
+     'aliases = ["almalinux-kitten"]\nplatforms = ["linux/amd64", "linux/amd64/v2", "linux/arm64"]\n\n[variants.yellowfin.packages]\nadd = ["tree"]\n\n[[variants.yellowfin.flavors]]'),
     ('platforms = ["linux/amd64", "linux/arm64"]\n\n[[variants.grouper.flavors]]',
      'platforms = ["linux/amd64", "linux/arm64"]\n\n[variants.grouper.packages]\nadd = ["htop"]\n\n[[variants.grouper.flavors]]'),
     ('  { id = "org.tunaos.decks", branch = "stable", remote = "flatpark" },\n]',
@@ -178,7 +178,7 @@ def test_pruning_variants_names_the_flavor_metadata_to_remove():
         config.validate(prune_to(stock(), ("yellowfin", "grouper")))
     message = str(error.value)
     assert "flavor_metadata must cover exact primary flavor IDs" in message
-    assert "remove ['cosmic-cachyos'" in message and "'pantheon'" in message
+    assert "remove ['cosmic-cachyos'" in message and "'gnome-x13s'" in message
     assert "missing []" in message
 
 

@@ -329,7 +329,9 @@ Status, for `bonito:gnome` from USB:
   `secure_boot.installed`, because `scripts/installer-e2e/run_e2e.py` calls
   `secure_boot_fault(..., "installed")` only in the regular installer flow, not
   in the `btrfs_migrate` path; `serial-usb-installed.log` shows the shim boot
-  entry and kernel lockdown, not the `SecureBoot` EFI variable).
+  entry and kernel lockdown, not the `SecureBoot` EFI variable). The harness now
+  reads the variable on the migrated disk in `seed-reboot`, but no run with that
+  code exists.
 - The `--no-tpm` typed-passphrase path with `secure_boot=true`: `not run`.
 
 ## Boot files on the target
@@ -349,7 +351,16 @@ commands and writes to no disk. It does these steps:
    enrols nothing: the caller prepares the volume before `Run`.
 4. Remove `EFI/tunaos-live` from the target ESP.
 5. Fail if no boot entry names the new root and the LUKS volume.
-6. Add a firmware boot entry. If that fails, print a warning: the firmware must
+6. Run `post.d/30-medium-composefs-verity`. This step is unproven (tested with
+   a stub only), and no published cell can reach it: every composefs cell is
+   ext4, so it has no btrfs seed, and uses systemd-boot, so it has no separate
+   `/boot` and this script refuses it (`cells.md`). It does nothing on an ostree
+   root, also one that has `composefs/objects` (bootc unified storage).
+   On a composefs root it checks each object against its sha512 name, enables
+   fs-verity and makes the `composefs=?` or `composefs.digest=?` karg strict, in
+   the entries of `/boot` and of the ESP. A session that booted composefs fails
+   if there is no repository or no entry with the karg.
+7. Add a firmware boot entry. If that fails, print a warning: the firmware must
    then start `EFI/BOOT`.
 
 It refuses these cases before it writes to a disk, also with `--dry-run`. To
@@ -366,7 +377,9 @@ moment, or reads them where the live system has them mounted:
 - The ESP of the medium has no `EFI/BOOT` loader for this architecture.
 - A target partition is smaller than that of the medium, is mounted, or holds
   an open volume.
-- A tool that it needs, or `post_finish.py`, is absent.
+- A tool that it needs, `post_finish.py` or the verity hook is absent. A
+  composefs session also needs `fsverity` (package `fsverity-utils`). The medium
+  build does not install it.
 
 Limits:
 
@@ -467,6 +480,10 @@ waits for no other install step. Each hook in
   the migrated root. See "Boot files on the target".
 - `medium-migrate.socket` and `medium-migrate.service` serve the Varlink
   interface `io.tunaos.Install.Migrate` in the live session.
+- `hooks/post.d/30-medium-composefs-verity` makes fs-verity strict on a
+  composefs root. `medium-migrate-finish` runs it. Tested only with a stub
+  `fsverity` on a fake tree. Its test in a VM, with a real `fsverity`, is
+  `not run`.
 
 ## Varlink interface
 
@@ -489,11 +506,12 @@ The socket is `/run/tunaos/io.tunaos.Install.Migrate`. A link to it is in
 
 These items remain:
 
-- Reading the `SecureBoot` EFI variable on the migrated (installed) disk in the
-  `btrfs_migrate` lane (`secure_boot.installed` is `unproven` in run
-  [52042711819](https://github.com/tuna-os/tunaOS/actions/runs/52042711819),
-  because `scripts/installer-e2e/run_e2e.py` calls `secure_boot_fault(..., "installed")`
-  only in the regular installer flow).
+- A VM run that records `SecureBoot` = 1 on the migrated (installed) disk. The
+  `btrfs_migrate` lane now reads the variable there: `seed-reboot` fails when it
+  is off or unreadable, and `<boot>-stages.json` gets `secure_boot.installed`.
+  No run with this code exists, so the value is `unproven`. Run
+  [52042711819](https://github.com/tuna-os/tunaOS/actions/runs/52042711819)
+  did not read it (#6594).
 - Secure Boot (`secure_boot=true`) on the `--no-tpm` typed-passphrase path, CD
   lane, and cells other than `bonito:gnome`: `not run`.
 - A seed in the default medium. Only a `btrfs_seed` or `btrfs_migrate` dispatch
@@ -501,7 +519,8 @@ These items remain:
 - A caller. The pinned `fishermand` does not call `Run` or
   `medium-migrate-finish` yet. Only the probe does.
 - TPM enrolment outside the probe.
-- fs-verity and the strict loader entry for composefs, and systemd-boot cells.
+- A VM test of `30-medium-composefs-verity` with a real `fsverity`, `fsverity`
+  in the live image of composefs cells, and systemd-boot cells.
 - New UUIDs for `/boot` and the ESP.
 
 ## Out of scope

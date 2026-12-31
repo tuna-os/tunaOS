@@ -1,10 +1,10 @@
 # Verify TunaOS artifacts
 
 TunaOS uses Sigstore Cosign to sign its OCI images with a keyless identity from
-GitHub Actions. The project keeps no key or password for signatures, and you need none
-to verify. Verification checks
-both the artifact digest and the identity of the protected workflow that built
-it.
+GitHub Actions. You need no key or password to verify that signature.
+Verification checks both the artifact digest and the identity of the protected
+workflow that built it. Some images also carry a release-key signature; see
+[SECURITY.md](../SECURITY.md#security-model).
 
 ## Install Cosign
 

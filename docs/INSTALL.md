@@ -75,8 +75,8 @@ first boot. Details: [COUNTME.md](COUNTME.md).
 ## Verifying downloads
 
 TunaOS images are keylessly signed (Sigstore Cosign, GitHub Actions OIDC
-identity — no project key or password) and published with SBOMs, so you can
-verify what you're running instead of trusting it blindly.
+identity) and published with SBOMs, so you can verify what you're running
+instead of trusting it blindly. You need no key or password to verify.
 
 There is no ISO signature to check, because TunaOS publishes no ISO. If you
 built an ISO, verify the container image that you built it from.

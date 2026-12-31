@@ -414,8 +414,34 @@ runs.
   ("Welcome to Ubuntu") and the session name `ubuntu`.
 - Core manages the kernel and boot assets through the model. On Snapper,
   `bootc upgrade` replaces them.
-- Not run: the first-boot wizard of a release image written with
-  `bootc install`, and the installer medium of desktops other than GNOME.
+- The first boot of a GNOME release image written with `bootc install` (#6008),
+  from run 52939629567 (pull request build, 4 vCPU, 6 GB). A report-only check
+  (`snapper/ci.sh firstboot`, keys in `snapper/firstboot-steps.txt`) runs on
+  pull requests that match the path list in `build-snapper.yml`. The picture
+  names are files in `evidence/firstboot/`.
+  - Proven: the first start shows a progress screen (`001-0020s-boot` to
+    `021-0421s-boot`). Its last line, "Starting the desktop", does not change
+    from 60 s on (`003-0060s-boot`), and `022-0441s-boot` is blank. The first
+    wizard page is up at 462 s (`023-0462s-boot`).
+  - Proven: the wizard pages advance to the end with no error dialog in the
+    pictures before and after each step (`025-0522s-locale-before` to
+    `040-0752s-telemetry-after`). The key step names `pro` and `timezone` are
+    both on the timezone page.
+  - Proven: the wizard makes the account. `account.txt` has the `snaptest`
+    line of the passwd file.
+  - Proven: that account gets a desktop session when the wizard ends
+    (`040-0752s-telemetry-after`, `041-0753s-desktop`). `last-report.txt` shows
+    its `gnome-shell` and its session on `seat0`.
+  - Proven: quick settings in that desktop has a "Wired" network tile
+    (`042-0758s-top-bar`), and nmcli reported `enp0s2:ethernet:connected`
+    (`last-report.txt`).
+  - Seen: the keyboard page has no layout selected, and Next is disabled until
+    one is (`029-0563s-keyboard-before`). The cause is not known.
+  - Not run: a login with the password at the login screen. The session opened
+    without one, so the check sent no login keys (`frames.log`).
+  - Unproven: power off. After the power-off request the guest still wrote
+    reports to `serial.log` (uptime 862 s). The cause is not known.
+- Not run: the installer medium of desktops other than GNOME.
 
 ### In-house session snaps (#5428)
 
@@ -495,6 +521,19 @@ Limits of the first in-house snaps:
   `Ping`. Some recorded lines are still denied, and the file list of that run
   is cut (384 lines, 150 shown). See
   [the list](ci-troubleshooting/failures/5608-xfce-strict-session-gate.md#grouped-record-of-run-52779447825).
+- Run 52883354798 recorded the session after those grants. Its file list is cut
+  too (301 lines, 150 shown), and `xfce4-session` still read the host's
+  `/etc/xdg/autostart/`. The recipe now binds `$SNAP/etc/xdg` to `/etc/xdg`.
+  See
+  [that record](ci-troubleshooting/failures/5608-xfce-strict-session-gate.md#record-of-run-52883354798-after-the-grants).
+- The whole `devmode` record of run 52963358121 has no `snap run` line and no
+  host `/etc/xdg` read. The snap now removes the sources of more lines: it starts
+  no `ssh-agent` and no `systemctl`, and keeps the ICE authority file in its
+  runtime directory. So the Xfce session has no SSH agent of its own.
+  `snapper/snapd/0006-session-snap-xfce-reads.patch` adds read-only rules for
+  the keyboard layout and `cpu.max`. Still open: `/dev/udmabuf` and three
+  seccomp calls. No run has these changes. See
+  [the record](ci-troubleshooting/failures/5608-xfce-strict-session-gate.md#record-of-run-52963358121-whole-list).
   Strict Xfce is unproven.
 - The boot gate fails on a strict session's AppArmor denials. `snapper-report`
   prints every `apparmor="DENIED"` line of the session snap's profiles in
@@ -506,8 +545,8 @@ Limits of the first in-house snaps:
   helper of snapd, does not count either.
 - The boot gate also saves `session-allowed.txt`: what strict confinement
   would block in a `devmode` session. It has the `ALLOWED` and seccomp lines of
-  the session snap's profiles, at most 150 of each kind (file, D-Bus,
-  seccomp). A `snapper-cut:` line gives the total of a kind that was cut. The
+  the session snap's profiles, at most 400 file lines and 150 D-Bus and 150
+  seccomp lines. A `snapper-cut:` line gives the total of a kind that was cut. The
   list does not fail the gate.
 - The login screen is GDM from the GNOME snap set, and the first-boot wizard
   is the GNOME wizard. These images seed the GNOME snaps for them.

@@ -172,3 +172,78 @@ def test_the_check_runs_daily_and_files_issues():
     assert job["permissions"]["issues"] == "write"
     step = job["steps"][-1]
     assert "check-gate-liveness.py" in step["run"] and "--sync-issues" in step["env"]["SYNC"]
+
+
+# ── A schedule added to an old workflow (#6603) ────────────────────────────
+# attest-sbom.yml got a daily 04:40 schedule after that time of day, and was
+# reported the same day because the workflow itself was old.
+
+def fake_github(history, state="active"):
+    """gh() for one old workflow with no scheduled run.
+
+    history is newest first: (sha, days since commit, days since merge or
+    None for a direct push, has a schedule).
+    """
+    ago = lambda days: (NOW - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
+    by_sha = {row[0]: row for row in history}
+
+    def gh(args):
+        url = next(a for a in args if a.startswith("repos/"))
+        if "/actions/workflows?" in url:
+            return json.dumps({"path": WF + "daily.yml", "state": state, "created_at": ago(400)})
+        if "/runs?" in url:
+            return ""
+        if "/commits?path=" in url:
+            return "".join(json.dumps({"sha": s, "date": ago(d)}) + "\n" for s, d, _, _ in history)
+        if url.endswith("/pulls"):
+            merged = by_sha[url.split("/")[-2]][2]
+            return "" if merged is None else ago(merged) + "\n"
+        if "/contents/" in url:
+            on = "schedule: [{cron: '40 4 * * *'}]" if by_sha[url.split("ref=")[1]][3] \
+                else "workflow_dispatch:"
+            return f"on:\n  {on}\n"
+        raise AssertionError(args)
+    return gh
+
+
+def check(monkeypatch, capsys, history, state="active"):
+    monkeypatch.setattr(gl, "gh", fake_github(history, state))
+    monkeypatch.setattr(gl, "datetime", type("Frozen", (datetime,), {
+        "now": classmethod(lambda cls, tz=None: NOW)}))
+    monkeypatch.setattr(gl.contract, "load_workflows",
+                        lambda: {WF + "daily.yml": WORKFLOWS[WF + "daily.yml"]})
+    monkeypatch.setattr(gl.contract, "load_criteria", lambda: [])
+    monkeypatch.setattr(gl, "load_exceptions", lambda: {})
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    assert gl.main(["--repo", "o/r"]) == 0
+    return capsys.readouterr().out
+
+
+@pytest.mark.parametrize("history", [
+    # The schedule arrived today; the workflow is 400 days old.
+    [("add", 0.1, 0.05, True), ("old", 9, 9, False)],
+    # Committed long ago, merged today.
+    [("add", 30, 0.05, True), ("old", 40, 40, False)],
+    # A later edit keeps the schedule that arrived a day ago.
+    [("edit", 0.1, 0.1, True), ("add", 1, 1, True), ("old", 9, 9, False)],
+    # The file is new on the default branch.
+    [("add", 1, None, True)],
+])
+def test_a_recently_added_schedule_is_not_overdue(monkeypatch, capsys, history):
+    assert "0 not running" in check(monkeypatch, capsys, history)
+
+
+@pytest.mark.parametrize("history", [
+    [("add", 3, 3, True), ("old", 9, 9, False)],
+    # A recent edit does not restart the clock.
+    [("edit", 0.1, 0.1, True), ("add", 30, 30, True)],
+    [("add", 30, None, True), ("old", 40, 40, False)],
+])
+def test_an_old_schedule_that_never_fired_is_still_reported(monkeypatch, capsys, history):
+    out = check(monkeypatch, capsys, history)
+    assert "1 not running" in out and "no scheduled run" in out
+
+
+def test_a_disabled_workflow_with_a_new_schedule_is_still_reported(monkeypatch, capsys):
+    out = check(monkeypatch, capsys, [("add", 0.1, 0.1, True)], state="disabled_manually")
+    assert "disabled_manually" in out

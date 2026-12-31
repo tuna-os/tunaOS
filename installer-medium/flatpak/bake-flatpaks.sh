@@ -12,6 +12,10 @@
 # against the store itself (flatpak list), not the list this script read, so
 # the baked set and the generated policy can never drift. With --dry-run,
 # print the install list and exit 0.
+#
+# A cell with `flatpak_set = "image"` ([[installer_medium.cells]], ohio:tuna)
+# takes the set from the preinstall.d files of its own image instead
+# (image-set.py), and the check compares the store with that same set (#6621).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -24,19 +28,25 @@ DRY_RUN="${3:-}"
 LIVE_TAG="${MEDIUM_LIVE_TAG:-medium-live-${CELL%%:*}-${CELL##*:}}"
 # The desktop is the flavor up to its first dash (kde-nvidia bakes the kde
 # set), as scripts/lib/installer_medium.py resolves it.
-read -r DESKTOP < <(python3 -c 'import importlib.util,sys
+read -r DESKTOP FLATPAK_SET < <(python3 -c 'import importlib.util,sys
 from pathlib import Path
 root = Path(sys.argv[1])
 spec = importlib.util.spec_from_file_location("c", root / "scripts/lib/tunaos_config.py")
 c = importlib.util.module_from_spec(spec); spec.loader.exec_module(c)
 cell = c.installer_medium_policy().cell(c.load(root / "tunaos.toml"), sys.argv[2])
-print(cell["desktop"])' "${ROOT}" "${CELL}")
+print(cell["desktop"], cell["flatpak_set"] or "policy")' "${ROOT}" "${CELL}")
 [[ -n ${DESKTOP} ]] || {
 	echo "flatpak: no desktop for ${CELL}" >&2
 	exit 1
 }
 
+# The resolved "ID BRANCH REMOTE" lines of an image-declared set.
+image_set=""
 apps() {
+	if [[ "${FLATPAK_SET}" = "image" ]]; then
+		[[ -z "${image_set}" ]] || printf '%s\n' "${image_set}"
+		return
+	fi
 	python3 -c 'import importlib.util,sys
 from pathlib import Path
 root = Path(sys.argv[1])
@@ -70,12 +80,18 @@ c = importlib.util.module_from_spec(spec); spec.loader.exec_module(c)
 print(c.load(root / "tunaos.toml")["flatpak_preinstall"].get("remote_url", ""))' "${ROOT}"
 }
 
-echo "flatpak: bake $(apps | wc -l) apps for ${DESKTOP} into the /var/lib/flatpak of ${TARGET}"
+if [[ "${FLATPAK_SET}" = "image" ]]; then
+	echo "flatpak: bake the image-declared apps for ${DESKTOP} into the /var/lib/flatpak of ${TARGET}"
+else
+	echo "flatpak: bake $(apps | wc -l) apps for ${DESKTOP} into the /var/lib/flatpak of ${TARGET}"
+fi
 if [[ "${DRY_RUN}" = "--dry-run" ]]; then
 	while read -r id branch remote; do
 		[[ -n "${id}" ]] || continue
 		echo "flatpak install --system --noninteractive --no-related ${remote} ${id}//${branch}"
 	done < <(apps)
+	[[ "${FLATPAK_SET}" != "image" ]] ||
+		echo "image-set.py <root of ${LIVE_TAG}> --remote flathub --remote flatpark (dry run)"
 	echo "podman run ${LIVE_TAG} flatpak remotes --system (applies the image's remotes.d to <root>/var/lib/flatpak, dry run)"
 	echo "check-flatpak-medium.py --desktop ${DESKTOP} --store <root>/var/lib/flatpak (dry run)"
 	exit 0
@@ -115,7 +131,8 @@ export FLATPAK_SYSTEM_DIR="${var_lib}"
 REMOTE="${MEDIUM_FLATPAK_REMOTE:-flathub}"
 REMOTE_URL="${MEDIUM_FLATPAK_REMOTE_URL:-https://dl.flathub.org/repo/flathub.flatpakrepo}"
 flatpak remote-add --system --if-not-exists "${REMOTE}" "${REMOTE_URL}"
-if apps | grep -q ' flatpark$'; then
+# The image's declaration names no remote, so FlatPark is needed to look it up.
+if [[ "${FLATPAK_SET}" = "image" ]] || apps | grep -q ' flatpark$'; then
 	read -r FLATPARK_URL FLATPARK_FPR < <(flatpark_pin)
 	[[ -n "${FLATPARK_URL}" && -n "${FLATPARK_FPR}" ]] || {
 		echo "flatpak: an app is declared on the flatpark remote but [flatpak_remotes.flatpark] is missing" >&2
@@ -152,6 +169,16 @@ fi
 source "${HERE}/install-apps.sh"
 absent=()
 arch="$(flatpak --default-arch)"
+expected=()
+if [[ "${FLATPAK_SET}" = "image" ]]; then
+	rootfs="$(podman image mount "${LIVE_TAG}")"
+	declared="$(mktemp)"
+	expected=(--declared "${declared}")
+	image_set="$(python3 "${HERE}/image-set.py" "${rootfs}" --arch "${arch}" \
+		--remote "flathub=${REMOTE}" --remote flatpark=flatpark --apps-out "${declared}")"
+	podman image unmount "${LIVE_TAG}" >/dev/null
+	echo "flatpak: ${LIVE_TAG} declares $(wc -l <"${declared}") apps"
+fi
 bake_install_apps "${arch}" < <(apps)
 # The image's own remotes.d. The flatpak of the build host added the remotes
 # above and marked none of the image's /usr/share/flatpak/remotes.d or
@@ -172,5 +199,6 @@ else
 	echo "flatpak: no local image ${LIVE_TAG}; the image's remotes.d is not applied" >&2
 fi
 bake_absent_args
-python3 "${ROOT}/scripts/check-flatpak-medium.py" --desktop "${DESKTOP}" --store "${var_lib}" "${absent[@]}"
+python3 "${ROOT}/scripts/check-flatpak-medium.py" --desktop "${DESKTOP}" --store "${var_lib}" "${expected[@]}" "${absent[@]}"
+[[ -z "${declared:-}" ]] || rm -f "${declared}"
 echo "flatpak: baked"

@@ -64,6 +64,9 @@ SECURE_BOOT = ("distro-chain", "tunaos-key")
 # installer_medium.cells[].live_payload: "image" = the image carries the live
 # payload itself, so the medium builds no live layer (tunaOS#5291).
 LIVE_PAYLOADS = ("image",)
+# installer_medium.cells[].flatpak_set: "image" = bake the apps that the image's
+# own flatpak preinstall.d declares, not the [flatpak_preinstall] table (#6621).
+FLATPAK_SETS = ("image",)
 # installer_medium.cells[].live_ready_timeout: seconds the e2e waits, after the
 # live medium's SSH answers, for the frontend's readiness stamp. The default
 # suits a session that starts at once; an image that seeds snaps first needs
@@ -300,6 +303,7 @@ def _policy(primary):
                 "secure_boot_reason",
                 "live_payload",
                 "live_ready_timeout",
+                "flatpak_set",
             ),
             where=where,
         )
@@ -335,6 +339,8 @@ def _policy(primary):
                     f"{where}.live_payload: an image with its own payload is not probed, "
                     "so filesystem, bootloader and backend must all be declared"
                 )
+        if "flatpak_set" in entry and entry["flatpak_set"] not in FLATPAK_SETS:
+            raise MediumError(f"{where}.flatpak_set: expected one of {list(FLATPAK_SETS)}")
         if "live_ready_timeout" in entry:
             value = entry["live_ready_timeout"]
             if type(value) is not int or not LIVE_READY_TIMEOUT <= value <= LIVE_READY_TIMEOUT_MAX:
@@ -576,7 +582,8 @@ def resolve(primary, evidence=None, strict=True):
     backend, architectures, image, status (see STATUSES), promoted, source
     (`probe` or `declared`), reason, digest/read from the evidence, and
     live_payload (`image` when the image carries the live payload, else None)
-    and live_ready_timeout (seconds the e2e waits for the frontend's stamp).
+    and live_ready_timeout (seconds the e2e waits for the frontend's stamp)
+    and flatpak_set (`image` when the image declares the baked apps, else None).
     """
     policy = _policy(primary)
     evidence = load_evidence() if evidence is None else evidence
@@ -609,6 +616,7 @@ def resolve(primary, evidence=None, strict=True):
             "secure_boot_reason": "",
             "live_payload": entry.get("live_payload"),
             "live_ready_timeout": entry.get("live_ready_timeout", LIVE_READY_TIMEOUT),
+            "flatpak_set": entry.get("flatpak_set"),
         }
         rows.append(row)
         if base["frontend"] is None:

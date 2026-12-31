@@ -9,6 +9,8 @@
 - Issue: [#4905](https://github.com/tuna-os/tunaOS/issues/4905)
 - Amended: 2026-12-31, on which frontend each desktop uses. See
   [Amendment](#amendment-2026-12-31-frontends-on-rune).
+- Amended: 2026-12-31, on which apps keep the recipe pipeline. See
+  [Amendment](#amendment-2026-12-31-escape-hatch-apps-and-the-recipe-pipeline).
 - Related: Utah ADR-0001 (image-based installer,
   [projectbluefin/utah#1403](https://github.com/projectbluefin/utah/issues/1403)),
   [projectbluefin/utah#1437](https://github.com/projectbluefin/utah/pull/1437),
@@ -82,8 +84,11 @@ ISO carries. After the install, the machine must reboot.
    pipeline that runs `bootc install to-filesystem`, and upstream
    bootc-installer. Until then, the ISO, the recipe pipeline and
    bootc-installer stay the default. They also stay the only path that a
-   required check gates. wootc uses the recipe pipeline, so it stays until
-   wootc has moved.
+   required check gates. The recipe pipeline also stays until both apps in
+   [tuna-os/escape-hatch](https://github.com/tuna-os/escape-hatch) have moved
+   off it: Windows (formerly wootc) and the Mac bootstrap. The replacement for
+   both is to call `bootc install` directly, not `fishermand`
+   ([escape-hatch#952](https://github.com/tuna-os/escape-hatch/issues/952)).
 
 ## Exit criteria
 
@@ -145,7 +150,10 @@ The suite succeeds when all of these are true at the same time:
 3. We move the four native frontends out of tuna-os/bootc-installer into an
    installer repository that we name at that time. Then we archive
    tuna-os/bootc-installer. fisherman stays, as the daemon. Its recipe
-   pipeline goes only after wootc has moved.
+   pipeline goes only after both apps in tuna-os/escape-hatch, Windows
+   (formerly wootc) and the Mac bootstrap, have moved off it to call
+   `bootc install` directly, not `fishermand`
+   ([escape-hatch#952](https://github.com/tuna-os/escape-hatch/issues/952)).
 
 ## If the suite does not succeed
 
@@ -208,3 +216,11 @@ KDE, COSMIC, Niri and XFCE keep native frontends.
 The medium builds the frontends on Rune for these six desktops from one pin,
 `installer-medium/frontends/rune/PIN`. tuna-os/installer has
 [its own record of this decision](https://github.com/tuna-os/installer/blob/dev/docs/decisions/rune-frontends.md).
+
+## Amendment, 2026-12-31: escape-hatch apps and the recipe pipeline
+
+Decision item 5 and retirement step 3 first named only wootc, which is now the
+Windows app in tuna-os/escape-hatch. The Mac bootstrap image there also installs
+through a recipe file, and pins its fisherman revision in
+`macos/bootstrap-image/fisherman.rev`. Both apps now hold the recipe pipeline
+([#6506](https://github.com/tuna-os/tunaOS/issues/6506)).

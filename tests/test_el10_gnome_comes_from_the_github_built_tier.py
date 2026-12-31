@@ -12,9 +12,8 @@ repo.tunaos.org/gnome50/10-stream-x86_64: 466 binary names measured
 Two facts the manifest and build-config must keep agreeing on:
 
   * each architecture has its own pinned repository, and the floor is 50.
-    The EL10 gnome flavors stay amd64-only until an arm64 image build passes
-    (tunaOS#5973). Whoever adds linux/arm64 deletes the variant from PINNED
-    below in the same change.
+    The EL10 gnome flavors build amd64, amd64/v2 and arm64 (tunaOS#5973);
+    -hwe and gnome-asahi wait for their own kernel and driver review.
   * install-desktop.sh honours the section-level `pre_install:` the tier
     needs (glib2/fontconfig/gjs/gobject-introspection first, then
     gnome50-el10-compat), and runs it before the group install.
@@ -54,8 +53,6 @@ TAG = "gnome50-el10-x86_64"
 MOUNT = f"/run/{PIN}"
 TIER = f"file://{MOUNT}"
 EL10_VARIANTS = ("yellowfin", "albacore", "skipjack")
-# EL10 variants whose gnome cells are amd64-only until an arm64 build passes.
-PINNED = {"yellowfin", "albacore", "skipjack"}
 AMD64 = ["linux/amd64", "linux/amd64/v2"]
 
 
@@ -138,27 +135,21 @@ def test_the_script_no_longer_treats_a_copr_as_a_stack_source():
 # ── Architecture honesty ─────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("variant", sorted(PINNED))
-def test_el10_gnome_is_amd64_only_until_an_arm64_build_passes(variants, variant):
+@pytest.mark.parametrize("variant", EL10_VARIANTS)
+def test_el10_gnome_builds_arm64(variants, variant):
     flavors = {f["id"]: f for f in variants[variant]["flavors"]}
-    for fid in ("gnome", "gnome-hwe"):
-        assert flavors[fid].get("platforms") == AMD64, (
-            f"{variant}:{fid} declares {flavors[fid].get('platforms', variants[variant]['platforms'])}; "
-            "re-adding arm64 requires a passing arm64 image build and removing the "
-            "variant from PINNED in the same change"
-        )
+    assert flavors["gnome"].get("platforms") == [*AMD64, "linux/arm64"]
+    # The arm64 measurement covered neither the -hwe nor the Asahi kernel.
+    assert flavors["gnome-hwe"].get("platforms") == AMD64
     asahi = flavors.get("gnome-asahi")
     if asahi is not None:
-        assert asahi.get("build_image") is False, (
-            f"{variant}:gnome-asahi is the arm64 leg of gnome and cannot build while gnome is amd64-only"
-        )
+        assert asahi.get("build_image") is False
 
 
 def test_the_other_desktops_keep_their_arches(variants):
-    """The pin is about the GNOME tier, not the variant: kde/niri and base
-    are untouched (cosmic carries its own tier pin, see
-    tests/test_el10_cosmic_comes_from_the_tideforge_tier.py)."""
-    for variant in PINNED:
+    """kde and base declare no platforms of their own (cosmic carries its own
+    tier pin, see tests/test_el10_cosmic_comes_from_the_tideforge_tier.py)."""
+    for variant in EL10_VARIANTS:
         flavors = {f["id"]: f for f in variants[variant]["flavors"]}
         assert "platforms" not in flavors["base"]
         assert "platforms" not in flavors["kde"]

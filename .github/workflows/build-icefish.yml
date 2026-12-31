@@ -43,6 +43,7 @@ on:
       # checkers, the identity adapter and the brand assets.
       - "build_scripts/checks/verify-desktop-experience.sh"
       - "build_scripts/lib/flatpakrepo-pin.sh"
+      - "build_scripts/lib/flathub.flatpakrepo"
       - "build_scripts/checks/verify-branding.sh"
       - "build_scripts/checks/verify-branding-runtime.sh"
       - "build_scripts/checks/verify-branding-gnome.sh"
@@ -80,6 +81,7 @@ on:
       # checkers, the identity adapter and the brand assets.
       - "build_scripts/checks/verify-desktop-experience.sh"
       - "build_scripts/lib/flatpakrepo-pin.sh"
+      - "build_scripts/lib/flathub.flatpakrepo"
       - "build_scripts/checks/verify-branding.sh"
       - "build_scripts/checks/verify-branding-runtime.sh"
       - "build_scripts/checks/verify-branding-gnome.sh"

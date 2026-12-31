@@ -21,6 +21,10 @@ remote.
 An app on `flatpark` needs the `[flatpak_remotes.flatpark]` table. An app
 on `tuna-os` needs a `remote_url` that is not empty.
 
+Each remote must be signed. Its `.flatpakrepo` file needs a `GPGKey`, and a
+file with `Url=oci+...` also needs a `SignatureLookaside`. The image build fails
+without them (`build_scripts/checks/verify-flatpak-remotes.sh`).
+
 TunaOS uses no `tuna-os` remote. FlatPark publishes its own apps. On installed
 systems, interactive `flatpak install` and `update` run through `rpak`;
 `flatpak-preinstall.service`, GUI stores and offline medium builds call
@@ -74,6 +78,10 @@ An installed image downloads these on the first boot with a network, through
 `flatpak-preinstall.service`; the image itself does not hold them. The installer
 medium bakes the whole set into its `/var/lib/flatpak`, and
 `MEDIUM_FLATPAK_RESERVE_MB` in `installer-medium/build-to-disk.sh` sizes the disk for it.
+
+A cell with `flatpak_set = "image"` in `[[installer_medium.cells]]` (`ohio:tuna`)
+does not use this table. Its medium bakes what the image itself declares in
+`/usr/share/flatpak/preinstall.d` and `/etc/flatpak/preinstall.d`.
 
 ### Check that the remote publishes what the image declares
 

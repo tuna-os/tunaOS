@@ -48,16 +48,20 @@
 
       # The Nix sources of Icefish (modules, packages, tests, patches). Its
       # README, docs and CI scripts are left out, so editing them does not
-      # change a derivation.
-      ice = lib.fileset.toSource {
-        root = ./icefish;
+      # change a derivation. A module reads only files of this set: a `../`
+      # path to anything else fails pure evaluation. So the set is rooted at
+      # the repository and also holds the committed Flathub descriptor (#5496).
+      iceSource = lib.fileset.toSource {
+        root = ./.;
         fileset = lib.fileset.unions [
           ./icefish/modules
           ./icefish/pkgs
           ./icefish/patches
           ./icefish/tests
+          ./build_scripts/lib/flathub.flatpakrepo
         ];
       };
+      ice = "${iceSource}/icefish";
 
       # The installer medium sources of this tunaOS tree: the live payload,
       # its frontend install scripts, and gnome-setup's PIN and patches.

@@ -17,7 +17,7 @@ Shell entrypoints resolve that contract through
 |---------|------|----------|------------|-----------|
 | yellowfin | AlmaLinux Kitten 10 | gnome, cosmic, kde, niri, xfce | yes | amd64, amd64/v2, arm64 |
 | albacore | AlmaLinux 10 | gnome, cosmic, kde, niri, xfce | yes | amd64, amd64/v2, arm64 |
-| skipjack | CentOS Stream 10 | gnome, cosmic, kde, niri | gnome/cosmic families | amd64, arm64 |
+| skipjack | CentOS Stream 10 | gnome, cosmic, kde, niri, xfce | gnome/cosmic families | amd64, arm64 |
 | bonito | Fedora 44 | gnome, cosmic, kde, niri, xfce | nvidia only | amd64, arm64 |
 | grouper | Ubuntu 26.04 | gnome, kde, niri, xfce | none | amd64 |
 
@@ -193,6 +193,8 @@ The soak starts at the end of the dated day. Thus a digest dated D with a 3-day 
 | lifecycle | An expected job for the cell (`variant:flavor (arch)`) did not end with `success` in the newest completed scheduled `bootc-lifecycle.yml` run. A failed, cancelled, skipped or missing job holds the cell, and so does a cell that was added after the run. With no completed scheduled run at all, every cell in the matrix holds. The expected cells and architectures follow the `lifecycle` matrix of that workflow. A cell outside the matrix (base and beta cells) is `n/a`. That workflow checks the published bare tag, which is the current `:stable` image, not the candidate. A job for an architecture that the candidate has and `:stable` lacks does not hold the cell. |
 | Soak-After | A commit between the stable revision and the candidate revision has a `Soak-After: <N>d` trailer, and the candidate is younger than the largest N. |
 
+**Soak-After and daily builds.** A new image enters `:testing` every day, so the newest soaked candidate can stay younger than a `Soak-After` trailer forever. When that candidate passes every gate except Soak-After, the script tries older generations, newest first. It takes the first one that is newer than `:stable` and has served the trailers between `:stable` and its own revision. If `:stable` has no dated tag in the last 30 days, the candidate's revision must descend from the `:stable` revision. The other gates then check the chosen generation. The trailer is not shortened: an image that contains the commit still waits N days. The reason names the newer image that still waits. When another gate also holds the newest soaked candidate, the cell holds, and the reason names the older image that is promoted after that hold clears. Thus closing a `release-blocker` can promote an image from before the fix; see [Recovery](../runbooks/rollback-a-bad-image-promotion.md#recovery). If an older generation cannot be read or compared, the search stops there and the cell holds: an image older than that one is never taken instead. The reason says that the older images were not checked. If no older generation qualifies, the cell holds.
+
 The revision is `org.opencontainers.image.revision`. `scripts/build-image-inner.sh` sets it to the full build commit on the primary build and on the `Containerfile.final` build. CI sets it to the PR head commit on a pull request, and to `github.sha` for other events. An image from before this label has only `org.opencontainers.image.version`, which `Containerfile.final` sets to the short build commit. The script uses that label if the revision is missing.
 
 The workflow reads the commit range from a full-history checkout. A cell is held if the script cannot read a fact. The run stays green when it holds cells.
@@ -247,7 +249,38 @@ The sweep records these checks in `bootc_status` and `bootc_reason` in `result.j
 
 `bootc_status` is `pass`, `fail` or `untested`. A `fail` makes the sweep run red, and `scheduled-failure-alert.yml` then opens an issue. It does not change `status` or `omissions_status`, so it does not hold a stable promotion. `guppy` is always `untested` ([#657](https://github.com/tuna-os/tunaOS/issues/657), [#658](https://github.com/tuna-os/tunaOS/issues/658)).
 
-**Not yet measured.** The issue asks for a before/after comparison over at least 7 days: job-minutes per day, jobs per run, peak concurrent slots, wall critical path and failure rate. Nobody has done it yet, so this page claims no saving. Expect far less than the 500-1,150 job-minutes per day in the issue, because the three builds and the sweep stay daily. To measure it, dispatch `measure-ci-cadence.yml` after 2026-12-30. By default it compares 2026-12-16 to 2026-12-22 with 2026-12-24 to 2026-12-30 and leaves out 2026-12-23, the day the change merged.
+**Measured once.** This is a dated record of [run 52990218505](https://github.com/tuna-os/tunaOS/actions/runs/52990218505), measured on 2026-12-31. It is not current status. The run compared 7 days before (2026-12-16 to 2026-12-22) with 7 days after (2026-12-24 to 2026-12-30).
+
+| Workflow | Window | Runs | Job-min/day | Jobs/run | Peak slots | Wall time median (min) | Wall time max (min) | Failure rate | Cancelled runs |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `build-sailfin.yml` | before | 8 | 345.7 | 48.2 | 12 | 279.8 | 682.8 | 4/8 (50.0%) | 0 |
+| `build-sailfin.yml` | after | 7 | 322.1 | 47.4 | 13 | 69.9 | 153.1 | 1/7 (14.3%) | 0 |
+| `build-yellowfin.yml` | before | 8 | 486.6 | 61.5 | 22 | 166.8 | 954.4 | 8/8 (100.0%) | 0 |
+| `build-yellowfin.yml` | after | 7 | 460.7 | 59.1 | 23 | 65.3 | 214.0 | 1/7 (14.3%) | 0 |
+| `build-skipjack.yml` | before | 8 | 464.6 | 60.5 | 17 | 274.6 | 678.1 | 8/8 (100.0%) | 0 |
+| `build-skipjack.yml` | after | 7 | 366.9 | 45.1 | 19 | 124.3 | 145.9 | 3/7 (42.9%) | 0 |
+| `desktop-contract-sweep.yml` | before | 8 | 179.6 | 62.6 | 8 | 101.8 | 345.6 | 5/8 (62.5%) | 0 |
+| `desktop-contract-sweep.yml` | after | 7 | 155.3 | 62.6 | 8 | 23.0 | 123.0 | 2/7 (28.6%) | 0 |
+| `daily-verify.yml` | before | 7 | 5.0 | 4.0 | 3 | 8.6 | 66.5 | 0/7 (0.0%) | 0 |
+| `daily-verify.yml` | after | 0 | 0.0 | n/a | 0 | n/a | n/a | n/a | 0 |
+| **All** | before | 39 | 1481.6 | 48.5 | 25 | 137.7 | 954.4 | 25/39 (64.1%) | 0 |
+| **All** | after | 28 | 1305.0 | 53.6 | 32 | 68.0 | 214.0 | 7/28 (25.0%) | 0 |
+
+- Only runs with the event `schedule`, created in the window (UTC, both days inclusive), and all their attempts.
+- Job-minutes: run time of the jobs that ran, divided by the days in the window. Skipped jobs and jobs that never started count as zero.
+- Jobs/run: skipped jobs are excluded.
+- Peak slots: the most jobs that ran at the same time. It covers only the workflows in this table, not the whole organization.
+- Wall time: observed, from the first job start to the last job end of a run, including any wait before a new attempt. It stands for the "wall critical path" in the issue.
+- Failure rate: runs that concluded `failure`, `timed_out` or `startup_failure`, out of all completed runs. A run has the conclusion of its last attempt. Cancelled runs are in the total and also have their own column.
+
+How to read it:
+
+- Total job-minutes per day fell from 1481.6 to 1305.0. The drop is 176.6 (12%), well short of the 500-1,150 estimate in the issue.
+- The three builds and the sweep stayed daily. The cadence change removed only the scheduled `daily-verify.yml` runs, which used 5.0 job-minutes per day before.
+- The total median wall time fell from 137.7 to 68.0 minutes, and the maximum from 954.4 to 214.0 minutes.
+- The total failure rate fell from 25/39 (64.1%) to 7/28 (25.0%).
+- The cadence change did not alter their schedules. Do not credit it with their differences in job-minutes, failure rates or wall times. Other changes landed in the same period, and each window is only 7 days.
+- Two totals went up: peak concurrent slots (in the listed workflows only) from 25 to 32, and jobs per run from 48.5 to 53.6. The second total also reflects that the small `daily-verify.yml` runs left the average.
 
 ---
 
@@ -417,7 +450,7 @@ Revisit it when tunaOS builds an installer payload that Aurora's installer can r
 
 ### PR canary cells (TUNA-2)
 
-`tuna-pr-images.yml` builds five canary cells from the checkout: albacore:gnome, bonito:kde, marlin:cosmic, flounder:xfce and hummingbird:cosmic, one per package family. The cells build only when a pull request changes a top-level `Containerfile*`, a file under `build_scripts/`, or `tunaos.toml` (`.github/scripts/canary-cell-inputs.sh`). Each cell builds for amd64, does not publish, and runs `verify-desktop-experience.sh` on the built image (`Desktop contract (PR gate)`). Then the PR gate step boots the image, except for the cosmic cells. The check is not required.
+`tuna-pr-images.yml` builds five canary cells from the checkout: albacore:gnome, bonito:kde, marlin:cosmic, flounder:xfce and hummingbird:cosmic, one per package family. The cells build only when a pull request changes a top-level `Containerfile*`, a file under `build_scripts/`, or `tunaos.toml` (`.github/scripts/canary-cell-inputs.sh`). Each cell builds for amd64, does not publish, and runs `verify-desktop-experience.sh` on the built image (`Desktop contract (PR gate)`). Then the PR gate step boots the image, except for the cosmic cells. The check is not required. On the same changes, the `arm64 <variant>:<flavor>` jobs build yellowfin, albacore and skipjack GNOME, COSMIC and XFCE for arm64 and publish nothing. The build runs the desktop contract, which for GNOME fails below GNOME 50. These jobs do not boot the image, so arm64 boot and install of these EL10 cells are unproven. EL10 Tuna stays amd64: `rpm/el10/aarch64` has no `tuna-desktop` beta.3 (#5973).
 
 `tuna-pr-images.yml` skips a draft pull request. It starts when you mark the draft ready. The selector (`.github/scripts/tuna-pr-build-inputs.sh`) also selects no cell when no pull-request build reads the changed file:
 

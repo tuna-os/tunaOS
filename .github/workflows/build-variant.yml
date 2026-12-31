@@ -33,7 +33,7 @@ permissions:
 #   01:35 wolffish(7)       (amd64 only, about 3 job-hours a night, no ISO)
 #   02:20 albacore(21fl)    02:50 marlin(19)       03:20 bonito(18)
 #   03:50 flounder(8)       09:20 yellowfin(21)    09:50 sailfin(7)
-#   10:20 grouper(8)        10:50 bonito-rawhide(15)  11:20 skipjack(19)
+#   10:20 grouper(9)        10:50 bonito-rawhide(15)  11:20 skipjack(19)
 # Weekly cron (weekday before the time, UTC):
 #   Tue 02:35 guppy(6)      Thu 11:50 flounder-sid(8)
 #   Fri 22:20 hummingbird(4)  (after the day's package publish)
@@ -73,6 +73,10 @@ on:
       TUNAOS_PUBLISH_USERNAME:
         required: false
       TUNAOS_PUBLISH_PASSWORD:
+        required: false
+      COSIGN_PRIVATE_KEY:
+        required: false
+      COSIGN_PASSWORD:
         required: false
 
 jobs:
@@ -179,9 +183,11 @@ jobs:
           # build-config were still being BUILT here, and they fail, because
           # they are off for reasons that make them unbuildable:
           #
-          #   albacore/yellowfin/skipjack gnome-asahi  arm64 leg of an
-          #       amd64-only gnome. "no image found in image index for
-          #       architecture arm64" on every attempt (run 34726078460).
+          #   albacore/yellowfin/skipjack gnome-asahi  the Asahi kernel and
+          #       drivers are not reviewed (tunaOS#5973). While gnome was
+          #       amd64-only, this arm64 leg also failed every attempt: "no
+          #       image found in image index for architecture arm64" (run
+          #       34726078460).
           #   flounder gnome, gnome-nvidia            both legs fail, and
           #       took flounder's run conclusion to `failure` while all five
           #       published flavors promoted (run 34657636354).
@@ -387,6 +393,8 @@ jobs:
     secrets:
       TUNAOS_PUBLISH_USERNAME: ${{ secrets.TUNAOS_PUBLISH_USERNAME }}
       TUNAOS_PUBLISH_PASSWORD: ${{ secrets.TUNAOS_PUBLISH_PASSWORD }}
+      COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+      COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
 
   # ── Stage 2: base-hwe, base-nvidia, and desktop base flavors ──────────────────
   # Runs only after ALL stage-1 jobs pass. Includes:
@@ -447,6 +455,8 @@ jobs:
     secrets:
       TUNAOS_PUBLISH_USERNAME: ${{ secrets.TUNAOS_PUBLISH_USERNAME }}
       TUNAOS_PUBLISH_PASSWORD: ${{ secrets.TUNAOS_PUBLISH_PASSWORD }}
+      COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+      COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
 
   # ── Stage 3: Desktop HWE and nvidia flavors ───────────────────────────────────
   # Layers on stage-2 images:
@@ -494,6 +504,8 @@ jobs:
     secrets:
       TUNAOS_PUBLISH_USERNAME: ${{ secrets.TUNAOS_PUBLISH_USERNAME }}
       TUNAOS_PUBLISH_PASSWORD: ${{ secrets.TUNAOS_PUBLISH_PASSWORD }}
+      COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+      COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
 
   # ── Stage 4: Combined nvidia+HWE flavors ──────────────────────────────────────
   # Layers on stage-3 images:
@@ -535,6 +547,8 @@ jobs:
     secrets:
       TUNAOS_PUBLISH_USERNAME: ${{ secrets.TUNAOS_PUBLISH_USERNAME }}
       TUNAOS_PUBLISH_PASSWORD: ${{ secrets.TUNAOS_PUBLISH_PASSWORD }}
+      COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+      COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
 
   # ── Artifact builds per stage (ISO + QCOW2) ───────────────────────────────
   # Each stage's artifacts depend only on that stage's image builds.

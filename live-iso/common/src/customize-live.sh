@@ -1046,6 +1046,7 @@ if [[ -n "${INSTALLER_APP}" ]]; then
 		# Flatpak remote is used: TunaOS uses no tuna-os remote.
 		INSTALLER_LOCAL_REPO="/tmp/installer-local-repo"
 		INSTALLER_OCI_DIR="/tmp/installer-oci"
+		# BEGIN installer-import
 		# flatpak build-import-bundle needs an existing repository. Not every
 		# desktop image ships the ostree CLI, so the archive repository is
 		# laid out by hand when it is missing (the layout `ostree init` writes).
@@ -1057,12 +1058,47 @@ if [[ -n "${INSTALLER_APP}" ]]; then
 			mkdir -p "$1"/{objects,refs/heads,refs/remotes,refs/mirrors,tmp,state,extensions}
 			printf '[core]\nrepo_version=1\nmode=archive-z2\n' >"$1/config"
 		}
+		# Test lane only (installer-rune-xfce.yml, tunaOS#6612):
+		# build-iso-tacklebox.sh stages this marker when
+		# TUNAOS_INSTALLER_TEST_BUNDLE is set. Every failure is fatal, on a
+		# dev ISO too: a fallback would test the shipped frontend and call it
+		# the new one.
+		if [[ -f "${SCRIPT_DIR}/.installer-test-bundle" ]]; then
+			_test_bundle="${SCRIPT_DIR}/installer-test.flatpak"
+			[[ "${INSTALLER_APP}" == org.tunaos.InstallerXfce ]] ||
+				{
+					echo "ERROR: the installer test bundle is XFCE only, not ${INSTALLER_APP}" >&2
+					exit 1
+				}
+			[[ -s "${_test_bundle}" ]] ||
+				{
+					echo "ERROR: installer test bundle is missing or empty: ${_test_bundle}" >&2
+					exit 1
+				}
+			init_archive_repo "${INSTALLER_LOCAL_REPO}" || exit 1
+			flatpak build-import-bundle "${INSTALLER_LOCAL_REPO}" "${_test_bundle}" || exit 1
+			INSTALLER_BUNDLE_SHA256="$(sha256sum "${_test_bundle}" | cut -d' ' -f1)"
+			flatpak remote-add --system --no-gpg-verify installer-local "file://${INSTALLER_LOCAL_REPO}" || exit 1
+			timeout 900 flatpak install --system --noninteractive -y installer-local "${INSTALLER_APP}" || exit 1
+			find "${TUNA_FLATPAK_ROOT:-/var/lib/flatpak}/app/${INSTALLER_APP}" -path '*/files/bin/fisherman' | grep -q . ||
+				{
+					echo "ERROR: the installer test bundle has no fisherman" >&2
+					exit 1
+				}
+			# The lane reads and presses the installer through AT-SPI.
+			if command -v dnf >/dev/null 2>&1; then
+				dnf install -y python3-gobject at-spi2-core || exit 1
+			else
+				{ apt-get update -qq && apt-get install -y --no-install-recommends python3-gi gir1.2-atspi-2.0 at-spi2-core; } || exit 1
+			fi
+			flatpak remote-delete --system --force installer-local || true
+			rm -rf "${INSTALLER_LOCAL_REPO}"
 		# timeout: a stalled fetch looks like progress in the build log,
 		# because tacklebox does not surface customize output (grouper:cosmic
 		# sat in [customize] for 3h52m, run 31144135208). Fatal on release
 		# media; dev/E2E media (.enable-sshd) only warn, because the harness
 		# installs fisherman via FISHERMAN_OVERRIDE.
-		if timeout 900 "${SCRIPT_DIR}/fetch-installer-image.sh" \
+		elif timeout 900 "${SCRIPT_DIR}/fetch-installer-image.sh" \
 			"${SCRIPT_DIR}/image-versions.yaml" "${INSTALLER_APP}" "${INSTALLER_OCI_DIR}" "${INSTALLER_ARCH}" &&
 			init_archive_repo "${INSTALLER_LOCAL_REPO}" &&
 			flatpak build-import-bundle --oci "${INSTALLER_LOCAL_REPO}" "${INSTALLER_OCI_DIR}"; then
@@ -1081,6 +1117,7 @@ if [[ -n "${INSTALLER_APP}" ]]; then
 				echo "WARN: installer image fetch or import failed; continuing (dev/e2e ISO)" ||
 				exit 1
 		fi
+		# END installer-import
 	fi
 
 	# A container-build install (no flatpak-system-helper daemon) creates

@@ -51,11 +51,8 @@ parse_pkgs() {
   [[ "$output" != *"flatpak-preinstall.sh"* ]]
 }
 
-@test "the manifest's own documented non-names are absent from the list" {
-  # The manifest header lists four names that resolve to nothing
-  # (pantheon-desktop, pantheon-session, io.elementary.files,
-  # pantheon-session-settings) as a warning. They must stay in prose and out of
-  # the package list — this is the exact class of entry #132 shipped.
+@test "names known to resolve to nothing are absent from the list" {
+  # These look right and resolve to nothing, the class of entry #132 shipped.
   run parse_pkgs "$PANTHEON"
   [[ "$output" != *"pantheon-desktop"* ]]
   [[ "$output" != *"pantheon-session"* ]]
@@ -63,9 +60,10 @@ parse_pkgs() {
 }
 
 @test "the PPA spec is derivable from the manifest" {
-  run bash "$SCRIPT" --show-ppa "$PANTHEON"
+  # cosmic: pantheon takes its apt packages from Tideforge, not a PPA.
+  run bash "$SCRIPT" --show-ppa "${REPO_ROOT}/manifests/desktops/cosmic.yaml"
   [ "$status" -eq 0 ]
-  [ "$output" = "elementary-os/stable" ]
+  [ "$output" = "hepp3n/cosmic-epoch" ]
 }
 
 @test "an unreadable manifest is an error, not an empty pass" {

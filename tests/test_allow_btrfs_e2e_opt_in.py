@@ -36,6 +36,14 @@ def test_dispatch_input_is_an_opt_in(name):
     assert spec["default"] is False
 
 
+def test_luks_callers_can_pass_the_opt_in():
+    """luks-e2e.yml is also callable, so a caller needs the same input."""
+    _, on = workflow("luks-e2e.yml")
+    spec = on["workflow_call"]["inputs"]["allow_btrfs"]
+    assert spec["type"] == "boolean"
+    assert spec["default"] is False
+
+
 @pytest.mark.parametrize(
     "name,job,step_name",
     [

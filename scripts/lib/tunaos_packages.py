@@ -53,6 +53,10 @@ def validate_source_records(records, kind, family, where):
             elif family in {'el10', 'fedora', 'rawhide', 'eln', 'hummingbird', 'zypper'}:
                 allowed = {'name', 'baseurl', 'priority', 'unsigned'}
                 required = {'name', 'baseurl'}
+                # The dnf repo loop in install-desktop.sh skips a repo whose
+                # `arch` is not this machine's; the zypper loop does not.
+                if family != 'zypper':
+                    allowed.add('arch')
                 # With a package list the repository is a companion: only those
                 # packages come from it, and it does not ship
                 # (install-desktop.sh, _td_install_companions).

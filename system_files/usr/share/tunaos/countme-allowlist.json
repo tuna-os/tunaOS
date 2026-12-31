@@ -27,6 +27,11 @@
   {
     "variant": "albacore",
     "flavor": "cosmic",
+    "arch": "aarch64"
+  },
+  {
+    "variant": "albacore",
+    "flavor": "cosmic",
     "arch": "x86_64"
   },
   {
@@ -38,6 +43,11 @@
     "variant": "albacore",
     "flavor": "cosmic-nvidia",
     "arch": "x86_64"
+  },
+  {
+    "variant": "albacore",
+    "flavor": "gnome",
+    "arch": "aarch64"
   },
   {
     "variant": "albacore",
@@ -113,6 +123,11 @@
     "variant": "albacore",
     "flavor": "tuna",
     "arch": "x86_64"
+  },
+  {
+    "variant": "albacore",
+    "flavor": "xfce",
+    "arch": "aarch64"
   },
   {
     "variant": "albacore",
@@ -501,6 +516,11 @@
   },
   {
     "variant": "grouper",
+    "flavor": "pantheon",
+    "arch": "x86_64"
+  },
+  {
+    "variant": "grouper",
     "flavor": "tuna",
     "arch": "x86_64"
   },
@@ -782,6 +802,11 @@
   {
     "variant": "skipjack",
     "flavor": "cosmic",
+    "arch": "aarch64"
+  },
+  {
+    "variant": "skipjack",
+    "flavor": "cosmic",
     "arch": "x86_64"
   },
   {
@@ -793,6 +818,11 @@
     "variant": "skipjack",
     "flavor": "cosmic-nvidia",
     "arch": "x86_64"
+  },
+  {
+    "variant": "skipjack",
+    "flavor": "gnome",
+    "arch": "aarch64"
   },
   {
     "variant": "skipjack",
@@ -868,6 +898,11 @@
     "variant": "skipjack",
     "flavor": "tuna",
     "arch": "x86_64"
+  },
+  {
+    "variant": "skipjack",
+    "flavor": "xfce",
+    "arch": "aarch64"
   },
   {
     "variant": "skipjack",
@@ -1032,6 +1067,11 @@
   {
     "variant": "yellowfin",
     "flavor": "cosmic",
+    "arch": "aarch64"
+  },
+  {
+    "variant": "yellowfin",
+    "flavor": "cosmic",
     "arch": "x86_64"
   },
   {
@@ -1043,6 +1083,11 @@
     "variant": "yellowfin",
     "flavor": "cosmic-nvidia",
     "arch": "x86_64"
+  },
+  {
+    "variant": "yellowfin",
+    "flavor": "gnome",
+    "arch": "aarch64"
   },
   {
     "variant": "yellowfin",
@@ -1118,6 +1163,11 @@
     "variant": "yellowfin",
     "flavor": "tuna",
     "arch": "x86_64"
+  },
+  {
+    "variant": "yellowfin",
+    "flavor": "xfce",
+    "arch": "aarch64"
   },
   {
     "variant": "yellowfin",

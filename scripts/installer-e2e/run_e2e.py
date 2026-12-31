@@ -214,6 +214,7 @@ from stage_walkers import (  # noqa: F401  (names re-exported for callers and te
     installer_windows,
     key_press,
     language_verdict,
+    leave_overview,
     photograph_progress,
     pick_gdm_user,
     pick_greeter_user,
@@ -409,6 +410,7 @@ class ScreenRecorder:
         self.errors = 0
         self.started = None
         self._stop = threading.Event()
+        self._held = threading.Event()
         self._thread = None
         self._ffmpeg = None
 
@@ -424,6 +426,13 @@ class ScreenRecorder:
         self._thread = threading.Thread(target=self._loop, daemon=True)
         self._thread.start()
         return self
+
+    def hold(self, held):
+        """While held, take no screendump: the last frame repeats."""
+        if held:
+            self._held.set()
+        else:
+            self._held.clear()
 
     def mark(self, label):
         if self.started is not None:
@@ -444,7 +453,7 @@ class ScreenRecorder:
             if self.proc is not None and self.proc.poll() is not None:
                 break
             try:
-                frame = self.grab()
+                frame = last if self._held.is_set() else self.grab()
             except (DriverError, OSError) as exc:
                 self.errors += 1
                 if self.errors in (1, 10, 100):
@@ -1664,6 +1673,7 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
             args.cell, boot, root, shot, medium=args.medium, booted=digest,
             baseline=args.baseline, evidence=evidence, unlock=receipt_unlock,
             greeter_wait=lambda: wait_for_greeter(args, timeout=SWITCH_GREETER_TIMEOUT),
+            login=lambda take: receipt_login_keys(args, boot, take, qmp),
             watch=visual_receipt.BootWatch(Path(args.work) / EVENTS_QMP, splash_grab, receipt_typed),
         )
         # Kept here too: a receipt that could not be written must not lose it.
@@ -1929,6 +1939,7 @@ def seed_reboot_record(args, boot, migrated, qmp, shot, restart_from_disk, unloc
     timeout, an SSH failure or a VM that does not start is a failed record,
     never an exception."""
     start, facts, probe, error, installed = time.monotonic(), {}, {}, None, False
+    fault = None
     try:
         try:
             ssh_run(args.ssh_port, args.ssh_key, "sudo systemctl poweroff", timeout=30)
@@ -1937,6 +1948,7 @@ def seed_reboot_record(args, boot, migrated, qmp, shot, restart_from_disk, unloc
         restart_from_disk()
         installed, proof = wait_installed_system(args, shot, unlock=unlock)
         if installed:
+            fault = secure_boot_fault(args, boot, "installed")
             facts, probe = read_reboot_facts(args, migrated.get("marker", ""))
             if probe.pop("complete"):
                 error = "; ".join(seed_reboot_problems(facts, migrated))
@@ -1955,6 +1967,8 @@ def seed_reboot_record(args, boot, migrated, qmp, shot, restart_from_disk, unloc
             )
     except (DriverError, subprocess.SubprocessError, OSError) as exc:
         error = f"the restart from the migrated disk stopped: {exc}"
+    if fault:
+        error = f"{error}; {fault}" if error else fault
     tpm = {}
     if unlock.tpm:
         asked = unlock.boot_asked()
@@ -2947,6 +2961,10 @@ def middle_stages_atspi(args, shot, qmp, stage_results, app, a11y=None):
     marker_first(args)
     try:
         if not native:
+            if ocr_fallback.ocr_available():
+                leave_overview(
+                    shot, qmp.send_keys, lambda png: ocr_fallback.page_text(ocr_fallback.words(png))
+                )
             walk_install(driver, app, shot, act, qmp.send_keys)
         # The copy runs; the next page is the recovery key or the done page,
         # with the disk passphrase page first where the TPM gets no key.
@@ -3260,6 +3278,24 @@ def greeter_shot(args, shot, name, record):
         raise DriverError(f"{name}: {why} after {wait['seconds']} s; seat0 user: {wait['seat0-user'] or 'nobody'}")
     time.sleep(GREETER_PAINT)
     return settled_shot(shot, name)
+
+
+def receipt_login_keys(args, boot, shot, qmp):
+    """The GDM login of the visual receipt (#4103): choose the account, type its password.
+
+    It types only when GDM runs. The screen recording is held from the password
+    on; the returned callable releases it, once the session is proven.
+    """
+    _, probe = ssh_run(args.ssh_port, args.ssh_key, GREETER_PROBE, user="root")
+    if not probe.startswith("active"):
+        raise DriverError("GDM is not active: the password was not typed")
+    # pick_gdm_user names its frame as stage 5 does: keep that file.
+    pick_gdm_user(lambda _name: shot("6-visual-login-user"), qmp, gdm_user_rank(probe))
+    recorder = RECORDERS.get(boot)
+    if recorder is not None:
+        recorder.hold(True)
+    qmp.send_keys(*E2E_PASSWORD, "ret")
+    return lambda: recorder.hold(False) if recorder is not None else None
 
 
 def installer_account_login(args, shot, qmp, proof):
