@@ -21,7 +21,7 @@ from lib import tunaos_config  # noqa: E402
 
 
 def test_hummingbird_gnome_requires_appstream_while_gnome_setup_links_it():
-    build = (ROOT / "installer-medium/frontends/gnome/build.sh").read_text()
+    build = (ROOT / "installer-medium/frontends/gnome-setup/build.sh").read_text()
     assert "appstream-devel" in build
     data = tunaos_config.load(ROOT / "tunaos.toml")
     assert "appstream" in data["desktops"]["gnome"]["packages"]["hummingbird"]["required"]
