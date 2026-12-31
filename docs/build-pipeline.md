@@ -203,12 +203,12 @@ each entry (`scripts/lib/catalog_offer.py`):
 
 | State | Meaning | In Escape Hatch |
 | --- | --- | --- |
-| `offered` | The newest result for this target is a pass: the nightly `image-installer.yml` run, or the target's own browser receipt. | In the normal list. |
+| `offered` | The newest result for this target is a pass: the scheduled `image-installer.yml` run, or the target's own browser receipt. | In the normal list. |
 | `untested` | No result, or a pass older than 14 days on another image. | Only with the "Show untested images" switch, labelled "Not tested". |
 | `withheld` | The newest result is a failure, or the live overlay carries an installer from before the TPM fix. | Never. |
 
 - The entry names the test, its run, its date, and both digests: the image that
-  was tested and the image of the tag. The nightly test installs the image with
+  was tested and the image of the tag. The scheduled test installs the image with
   an installer medium. It does not test the ISO that the app builds.
 - A pass counts only for the target it ran on. An arm64, amd64/v2 or NVIDIA
   target stays `untested`, and `related` names the result of the nearest target

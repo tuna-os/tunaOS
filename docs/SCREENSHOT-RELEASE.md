@@ -30,8 +30,8 @@ docs site reads the release first, so it shows current screenshots.
 ## Where the desktop pictures come from
 
 `weekly-desktop-screenshots.yml` builds and boots nothing. `image-installer.yml`
-installs every grid cell of `tunaos.toml` in a VM each night and photographs the
-desktop after the first login. Each Monday `scripts/desktop_screenshots.py`
+installs every grid cell of `tunaos.toml` in a VM on Sunday (the promoted cells
+also Monday to Saturday) and photographs the desktop after the first login. Each Monday `scripts/desktop_screenshots.py`
 takes those pictures from the newest scheduled runs, up to three nights back.
 
 - **Refused:** a lane whose desktop stage did not pass, a blank or partial

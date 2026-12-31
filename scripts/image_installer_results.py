@@ -1,8 +1,9 @@
-"""Per-cell results of the nightly image-installer.yml end-to-end run.
+"""Per-cell results of the scheduled image-installer.yml end-to-end runs.
 
 gen-matrix-status.py reads this for its "Image installer" section (tunaOS#5966).
 Every cell of that workflow uploads `image-installer-<variant>-<flavor>`, on
-pass and on fail, for 7 days. It holds, among screenshots and serial logs:
+pass and on fail, for 9 days. Promoted cells run Monday to Saturday, and all
+grid cells run on Sunday. It holds, among screenshots and serial logs:
 
     results.json          {"cell": ..., "boot": {"cdrom": <exit>, "usb": <exit>}}
     <lane>-stages.json    {"stages": [{"id": ..., "status": ...}, ...]}

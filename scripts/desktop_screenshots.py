@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Pick the weekly desktop pictures from the nightly image-installer runs.
+"""Pick the weekly desktop pictures from the scheduled image-installer runs.
 
-image-installer.yml installs every grid cell of tunaos.toml in a VM each night
-and photographs the installed desktop after the login. This takes those
+image-installer.yml installs the promoted cells of tunaos.toml in a VM Monday to
+Saturday, and every grid cell on Sunday, and photographs the installed desktop
+after the login. This takes those
 pictures. It builds and boots nothing (weekly-desktop-screenshots.yml).
 
     desktop_screenshots.py select --repo OWNER/REPO --out DIR
@@ -205,7 +206,7 @@ def gh_json(path: str):
 
 
 def grid_cells() -> dict[str, str]:
-    """tag -> cell for the cells that the nightly installs, from tunaos.toml."""
+    """tag -> cell for the cells that the Sunday run installs, from tunaos.toml."""
     out = subprocess.run(
         [sys.executable, str(ROOT / "scripts/installer-e2e/matrix.py"), "--grid"],
         capture_output=True, text=True, check=True).stdout

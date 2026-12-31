@@ -9,4 +9,4 @@ area: "installer"
 
 **Measured cause:** `release.yml` published only frontends whose tree changed (`published_freshness.touches`). A bump of the `fisherman` gitlink counted for GNOME only, although the KDE, COSMIC, niri and XFCE manifests all build that submodule. Release run 43589438056 had `Publish (xfce)` and `Publish (cosmic)` skipped.
 
-**Fix:** [tuna-os/bootc-installer#401](https://github.com/tuna-os/bootc-installer/pull/401) counts the gitlink and `shared/flatpak/fisherman.json` for the four frontends. Until it ships, republish by hand: Actions → Publish Flatpak on `prod`, then rebuild the overlay and check its label.
+**Fix:** [tuna-os/bootc-installer#401](https://github.com/tuna-os/bootc-installer/pull/401) counts the gitlink and `shared/flatpak/fisherman.json` for the four frontends. Until it ships, republish by hand: Actions → Publish Flatpak on the newest release tag, then rebuild the overlay and check its label.
