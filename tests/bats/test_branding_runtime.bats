@@ -429,6 +429,20 @@ aleph() { # <time of the installed image> <time of the booted image>
 	[ "$(status_of fastfetch)" = fail ]
 }
 
+@test "fastfetch: the image line's reference is not branding (#6435)" {
+	# Falsification: judge the whole output, image line included, and the
+	# escape-hatch install image's name fails a correctly branded system.
+	printf "TUNAOS_PROJECT_NAME=TunaOS\n" >>"$ROOT/usr/share/tunaos/identity-config.env"
+	stub fastfetch 'printf "system    Yellowfin  ·  part of TunaOS\nimage     localhost/e2e-bluefin-ssh:latest\nkernel    6.12\n"'
+	check_fastfetch
+	[ "$(status_of fastfetch)" = pass ]
+	# Any other line naming that project still fails.
+	BRANDING_CHECK_STATUS=()
+	stub fastfetch 'printf "system    Yellowfin  ·  part of TunaOS\nimage     ghcr.io/tuna-os/yellowfin:gnome\ntheme     Bluefin\n"'
+	check_fastfetch
+	[ "$(status_of fastfetch)" = fail ]
+}
+
 @test "an account showing an upstream system wallpaper fails; its own picture passes" {
 	# Falsification: classify every non-empty value as variant and both pass.
 	mkdir -p "$ROOT/home/alice" "$ROOT/home/bob"

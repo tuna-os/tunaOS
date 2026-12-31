@@ -637,9 +637,12 @@ check_fastfetch() {
 	# The OS line takes the whole denylist. The rest of the output describes
 	# the machine ("host KubeVirt (RHEL-9.8.0 PC ...)" on a hypervisor), so it
 	# is judged only for the projects whose config could have loaded instead.
+	# The `image` line is the booted image's reference, chosen by whoever
+	# installed it: escape-hatch installs albacore:gnome as
+	# localhost/e2e-bluefin-ssh, which failed this check (#6435).
 	hits="$(deny_hits "$(strip_attribution <<<"$os")")"
 	local other
-	other="$(deny_hits "$out")"
+	other="$(deny_hits "$(grep -vE '^[[:space:]]*image([[:space:]]|:)' <<<"$out")")"
 	other="$(tr ' ' '\n' <<<"$other" | grep -xE 'bluefin|aurora|bazzite|universal|blue|ublue' | tr '\n' ' ')"
 	hits="${hits}${other:+ ${other}}"
 	hits="${hits# }"
