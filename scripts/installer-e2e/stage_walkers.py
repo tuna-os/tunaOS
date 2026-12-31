@@ -432,6 +432,7 @@ def enter_disk_passphrase(driver, app, act, keys, timeout=90):
     from atspi_match import Page, is_sensitive, is_showing
 
     deadline = time.monotonic() + timeout
+    sent = False
     while time.monotonic() < deadline:
         if driver.poll(app) is not Page.PASSPHRASE:
             return
@@ -440,7 +441,11 @@ def enter_disk_passphrase(driver, app, act, keys, timeout=90):
             for n in driver.last_nodes
             if n.get("role") in ENTRY_ROLES and is_showing(n) and is_sensitive(n)
         ]
-        if len(entries) < 2:
+        # Type and press once. The page stays up while the passphrase is
+        # enrolled, and typing again then turns the button back on: the second
+        # press skipped the recovery key page, so its key was never enrolled
+        # (ohio:tuna, run 52918748033).
+        if sent or len(entries) < 2:
             time.sleep(driver.poll_interval)
             continue
         for entry in entries:
@@ -453,6 +458,7 @@ def enter_disk_passphrase(driver, app, act, keys, timeout=90):
         except DriverError:
             act(app, "focus", entries[-1])
             keys("ret")
+        sent = True
         time.sleep(5)
     raise DriverError(
         "the disk passphrase page did not go away: "

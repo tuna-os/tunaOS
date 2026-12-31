@@ -99,3 +99,23 @@ def test_escape_only_leaves_the_overview(monkeypatch, screen, keys):
     pressed = []
     stage_walkers.leave_overview(lambda name: "shot.png", pressed.append, lambda png: screen)
     assert pressed == keys
+
+
+def test_a_slow_enrolment_is_not_typed_again(monkeypatch):
+    """A second press on the passphrase page skips the recovery key page."""
+    monkeypatch.setattr(stage_walkers.time, "sleep", lambda _: None)
+
+    class Slow(PassphraseDriver):
+        presses = polls = 0
+
+        def click_primary(self, app, names):
+            self.presses += 1
+
+        def poll(self, app):
+            self.polls += 1
+            self.left = self.polls > 4
+            return super().poll(app)
+
+    driver, typed = Slow(), []
+    enter_disk_passphrase(driver, "org.gnome.Setup", lambda *a: typed.append(a) or True, keys=None)
+    assert (driver.presses, len(typed)) == (1, 2)
