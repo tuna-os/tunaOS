@@ -23,10 +23,15 @@ gaps below still apply to those images.
 | `bootctl --root` dereferences `/nix/store` in foreign roots | [nixpkgs#510074](https://github.com/NixOS/nixpkgs/issues/510074) | Can break installing from a non-NixOS host. | No |
 | nixos-bootc is experimental, single maintainer | [yeetypete/nixos-bootc](https://github.com/yeetypete/nixos-bootc) | We depend on it. Decide: pin and contribute, or fork. | Decide |
 
-## Open decision
+## Decisions
 
-Machine ID: choose between `systemd.machine_id=firmware` (needs a unique
-product UUID) and a persisted file in `/var`.
+Machine ID: Icefish keeps it in a file under `/var`,
+`/var/lib/icefish/machine-id`, and `/etc/machine-id` links to that file. The
+initrd creates the file when it is missing
+([`icefish-base.nix`](../icefish/modules/icefish-base.nix)). Icefish does not use
+`systemd.machine_id=firmware`, because many boards ship duplicate or empty
+product UUIDs
+([maintainer decision](https://github.com/tuna-os/tunaOS/issues/5245#issuecomment-7630981689)).
 
 ## Review
 
