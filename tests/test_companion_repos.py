@@ -149,7 +149,7 @@ def test_every_niri_base_gets_zirconiums_tools():
     """James's request of 2026-12-25. cardwire does not build for EL10."""
     tools = {"cardwire", "iio-niri", "maple-mono-nf-fonts", "satty", "valent"}
     assert tools <= set(DESKTOPS["niri-arch"]["packages"]["pacman"]["required"])
-    for family, wanted in (("fedora", tools | {"ghostty"}), ("zypper", tools), ("el10", tools - {"cardwire"})):
+    for family, wanted in (("fedora", tools | {"ghostty"}), ("zypper", tools), ("el10", tools - {"cardwire"} | {"niri", "dgop", "danksearch"})):
         repos = DESKTOPS["niri"]["packages"][family]["repos"]
         assert repos and all(set(repo["packages"]) == wanted for repo in repos), family
 
