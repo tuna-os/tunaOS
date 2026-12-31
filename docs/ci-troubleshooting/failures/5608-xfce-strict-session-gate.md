@@ -103,9 +103,9 @@ The boot gate saves `session-allowed.txt` in the `snapper-<desktop>-evidence`
 artifact, also when the session did not start, if `serial.log` has a complete
 report. It lists the `apparmor="ALLOWED"` lines of the session snap's profiles
 and the seccomp lines of those profiles (`subj=`), without duplicates. The
-report section is `--- apparmor session allowed`. It has at most 150 lines of
-each kind (file, D-Bus, seccomp). A `snapper-cut:` line gives the total of a kind
-that was cut. The list does not fail the gate. The kernel can drop audit lines
+report section is `--- apparmor session allowed`. It has at most 400 file lines,
+and 150 D-Bus and 150 seccomp lines. A `snapper-cut:` line gives the total of a
+kind that was cut. The list does not fail the gate. The kernel can drop audit lines
 under load, so the list can be incomplete.
 
 ## Grouped record of run 52779447825
@@ -165,3 +165,43 @@ The gate fails on any denial, so each of these needs an answer before the flip.
   `dbus-daemon`.
 
 Not proven: no `strict` session has run with these grants.
+
+## Record of run 52883354798 (after the grants)
+
+Artifact `snapper-xfce-evidence` of `gate (xfce)`, `devmode` session.
+`session-denials.txt` is empty, which says nothing about `strict`: `devmode`
+denies nothing. `session-allowed.txt` still has one cut:
+`snapper-cut: file: 301 lines, first 150 shown`. The list is sorted and ends
+inside the `file_perm` lines, so the other 151 file lines are not known. The
+file cap is now 400, above the 384 and 301 lines of the two records. The next
+gate is the first that can show the whole list.
+
+The D-Bus list is one line (`StartTransientUnit`), and the record has no line
+for the bus names, `Accounts` or login1 `Ping`. The seccomp list is the same
+four calls as above.
+
+**Host autostart.** `xfce4-session` read `/etc/xdg/`, `/etc/xdg/autostart/` and
+two entries, `user-dirs-update-gtk.desktop` and `xdg-user-dirs.desktop`,
+although the recipe sets `XDG_CONFIG_DIRS: $SNAP/etc/xdg`. The recipe now has a
+layout that binds `$SNAP/etc/xdg` to `/etc/xdg`, so the session sees only the
+entries of its own packages. `run-session.sh` already runs
+`xdg-user-dirs-update`. The GTK dialog that renames the user directories after a
+language change no longer runs in this session. The installer's live entry is
+not affected: `snapper/medium-payload.sh` moves it out of `/etc/xdg/autostart`.
+
+Not measured: no run has this layout. The `snap run` lines (`ubuntu-desktop-`,
+`snap-seccomp`, `/run/snapd.socket`, `StartTransientUnit`, the AppArmor feature
+files) should be gone from the next record if the host entry is their source.
+
+### Still open after this record
+
+| Recorded lines | Why it stays open |
+| --- | --- |
+| `systemctl` by `labwc` and `sh`, `ssh-agent` by `xfce4-session` | A grant is an exec rule or `systemd-user-control`, both broad. |
+| `/etc/writable/vconsole.conf` by `sed` | The file is owned by root, so an owner-scoped rule does not match it. |
+| `cpu.max` under `/sys/fs/cgroup/user.slice/` | Only `systemd-user-control` grants it. |
+| `/dev/udmabuf` inherited by `systemctl` | `opengl` does not grant it. |
+| seccomp 141, 203, 459 | `labwc` and `dbus-daemon`. Not examined. The boot gate reads AppArmor lines only. |
+| seccomp 424 by `snap` | Comes with `snap run`; see above. |
+
+Strict Xfce is unproven.

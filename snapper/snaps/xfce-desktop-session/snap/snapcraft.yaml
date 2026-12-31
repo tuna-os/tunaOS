@@ -84,6 +84,13 @@ environment:
 
 # Paths compiled into the binaries, which the core26 base does not carry.
 layout:
+  # The session reads the snap's XDG configuration only. XDG_CONFIG_DIRS says
+  # so, but xfce4-session still read the host's /etc/xdg/autostart (run
+  # 52883354798, #5608). Reading it needs the `desktop` slot, and its
+  # xdg-user-dirs entries are the likely source of a `snap run` in the session.
+  # run-session.sh runs xdg-user-dirs-update itself.
+  /etc/xdg:
+    bind: $SNAP/etc/xdg
   /usr/share/xfce4:
     bind: $SNAP/usr/share/xfce4
   /usr/share/fonts:
