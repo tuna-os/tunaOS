@@ -58,7 +58,7 @@ of the old ISO rejects that value; the medium end-to-end harness reads only `app
 
 | Desktop | Frontend | Owner |
 |---|---|---|
-| `gnome` | our installer on Rune, built from the commit in `gnome/PIN` (tuna-os/installer `gnome-rune/`); the Snapper medium takes gnome-setup | this directory |
+| `gnome` | our installer on Rune, built from the commit in `gnome/PIN` (tuna-os/installer `gnome-rune/`); the Snapper and Icefish media take gnome-setup | this directory |
 | `pantheon` | gnome-setup from `gnome-setup/` (pinned upstream plus patch series), plus LightDM autologin | this directory |
 | `tuna` | gnome-setup under its own name: Tuna Desktop runs gnome-shell behind GDM | this directory |
 | `kde`, `cosmic`, `niri`, `xfce` | native ports (Flatpak, pinned in `pin.env`) | `frontend-common.sh` and `live-session.sh` |

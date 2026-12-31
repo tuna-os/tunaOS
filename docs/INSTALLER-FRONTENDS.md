@@ -27,7 +27,7 @@ of every variant:
 
 | Desktop of the flavor | Frontend directory | Installer |
 |---|---|---|
-| `gnome` | `frontends/gnome` | `org.bootcinstaller.Installer.Rune`, our installer on Rune (tuna-os/installer `gnome-rune/`). Unproven: no medium run yet. Snapper keeps gnome-setup |
+| `gnome` | `frontends/gnome` | `org.bootcinstaller.Installer.Rune`, our installer on Rune (tuna-os/installer `gnome-rune/`). Unproven: no medium run yet. Snapper and Icefish keep gnome-setup |
 | `tuna` | `frontends/tuna` | gnome-setup (Tuna Desktop runs gnome-shell) |
 | `pantheon` | `frontends/pantheon` | gnome-setup, with LightDM autologin |
 | `kde` | `frontends/kde` | `org.tunaos.InstallerKde` |
