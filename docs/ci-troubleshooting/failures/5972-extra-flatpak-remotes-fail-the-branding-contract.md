@@ -1,11 +1,13 @@
 ---
-symptom: "tunaos-branding-contract.service: failed=flatpak.remotes after an upgrade or a move"
+symptom: "TUNAOS_BRANDING_FAIL failed=flatpak.remotes after an upgrade or a move"
 area: "branding"
 ---
 
 # #5972: an extra Flatpak remote fails the runtime branding contract
 
 ## Symptom
+
+TUNAOS_BRANDING_FAIL failed=flatpak.remotes after an upgrade or a move.
 
 `TUNAOS_BRANDING_FAIL ... failed=flatpak.remotes` on an upgraded system (it
 kept the `tuna-os` remote), or on a system moved from another distribution with
