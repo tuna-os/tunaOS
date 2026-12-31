@@ -1,11 +1,13 @@
 ---
-symptom: "gate (kde): upstream snap plasma-desktop-session failed to build, KDE neon archive answers 502 (2026-12-31)"
+symptom: "upstream snap plasma-desktop-session failed to build"
 area: "ci"
 ---
 
 # `gate (kde)`: "upstream snap plasma-desktop-session failed to build"
 
 ## Symptom
+
+`upstream snap plasma-desktop-session failed to build`
 
 `build-snapper.yml`, step "Build the in-house session snaps", `kde` only.
 Inside snapcraft's LXD instance: `Failed to refresh package list: failed to
