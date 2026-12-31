@@ -44,11 +44,16 @@ Repository records have different shapes:
 - cachyos: `name`, `url`.
 - RPM families and zypper: `name`, `baseurl`, optional positive `priority`
   and boolean `unsigned`. Only the local mounts from reviewed OCI images can use unsigned sources.
+  RPM families, not zypper, also accept an optional `arch` (`x86_64` or
+  `aarch64`): the installer skips a repository whose `arch` is not the
+  `uname -m` of the machine. Thus amd64/v2 images do read an `x86_64` repository.
   With a `packages` list, the repository is a companion: after the desktop
   installs, only those packages come from it, and its repo file does not ship.
   It must be a `https://repo.tunaos.org/` URL. Optional `arch` (`x86_64` or
-  `aarch64`) and, for RPM families, `release` (`44`, `rawhide`) name the images
-  that the index serves. The others go without the packages.
+  `aarch64`, also for zypper) and, for RPM families, `release` (`44`, `rawhide`)
+  name the images that the index serves. The others go without the packages.
+  Here an amd64/v2 image on EL10 counts as `x86_64_v2`, so it skips an `x86_64`
+  companion.
   This is not a remote trust bypass.
 - apt PPA: `repo` in `ppa:owner/archive` form and `condition="ubuntu"`.
 - RPM-family COPR: `repo` in `owner/project` form, `packages`, optional `options`.

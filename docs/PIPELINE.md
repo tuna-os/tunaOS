@@ -17,7 +17,7 @@ Shell entrypoints resolve that contract through
 |---------|------|----------|------------|-----------|
 | yellowfin | AlmaLinux Kitten 10 | gnome, cosmic, kde, niri, xfce | yes | amd64, amd64/v2, arm64 |
 | albacore | AlmaLinux 10 | gnome, cosmic, kde, niri, xfce | yes | amd64, amd64/v2, arm64 |
-| skipjack | CentOS Stream 10 | gnome, cosmic, kde, niri | gnome/cosmic families | amd64, arm64 |
+| skipjack | CentOS Stream 10 | gnome, cosmic, kde, niri, xfce | gnome/cosmic families | amd64, arm64 |
 | bonito | Fedora 44 | gnome, cosmic, kde, niri, xfce | nvidia only | amd64, arm64 |
 | grouper | Ubuntu 26.04 | gnome, kde, niri, xfce | none | amd64 |
 
@@ -448,7 +448,7 @@ Revisit it when tunaOS builds an installer payload that Aurora's installer can r
 
 ### PR canary cells (TUNA-2)
 
-`tuna-pr-images.yml` builds five canary cells from the checkout: albacore:gnome, bonito:kde, marlin:cosmic, flounder:xfce and hummingbird:cosmic, one per package family. The cells build only when a pull request changes a top-level `Containerfile*`, a file under `build_scripts/`, or `tunaos.toml` (`.github/scripts/canary-cell-inputs.sh`). Each cell builds for amd64, does not publish, and runs `verify-desktop-experience.sh` on the built image (`Desktop contract (PR gate)`). Then the PR gate step boots the image, except for the cosmic cells. The check is not required. On the same changes, the `arm64 <variant>:gnome` jobs build yellowfin, albacore and skipjack GNOME for arm64 and publish nothing. The build runs the desktop contract, which fails below GNOME 50. These jobs do not boot the image (#5973).
+`tuna-pr-images.yml` builds five canary cells from the checkout: albacore:gnome, bonito:kde, marlin:cosmic, flounder:xfce and hummingbird:cosmic, one per package family. The cells build only when a pull request changes a top-level `Containerfile*`, a file under `build_scripts/`, or `tunaos.toml` (`.github/scripts/canary-cell-inputs.sh`). Each cell builds for amd64, does not publish, and runs `verify-desktop-experience.sh` on the built image (`Desktop contract (PR gate)`). Then the PR gate step boots the image, except for the cosmic cells. The check is not required. On the same changes, the `arm64 <variant>:<flavor>` jobs build yellowfin, albacore and skipjack GNOME, COSMIC and XFCE for arm64 and publish nothing. The build runs the desktop contract, which for GNOME fails below GNOME 50. These jobs do not boot the image, so arm64 boot and install of these EL10 cells are unproven. EL10 Tuna stays amd64: `rpm/el10/aarch64` has no `tuna-desktop` beta.3 (#5973).
 
 `tuna-pr-images.yml` skips a draft pull request. It starts when you mark the draft ready. The selector (`.github/scripts/tuna-pr-build-inputs.sh`) also selects no cell when no pull-request build reads the changed file:
 

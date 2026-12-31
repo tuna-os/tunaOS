@@ -41,8 +41,8 @@ ACME_EDITS = [
     # A renamed fork cannot keep TunaOS's own usage-report service.
     ('countme_endpoint = "https://countme.tunaos.org/v1/report"\ncountme_metrics_url = "https://tunaos.org/metrics"\n',
      'countme_endpoint = ""\ncountme_metrics_url = ""\n'),
-    ('platforms = ["linux/amd64", "linux/amd64/v2", "linux/arm64"]\n\n[[variants.yellowfin.flavors]]',
-     'platforms = ["linux/amd64", "linux/amd64/v2", "linux/arm64"]\n\n'
+    ('aliases = ["almalinux-kitten"]\nplatforms = ["linux/amd64", "linux/amd64/v2", "linux/arm64"]\n\n[[variants.yellowfin.flavors]]',
+     'aliases = ["almalinux-kitten"]\nplatforms = ["linux/amd64", "linux/amd64/v2", "linux/arm64"]\n\n'
      '[variants.yellowfin.packages]\nadd = ["htop", "git"]\noptional = ["fastfetch"]\n\n'
      '[[variants.yellowfin.flavors]]'),
     ('{ id = "org.mozilla.firefox", branch = "stable" },\n',

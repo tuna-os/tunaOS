@@ -40,7 +40,8 @@ def test_tuna_cells_are_amd64_images_without_iso_expansion():
         assert flavor["stage"] == 2
         # marlin's tuna flavor also declares arm64: the tuna-desktop package is
         # served for aarch64 by repo.tunaos.org/pacman/arch/aarch64.
-        # sailfin:tuna is amd64-only: the aarch64 index lacks beta.3 (tunaOS#5813).
+        # sailfin:tuna is amd64-only: the aarch64 index lacks beta.3 (tunaOS#5813),
+        # and so does rpm/el10/aarch64 for the EL10 cells (tunaOS#5973).
         expected = ["linux/amd64", "linux/arm64"] if variant["id"] == "marlin" else ["linux/amd64"]
         assert flavor["platforms"] == expected
         assert not flavor.get("promotion_hold", False)

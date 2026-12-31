@@ -1005,6 +1005,10 @@ if [[ "${_TD_OS}" == "el10" || "${_TD_OS}" == "fedora" || "${_TD_OS}" == "rawhid
 		_TD_RP=$($YQ -r ".packages.${_TD_OS}.repos[$i].priority // \"\"" "${_TD_MANIFEST}")
 		_TD_RU=$($YQ -r ".packages.${_TD_OS}.repos[$i].unsigned // false" "${_TD_MANIFEST}")
 		[[ -z "${_TD_RN}" || "${_TD_RN}" == "null" ]] && continue
+		# `arch` names the machine a repo serves. uname -m, not the image
+		# variant: amd64/v2 images read the x86_64 index here.
+		_TD_RA=$($YQ -r ".packages.${_TD_OS}.repos[$i].arch // \"\"" "${_TD_MANIFEST}")
+		[[ -z "${_TD_RA}" || "${_TD_RA}" == "$(uname -m)" ]] || continue
 		# A repo with a package list of its own is not part of this
 		# transaction. _td_install_companions reads it below.
 		[[ "$($YQ -r ".packages.${_TD_OS}.repos[$i].packages | length" "${_TD_MANIFEST}" 2>/dev/null || echo 0)" == 0 ]] || continue

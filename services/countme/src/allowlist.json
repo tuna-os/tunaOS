@@ -27,6 +27,11 @@
   {
     "variant": "albacore",
     "flavor": "cosmic",
+    "arch": "aarch64"
+  },
+  {
+    "variant": "albacore",
+    "flavor": "cosmic",
     "arch": "x86_64"
   },
   {
@@ -118,6 +123,11 @@
     "variant": "albacore",
     "flavor": "tuna",
     "arch": "x86_64"
+  },
+  {
+    "variant": "albacore",
+    "flavor": "xfce",
+    "arch": "aarch64"
   },
   {
     "variant": "albacore",
@@ -792,6 +802,11 @@
   {
     "variant": "skipjack",
     "flavor": "cosmic",
+    "arch": "aarch64"
+  },
+  {
+    "variant": "skipjack",
+    "flavor": "cosmic",
     "arch": "x86_64"
   },
   {
@@ -883,6 +898,11 @@
     "variant": "skipjack",
     "flavor": "tuna",
     "arch": "x86_64"
+  },
+  {
+    "variant": "skipjack",
+    "flavor": "xfce",
+    "arch": "aarch64"
   },
   {
     "variant": "skipjack",
@@ -1047,6 +1067,11 @@
   {
     "variant": "yellowfin",
     "flavor": "cosmic",
+    "arch": "aarch64"
+  },
+  {
+    "variant": "yellowfin",
+    "flavor": "cosmic",
     "arch": "x86_64"
   },
   {
@@ -1138,6 +1163,11 @@
     "variant": "yellowfin",
     "flavor": "tuna",
     "arch": "x86_64"
+  },
+  {
+    "variant": "yellowfin",
+    "flavor": "xfce",
+    "arch": "aarch64"
   },
   {
     "variant": "yellowfin",
