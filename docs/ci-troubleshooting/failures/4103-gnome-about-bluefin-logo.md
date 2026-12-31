@@ -47,4 +47,6 @@ greeter: region canonical-lettermark: distance 29 ... exceeds 8
   restart, taken after the guest's `RESET` event. The initramfs check now falls
   back to `/usr/lib/modules/<kernel>/initramfs.img`; no VM run has measured it.
 
-About, greeter and splash stay unproven until a later run shows otherwise.
+Qualification run 52942411227 (`main` fc6cb13a, `yellowfin:gnome-testing`,
+class `modified-canary`) later passed About, greeter and splash on the CD-ROM and
+USB lanes: About shows the yellowfin mark. It is not proof of a shipped image.
