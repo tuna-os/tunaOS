@@ -59,8 +59,11 @@ holds RPMs and `repodata/` only. Check 3 proves that this key signed them.
 Before the candidate build, iptables drops every DNS question from the runner and
 its containers for `repo.tunaos.org`, `download.tunaos.org`, `r2.dev` and
 `r2.cloudflarestorage.com`, with their subdomains. One control lookup per name
-must be counted (`deny-control.txt`), then the counters are reset. After the
-build, any counted packet fails the arm; `deny-proof.txt` holds the counters.
+runs on the runner and one in a container of the base image, on the network and
+resolver of the build. The runner's must be counted in `OUTPUT` and the
+container's in `PREROUTING` (`deny-control.txt`), then the counters are reset.
+After the build, any counted packet fails the arm; `deny-proof.txt` holds the
+counters.
 The deny is by name, so it does not see a connection to a literal IP address.
 No run has used the deny or `repo_gpgcheck=1` yet.
 

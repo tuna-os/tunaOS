@@ -134,7 +134,10 @@ jobs:
         if: matrix.arm == 'candidate'
         run: |
           set -euo pipefail
-          sudo python3 scripts/qualify-hummingbird-oci.py deny on | tee "$EVIDENCE/deny-control.txt"
+          # The control lookup also runs in a container: pull its image first.
+          base="$(scripts/get-base-image.sh hummingbird linux/amd64)"
+          sudo podman pull "$base"
+          sudo python3 scripts/qualify-hummingbird-oci.py deny on --image "$base" | tee "$EVIDENCE/deny-control.txt"
 
       - name: Build the image
         id: build
