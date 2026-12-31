@@ -581,6 +581,13 @@ seed_overlay() {
 		if [ "$snap_name" = "xfce-desktop-session" ]; then
 			echo "${snap_name}:login-session-observe :login-session-observe" | sudo tee -a "$o/usr/share/snapper/connections.txt" >/dev/null
 		fi
+		# What the devmode gate recorded for Xfce (run 52779447825, #5608).
+		if [ "$snap_name" = "xfce-desktop-session" ]; then
+			for plug_name in mount-observe shutdown; do
+				echo "${snap_name}:${plug_name} :${plug_name}" | sudo tee -a "$o/usr/share/snapper/connections.txt" >/dev/null
+			done
+			echo "${snap_name}:accountsservice accountsservice:accountsservice" | sudo tee -a "$o/usr/share/snapper/connections.txt" >/dev/null
+		fi
 	done
 	echo "connections: $(wc -l <"$o/usr/share/snapper/connections.txt")" | tee -a "$EV/facts.txt"
 	sudo cp "$o/usr/share/snapper/connections.txt" "$EV/connections.txt"
