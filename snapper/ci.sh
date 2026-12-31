@@ -12,6 +12,9 @@
 #            report; release has neither and is the image that is published.
 #   install_disk  bootc install to-disk --composefs-backend of the gate image
 #   boot     the boot gate: QEMU + OVMF, fails unless the session starts
+#   firstboot  VARIANT=release: install to its own disk, drive the first-boot
+#            wizard with the keys of firstboot-steps.txt, log in, and check the
+#            account on the disk; screenshots go to evidence/firstboot/
 #   lifecycle  on the gate disk: bootc switch to a next image from a local
 #            registry, reboot, check; bootc rollback, reboot, check
 #   live     on the gate disk: boot with tunaos.live (the installer medium's
@@ -892,17 +895,22 @@ session_allowed_save() {
 		echo "::warning::cannot save session-allowed.txt" >&2
 }
 
-boot() {
-	log "boot under QEMU+OVMF for up to ${BOOT_MINUTES} min"
-	local accel=(-accel tcg -cpu max)
+# Sets `accel` and `fw` for a boot with fresh UEFI variables.
+qemu_setup() {
+	accel=(-accel tcg -cpu max)
 	[ -w /dev/kvm ] && accel=(-enable-kvm -cpu host)
 	cp /usr/share/OVMF/OVMF_VARS_4M.fd "$W/vars.fd" 2>/dev/null || cp /usr/share/ovmf/OVMF.fd "$W/vars.fd"
-	local fw=(-bios /usr/share/ovmf/OVMF.fd)
+	fw=(-bios /usr/share/ovmf/OVMF.fd)
 	if [ -f /usr/share/OVMF/OVMF_CODE_4M.fd ]; then
 		# shellcheck disable=SC2054 # qemu option strings, not array separators
 		fw=(-drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd
 			-drive "if=pflash,format=raw,file=$W/vars.fd")
 	fi
+}
+
+boot() {
+	log "boot under QEMU+OVMF for up to ${BOOT_MINUTES} min"
+	qemu_setup
 	rm -f "$W/qmp.sock" "$EV/serial.log"
 	qemu-system-x86_64 "${accel[@]}" -m 6144 -smp 4 -machine q35 "${fw[@]}" \
 		-drive "file=$W/disk.raw,if=virtio,format=raw,cache=unsafe" \
@@ -952,6 +960,196 @@ boot() {
 	fi
 	session_denials_gate
 	echo "boot gate passed: ${DESKTOP} session up"
+}
+
+# ── firstboot: the release image, as a user gets it (#6008) ─────────────────
+# Sends keys to the guest, one QMP send-key each (see firstboot-steps.txt).
+sendkeys() {
+	python3 -I - "$W/qmp.sock" "$@" <<'PY'
+import json, socket, sys, time
+s = socket.socket(socket.AF_UNIX); s.settimeout(30); s.connect(sys.argv[1])
+f = s.makefile("rw"); json.loads(f.readline())
+def cmd(name, **args):
+    f.write(json.dumps({"execute": name, "arguments": args}) + "\n"); f.flush()
+    while True:
+        r = json.loads(f.readline())
+        if "error" in r:
+            sys.exit(str(r))
+        if "return" in r:
+            return
+def press(*keys):
+    cmd("send-key", keys=[{"type": "qcode", "data": k} for k in keys])
+    time.sleep(0.2)
+cmd("qmp_capabilities")
+for token in sys.argv[2:]:
+    if token.startswith("wait:"):
+        time.sleep(int(token[5:]))
+    elif token.startswith("text:"):
+        for c in token[5:]:
+            press({"-": "minus", " ": "spc"}.get(c, c))
+    else:
+        press(*token.split("+"))
+PY
+}
+
+# Guest facts, without a change to the image: systemd takes the probe and its
+# unit from SMBIOS credentials, and the probe writes to the serial console.
+probe_credentials() {
+	local probe unit dropin pair
+	# shellcheck disable=SC2016 # the guest expands these
+	probe='{
+	echo "SNAPPER-FIRSTBOOT uptime=$(cut -d. -f1 /proc/uptime) dm=$(systemctl is-active display-manager.service)"
+	# The wizard binary by its exact name: snapd has many processes that
+	# name the ubuntu-desktop-init snap while it seeds.
+	pgrep -x ubuntu_init >/dev/null && echo SNAPPER-WIZARD
+	ps -eo user:20,args | grep "[g]nome-shell" | cut -c1-160 | sed "s/^/SNAPPER-PS /"
+	loginctl list-sessions --no-legend | sed "s/^/SNAPPER-SESSION /"
+	snap run network-manager.nmcli -t -f DEVICE,TYPE,STATE device 2>&1 | head -5
+	echo SNAPPER-FIRSTBOOT-END
+} >/dev/ttyS0'
+	# One sample a process: serial-getty hangs up ttyS0 when it starts, and a
+	# descriptor kept open across that hangup writes nothing more.
+	unit='[Unit]
+StartLimitIntervalSec=0
+[Service]
+ImportCredential=snapper.probe
+ExecStart=/bin/sh %d/snapper.probe
+Restart=always
+RestartSec=20'
+	dropin='[Unit]
+Wants=snapper-probe.service'
+	smbios=()
+	for pair in "snapper.probe=$probe" "systemd.extra-unit.snapper-probe.service=$unit" \
+		"systemd.unit-dropin.multi-user.target=$dropin"; do
+		smbios+=(-smbios "type=11,value=io.systemd.credential.binary:${pair%%=*}=$(printf '%s\n' "${pair#*=}" | base64 -w0)")
+	done
+}
+
+# A numbered screenshot, with the time since power-on in the name and the log.
+frame() {
+	n=$((n + 1))
+	local name
+	name="$(printf '%03d-%04ds-%s' "$n" $((SECONDS - t0)) "$1")"
+	echo "$name" | tee -a "$EV/frames.log"
+	shot "$name"
+}
+
+# Is the account in the extrausers passwd file of the powered-off disk?
+# 0 yes, 1 no, 2 the disk could not be read.
+disk_has_account() {
+	local loop part mnt="$W/firstboot-mnt" found=1 mounted=0 failed=0
+	loop="$(sudo losetup --find --show --partscan "$DISK")" || return 2
+	sudo udevadm settle || true
+	mkdir -p "$mnt"
+	for part in "${loop}"p*; do
+		[ "$(sudo blkid -o value -s TYPE "$part" 2>/dev/null)" = ext4 ] || continue
+		sudo mount -o ro "$part" "$mnt" || {
+			failed=1
+			continue
+		}
+		mounted=1
+		if sudo find "$mnt" -path '*/lib/extrausers/passwd' -exec grep -H "^$1:" {} + |
+			tee -a "$EV/account.txt" | grep -q .; then
+			found=0
+		fi
+		sudo umount "$mnt"
+	done
+	sudo losetup -d "$loop"
+	if [ "$found" != 0 ] && { [ "$mounted" = 0 ] || [ "$failed" = 1 ]; }; then
+		return 2
+	fi
+	return "$found"
+}
+
+firstboot() {
+	[ "$VARIANT" = release ] || {
+		echo "firstboot checks the release image: set VARIANT=release" >&2
+		exit 1
+	}
+	# The key list is for the GNOME wizard only.
+	if [ "$DESKTOP" != gnome ]; then
+		echo "firstboot: no key list for DESKTOP=${DESKTOP}, skipped"
+		return 0
+	fi
+	EV="$EV/firstboot"
+	DISK="$W/disk-firstboot.raw"
+	mkdir -p "$EV"
+	install_disk
+	log "firstboot: boot the release image"
+	local accel fw smbios qemu n=0 t0=$SECONDS label keys seen=0 clean=0 found=0
+	qemu_setup
+	probe_credentials
+	rm -f "$W/qmp.sock" "$EV/serial.log" "$EV/account.txt" "$EV/frames.log"
+	qemu-system-x86_64 "${accel[@]}" -m 6144 -smp 4 -machine q35 "${fw[@]}" "${smbios[@]}" \
+		-drive "file=$DISK,if=virtio,format=raw,cache=unsafe" \
+		-device virtio-vga -display none \
+		-qmp "unix:$W/qmp.sock,server=on,wait=off" \
+		-netdev user,id=net0 -device virtio-net-pci,netdev=net0 \
+		-serial "file:$EV/serial.log" &
+	qemu=$!
+	trap 'kill '"$qemu"' 2>/dev/null || true' EXIT
+	# Wait for the wizard. The keys are sent even if the probe never sees it,
+	# so the pictures show what was there instead.
+	while [ $((SECONDS - t0)) -lt $((BOOT_MINUTES * 60)) ]; do
+		sleep 20
+		kill -0 "$qemu" 2>/dev/null || {
+			echo "::error::firstboot: QEMU stopped during the boot" >&2
+			exit 1
+		}
+		frame boot
+		if grep -a -q '^SNAPPER-WIZARD' "$EV/serial.log"; then
+			seen=1
+			echo "wizard process seen at +$((SECONDS - t0))s" | tee -a "$EV/frames.log"
+			break
+		fi
+	done
+	# Time for the first page to paint.
+	sleep 40
+	while read -r label keys; do
+		case "$label" in '' | '#'*) continue ;; esac
+		# The wizard logs the new account in itself: type at a login screen
+		# only when it did not.
+		if [ "$label" = login ] && grep -a -q -E '^SNAPPER-SESSION .* snaptest ' "$EV/serial.log"; then
+			echo "snaptest session already open, login keys not sent" | tee -a "$EV/frames.log"
+			continue
+		fi
+		frame "${label}-before"
+		# shellcheck disable=SC2086 # one word per key
+		sendkeys $keys
+		sleep 20
+		frame "${label}-after"
+	done <"$HERE/firstboot-steps.txt"
+	frame desktop
+	sendkeys meta_l+s || true # GNOME quick settings: the network menu
+	sleep 5
+	frame top-bar
+	# The last report has the sessions and the NetworkManager devices.
+	awk '/SNAPPER-FIRSTBOOT /{buf=""} {buf=buf $0 "\n"} /SNAPPER-FIRSTBOOT-END/{last=buf} END{printf "%s", last}' \
+		"$EV/serial.log" | tee "$EV/last-report.txt"
+	python3 -I -c 'import socket, sys; s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); f = s.makefile("rw"); f.readline()
+for c in ("qmp_capabilities", "system_powerdown"): f.write("{\"execute\": \"%s\"}\n" % c); f.flush(); f.readline()' "$W/qmp.sock" || true
+	# GNOME counts down 60 s before it powers off with a user logged in.
+	for _ in $(seq 1 60); do
+		kill -0 "$qemu" 2>/dev/null || {
+			clean=1
+			break
+		}
+		sleep 2
+	done
+	kill "$qemu" 2>/dev/null || true
+	wait "$qemu" 2>/dev/null || true
+	trap - EXIT
+	disk_has_account snaptest || found=$?
+	if [ "$found" = 2 ]; then
+		echo "::error::firstboot: cannot read the test disk, so the account is unknown" >&2
+		exit 1
+	elif [ "$found" != 0 ]; then
+		[ "$seen" = 1 ] || echo "::warning::firstboot: the probe never reported the wizard process" >&2
+		[ "$clean" = 1 ] || echo "::warning::firstboot: the guest did not power off, the disk may miss its last writes" >&2
+		echo "::error::firstboot: no snaptest account on the disk (see the pictures in evidence/firstboot)" >&2
+		exit 1
+	fi
+	echo "firstboot: the account is on the disk; check the pictures for the login and the network menu"
 }
 
 # ── lifecycle: bootc switch (N -> N+1) and rollback on the installed disk ────
