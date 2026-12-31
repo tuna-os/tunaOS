@@ -793,10 +793,12 @@ FLATPAK_STATE = (
 # the account. The recipe of a tunaOS image lists no `user` step, and our
 # installer on Rune then leaves the account to the first boot. The file is in
 # the runtime directory of the live user, so nothing of it reaches the disk.
-# The autostart unit starts again, so the launcher and its environment are the
-# ones of the medium. The stamp goes first: the new process writes its own.
+# gnome-session puts an autostart program in a scope, which cannot start again
+# (run 53021880822). So the command of the autostart entry runs in a unit of its
+# own, with the environment of the process that it replaces. The stamp goes
+# before that: the new process writes its own.
 ASK_FOR_ACCOUNT = r"""
-import json, os, re, subprocess, sys
+import json, os, shlex, signal, subprocess, sys, time
 from pathlib import Path
 
 run = Path(f"/run/user/{os.getuid()}")
@@ -807,16 +809,26 @@ if any(step.get("template") == "user" for step in recipe["steps"].values()):
 recipe["steps"]["user"] = {"template": "user"}
 asks = run / "installer-e2e-recipe.json"
 asks.write_text(json.dumps(recipe))
+entry = Path("/etc/xdg/autostart/org.tunaos.installer-live.desktop").read_text()
+command = shlex.split(next(line for line in entry.splitlines() if line.startswith("Exec="))[5:])
 pids = subprocess.run(["pgrep", "-u", str(os.getuid()), "-f", "^/usr/bin/bootc-installer-"], capture_output=True, text=True).stdout.split()
 if not pids:
     sys.exit("no installer on Rune runs")
-unit = Path(f"/proc/{pids[0]}/cgroup").read_text().strip().rsplit("/", 1)[-1]
-if not re.fullmatch(r"app-.*autostart\.service", unit):
-    sys.exit(f"the installer runs in {unit}, not in its autostart unit")
+old = [v for v in Path(f"/proc/{pids[0]}/environ").read_text().split("\0") if v.partition("=")[0].isidentifier()]
+for pid in pids:
+    os.kill(int(pid), signal.SIGTERM)
+for _ in range(20):
+    if not any(Path(f"/proc/{pid}").exists() for pid in pids):
+        break
+    time.sleep(0.5)
+else:
+    sys.exit("the first installer did not end")
 (run / "tuna-installer-ready").unlink(missing_ok=True)
-for words in (["set-environment", f"BOOTC_CUSTOM_RECIPE={asks}"], ["restart", unit]):
-    subprocess.run(["systemctl", "--user", *words], env=env, check=True)
-print(f"restarted {unit}")
+subprocess.run(
+    ["systemd-run", "--user", "--collect", "--unit=installer-e2e", *(f"--setenv={v}" for v in old),
+     f"--setenv=BOOTC_CUSTOM_RECIPE={asks}", "--", *command],
+    env=env, check=True)
+print("started again:", shlex.join(command))
 """
 
 

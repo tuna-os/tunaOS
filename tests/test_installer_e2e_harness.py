@@ -5335,7 +5335,7 @@ def test_the_installer_asks_for_the_account_when_the_run_says_so(monkeypatch):
 
     def ssh_result(_port, _key, *remote, stdin=None, **_kw):
         sent.append((remote, stdin))
-        return subprocess.CompletedProcess(remote, 0, "restarted app-x@autostart.service\n", "")
+        return subprocess.CompletedProcess(remote, 0, "started again: x\n", "")
 
     monkeypatch.setattr(run_e2e, "ssh_result", ssh_result)
     monkeypatch.setattr(run_e2e, "ssh_run", lambda *_a, **_k: (next(stamps), ""))
@@ -5364,17 +5364,22 @@ def test_the_guest_script_adds_the_account_step(tmp_path):
     recipe = tmp_path / "recipe.json"
     recipe.write_text(json.dumps({"imgref": "x", "steps": {"disk": {"template": "disk"}}}))
     (tmp_path / "tuna-installer-ready").touch()
-    cgroup = tmp_path / "cgroup"
-    cgroup.write_text("0::/user.slice/app.slice/app-org.tunaos.installer\\x2dlive@autostart.service\n")
+    entry = tmp_path / "entry.desktop"
+    entry.write_text("[Desktop Entry]\nName=Install to disk\nExec=/launcher  -- /installer\n")
     tools = tmp_path / "bin"
     tools.mkdir()
-    for name, body in (("pgrep", "echo 42"), ("systemctl", f'echo "$*" >>{tmp_path}/calls')):
+    # A child of the shell that the test leaves to init: it is gone once killed.
+    pid = subprocess.run(
+        ["sh", "-c", "WAYLAND_DISPLAY=wayland-0 sleep 60 >/dev/null 2>&1 & echo $!"],
+        capture_output=True, text=True, check=True,
+    ).stdout.strip()
+    for name, body in (("pgrep", f"echo {pid}"), ("systemd-run", f'printf "%s\\n" "$@" >{tmp_path}/call')):
         (tools / name).write_text(f"#!/bin/sh\n{body}\n")
         (tools / name).chmod(0o755)
     script = (
         run_e2e.ASK_FOR_ACCOUNT.replace("/etc/bootc-installer/recipe.json", str(recipe))
+        .replace("/etc/xdg/autostart/org.tunaos.installer-live.desktop", str(entry))
         .replace('f"/run/user/{os.getuid()}"', repr(str(tmp_path)))
-        .replace('f"/proc/{pids[0]}/cgroup"', repr(str(cgroup)))
     )
     env = {**os.environ, "PATH": f"{tools}:{os.environ['PATH']}"}
     done = subprocess.run([sys.executable, "-"], input=script, env=env, capture_output=True, text=True, check=False)
@@ -5382,10 +5387,10 @@ def test_the_guest_script_adds_the_account_step(tmp_path):
     asks = json.loads((tmp_path / "installer-e2e-recipe.json").read_text())
     assert asks["steps"] == {"disk": {"template": "disk"}, "user": {"template": "user"}} and asks["imgref"] == "x"
     assert not (tmp_path / "tuna-installer-ready").exists()
-    assert (tmp_path / "calls").read_text().splitlines() == [
-        f"--user set-environment BOOTC_CUSTOM_RECIPE={tmp_path}/installer-e2e-recipe.json",
-        "--user restart app-org.tunaos.installer\\x2dlive@autostart.service",
-    ]
+    call = (tmp_path / "call").read_text().splitlines()
+    assert "--setenv=WAYLAND_DISPLAY=wayland-0" in call
+    assert f"--setenv=BOOTC_CUSTOM_RECIPE={tmp_path}/installer-e2e-recipe.json" in call
+    assert call[-4:] == ["--", "/launcher", "--", "/installer"]
 
 
 def test_the_workflow_wires_installer_account_and_never_publishes_it():
