@@ -50,7 +50,8 @@ runCommand "medium-payload-${desktop}"
     cp -r ${tunaos}/installer-medium/frontends "$TMPDIR/frontends"
     chmod -R u+w "$TMPDIR/frontends"
     patchShebangs "$TMPDIR/frontends"
-    MEDIUM_PAYLOAD="$work" MEDIUM_FRONTENDS_DIR="$TMPDIR/frontends" \
+    # Icefish keeps gnome-setup, which Nix builds (pkgs/gnome-setup.nix).
+    MEDIUM_GNOME_FRONTEND=gnome-setup MEDIUM_PAYLOAD="$work" MEDIUM_FRONTENDS_DIR="$TMPDIR/frontends" \
       bash "$TMPDIR/frontends/install-frontend.sh" ${lib.escapeShellArg desktop} "$root"
 
     patchShebangs "$root/usr/libexec"

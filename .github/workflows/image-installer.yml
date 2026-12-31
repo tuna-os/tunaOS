@@ -86,6 +86,11 @@ on:
         required: false
         default: false
         type: boolean
+      installer_account:
+        description: "Our installer on Rune makes the account, on a cell where the first boot makes it (tunaOS#6510; never published)"
+        required: false
+        default: false
+        type: boolean
       record:
         description: "Record each VM's screen to an mp4 (the install walkthrough video)"
         required: false
@@ -157,6 +162,11 @@ on:
         type: boolean
       fishermand_install:
         description: "With the btrfs_migrate lane: fishermand does the install, with an account (implies btrfs_migrate, never published)"
+        required: false
+        default: false
+        type: boolean
+      installer_account:
+        description: "Our installer on Rune makes the account, on a cell where the first boot makes it (tunaOS#6510; never published)"
         required: false
         default: false
         type: boolean
@@ -516,7 +526,7 @@ jobs:
       # A visual qualification medium is built from :testing: never published.
       # A medium with diagnosis kernel arguments is not the product medium:
       # it is never published. Nor is a btrfs seed medium (tunaOS#4908).
-      PUBLISH: ${{ github.event_name != 'pull_request' && github.event.repository.default_branch == github.ref_name && !inputs.live_kargs && !inputs.btrfs_seed && !inputs.btrfs_migrate && !inputs.fishermand_install && !inputs.visual_qualify && (inputs.boot || 'both') == 'both' && (inputs.disk_cache || 'default') == 'default' && (inputs.runner || 'hosted') == 'hosted' && inputs.publish }}
+      PUBLISH: ${{ github.event_name != 'pull_request' && github.event.repository.default_branch == github.ref_name && !inputs.live_kargs && !inputs.btrfs_seed && !inputs.btrfs_migrate && !inputs.fishermand_install && !inputs.installer_account && !inputs.visual_qualify && (inputs.boot || 'both') == 'both' && (inputs.disk_cache || 'default') == 'default' && (inputs.runner || 'hosted') == 'hosted' && inputs.publish }}
       TPM: ${{ (github.event_name != 'workflow_dispatch' && !inputs.tunaos_ref) || inputs.tpm }}
       SIBLING_IMAGE: ${{ matrix.sibling && matrix.image || '' }}
       BOOT: ${{ inputs.boot || 'both' }}
@@ -792,6 +802,7 @@ jobs:
           BTRFS_SEED: ${{ inputs.btrfs_seed || false }}
           BTRFS_MIGRATE: ${{ inputs.btrfs_migrate || false }}
           FISHERMAND_INSTALL: ${{ inputs.fishermand_install || false }}
+          INSTALLER_ACCOUNT: ${{ inputs.installer_account || false }}
           # The visual receipt records them (#4103); empty on every other run.
           VISUAL_SOURCE_REF: ${{ steps.base.outputs.source_ref }}
           MEDIUM_SOURCE_IMAGE: ${{ steps.base.outputs.source_image }}
@@ -828,6 +839,8 @@ jobs:
           [[ "$BTRFS_SEED" != "true" ]] || seed=(--btrfs-seed)
           [[ "$BTRFS_MIGRATE" != "true" ]] || seed+=(--btrfs-migrate)
           [[ "$FISHERMAND_INSTALL" != "true" ]] || seed+=(--fishermand-install)
+          account=()
+          [[ "$INSTALLER_ACCOUNT" != "true" ]] || account=(--installer-account)
           # The fishermand commit of this medium, named in the stages record.
           E2E_FISHERMAN_REF=$(python3 -c 'import tomllib; print(tomllib.load(open("tunaos.toml","rb"))["installer_medium"]["fisherman_ref"])')
           export E2E_FISHERMAN_REF
@@ -835,7 +848,7 @@ jobs:
             --work "$WORK/e2e" --filesystem "$FILESYSTEM" --boot "$BOOT" "${sb[@]}" \
             --ssh-port 2222 --ssh-key "$WORK/id_ed25519" --stamp-timeout "$CELL_READY_TIMEOUT" \
             "${kvm[@]}" "${tpm[@]}" "${no_atspi[@]}" \
-            "${virgl[@]}" "${cand[@]}" "${base[@]}" "${rec[@]}" "${dc[@]}" "${seed[@]}" 2>&1 | tee "$WORK/e2e.log"
+            "${virgl[@]}" "${cand[@]}" "${base[@]}" "${rec[@]}" "${dc[@]}" "${seed[@]}" "${account[@]}" 2>&1 | tee "$WORK/e2e.log"
 
       - name: Show the evidence of a failed lane
         # The proxy of a cloud agent cannot download Actions artifacts, so a

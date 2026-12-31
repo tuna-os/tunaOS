@@ -281,11 +281,23 @@ if [[ -f "${RECIPE_FILE}" ]]; then
 	# context and passes that exact value through TUNAOS_PUBLISHED_IMAGE_REF.
 	RECIPE_IMGREF="${TUNAOS_PUBLISHED_IMAGE_REF:?missing canonical published image ref}"
 
-	python3 - "${RECIPE_FILE}" "${IMAGE_PRETTY_NAME}" "${DISTRO_LOGO_RES}" "${BASE_OS_NAME}" "${DESKTOP_PRETTY_NAME}" "${RECIPE_IMGREF}" "${TUNAOS_PROJECT_NAME}" <<'PYEOF'
+	# Who makes the first account. The Rune installers (tuna-os/installer) show
+	# the account page only for a recipe with a `user` step. Without one, an
+	# install of a desktop with no first-boot setup has nobody to sign in as
+	# (tunaOS#6510). GNOME, Tuna and Pantheon make the account at the first boot
+	# (gnome-initial-setup, io.elementary.initial-setup). A flavor that names no
+	# desktop, such as `base` or an overlay, keeps the step list it has.
+	RECIPE_ACCOUNT="keep"
+	case "${IMAGE_FLAVOR}" in
+	gnome* | tuna* | pantheon*) RECIPE_ACCOUNT="first-boot" ;;
+	kde* | cosmic* | niri* | xfce*) RECIPE_ACCOUNT="installer" ;;
+	esac
+
+	python3 - "${RECIPE_FILE}" "${IMAGE_PRETTY_NAME}" "${DISTRO_LOGO_RES}" "${BASE_OS_NAME}" "${DESKTOP_PRETTY_NAME}" "${RECIPE_IMGREF}" "${TUNAOS_PROJECT_NAME}" "${RECIPE_ACCOUNT}" <<'PYEOF'
 import json
 import sys
 
-path, pretty_name, distro_logo, base_os, desktop_name, imgref, project_name = sys.argv[1:8]
+path, pretty_name, distro_logo, base_os, desktop_name, imgref, project_name, account = sys.argv[1:9]
 with open(path, "r") as f:
     recipe = json.load(f)
 
@@ -330,6 +342,11 @@ if "completed" in tour:
     new_tour["completed"] = tour["completed"]
 
 recipe["tour"] = new_tour
+
+if account == "installer":
+    recipe["steps"]["user"] = {"template": "user"}
+elif account == "first-boot":
+    recipe["steps"].pop("user", None)
 
 recipe["imgref"] = imgref
 recipe["local_imgref"] = f"containers-storage:{imgref}"

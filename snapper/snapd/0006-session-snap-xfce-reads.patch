@@ -15,7 +15,8 @@ xfce-desktop-session (run 52963358121, session-allowed.txt, issue #5608):
 A rule in the wayland permanent slot applies to every app snap with a wayland
 slot.
 
-Not proven: no strict session has run with these rules.
+Not proven: the strict session that ran with these rules did not start
+(run 53019784619, cause not known).
 
 diff --git a/interfaces/builtin/wayland.go b/interfaces/builtin/wayland.go
 index 4de8271..6f3c92c 100644

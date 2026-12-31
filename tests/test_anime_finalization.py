@@ -215,8 +215,10 @@ def test_a_project_name_that_collides_with_recipe_data_only_renames_display_text
         "Reboot your machine to enter your new Marlin workstation environment!"
     assert written["tour"]["welcome"]["title"] == "Welcome to Marlin"
     # Data keeps its value: references, paths and step names.
-    for key in ("log_file", "credits_data", "steps", "bootloader", "filesystem"):
+    for key in ("log_file", "credits_data", "bootloader", "filesystem"):
         assert written[key] == original[key], key
+    # A KDE image: the installer makes the account (tunaOS#6510).
+    assert written["steps"] == {**original["steps"], "user": {"template": "user"}}
     assert written["imgref"] == image.env["TUNAOS_PUBLISHED_IMAGE_REF"]
     assert written["local_imgref"] == f"containers-storage:{image.env['TUNAOS_PUBLISHED_IMAGE_REF']}"
     # A URL in a slide is not the project name: the rendered home URL keeps "tunaos".
@@ -325,8 +327,9 @@ def test_project_display_rewrite_preserves_custom_labels_and_data(tmp_path, proj
         '[Marlin](/docs?brand=TunaOS) <a href="/docs#TunaOS">Marlin</a>')
     assert result['tour']['features']['image'] == recipe['tour']['features']['image']
     assert result['tour']['features']['custom'] == 'TunaOS'
-    for key in ('log_file', 'credits_data', 'steps', 'bootloader', 'filesystem'):
+    for key in ('log_file', 'credits_data', 'bootloader', 'filesystem'):
         assert result[key] == recipe[key]
+    assert result['steps'] == {**recipe['steps'], 'user': {'template': 'user'}}
     assert result['imgref'] == image.env['TUNAOS_PUBLISHED_IMAGE_REF']
     assert result['local_imgref'] == f"containers-storage:{image.env['TUNAOS_PUBLISHED_IMAGE_REF']}"
     for path, original, expected in zip(meta_paths, metadata, ('Marlin', 'Marlin Light', 'My Custom TunaOS Light Theme')):

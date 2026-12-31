@@ -189,6 +189,39 @@ def classify_native(nodes):
     return classify_page(showing)
 
 
+# Our installer on Rune (tuna-os/installer, shared/wizard/src/words.rs): the
+# heading of a page or dialog names it. Its welcome text says the product "is
+# installed on this computer", which classify_page reads as the done page.
+RUNE_HEADINGS = {
+    "installation failed": Page.FAILURE,
+    "installation cancelled": Page.FAILURE,
+    "no disk found": Page.FAILURE,
+    "choose a disk": Page.DISK,
+    "begin installation?": Page.INSTALL_CONFIRMATION,
+    "erase the whole disk?": Page.INSTALL_CONFIRMATION,
+    "set a disk passphrase": Page.PASSPHRASE,
+    "save your recovery key": Page.RECOVERY_KEY,
+}
+
+
+def classify_rune(nodes):
+    """The page of our installer on Rune, from the headings that show."""
+    showing = [n for n in nodes if is_showing(n)]
+    headings = [norm(n.get("name", "")) for n in showing if n.get("role") == "heading"]
+    # A dialog comes after the page under it in the tree: it wins.
+    for name in reversed(headings):
+        if name in RUNE_HEADINGS:
+            return RUNE_HEADINGS[name]
+        if name.startswith("installing "):
+            return Page.PROGRESS
+        if name.endswith((" is installed", " is ready")):
+            return Page.COMPLETE
+    # A branding file may word the done page its own way.
+    if qualify(showing, "Restart now", sensitive=False) is not None:
+        return Page.COMPLETE
+    return Page.NEXT if headings else Page.WAIT
+
+
 def classify_page(nodes):
     """The page from its accessible text. Failure always beats done."""
     text = "\n".join(norm(n.get("name", "")) for n in nodes)

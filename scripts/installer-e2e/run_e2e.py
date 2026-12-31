@@ -39,6 +39,7 @@ from atspi_match import PRESS_ROLES, RECOVERY_KEY_RE, qualify  # noqa: F401  (PR
 from driver import Driver, DriverError
 from guest_checks import (  # noqa: F401  (names re-exported for callers and tests)
     ACCOUNT_PROBE,
+    ASK_FOR_ACCOUNT,
     AS_USER,
     BLANK_SHARE,
     COSMIC_FLAVORS,
@@ -192,6 +193,7 @@ from stage_walkers import (  # noqa: F401  (names re-exported for callers and te
     LIVE_MARKER,
     MIN_LANGUAGE_ROWS,
     NATIVE_APP_PREFIX,
+    RUNE_APP_PREFIX,
     NATIVE_NAMES,
     POINTER_REST,
     RECOVERY_ACK_NAMES,
@@ -1475,6 +1477,14 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
                     stage_results.append(record)
         # finish() makes a `todo` record a code of its own, as in stage 7.
         return finish(evidence, boot, stage_results, a11y=a11y, code=1 if record["status"] == "fail" else 0)
+    if getattr(args, "installer_account", False):
+        error = ask_for_account(args, app)
+        if error:
+            stage_results.append(
+                {"id": "installer-pages", "status": "fail", "error": error, "guest": daemon_state(args)}
+            )
+            return finish(evidence, boot, stage_results, a11y=a11y, code=1)
+        shot("2-asks-for-account")
     # Stages 2-4: installer pages, install, unlock. AT-SPI matchers by
     # default; QEMU keys plus OCR where the toolkit has no AT-SPI.
     if args.no_atspi:
@@ -1521,7 +1531,10 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
     # The install made the account: log in as it. On a GNOME or Pantheon
     # cell the first-boot app makes the account, except Snapper GNOME, whose
     # installer carries the user page (tunaOS#5661).
-    if installer_made_account(app, args.cell):
+    if getattr(args, "installer_account", False) or installer_made_account(app, args.cell):
+        if getattr(args, "installer_account", False):
+            # Read before the login: the job log names who made the account.
+            print(f"installer account at the first boot: {account_state(args)}", file=sys.stderr)
         result = installer_account_login(args, shot, qmp, proof)
         result = apply_el10_cmdline_check(args, result)
         stage_results.append(result)
@@ -2837,14 +2850,34 @@ def report_hostname(classify, cell):
     return wrapped
 
 
+def ask_for_account(args, app, timeout=120):
+    """Start our installer on Rune again with the account page. Returns the error, or ""."""
+    if not app.startswith(RUNE_APP_PREFIX):
+        return f"--installer-account is for our installer on Rune, not {app}"
+    done = ssh_result(args.ssh_port, args.ssh_key, "python3 -", stdin=ASK_FOR_ACCOUNT)
+    if done.returncode != 0:
+        return f"the installer did not start again: {done.stderr.strip()[-300:]}"
+    print(f"installer account: {done.stdout.strip()}", file=sys.stderr)
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        rc, _ = ssh_run(args.ssh_port, args.ssh_key, STAMP_LOOKUP, timeout=60)
+        if rc == 0:
+            time.sleep(5)
+            return ""
+        time.sleep(3)
+    return f"no readiness stamp in {timeout} s after the installer started again"
+
+
 def middle_stages_atspi(args, shot, qmp, stage_results, app, a11y=None):
     """Stages 2-4 through AT-SPI matchers. Returns 0, else 1 with fail staged."""
-    from atspi_match import Page, classify_native, classify_page, lists_target
+    from atspi_match import Page, classify_native, classify_page, classify_rune, lists_target
 
     guest = GuestAtspi(args)
     dump, press, act = guest.dump, guest.press, guest.act
 
-    native = app.startswith(NATIVE_APP_PREFIX)
+    rune = app.startswith(RUNE_APP_PREFIX)
+    native = rune or app.startswith(NATIVE_APP_PREFIX)
+    classify = classify_rune if rune else classify_native if native else classify_page
     rc, _ = ssh_run(args.ssh_port, args.ssh_key, ENABLE_A11Y)
     if rc != 0:
         print("atspi: could not set org.a11y.Status IsEnabled", file=sys.stderr)
@@ -2862,7 +2895,7 @@ def middle_stages_atspi(args, shot, qmp, stage_results, app, a11y=None):
         width=SCREEN_W,
         height=SCREEN_H,
         press=press,
-        classify=report_hostname(classify_native if native else classify_page, args.cell),
+        classify=report_hostname(classify, args.cell),
     )
     # The stamp names the application id (org.gnome.Setup); the AT-SPI name
     # of the same process can be its program name. Take the first candidate
@@ -3812,6 +3845,12 @@ def main(argv=None):
         help="with --btrfs-migrate: fishermand makes the partitions, moves the live system and makes an account, "
         "with the calls of an installer frontend (implies --btrfs-migrate)",
     )
+    parser.add_argument(
+        "--installer-account",
+        action="store_true",
+        default=False,
+        help="our installer on Rune makes the account, on a cell where the first boot makes it; stage 5 logs in as it",
+    )
     parser.add_argument("--virgl", dest="virgl", action="store_true", default=False)
     parser.add_argument("--no-virgl", dest="virgl", action="store_false")
     parser.add_argument("--kvm", dest="kvm", action="store_true", default=True)
@@ -3836,6 +3875,8 @@ def main(argv=None):
     if args.stamp_timeout is None:
         args.stamp_timeout = ARM64_STAMP_TIMEOUT if arm64 else STAMP_TIMEOUT
     args.btrfs_migrate = args.btrfs_migrate or args.fishermand_install
+    if args.installer_account and (args.btrfs_migrate or args.no_atspi):
+        parser.error("--installer-account needs the installer pages and AT-SPI")
     if args.btrfs_migrate:
         if args.filesystem != "btrfs":
             parser.error(f"--btrfs-migrate needs a btrfs cell, not --filesystem {args.filesystem}")
