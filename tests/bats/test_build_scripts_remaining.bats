@@ -1565,7 +1565,8 @@ STUB
   # The key URL goes through tunaos_repo_url: at build time it is read from
   # GHCR through the build shim (build_scripts/lib/tunaos-repo.sh).
   grep -qF 'echo "gpgkey=$(tunaos_repo_url https://repo.tunaos.org/public.gpg)"' <<<"$block"
-  grep -qF 'echo "repo_gpgcheck=0"' <<<"$block"
+  # 0 except in the signed-index qualification build (lib/tunaos-repo.sh).
+  grep -qF 'echo "repo_gpgcheck=$(tunaos_repo_metadata_gpgcheck "${_TD_RB}")"' <<<"$block"
   # gpgcheck=0 exists exactly once, and only under the unsigned branch.
   [ "$(grep -cF 'echo "gpgcheck=0"' <<<"$block")" -eq 1 ]
   grep -qF 'if [[ "${_TD_RU}" == "true" ]]; then' <<<"$block"

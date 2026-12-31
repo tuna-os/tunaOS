@@ -12,4 +12,4 @@ The panel is translucent: 57-61% of each row was within ±6 of the bar's median 
 The disk page shows `/dev/vda · 64 GiB · VirtIO` in small grey text; OCR read `ae 64 gib virtlo`, so no row matched `/dev/vda`.
 Stage 7 printed the no-session message for any stage 6 failure, although `tester` was on seat0.
 
-**Fix:** `cosmic_panel` also accepts a bar within ±18 that ends in a sharp edge; `walk_ocr` finds the disk row by `64 GiB` and `VirtIO`; stage 7 repeats the stage 6 error when a user session ran. Tests: `tests/regressions/test_issue_5394_installer_grid_fixes.py` and `test_stage_7_names_what_stage_6_missed_when_a_user_session_ran`. A scheduled run has not confirmed it.
+**Fix:** `cosmic_panel` also accepts a bar within ±18 that ends in a sharp edge; `walk_ocr` finds the disk row by `64 GiB` and `VirtIO`; stage 7 repeats the stage 6 error when a user session ran. Tests: `tests/regressions/test_issue_5394_installer_grid_fixes.py` and `test_stage_7_names_what_stage_6_missed_when_a_user_session_ran`. Dispatch run 52766345781 passed `bonito-rawhide:cosmic` on cdrom and usb, and the pictures were opened.

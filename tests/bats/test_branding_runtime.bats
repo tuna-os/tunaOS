@@ -235,6 +235,23 @@ ucs2() { # <ascii>
 	done
 }
 
+@test "no boot loader entries is skipped on live media and fails when installed" {
+	# Falsification: drop the is_live_boot branch, or its tacklebox patterns,
+	# and a live boot fails; skip unconditionally and the installed boot passes.
+	local cmdline
+	for cmdline in 'root=live:CDLABEL=TUNAOS rd.live.image' \
+		'root=tbox:CDLABEL=TUNAOS tacklebox.live.squashimg=LiveOS/squashfs.img'; do
+		echo "BOOT_IMAGE=/vmlinuz ${cmdline}" >"$ROOT/proc/cmdline"
+		BRANDING_CHECK_STATUS=()
+		check_boot_bls
+		[ "$(status_of boot.bls)" = skip ]
+	done
+	echo 'BOOT_IMAGE=/vmlinuz root=UUID=1' >"$ROOT/proc/cmdline"
+	BRANDING_CHECK_STATUS=()
+	check_boot_bls
+	[ "$(status_of boot.bls)" = fail ]
+}
+
 efivar() { # <BootNNNN> <label> [loader path]
 	local f="$ROOT/sys/firmware/efi/efivars/$1-8be4df61-93ca-11d2-aa0d-00e098032b8c"
 	mkdir -p "${f%/*}"
@@ -339,29 +356,47 @@ aleph() { # <time of the installed image> <time of the booted image>
 	[ "$(status_of initramfs.plymouth)" = pass ]
 }
 
-@test "flatpak remotes must equal the configured set (bonito's fedora remotes fail)" {
-	# Falsification: test containment instead of equality and the extra
-	# fedora remote passes.
+@test "flatpak remotes: the configured ones must be there (bonito's fedora remotes fail)" {
 	printf 'flathub\thttps://dl.flathub.org/repo/\ntuna-os\toci+https://tunaos.org/flatpak\n' \
 		>"$ROOT/usr/share/tunaos/flatpak-remotes.expected"
-	stub flatpak 'printf "flathub\thttps://dl.flathub.org/repo/\ntuna-os\toci+https://tunaos.org/flatpak\nfedora\toci+https://registry.fedoraproject.org/\n"'
-	check_flatpak_remotes
-	[ "$(status_of flatpak.remotes)" = fail ]
-	BRANDING_CHECK_STATUS=()
 	stub flatpak 'printf "tuna-os\toci+https://tunaos.org/flatpak\nflathub\thttps://dl.flathub.org/repo\n"'
 	check_flatpak_remotes
 	[ "$(status_of flatpak.remotes)" = pass ]
+	BRANDING_CHECK_STATUS=()
+	# A configured remote is missing.
+	stub flatpak 'printf "flathub\thttps://dl.flathub.org/repo/\n"'
+	check_flatpak_remotes
+	[ "$(status_of flatpak.remotes)" = fail ]
+	BRANDING_CHECK_STATUS=()
+	# A configured remote has another URL.
+	stub flatpak 'printf "flathub\thttps://example.org/repo\ntuna-os\toci+https://tunaos.org/flatpak\n"'
+	check_flatpak_remotes
+	[ "$(status_of flatpak.remotes)" = fail ]
 }
 
-@test "the live session's installer-local remote is excluded on live boots only" {
-	# Falsification: drop the live filter and the live boot fails.
+@test "flatpak remotes: extra ones pass, but not a Fedora one (#5972, escape-hatch#1013)" {
 	printf 'flathub\thttps://dl.flathub.org/repo/\n' >"$ROOT/usr/share/tunaos/flatpak-remotes.expected"
-	stub flatpak 'printf "flathub\thttps://dl.flathub.org/repo/\ninstaller-local\tfile:///run/x\n"'
-	echo 'BOOT_IMAGE=/vmlinuz root=live:CDLABEL=TUNAOS rd.live.image' >"$ROOT/proc/cmdline"
+	# A bundle install's origin remote has no URL; an upgrade keeps tuna-os.
+	stub flatpak 'printf "flathub\thttps://dl.flathub.org/repo/\nmediawriter-origin\t\ntuna-os\toci+https://tunaos.org/flatpak\n"'
 	check_flatpak_remotes
 	[ "$(status_of flatpak.remotes)" = pass ]
 	BRANDING_CHECK_STATUS=()
-	echo 'BOOT_IMAGE=/vmlinuz root=UUID=1' >"$ROOT/proc/cmdline"
+	stub flatpak 'printf "flathub\thttps://dl.flathub.org/repo/\nfedora\toci+https://registry.fedoraproject.org/\n"'
+	check_flatpak_remotes
+	[ "$(status_of flatpak.remotes)" = fail ]
+	BRANDING_CHECK_STATUS=()
+	# Fedora's registry under another name.
+	stub flatpak 'printf "flathub\thttps://dl.flathub.org/repo/\nmine\toci+https://registry.fedoraproject.org/\n"'
+	check_flatpak_remotes
+	[ "$(status_of flatpak.remotes)" = fail ]
+}
+
+@test "flatpak remotes: an image without the expected list compares names" {
+	stub flatpak 'printf "flathub\thttps://dl.flathub.org/repo/\nmine\thttps://example.org/repo\n"'
+	check_flatpak_remotes
+	[ "$(status_of flatpak.remotes)" = pass ]
+	BRANDING_CHECK_STATUS=()
+	stub flatpak 'printf "mine\thttps://example.org/repo\n"'
 	check_flatpak_remotes
 	[ "$(status_of flatpak.remotes)" = fail ]
 }

@@ -238,7 +238,7 @@
           url = field "GNOME_SETUP_MIRROR";
           rev = field "GNOME_SETUP_PIN";
         };
-      installerSrc = builtins.fetchGit {
+      fishermandSrc = builtins.fetchGit {
         url = medium.fisherman_repo;
         rev = medium.fisherman_ref;
         allRefs = true;
@@ -449,8 +449,11 @@
         inherit (pkgs) mesa skopeo cosign;
         remora = pkgs.callPackage "${ice}/pkgs/remora.nix" { };
         fishermand = pkgs.callPackage "${ice}/pkgs/fishermand.nix" {
-          src = installerSrc;
+          src = fishermandSrc;
           rev = medium.fisherman_ref;
+          patches = lib.optionals (builtins.pathExists ./installer-medium/daemon/patches) (
+            lib.filesystem.listFilesRecursive ./installer-medium/daemon/patches
+          );
         };
         gnome-setup = pkgs.callPackage "${ice}/pkgs/gnome-setup.nix" {
           src = gnomeSetupSrc;

@@ -328,6 +328,23 @@ def walk_to_disk(driver, app, shot, max_pages=12, timeout=PAGE_TIMEOUT, act=None
     )
 
 
+def leave_overview(shot, keys, read):
+    """Press Escape when GNOME Shell's overview is over the setup window.
+
+    The overview takes the keyboard from the window under it: the walk could
+    not focus the disk row and Return went to the search field (ohio:tuna,
+    run 52904392821). GNOME Shell does not let another program close it over
+    D-Bus. Without the overview, Escape would go back a page, so the screen is
+    read first.
+    """
+    png = shot("3-overview-check")
+    if png is None or "type to search" not in read(png):
+        return False
+    keys("esc")
+    time.sleep(2)
+    return True
+
+
 def photograph_progress(page, shot):
     """One picture of the install page when a walk ends on it.
 
@@ -371,7 +388,7 @@ def walk_install(driver, app, shot, act, keys, max_steps=20, timeout=PAGE_TIMEOU
         page = driver.poll(app)
         if page is Page.FAILURE:
             raise DriverError(f"installer failed before the install: {driver.last_nodes!r}")
-        if page in (Page.PROGRESS, Page.RECOVERY_KEY, Page.COMPLETE):
+        if page in (Page.PROGRESS, Page.PASSPHRASE, Page.RECOVERY_KEY, Page.COMPLETE):
             photograph_progress(page, shot)
             return steps
         if steps >= max_steps:
@@ -403,6 +420,49 @@ def walk_install(driver, app, shot, act, keys, max_steps=20, timeout=PAGE_TIMEOU
     raise DriverError(
         f"the install did not start after {steps} steps; last page: "
         f"{[n.get('name') for n in driver.last_nodes if n.get('name')][:40]!r}"
+    )
+
+
+def enter_disk_passphrase(driver, app, act, keys, timeout=90):
+    """Type the e2e passphrase in both entries of the passphrase page and go on.
+
+    An install that seals nothing to the TPM asks for it between the copy and
+    the recovery key page. The boot prompt types the same words.
+    """
+    from atspi_match import Page, is_sensitive, is_showing
+
+    deadline = time.monotonic() + timeout
+    sent = False
+    while time.monotonic() < deadline:
+        if driver.poll(app) is not Page.PASSPHRASE:
+            return
+        entries = [
+            n
+            for n in driver.last_nodes
+            if n.get("role") in ENTRY_ROLES and is_showing(n) and is_sensitive(n)
+        ]
+        # Type and press once. The page stays up while the passphrase is
+        # enrolled, and typing again then turns the button back on: the second
+        # press skipped the recovery key page, so its key was never enrolled
+        # (ohio:tuna, run 52918748033).
+        if sent or len(entries) < 2:
+            time.sleep(driver.poll_interval)
+            continue
+        for entry in entries:
+            if not act(app, "settext", entry, E2E_PASSWORD):
+                act(app, "focus", entry)
+                keys(*E2E_PASSWORD)
+        time.sleep(1)
+        try:
+            driver.click_primary(app, names=("Next", "Continue"))
+        except DriverError:
+            act(app, "focus", entries[-1])
+            keys("ret")
+        sent = True
+        time.sleep(5)
+    raise DriverError(
+        "the disk passphrase page did not go away: "
+        f"{[(n.get('role'), n.get('name')) for n in driver.last_nodes if n.get('name')][:40]!r}"
     )
 
 

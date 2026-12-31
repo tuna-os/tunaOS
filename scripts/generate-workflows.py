@@ -138,7 +138,7 @@ jobs:
 
     # Experimental variants: dispatch, plus a cron when tunaos.toml sets one
     # (stingray and wahoo build weekly, owner decision 2026-12-01).
-    template_experimental = """name: Build {name_cap} [experimental]
+    template_experimental = """name: Build {name_cap} (experimental)
 {permissions}on:
 {schedule}  workflow_dispatch:
     inputs:

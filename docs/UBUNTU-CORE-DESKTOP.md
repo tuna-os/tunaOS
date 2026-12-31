@@ -94,7 +94,7 @@ rows on 2026-12-22.
 | Practice | TunaOS today | Verdict |
 | :--- | :--- | :--- |
 | Boot a throwaway image before publish | Every bootc cell boots in the Gate job of `reusable-build-image.yml` (`scripts/corral-boot-gate.sh`) before it is promoted. The BuildStream siblings do not: Brussels and Tromsø publish `latest` without a boot. | Gap for the siblings. The first Brussels boot test found four faults (session, network, SSH key, CD root). |
-| Gate the installer medium every night | `image-installer.yml` runs every night on the grid cells (`matrix.py --grid`), test only. | Partial. The nightly runs, but most cells are not green yet. |
+| Gate the installer medium every night | `image-installer.yml` runs the promoted cells Monday to Saturday and all grid cells (`matrix.py --grid`) on Sunday, test only. | Partial. The schedule runs, but most cells are not green yet. |
 | Two boots for a slow first boot | The corral gate and the e2e harness wait with long timeouts. | No change. |
 | Check the real mode, not the command line | The harness reads the root device of the installed system (`INSTALLED_PROBE`). | Done. |
 | Disposable images: `cache=unsafe`, four vCPUs | The harness sets `-smp 4` and has an opt-in `--disk-cache` flag. | Cache measured: `unsafe` was not faster in one pair of runs, so the default stays ([numbers](IMAGE-INSTALLER.md#stage-timing-and---disk-cache-tunaos5089)). Four vCPUs: done. |
@@ -486,10 +486,16 @@ Limits of the first in-house snaps:
   and `hardware-observe` for each in-house session, and `login-session-observe`
   for Xfce (libseat reads `/run/systemd/sessions/*`; run 52356491836 logged
   `Could not check if session was active: Permission denied` without it).
-- The private session bus of Xfce owns many bus names. A `strict` session
-  needs `dbus` slots for them, or another answer. None is written.
-- labwc may also need write access to `/dev/shm/wlroots-*` (wlroots
-  `util/shm.c`). No run has shown that denial, so no snapd patch grants it.
+- The devmode gate of run 52779447825 recorded what a strict Xfce session
+  would be denied. For it, the recipe has the `accountsservice`,
+  `mount-observe` and `shutdown` plugs and a `dbus` slot for each of the 12
+  bus names the session binds, and
+  `snapper/snapd/0005-session-snap-xfce-record.patch` adds rules for
+  `/dev/shm/wlroots-*`, the AppArmor query of `dbus-daemon` and the logind
+  `Ping`. Some recorded lines are still denied, and the file list of that run
+  is cut (384 lines, 150 shown). See
+  [the list](ci-troubleshooting/failures/5608-xfce-strict-session-gate.md#grouped-record-of-run-52779447825).
+  Strict Xfce is unproven.
 - The boot gate fails on a strict session's AppArmor denials. `snapper-report`
   prints every `apparmor="DENIED"` line of the session snap's profiles in
   `--- apparmor session denials`, and `boot()` in `snapper/ci.sh` fails on any
@@ -502,7 +508,7 @@ Limits of the first in-house snaps:
   would block in a `devmode` session. It has the `ALLOWED` and seccomp lines of
   the session snap's profiles, at most 150 of each kind (file, D-Bus,
   seccomp). A `snapper-cut:` line gives the total of a kind that was cut. The
-  list does not fail the gate. No run has produced it yet: unproven.
+  list does not fail the gate.
 - The login screen is GDM from the GNOME snap set, and the first-boot wizard
   is the GNOME wizard. These images seed the GNOME snaps for them.
 - Each session runs on a private session bus. The user bus of the host does not

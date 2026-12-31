@@ -100,8 +100,8 @@ index 2c02454..b1f7041 100644
  
    child: Adw.StatusPage {
      title: _("Choose a Disk Passphrase");
--    description: bind $apply_osinfo(_("This computer has no security chip (TPM) to unlock its disk automatically. Enter this passphrase each time {os_name} starts. The recovery key on the next page unlocks the disk too.")) as <string>;
-+    description: bind $apply_osinfo("This computer has no security chip (TPM) to unlock its disk automatically. Enter this passphrase each time {os_name} starts. The recovery key on the next page unlocks the disk too.") as <string>;
+-    description: bind $apply_osinfo(_("This computer cannot safely unlock its disk by itself, because it has no security chip (TPM) or Secure Boot is off. Enter this passphrase each time {os_name} starts. The recovery key on the next page unlocks the disk too.")) as <string>;
++    description: bind $apply_osinfo("This computer cannot safely unlock its disk by itself, because it has no security chip (TPM) or Secure Boot is off. Enter this passphrase each time {os_name} starts. The recovery key on the next page unlocks the disk too.") as <string>;
      icon-name: "dialog-password-symbolic";
  
      Gtk.Box {

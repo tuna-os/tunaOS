@@ -77,10 +77,10 @@ What is not the same, and not finished: the kernel, the package set and the rele
 | **Snapper** | Ubuntu Core Desktop snaps (snapd, composefs bootc; experimental), built in this repository from [`snapper/`](snapper/) | `ghcr.io/tuna-os/snapper` | GNOME, KDE, XFCE, COSMIC, Niri, Tuna, Pantheon | x86_64 |
 
 GNOME on the EL10 variants comes from the tunaOS GNOME 50 package tier.
-GitHub Actions builds this tier without COPR. The tier supports only x86_64
-today, so the `gnome` and `gnome-hwe` images have only x86_64 support.
-The `gnome-asahi` image is off until the tier adds aarch64
-([tunaos-packages#673](https://github.com/tuna-os/tunaos-packages/issues/673)).
+GitHub Actions builds this tier without COPR. The tier has x86_64 and aarch64
+repositories, but no arm64 GNOME image build has passed yet. So the `gnome` and
+`gnome-hwe` images have only x86_64 support, and the `gnome-asahi` image is off
+([#5973](https://github.com/tuna-os/tunaos/issues/5973)).
 Every GNOME image uses GNOME 50 or newer. The project does not promote older versions.
 
 Hummingbird is x86_64 only. This includes its base. The aarch64 package
@@ -101,18 +101,18 @@ Hardware requirements and ARM laptop status: [docs/HARDWARE.md](docs/HARDWARE.md
 
 Every desktop has the same bar. It is the seven-stage installer test, from a USB image and from a CD image, and a person reads the screenshots. The stages are live boot, installer pages, install, recovery key and TPM unlock, first-boot setup, desktop plus `bootc status`, and switch plus rollback.
 
-On 2026-11-29, these cells had a run with all seven stages on USB and CD: `albacore:gnome`, `albacore:kde`, `albacore:tuna`, `skipjack:tuna`, `bonito:tuna`, `grouper:tuna`, `gurnard:pantheon`, `bonito:xfce`, `bonito:cosmic` and `bonito:niri`. Most of those runs used a temporary test branch, not `main`. [What we can prove](docs/WHAT-WE-CAN-PROVE.md) names the run id, the branch and the gaps of each cell.
+**TunaOS supports installing only the cells that have installer evidence.** A cell is an image and a desktop, for example `albacore:kde`. The [installer test grid](https://tunaos.org/docs/validation) names the cells that are proven, with the run for each. [Matrix status](docs/MATRIX-STATUS.md#image-installer) shows the newest run against the image published now. An image can be published and still not be a supported install. [What we can prove](docs/WHAT-WE-CAN-PROVE.md) holds the older runs and their gaps.
 
 What we have not proven:
 
-- Every cell that the list above does not name has no complete run.
+- A cell that the grid does not mark proven is not a supported install. This includes every `-nvidia` and `-hwe` image.
 - Tromsø passes all seven stages with a TPM (run 51093343123). Brussels passed them in an earlier run (50446897017), but the later run 52637888595 failed live boot on USB and CD (#6449). Tromsø does not meet the security module gate: stage 6 recorded SELinux `Disabled` in run 52193493155 (#5126). The Tromsø screen reader gate is unproven: the KDE installer has no screen reader control (run 52559969686, #5127). Athens has no image.
 - The Ubuntu Core Desktop disk image is retired since 2026-12-22 and gets no more updates. [Snapper](docs/UBUNTU-CORE-DESKTOP.md) replaces it, as a new installation. The Ubuntu images are Snapper, Grouper (26.04 LTS) and Stingray (the current interim release).
-- The nightly installer run tests every cell of the website grid (`matrix.py --grid`) and never publishes. `main` still builds `fishermand` from the old `tuna-os/fisherman` pin.
+- The scheduled installer run tests the promoted cells Monday to Saturday, and every cell of the website grid (`matrix.py --grid`) on Sunday. It never publishes.
 
 ## Live build matrix
 
-The configured matrix now has 164 image cells. Fifteen of them are Tuna Desktop (formerly Roost) cells for amd64: `marlin:tuna`, `yellowfin:tuna`, `albacore:tuna`, `skipjack:tuna`, `wahoo:tuna`, `bonito:tuna`, `bonito:tuna-rawhide`, `hummingbird:tuna`, `grouper:tuna`, `stingray:tuna`, `guppy:tuna`, `flounder:tuna`, `flounder:tuna-sid`, `sailfin:tuna` and `wolffish:tuna`. The `tuna_rollout` record in `tunaos.toml` gives each other variant its reason to stay unsupported. The `guppy:gnome` cell is back (2026-10-07, #2450). Tuna Desktop adds no ISO or LUKS cells.
+The configured matrix now has 166 image cells. Fifteen of them are Tuna Desktop (formerly Roost) cells for amd64: `marlin:tuna`, `yellowfin:tuna`, `albacore:tuna`, `skipjack:tuna`, `wahoo:tuna`, `bonito:tuna`, `bonito:tuna-rawhide`, `hummingbird:tuna`, `grouper:tuna`, `stingray:tuna`, `guppy:tuna`, `flounder:tuna`, `flounder:tuna-sid`, `sailfin:tuna` and `wolffish:tuna`. The `tuna_rollout` record in `tunaos.toml` gives each other variant its reason to stay unsupported. The `guppy:gnome` cell is back (2026-10-07, #2450). Tuna Desktop adds no ISO or LUKS cells.
 
 Builds of the five `wahoo` cells are enabled again since 2026-12-24, after a hold of one day ([#6064](https://github.com/tuna-os/tunaOS/issues/6064)). This does not prove a new image. `wahoo` stays experimental, with no working H.264/H.265 decoder.
 

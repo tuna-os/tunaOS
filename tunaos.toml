@@ -220,6 +220,9 @@ cutover_targets = [
   { variant = "bonito", flavor = "niri", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-22", evidence = "sha256:1e0c5fb100682fefe48d5c702ce05585f3b33ece28998ca4bd31eba1e6d12c31" },
   # nvidia flavors inherit their sibling's receipt (maintainer decision 2026-11-12); batch added by nvidia-sync.
   { variant = "albacore", flavor = "gnome-nvidia-hwe", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-15", inherits = "gnome-hwe" },
+  # nvidia flavors inherit their sibling's receipt (maintainer decision 2026-11-12); batch added by nvidia-sync.
+  { variant = "yellowfin", flavor = "gnome-nvidia-hwe", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-13", inherits = "gnome-hwe" },
+  { variant = "skipjack", flavor = "gnome-nvidia-hwe", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-12", inherits = "gnome-hwe" },
 ]
 # The last native ISOs stay downloadable as rollback; pruning never deletes them.
 retained_r2_isos = [
@@ -784,14 +787,12 @@ luks_e2e = false
 [[variants.yellowfin.flavors]]
 id = "gnome"
 # GNOME 50 on EL10 comes from the tunaos-packages tier at
-# repo.tunaos.org/gnome50/10-stream-x86_64 (manifests/desktops/
-# gnome.yaml), which publishes x86_64 only (the aarch64 path 404s,
-# 2026-09-03). The floor is GNOME 50 (gnome.yaml minimum_version), so
-# an arm64 leg would be the base's 49 -- not allowed to ship -- and is
-# not declared. Re-add linux/arm64 here the day the tier grows an
-# aarch64 index, and delete the variant from
+# ghcr.io/tuna-os/tunaos-packages (manifests/desktops/gnome.yaml).
+# The gnome50-el10-aarch64 repository is pinned and arm64 builds mount
+# it, but no arm64 image build has passed yet (tunaOS#5973). Add
+# linux/arm64 here after one does, and delete the variant from
 # tests/test_el10_gnome_comes_from_the_github_built_tier.py's pin set
-# in the same change. Same shape as xfce below.
+# in the same change.
 platforms = ["linux/amd64", "linux/amd64/v2"]
 stage = 2
 build_image = true
@@ -837,8 +838,9 @@ platforms = ["linux/amd64", "linux/amd64/v2"]
 # ── Stage 3 ────────────────────────────────────────────────────────────
 # HWE: no ISO — install the standard ISO then `bootc switch` to *-hwe
 id = "gnome-hwe"
-# Layers on gnome, which is amd64-only while the GNOME 50 tier has
-# no aarch64 index (see gnome above).
+# Layers on gnome, which is amd64-only until an arm64 image build
+# passes (see gnome above). -hwe on arm64 also needs its own review
+# of the kernel and drivers (tunaOS#5973).
 platforms = ["linux/amd64", "linux/amd64/v2"]
 stage = 3
 build_image = true
@@ -853,8 +855,8 @@ id = "gnome-asahi"
 stage = 3
 platforms = ["linux/arm64"]
 # Off while gnome is amd64-only: this is the arm64 leg of gnome, and
-# the GNOME 50 tier has no aarch64 index yet (see gnome above). Turn
-# back on with the arm64 platform there.
+# no arm64 gnome image build has passed yet (see gnome above). Its
+# kernel and drivers also need their own review (tunaOS#5973).
 build_image = false
 build_iso = false
 build_qcow2 = false
@@ -875,10 +877,12 @@ build_qcow2 = false
 
 [[variants.yellowfin.flavors]]
 id = "gnome-nvidia-hwe"
-# NOT built: this cell cannot mount its own root. See tunaOS#2518.
+# Built because the same fix passed albacore's Gate boot (build-albacore.yml
+# run 52773504100, tunaOS#2518). This cell has not had its own Gate boot. If
+# it fails sysroot.mount, set build_image back to false.
 #
-# It builds, signs and passes its desktop contract, then boots into an
-# emergency shell:
+# History: it built, signed and passed its desktop contract, then booted into
+# an emergency shell:
 #
 #   mount: /sysroot: unknown filesystem type 'xfs'
 #   Dependency failed for ostree-prepare-root.service
@@ -889,20 +893,12 @@ id = "gnome-nvidia-hwe"
 # does carry xfs.ko.xz (measured, tunaOS#2518); the Fedora kernel cannot
 # load it for itself, because its CONFIG_MODPROBE_PATH is /usr/bin/modprobe
 # and EL10 only has /usr/sbin/modprobe. 20-nvidia.sh now links that path
-# and puts it in the initramfs. The non-HWE nvidia cells take
-# 6.12.0-266.el10 from the centos-10 bundle, whose path resolves, and
-# boot, which is why only this combination is red, on all three EL10
-# variants at once.
-#
-# There is no EL10 HWE akmods bundle to switch to: the tag list on
-# ghcr.io/ublue-os/akmods-nvidia-open stops at centos-10.
+# and puts it in the initramfs (tunaOS#4383), and verify-nvidia.sh fails the
+# build if the path is missing.
 #
 # Naming the filesystems in the dracut rebuild was tried and reverted
 # (tunaOS#2517): `--filesystems` is strict, EL10 has no btrfs, and it
 # broke every EL10 *-nvidia cell to repair this one.
-#
-# Re-declare the day a boot test of that cell mounts /sysroot. The x86_64-only note below
-# still applies when it comes back.
 #
 # x86_64 only: the akmods-nvidia-open kmods are x86_64 builds, so on
 # any other platform the exact-EVR kmod install can never match and
@@ -912,7 +908,7 @@ id = "gnome-nvidia-hwe"
 # matches. Same shape as bluefin's x86_64-only GDX.
 platforms = ["linux/amd64"]
 stage = 4
-build_image = false
+build_image = true
 build_iso = false
 build_qcow2 = false
 
@@ -1068,14 +1064,12 @@ luks_e2e = false
 [[variants.albacore.flavors]]
 id = "gnome"
 # GNOME 50 on EL10 comes from the tunaos-packages tier at
-# repo.tunaos.org/gnome50/10-stream-x86_64 (manifests/desktops/
-# gnome.yaml), which publishes x86_64 only (the aarch64 path 404s,
-# 2026-09-03). The floor is GNOME 50 (gnome.yaml minimum_version), so
-# an arm64 leg would be the base's 49 -- not allowed to ship -- and is
-# not declared. Re-add linux/arm64 here the day the tier grows an
-# aarch64 index, and delete the variant from
+# ghcr.io/tuna-os/tunaos-packages (manifests/desktops/gnome.yaml).
+# The gnome50-el10-aarch64 repository is pinned and arm64 builds mount
+# it, but no arm64 image build has passed yet (tunaOS#5973). Add
+# linux/arm64 here after one does, and delete the variant from
 # tests/test_el10_gnome_comes_from_the_github_built_tier.py's pin set
-# in the same change. Same shape as xfce below.
+# in the same change.
 platforms = ["linux/amd64", "linux/amd64/v2"]
 stage = 2
 build_image = true
@@ -1121,8 +1115,9 @@ platforms = ["linux/amd64", "linux/amd64/v2"]
 # ── Stage 3 ────────────────────────────────────────────────────────────
 # HWE: no ISO — install the standard ISO then `bootc switch` to *-hwe
 id = "gnome-hwe"
-# Layers on gnome, which is amd64-only while the GNOME 50 tier has
-# no aarch64 index (see gnome above).
+# Layers on gnome, which is amd64-only until an arm64 image build
+# passes (see gnome above). -hwe on arm64 also needs its own review
+# of the kernel and drivers (tunaOS#5973).
 platforms = ["linux/amd64", "linux/amd64/v2"]
 stage = 3
 build_image = true
@@ -1137,8 +1132,8 @@ id = "gnome-asahi"
 stage = 3
 platforms = ["linux/arm64"]
 # Off while gnome is amd64-only: this is the arm64 leg of gnome, and
-# the GNOME 50 tier has no aarch64 index yet (see gnome above). Turn
-# back on with the arm64 platform there.
+# no arm64 gnome image build has passed yet (see gnome above). Its
+# kernel and drivers also need their own review (tunaOS#5973).
 build_image = false
 build_iso = false
 build_qcow2 = false
@@ -1159,9 +1154,9 @@ build_qcow2 = false
 
 [[variants.albacore.flavors]]
 id = "gnome-nvidia-hwe"
-# Built again as the one trial cell of tunaOS#2518 (maintainer decision
-# 2026-12-09). yellowfin and skipjack stay `build_image = false` until this
-# cell's Gate boot is green.
+# Built (tunaOS#2518). Gate boot passed in build-albacore.yml run
+# 52773504100: installed to an xfs disk and reached the desktop contract.
+# A VM boot only, with no NVIDIA hardware.
 #
 # History: it built, signed and passed its desktop contract, then booted into
 # an emergency shell:
@@ -1176,11 +1171,7 @@ id = "gnome-nvidia-hwe"
 # load it for itself, because its CONFIG_MODPROBE_PATH is /usr/bin/modprobe
 # and EL10 only has /usr/sbin/modprobe. 20-nvidia.sh now links that path
 # and puts it in the initramfs (tunaOS#4383), and verify-nvidia.sh fails the
-# build if the path is missing. That boot used an empty root and stopped at
-# switch-root, so only a Gate boot of this image proves sysroot.mount.
-#
-# If the Gate boot does not pass sysroot.mount, set build_image back to
-# false the same day and post the dracut-install evidence on tunaOS#2518.
+# build if the path is missing.
 #
 # Naming the filesystems in the dracut rebuild was tried and reverted
 # (tunaOS#2517): `--filesystems` is strict, EL10 has no btrfs, and it
@@ -1350,14 +1341,12 @@ luks_e2e = false
 [[variants.skipjack.flavors]]
 id = "gnome"
 # GNOME 50 on EL10 comes from the tunaos-packages tier at
-# repo.tunaos.org/gnome50/10-stream-x86_64 (manifests/desktops/
-# gnome.yaml), which publishes x86_64 only (the aarch64 path 404s,
-# 2026-09-03). The floor is GNOME 50 (gnome.yaml minimum_version), so
-# an arm64 leg would be the base's 49 -- not allowed to ship -- and is
-# not declared. Re-add linux/arm64 here the day the tier grows an
-# aarch64 index, and delete the variant from
+# ghcr.io/tuna-os/tunaos-packages (manifests/desktops/gnome.yaml).
+# The gnome50-el10-aarch64 repository is pinned and arm64 builds mount
+# it, but no arm64 image build has passed yet (tunaOS#5973). Add
+# linux/arm64 here after one does, and delete the variant from
 # tests/test_el10_gnome_comes_from_the_github_built_tier.py's pin set
-# in the same change. Same shape as xfce below.
+# in the same change.
 platforms = ["linux/amd64", "linux/amd64/v2"]
 stage = 2
 build_image = true
@@ -1403,8 +1392,9 @@ platforms = ["linux/amd64"]
 # ── Stage 3 ────────────────────────────────────────────────────────────
 # HWE: no ISO — install the standard ISO then `bootc switch` to *-hwe
 id = "gnome-hwe"
-# Layers on gnome, which is amd64-only while the GNOME 50 tier has
-# no aarch64 index (see gnome above).
+# Layers on gnome, which is amd64-only until an arm64 image build
+# passes (see gnome above). -hwe on arm64 also needs its own review
+# of the kernel and drivers (tunaOS#5973).
 platforms = ["linux/amd64", "linux/amd64/v2"]
 stage = 3
 build_image = true
@@ -1419,8 +1409,8 @@ id = "gnome-asahi"
 stage = 3
 platforms = ["linux/arm64"]
 # Off while gnome is amd64-only: this is the arm64 leg of gnome, and
-# the GNOME 50 tier has no aarch64 index yet (see gnome above). Turn
-# back on with the arm64 platform there.
+# no arm64 gnome image build has passed yet (see gnome above). Its
+# kernel and drivers also need their own review (tunaOS#5973).
 build_image = false
 build_iso = false
 build_qcow2 = false
@@ -1442,13 +1432,15 @@ build_qcow2 = false
 [[variants.skipjack.flavors]]
 # tunaOS#639 re-enabled this cell once the gnome-shell-49 vs
 # gnome-shell-common-48 file conflict was fixed upstream
-# (tuna-os/tunaos-packages#23). That fix held. What stops the cell now is
-# unrelated and is described below.
+# (tuna-os/tunaos-packages#23). That fix held. The cell was later turned off
+# for an unrelated reason, described below.
 id = "gnome-nvidia-hwe"
-# NOT built: this cell cannot mount its own root. See tunaOS#2518.
+# Built because the same fix passed albacore's Gate boot (build-albacore.yml
+# run 52773504100, tunaOS#2518). This cell has not had its own Gate boot. If
+# it fails sysroot.mount, set build_image back to false.
 #
-# It builds, signs and passes its desktop contract, then boots into an
-# emergency shell:
+# History: it built, signed and passed its desktop contract, then booted into
+# an emergency shell:
 #
 #   mount: /sysroot: unknown filesystem type 'xfs'
 #   Dependency failed for ostree-prepare-root.service
@@ -1459,20 +1451,12 @@ id = "gnome-nvidia-hwe"
 # does carry xfs.ko.xz (measured, tunaOS#2518); the Fedora kernel cannot
 # load it for itself, because its CONFIG_MODPROBE_PATH is /usr/bin/modprobe
 # and EL10 only has /usr/sbin/modprobe. 20-nvidia.sh now links that path
-# and puts it in the initramfs. The non-HWE nvidia cells take
-# 6.12.0-266.el10 from the centos-10 bundle, whose path resolves, and
-# boot, which is why only this combination is red, on all three EL10
-# variants at once.
-#
-# There is no EL10 HWE akmods bundle to switch to: the tag list on
-# ghcr.io/ublue-os/akmods-nvidia-open stops at centos-10.
+# and puts it in the initramfs (tunaOS#4383), and verify-nvidia.sh fails the
+# build if the path is missing.
 #
 # Naming the filesystems in the dracut rebuild was tried and reverted
 # (tunaOS#2517): `--filesystems` is strict, EL10 has no btrfs, and it
 # broke every EL10 *-nvidia cell to repair this one.
-#
-# Re-declare the day a boot test of that cell mounts /sysroot. The x86_64-only note below
-# still applies when it comes back.
 #
 # x86_64 only: the akmods-nvidia-open kmods are x86_64 builds, so on
 # any other platform the exact-EVR kmod install can never match and
@@ -1482,7 +1466,7 @@ id = "gnome-nvidia-hwe"
 # matches. Same shape as bluefin's x86_64-only GDX.
 platforms = ["linux/amd64"]
 stage = 4
-build_image = false
+build_image = true
 build_iso = false
 build_qcow2 = false
 
@@ -1597,7 +1581,7 @@ branding = { accent = "#294172", gnome_accent = "blue", base = "Fedora ELN", hom
 upstream_track = "experimental"
 description = "Based on Fedora ELN (EL11 preview, rolling)"
 experimental = true
-base_image = "registry.fedoraproject.org/eln-bootc:latest@sha256:459a3dd0f11c3489b7bdb15a34413bfeaf6b3f8016ea4817aa0e35e9d8264939"
+base_image = "registry.fedoraproject.org/eln-bootc:latest@sha256:430a4cb41a744ec4f4fbcd97d915802f6f0b2456f404389e7887b4976d6ca0ac"
 # No alias: `eln` is Fedora's identifier for a moving development target,
 # and an alias tag is a stability promise this lane deliberately does not
 # make. Revisit if/when ELN gains a versioned publish.
@@ -2707,9 +2691,9 @@ build_image = true
 # (owner decision; capacity note in VARIANT-LIFECYCLE.md). gnome (#5350), tuna (#5351),
 # cosmic (#5354), xfce (#5352), niri (#5353) and kde (#5355) declare their
 # apk lists and flavors; each builds from the published stacks. wolffish:tuna builds and boots in CI (Build Wolffish run
-# 49616752054, docs/matrix-provenance.json). Its VM screenshot has no human
-# review, and image signing and promotion wait for the owner. ISO and qcow2
-# stay off until #5350 closes.
+# 49616752054). The image that run tested is signed and on the stable tag
+# wolffish:tuna, and a person read its boot screenshots (#5351; evidence in
+# docs/WHAT-WE-CAN-PROVE.md). ISO and qcow2 stay off until #5350 closes.
 # Construct sets CONFIG_MODULE_SIG_FORCE=y and
 # CONFIG_LOCK_DOWN_KERNEL_FORCE_INTEGRITY=y, with a key that exists only during
 # the kernel build. Later-built out-of-tree modules (including NVIDIA) cannot
@@ -2797,7 +2781,7 @@ codename = "Makaira nigricans"
 branding = { accent = "#1793D1", gnome_accent = "blue", base = "Arch Linux", homage = "Arch blue", plymouth = "rocket" }
 upstream_track = "rolling"
 description = "Based on Arch Linux (rolling)"
-base_image = "docker.io/archlinux/archlinux:latest@sha256:b19359bc8558224a29d888e8de388ddb6d7bc1eb2550db4ad03243be7c458ec2"
+base_image = "docker.io/archlinux/archlinux:latest@sha256:1aed91f98fc1cbbf557306c4f796f3f034469456ba7e4fd72e6ed53f36be2073"
 # Friendly alias: same digest also published as ghcr.io/tuna-os/<alias>:<flavor>
 aliases = ["arch", "archlinux"]
 # arm64 legs use ghcr.io/tuna-os/archlinuxarm instead (docker.io/archlinux
@@ -4038,7 +4022,9 @@ optional = [
   "orca",
 ]
 # Laptop audio firmware is separate from linux-firmware (tunaOS#2064).
-required = ["alsa-sof-firmware", "alsa-firmware"]
+# appstream: the live installer (gnome-setup) links libappstream.so.5 and no
+# package of this set pulls it in (tunaOS#6569, run 52766345781).
+required = ["alsa-sof-firmware", "alsa-firmware", "appstream"]
 include = [
   "gnome-fedora",
 ]
@@ -7043,7 +7029,10 @@ select = "auto"
 
 [hardware.x13s.require]
 # SoC, display, keyboard and touchpad, NVMe, USB-C, Wi-Fi, Bluetooth, audio,
-# battery. A missing one fails the build.
+# battery, camera. A missing one fails the build. UDMABUF is for the camera:
+# libcamera's software ISP needs udmabuf or a DMA system heap. Require udmabuf,
+# because systemd's udev rules give the desktop user access to it and not to
+# /dev/dma_heap.
 kconfig = [
   "CONFIG_ARCH_QCOM", "CONFIG_ARM_QCOM_CPUFREQ_HW", "CONFIG_ATH11K_PCI",
   "CONFIG_BATTERY_QCOM_BATTMGR", "CONFIG_BLK_DEV_NVME", "CONFIG_BT_HCIUART_QCA",
@@ -7052,7 +7041,7 @@ kconfig = [
   "CONFIG_PHY_QCOM_QMP_PCIE", "CONFIG_PINCTRL_SC8280XP", "CONFIG_QCOM_PMIC_GLINK",
   "CONFIG_QCOM_Q6V5_PAS", "CONFIG_QRTR", "CONFIG_RPMSG_QCOM_GLINK_SMEM",
   "CONFIG_SND_SOC_SC8280XP", "CONFIG_TYPEC", "CONFIG_UCSI_PMIC_GLINK",
-  "CONFIG_USB_DWC3",
+  "CONFIG_UDMABUF", "CONFIG_USB_DWC3",
 ]
 # Elan touchscreen (touchscreen models only), camera sensor supplies, live ISO
 # root (this profile builds no ISO). Arch Linux ARM's linux-aarch64 7.2.11 has
@@ -7586,39 +7575,20 @@ gpg_fingerprint = "A2A6AE245C8B2FC3A5CCCC5487283E7A6DFC22BC"
 # (installer-medium/evidence/images.json). EL10 bases stay on xfs; other
 # bases use btrfs (ext4 only for a composefs image whose kernel lacks the
 # btrfs fs-verity fix). installer-medium/docs/cells.md is the generated table.
-# fisherman_ref is the tuna-os/fisherman dev head the medium builds `fishermand`
-# from (a static Go binary; docs/FISHERMAND.md there). Resolved 2026-11-26 with
-# `gh api repos/tuna-os/fisherman/commits/dev`. It has the real executor
-# (fisherman#520), the btrfs fix (#527; run 45624212413), the saved recovery
-# key of a native frontend (#532; "io.systemd.System", run 45671929202), the
-# disk vendor of a virtio disk (#537), ConfigureTarget accessibility (#539),
-# the firmware boot entry named after the image (#541), the live locale,
-# keymap and time zone carried by SysInstall Run (#540; run 45690452449) and
-# no install with an empty LUKS passphrase (#543), whose finalize check tests
-# the keyslots only, not the LUKS2 tokens (#544; run 45820164130 failed every
-# install on #543 alone).
-# fisherman moved into tuna-os/installer with its history (installer#495;
-# tuna-os/fisherman is archived), so the pin is an installer commit
-# (fisherman/ there). 6a208cf1 = the tuna-os/fisherman commit 4968eaae
-# subtree-merged, plus six fishermand fixes: systemd-repart gets the disk's
-# sector size, so a copied XFS keeps working on the LUKS volume (#5119, EL10
-# albacore:kde and albacore:gnome stage 3), and systemd-firstboot --copy-*
-# replaces the image's own locale.conf (Ubuntu's systemd 255 fails with "File
-# exists", run 46057651259, gurnard:pantheon), ListSlots from the luksDump JSON (cryptsetup 2.8.7,
-# brussels:xfce; was the build-time patch of #5134) and the user account
-# written in process (useradd --root fails on EL10 shadow-utils 4.15), and root=UUID= added to an
-# installed boot entry that has none (Ubuntu composefs, gurnard:pantheon), and the progress bar following the image copy (installer#515; progress read from repart's sd_notify, #518) and the live session's desktop carried to the new account's AccountsService record (brussels:xfce). 6a208cf1 adds the
-# stderr of a failed systemd-repart to fishermand's journal, with repart at
-# debug level: the failed event keeps only the last line, which said nothing
-# on Snapper (installer#547, #5593). It is a commit of the branch
-# fix/repart-stderr-journal (installer#547), stacked on
-# fix/xfs-uuid-luks-sector (installer#517, stacked on installer#495); keep
-# those branches until the work is merged, then move the pin to the merge.
-# 4d101ccc (branch fix/postfix-luks-name-root, installer#570) maps the LUKS
-# root as "root" (rd.luks.name=<uuid>=root, not rd.luks.uuid=). bootc removes
-# root= from a systemd-boot composefs entry on update, and a second mapper name
-# then stopped the boot after `bootc switch` (tromso:kde, #5780).
-# Move it with a reviewed bump, never to a branch name.
+# fisherman_ref is the tuna-os/fisherman `dev` commit the medium builds
+# `fishermand` from (a static Go binary; docs/FISHERMAND.md there). Resolved
+# 2026-12-31 with `gh api repos/tuna-os/fisherman/commits/dev`. It has the
+# Cancel that holds during the disk check (#597; before it, the disk could
+# still be erased) and the fixes that only tuna-os/installer branches had
+# (#595). It also moves the running system to the disk on a btrfs seed
+# medium (#594, #602), releases a disk before an erase and keeps the
+# partitions on a free-space install (#604), and reports copy progress (#601).
+# It maps the LUKS root as "root", so a bootc update can still boot (#613,
+# tunaOS#5780). SysInstall Run seals no TPM key with Secure Boot off (#615,
+# tuna-os/ohio#590); gnome-setup patch 0013 asks for the passphrase there.
+# Until 2026-12-30 the medium built an installer commit
+# (4d101ccc).
+# Move the pin with a reviewed bump, never to a branch name.
 # systemd_ref is a pinned systemd main commit: the Varlink sysinstall API
 # needs post-262, and encrypted-root support reached main in systemd#44337
 # (merged 2026-10-30). The install toggles patch (systemd#44968, still open)
@@ -7630,8 +7600,8 @@ gpg_fingerprint = "A2A6AE245C8B2FC3A5CCCC5487283E7A6DFC22BC"
 schema_version = 2
 systemd_repo = "https://github.com/systemd/systemd.git"
 systemd_ref = "5371d8fe424c2183db505f570c9465691b9da489"
-fisherman_repo = "https://github.com/tuna-os/installer.git"
-fisherman_ref = "4d101ccc507a2af638e30a23e5dbdc6aabfc06f8"
+fisherman_repo = "https://github.com/tuna-os/fisherman.git"
+fisherman_ref = "34e1104b0b75c4d12a2cf097214ea3fbbf498057"
 chunk_bytes = 134217728
 headless = ["base"]
 
@@ -7893,7 +7863,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "12541009366566a51e389514ffc8fc955a68bd1e8562c046ae321ad37edbc375"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "e22418254e7b5c4001603bb8b0f262a7500408e1462de147c56235ad7803225f"
+target_observation_sha256 = "a69015b78043dd401475d5664353ec41239166b4db165e84496640731d200a89"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"

@@ -132,25 +132,12 @@ _select() {
   echo "${SEL[*]}"
 }
 
-# The flagship group names gnome-nvidia AND gnome-nvidia-hwe, and the EL10
-# family used to supply both. Only albacore builds gnome-nvidia-hwe now (the
-# sysroot.mount trial cell of tunaOS#2518). yellowfin and skipjack do not: that
-# image booted to an emergency shell on "unknown filesystem type 'xfs'", because
-# -hwe pulls a Fedora kernel whose modprobe path EL10 lacks. For them the group
-# resolves to gnome-nvidia alone, and the intersection in build-iso-group.sh is
-# what drops it, so no group needed editing.
-#
-# yellowfin, skipjack and bonito have the same shape, for different reasons.
-@test "select: yellowfin flagship resolves to gnome-nvidia alone" {
-  [ "$(_select '' yellowfin)" = "gnome-nvidia" ]
-}
-
-@test "select: skipjack flagship resolves to gnome-nvidia alone" {
-  [ "$(_select '' skipjack)" = "gnome-nvidia" ]
-}
-
-@test "select: albacore flagship keeps gnome-nvidia-hwe while it is the trial cell" {
-  [ "$(_select '' albacore)" = "gnome-nvidia gnome-nvidia-hwe" ]
+# The flagship group names gnome-nvidia AND gnome-nvidia-hwe. The EL10 family
+# builds both (tunaOS#2518), so the intersection in build-iso-group.sh keeps both.
+@test "select: EL10 flagships resolve to gnome-nvidia and gnome-nvidia-hwe" {
+  for variant in yellowfin albacore skipjack; do
+    [ "$(_select '' "$variant")" = "gnome-nvidia gnome-nvidia-hwe" ]
+  done
 }
 
 @test "select: bonito flagship shrinks (no gnome-nvidia-hwe on Fedora)" {

@@ -3,7 +3,8 @@
 All in-house session snaps are still `confinement: devmode`: as a strict snap
 the Xfce session did not start (run 52425515838). What is in place for the
 switch: snapper/ci.sh connects the plugs snapd does not auto-connect
-(login-session-control, login-session-observe, hardware-observe), and the boot
+(login-session-control, login-session-observe, hardware-observe), the Xfce
+recipe holds the plugs and bus names that run 52779447825 recorded, and the boot
 gate fails on any AppArmor denial of the session snap's own profiles. A new
 in-house snap lands here too: the first test names every snap it knows, so it
 forces the explicit strict-or-devmode choice.
@@ -535,3 +536,70 @@ def test_saving_the_allowed_list_never_fails_the_gate(tmp_path, desktop, report)
 def test_the_allowed_list_is_saved_also_when_the_session_did_not_start():
     boot = boot_body()
     assert boot.index("session_allowed_save") < boot.index("did not start in")
+
+
+# What the devmode gate of run 52779447825 recorded for the Xfce session: the
+# plugs that cover its ALLOWED lines, and the bus names it binds.
+XFCE_RECORDED_CONNECTIONS = {
+    "accountsservice": "accountsservice:accountsservice",
+    "mount-observe": ":mount-observe",
+    "shutdown": ":shutdown",
+}
+XFCE_BUS_NAMES = {
+    "org.freedesktop.FileManager1",
+    "org.freedesktop.Notifications",
+    "org.gtk.Settings",
+    "org.kde.StatusNotifierWatcher",
+    "org.xfce.FileManager",
+    "org.xfce.Notifyd",
+    "org.xfce.Panel",
+    "org.xfce.SessionManager",
+    "org.xfce.SettingsDaemon",
+    "org.xfce.Thunar",
+    "org.xfce.Xfconf",
+    "org.xfce.xfdesktop",
+}
+
+
+def test_the_xfce_session_owns_the_bus_names_it_binds():
+    data = recipe(SESSION)
+    slots = data.get("slots", {})
+    owned = {
+        slots[name]["name"]
+        for name in data["apps"][SESSION]["slots"]
+        if name in slots
+        and slots[name]["interface"] == "dbus"
+        and slots[name]["bus"] == "session"
+    }
+    assert owned == XFCE_BUS_NAMES
+
+
+def seeded_connections(snap: str) -> list[str]:
+    """Run the loop of seed_overlay() that writes the in-house connections."""
+    body = CI.read_text(encoding="utf-8")
+    start = body.index('for snap_name in "${LOCAL_SNAPS[@]}"; do\n\t\tfor plug_name')
+    loop = body[start : body.index('echo "connections:', start)]
+    loop = loop.replace('sudo tee -a "$o/usr/share/snapper/connections.txt" >/dev/null', "cat >&2")
+    out = subprocess.run(
+        ["bash", "-euc", f'LOCAL_SNAPS=({snap}); f() {{ local snap_name plug_name\n{loop}}}; f'],
+        capture_output=True,
+        text=True,
+    )
+    assert out.returncode == 0, out.stderr
+    return out.stderr.splitlines()
+
+
+def test_the_recorded_plugs_are_declared_and_connected():
+    plugs = recipe(SESSION)["apps"][SESSION]["plugs"]
+    lines = seeded_connections(SESSION)
+    for plug, slot in XFCE_RECORDED_CONNECTIONS.items():
+        assert plug in plugs, plug
+        assert f"{SESSION}:{plug} {slot}" in lines, lines
+
+
+@pytest.mark.parametrize("snap", sorted({"cosmic", "niri", "tuna", "pantheon"}))
+def test_the_recorded_plugs_are_connected_for_xfce_only(snap):
+    lines = seeded_connections(f"{snap}-desktop-session")
+    assert lines
+    for plug in XFCE_RECORDED_CONNECTIONS:
+        assert not [line for line in lines if f":{plug} " in line], lines

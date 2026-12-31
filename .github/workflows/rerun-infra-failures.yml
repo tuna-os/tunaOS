@@ -34,9 +34,9 @@ on:
       - Build Marlin
       - Build Sailfin
       - Build Skipjack
-      - "Build Stingray [experimental]"
-      - "Build Wahoo [experimental]"
-      - "Build Wolffish [experimental]"
+      - "Build Stingray (experimental)"
+      - "Build Wahoo (experimental)"
+      - "Build Wolffish (experimental)"
       - Build Yellowfin
       # The weekly lifecycle sweep fails the same two infra ways the
       # nightlies do (GHCR/podman on hosted runners), and its 08-13 red run
@@ -133,15 +133,24 @@ jobs:
           infra=false
           product=0
           infra_jobs=()
+          log_err="$(mktemp)"
           for job_id in "${failed[@]}"; do
             # A job whose runner died uploads no logs at all: the download is
             # a 404, and that absence is itself the signature. Treating it as
             # a product failure would mean the one fault that leaves no
             # evidence is also the one we never recover from.
-            if ! log="$(gh api "repos/${REPO}/actions/jobs/${job_id}/logs" 2>/dev/null)"; then
-              echo "  job ${job_id}: no logs (runner death) -> infra"
-              infra=true
-              infra_jobs+=("$job_id")
+            #
+            # Only the 404. A rate limit or API 5xx leaves the log unread, so
+            # the failure may be deterministic: do not re-run it (#5894).
+            if ! log="$(gh api "repos/${REPO}/actions/jobs/${job_id}/logs" 2>"$log_err")"; then
+              if grep -q "HTTP 404" "$log_err"; then
+                echo "  job ${job_id}: no logs (runner death) -> infra"
+                infra=true
+                infra_jobs+=("$job_id")
+              else
+                echo "  job ${job_id}: log unreadable ($(<"$log_err")) -> not classified"
+                product=$((product + 1))
+              fi
               continue
             fi
             if grep -qE "$patterns" <<<"$log"; then

@@ -303,6 +303,12 @@ esp_release() {
 	rmdir "$1" 2>/dev/null || true
 }
 
+# dracut live media, or tacklebox live media (Escape Hatch USB sticks boot with
+# root=tbox:CDLABEL=... tacklebox.live.squashimg=...; escape-hatch#1050).
+is_live_boot() {
+	grep -qE '(^| )(rd\.live\.image|root=live:|root=tbox:|tacklebox\.live\.)' "${R}/proc/cmdline" 2>/dev/null
+}
+
 check_boot_bls() {
 	local pretty dir f title found=0 uki=0 bad="" good="" esp rollback="" file="${R}/etc/os-release"
 	local -a dirs=() esps=()
@@ -346,6 +352,8 @@ check_boot_bls() {
 	if [[ "$found" -eq 0 ]]; then
 		if [[ "$uki" -eq 1 ]]; then
 			record boot.bls skip "no BLS entries; type-2 UKI entries take their title from the UKI's embedded os-release"
+		elif is_live_boot; then
+			record boot.bls skip "live media boots without boot loader entries"
 		else
 			record boot.bls fail "no boot loader entries under /boot, /boot/efi, /efi or an unmounted ESP"
 		fi
@@ -533,23 +541,20 @@ check_initramfs_plymouth() {
 
 # --------------------------------------------------------------- flatpak --
 
-is_live_boot() {
-	grep -qE '(^| )(rd\.live\.image|root=live:)' "${R}/proc/cmdline" 2>/dev/null
-}
-
 check_flatpak_remotes() {
-	local got want url expected_file
+	local got want url expected_file missing fedora
 	expected_file="$(tunaos_share tunaos/flatpak-remotes.expected)"
 	if ! command -v flatpak >/dev/null 2>&1; then
 		record flatpak.remotes skip "flatpak is not installed"
 		return
 	fi
+	# Every configured remote must be there, at its URL. More remotes are the
+	# user's own: an upgrade or a move keeps them (escape-hatch ADR 0002).
 	# --show-disabled: flatpak-add-fedora-repos.service adds fedora-testing
 	# disabled, which is still a configured upstream remote.
-	# The live session adds installer-local (file://) for the offline
-	# installer (customize-live); it never reaches an installed system.
-	got="$(flatpak remotes --system --show-disabled --columns=name,url 2>/dev/null | awk 'NF { u = $2; sub(/\/$/, "", u); print $1 "\t" u }' |
-		{ if is_live_boot; then grep -v '^installer-local	'; else cat; fi; } | sort -u)"
+	got="$(flatpak remotes --system --show-disabled --columns=name,url 2>/dev/null | awk 'NF { u = $2; sub(/\/$/, "", u); print $1 "\t" u }' | sort -u)"
+	# A Fedora remote fails even when it is an extra one.
+	fedora="$(awk -F'\t' 'tolower($1) ~ /^fedora/ || tolower($2) ~ /fedoraproject\.org/ { print $1 }' <<<"$got" | tr '\n' ' ')"
 	if [[ -r "$expected_file" ]]; then
 		want="$(awk -F'\t' 'NF { u = $2; sub(/\/$/, "", u); print $1 "\t" u }' "$expected_file" | sort -u)"
 	else
@@ -560,10 +565,11 @@ check_flatpak_remotes() {
 		want="$(printf 'flathub\n%s' "${url:+tuna-os}" | sed '/^$/d' | sort -u)"
 		got="$(cut -f1 <<<"$got" | sort -u)"
 	fi
-	if [[ "$got" == "$want" ]]; then
+	missing="$(comm -13 <(printf '%s\n' "$got") <(printf '%s\n' "$want"))"
+	if [[ -z "$missing" && -z "$fedora" ]]; then
 		record flatpak.remotes pass "system remotes: $(cut -f1 <<<"$got" | tr '\n' ' ')"
 	else
-		record flatpak.remotes fail "system remotes [$(tr '\n\t' '; ' <<<"$got")] != configured [$(tr '\n\t' '; ' <<<"$want")]"
+		record flatpak.remotes fail "system remotes [$(tr '\n\t' '; ' <<<"$got")]: missing [$(tr '\n\t' '; ' <<<"$missing")], Fedora [${fedora% }]"
 	fi
 }
 

@@ -35,6 +35,14 @@ VERSIONS = {"downloads": {
 GNOME_AMD = f"org.bootcinstaller.Installer@{digest('a')}"
 GNOME_ARM = f"org.bootcinstaller.Installer@{digest('b')}"
 KDE_AMD = f"org.tunaos.InstallerKde@{digest('c')}"
+BASE_LABEL = "org.tunaos.live-overlay.base-digest"
+BASES = {"amd64": digest("e"), "arm64": digest("f")}
+
+
+def base_index(digests: dict = BASES) -> str:
+    return json.dumps({"manifests": [
+        {"digest": value, "platform": {"os": "linux", "architecture": arch}}
+        for arch, value in digests.items()]})
 
 
 def row(flavor: str, arch: str = "amd64") -> dict:
@@ -42,22 +50,34 @@ def row(flavor: str, arch: str = "amd64") -> dict:
             "platform": f"linux/{arch}"}
 
 
-def run(tmp_path: Path, rows: list[dict], published: dict | None = None):
-    """`published` maps "<tag> <arch>" to a pin, None (no label) or an error text."""
+def run(tmp_path: Path, rows: list[dict], published: dict | None = None, bases: dict | None = None):
+    """`published` maps "<tag> <arch>" to a pin, None (no label) or an error text,
+    or to [pin, base digest]; by default an overlay is bound to the current base.
+    `bases` maps a base "<name>:<tag>" to its raw index or an error text."""
     versions = tmp_path / "image-versions.yaml"
     versions.write_text(yaml.safe_dump(VERSIONS))
     answers = tmp_path / "answers.json"
     answers.write_text(json.dumps(published or {}))
+    indexes = tmp_path / "bases.json"
+    indexes.write_text(json.dumps(bases or {}))
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     (bin_dir / "skopeo").write_text(f"""#!{sys.executable}
 import json, sys
+if "--raw" in sys.argv:
+    image = sys.argv[-1].removeprefix("docker://{DEST}/")
+    answer = json.load(open({str(indexes)!r})).get(image, {base_index()!r})
+    if answer.startswith("error"):
+        sys.exit(answer)
+    sys.exit(print(answer))
 arch = sys.argv[sys.argv.index("--override-arch") + 1]
 tag = sys.argv[-1].removeprefix("docker://{DEST}/live-overlay:")
 answer = json.load(open({str(answers)!r})).get(f"{{tag}} {{arch}}", "error: manifest unknown")
-if answer and answer.startswith("error"):
+if isinstance(answer, str) and answer.startswith("error"):
     sys.exit(answer)
-print(json.dumps({{"config": {{"Labels": {{"{LABEL}": answer}} if answer else None}}}}))
+pin, base = answer if isinstance(answer, list) else (answer, {BASES!r}[arch])
+labels = {{key: value for key, value in (("{LABEL}", pin), ("{BASE_LABEL}", base)) if value}}
+print(json.dumps({{"config": {{"Labels": labels or None}}}}))
 """)
     (bin_dir / "skopeo").chmod(0o755)
     command = [sys.executable, str(ROOT / "scripts/live_overlay_installer_pin.py"),

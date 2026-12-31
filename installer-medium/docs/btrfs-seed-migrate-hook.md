@@ -77,6 +77,8 @@ record passes only when all of these are true:
   device and no missing device is in it. `btrfs device stats` names the devices.
 - The file written live has the same sha256.
 - The `boot_id` is not the one of the live session.
+- `live-left` is empty: no file of `/etc` names `liveuser`, and its sudo rule, its
+  home and the record of `medium-live-undo` are gone.
 - On a TPM lane, the disk opened with no passphrase prompt: `tpm-unlock` is
   `pass`. After 120 s the harness looks for a prompt. If there is one, it types
   the passphrase to collect the evidence, and the record fails with
@@ -307,6 +309,9 @@ Status, for `bonito:gnome` from USB:
   51607852357).
 - The restart from the migrated disk with a typed passphrase, with the live file
   intact: `proven` (run 51563357760).
+- The removal of the live session at the first start from the disk: `proven` on
+  `bonito:gnome` (run 52712199307). Not run in a VM: the other desktops, and an
+  install that makes an account, with files saved in the live session.
 - The TPM unlock with no prompt, without Secure Boot: `proven` (run
   51607852357).
 - `bootc switch` and rollback on the migrated disk, without Secure Boot:
@@ -384,13 +389,46 @@ Limits:
 - The copy keeps the UUIDs of `/boot` and the ESP, because the `grub.cfg` of the
   ESP can find `/boot` by UUID. Remove the medium before the restart. With both
   disks attached, two file systems have the same UUID.
-- The live root has no tmpfs overlay, so the changes of the live session stay on
-  the installed disk. These include the account `liveuser` with no password, its
-  sudo rule with no password, its automatic login and the medium-only sysext. No
-  step removes them yet. Do not offer this path to users before one does.
+- The live root has no tmpfs overlay, so the changes of the live session move to
+  the disk. The first start removes them: see "The live session on the disk".
 
 `post.d/10-medium-finish` is not part of this path. It changes the UUID of a
 root that is not mounted.
+
+## The live session on the disk
+
+The live session writes an account `liveuser` with no password, a sudo rule with
+no password, an automatic login and settings for each desktop. It runs as that
+account until the restart, so it cannot remove it. `/usr/libexec/medium-live-undo`
+does that at the first start from the disk:
+
+1. `medium-live-setup` calls `snapshot` before its first change and `record`
+   after its last hook. The record in `/var/lib/medium-live/undo` has the
+   content of each changed file of `/etc`, before and after. Only a seed medium
+   does this.
+2. `medium-migrate-btrfs` refuses a session with no complete record, so `Check`
+   says `supported: false`.
+3. `medium-live-undo.service` runs `medium-live-undo run` before
+   `systemd-user-sessions.service` and any login manager. It does nothing with
+   `tunaos.live` on the command line or without a record.
+
+What the last step does:
+
+- It removes the sudo rule first, then the account, its home and its records.
+- It puts back each file of `/etc` that nobody changed after the live setup. A
+  file that the install changed stays, for example one with the automatic login
+  of the new account. If it still names `liveuser`, it goes back.
+- The language, the time zone, the keyboard and the names of the computer stay.
+- It moves files that the person saved in the live session to `Live session` in
+  the home of the new account. Hidden files and settings are not kept. With no
+  account, or more than one, they go to `/var/lib/medium-live/Live session`,
+  which only root can read.
+- It removes the medium-only sysext.
+
+If the account or the sudo rule is still there after that, the service fails.
+`systemd-user-sessions.service` requires it, so only root can log in, and the
+next start tries again. The `seed-reboot` record of the `btrfs_migrate` lane
+fails when anything of the live session is left.
 
 ## Initrd slot
 
@@ -474,9 +512,8 @@ These items remain:
   lane, and cells other than `bonito:gnome`: `not run`.
 - A seed in the default medium. Only a `btrfs_seed` or `btrfs_migrate` dispatch
   sets the flag, so `Check` reports `supported: false` on every other medium.
-- A caller. `fishermand` and the frontends do not call `Run` or
+- A caller. The pinned `fishermand` does not call `Run` or
   `medium-migrate-finish` yet. Only the probe does.
-- Removal of the live account and its settings from the migrated root.
 - TPM enrolment outside the probe.
 - A VM test of `30-medium-composefs-verity` with a real `fsverity`, `fsverity`
   in the live image of composefs cells, and systemd-boot cells.

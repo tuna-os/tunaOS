@@ -53,7 +53,7 @@ Stage 4:  gnome-nvidia-hwe                              (layer on gnome-hwe)
 | `reusable-build-artifacts.yml` | ISO/QCOW2 generation |
 | `promote-stable.yml` | RFC 018 `:testing` → `:stable` promotion. Daily at 06:00 UTC, it moves the bare tags of each cell to a soaked `:testing` image (see [Stable promotion](#stable-promotion)) |
 
-`negativo17-outage-proof.yml` (dispatch and weekly, read-only, pushes nothing) builds `yellowfin:base` and then `yellowfin:base-nvidia` on that local base, and the same two for `bonito`, with `SIMULATE_NEGATIVO17_OUTAGE=1`. The switch makes `scripts/build-image-inner.sh` pass `--add-host negativo17.org:127.0.0.1 --no-cache`, so curl is refused in every RUN step (tunaOS#6060). Each job fails unless the log shows the tunaOS-copy `nvidia-driver-selinux` warning, `ffmpeg -decoders` lists `h264` and `hevc`, and `rpm -q nvidia-driver-selinux` succeeds. The yellowfin job also needs the RPM Fusion codec warning (Fedora's Bonito takes RPM Fusion codecs with or without the outage). The EL10 images read the policy from `nvidia-driver-selinux-el10`; Bonito (Fedora 44) reads `nvidia-driver-selinux-fc44` (both pinned in `image-versions.yaml`, chosen by `scripts/build-image-inner.sh` like the akmods stream, so the fc44 copy is also mounted on an HWE overlay). The job proves only the cells it builds: yellowfin and bonito (Fedora 44) `base` and `base-nvidia`. **Unproven:** the EL10 HWE NVIDIA overlays (yellowfin, albacore and skipjack `*-hwe`, albacore `gnome-nvidia-hwe`) and the NVIDIA flavors of `bonito-rawhide`. The EL10 HWE overlays take the Fedora 44 akmods bundle on an EL10 base with no Fedora repos. `bonito-rawhide` takes the same bundle on `fedora-bootc:rawhide`, whose `VERSION_ID` is above 44. The EGL libraries and the fc44 policy's dependencies are measured for Fedora 44 only, so `20-nvidia.sh` takes the signed fc44 copy only when `/etc/os-release` says `ID=fedora` and `VERSION_ID` equals the bundle's release. Both unproven bases still stop while negativo17.org is down. **Not yet run:** dispatch it after merge. The switch is off by default and leaves the build command unchanged.
+`negativo17-outage-proof.yml` (dispatch and weekly, read-only, pushes nothing) builds `yellowfin:base` and then `yellowfin:base-nvidia` on that local base, and the same two for `bonito`, with `SIMULATE_NEGATIVO17_OUTAGE=1`. The switch makes `scripts/build-image-inner.sh` pass `--add-host negativo17.org:127.0.0.1 --no-cache`, so curl is refused in every RUN step (tunaOS#6060). Each job fails unless the log shows the tunaOS-copy `nvidia-driver-selinux` warning, `ffmpeg -decoders` lists `h264` and `hevc`, and `rpm -q nvidia-driver-selinux` succeeds. The yellowfin job also needs the RPM Fusion codec warning (Fedora's Bonito takes RPM Fusion codecs with or without the outage). The EL10 images read the policy from `nvidia-driver-selinux-el10`; Bonito (Fedora 44) reads `nvidia-driver-selinux-fc44` (both pinned in `image-versions.yaml`, chosen by `scripts/build-image-inner.sh` like the akmods stream, so the fc44 copy is also mounted on an HWE overlay). The job proves only the cells it builds: yellowfin and bonito (Fedora 44) `base` and `base-nvidia`. **Unproven:** the EL10 HWE NVIDIA overlays (yellowfin, albacore and skipjack `*-hwe`, including `gnome-nvidia-hwe`) and the NVIDIA flavors of `bonito-rawhide`. The EL10 HWE overlays take the Fedora 44 akmods bundle on an EL10 base with no Fedora repos. `bonito-rawhide` takes the same bundle on `fedora-bootc:rawhide`, whose `VERSION_ID` is above 44. The EGL libraries and the fc44 policy's dependencies are measured for Fedora 44 only, so `20-nvidia.sh` takes the signed fc44 copy only when `/etc/os-release` says `ID=fedora` and `VERSION_ID` equals the bundle's release. Both unproven bases still stop while negativo17.org is down. **Not yet run:** dispatch it after merge. The switch is off by default and leaves the build command unchanged.
 
 ---
 
@@ -76,6 +76,8 @@ Stage 4:  gnome-nvidia-hwe                              (layer on gnome-hwe)
    - Thus the `org.tunaos.live-overlay.base-digest` annotation follows the image that tacklebox selects.
    - GitHub workflow state controls activation. There is no YAML enable switch. If `live-overlay.yml` is disabled, the dispatch step fails and prints `gh workflow enable live-overlay.yml`. The step continues on error, so the variant run stays green. Keep the workflow disabled until strict frontend proof is reviewed. Activation enables the weekly schedule and future eligible after-Promote dispatches; it does not qualify an image.
    - A push to `main` that changes `image-versions.yaml` rebuilds the overlays whose installer is not the one pinned there. `scripts/live_overlay_installer_pin.py` compares the label `org.tunaos.live-overlay.installer-pin` of each published overlay with the pin. An overlay without the label counts as old. At most 8 overlay jobs run at a time. `gh workflow run live-overlay.yml -f only_stale=true` starts the same comparison by hand.
+   - The same comparison runs every six hours. It also rebuilds a cell whose overlay `org.tunaos.live-overlay.base-digest` is not in the index that the base tag names now (#5888). `only_stale=true` checks this too. A scheduled drift check is titled `Live Overlay drift check <run number>`. When it fails, `scheduled-failure-alert.yml` reports it. When it passes, the alert does not close the issue, because the check can build nothing.
+   - These dispatches are fan-out: one for each cell whose bare tag was written, by this job or by `Rebind overlays` in `promote-stable.yml`. Many run on the same `main` SHA. A rerun audit must not count them as retries. Their run title is `Live Overlay <variant>:<flavor> <base index digest>`; only a second run with the same title repeats work.
 9. **Hardware overlays** — the same job rebuilds every enabled hardware-profile flavor (`hardware = "<id>"`, for example `bonito:gnome-x13s`) whose `parent` is the promoted cell.
    - `scripts/dispatch-hardware-overlays.sh` sends one `build-<variant>.yml` dispatch with `flavor=<id>` for each such flavor.
    - `build-variant.yml` builds a hardware flavor only when a dispatch names it. Schedules and `flavor=all` leave it out, so it never chains on an unpromoted `-candidate` parent.
@@ -89,7 +91,7 @@ Stage 4:  gnome-nvidia-hwe                              (layer on gnome-hwe)
 pin the GNOME/Pantheon legacy bundle imports only. KDE, COSMIC, Niri and Xfce
 install their apps from the configured `tuna-os` remote. In contrast,
 `scripts/check-installer-fisherman-pins.py` checks the declared fisherman
-sources for all five frontends on `bootc-installer@prod`. Its source floor is
+sources for all five frontends on `tuna-os/installer@dev`. Its source floor is
 `230f6ec856bf70f40faf76dc1c9e7327cf1a7a2f`. All five frontends build from the
 committed `fisherman` gitlink, not the current tip of the branch in `.gitmodules`.
 The source check does not prove the deployed binary's identity.
@@ -114,6 +116,16 @@ prove a VM desktop boot or an end-to-end installation. Record those results
 as separate evidence.
 
 ---
+
+## Re-running a failed build
+
+`rerun-infra-failures.yml` is the only workflow that re-runs a failed job. It re-runs only when every failed job of the run is attributed to infra. A log that cannot be read is not attributed, except for the 404 of a dead runner.
+
+To re-run a failed `Build *` run by hand, do not use **Re-run jobs** or `gh run rerun`. Both also re-run deterministic failures on the same SHA. Use the classifier:
+
+```bash
+gh workflow run rerun-infra-failures.yml -f run_id=<run id>
+```
 
 ## Stable promotion dry run
 
@@ -346,16 +358,18 @@ This is a probe, not a gate. It publishes nothing, and Promote does not wait for
 - **A pass proves:** this digest installs to a disk, and the disk boots to a login prompt on the serial console.
 - **A pass does not prove:** a rendered desktop, or any stage of the seven-stage installer test. The verdict also gives the desktop contract marker (`ok`, `fail`, `waived` or `absent`). The script judges it only with `REQUIRE_CONTRACT=1`. Scheduled and manual runs set it: `fail` or `absent` then fails the job with `stage` `contract`, and `ok` or `waived` passes. A pull request run reports the marker only, because it reads published images and not the diff. The script waits 420 seconds for the marker after the login prompt. The machine has no DRM render node, which COSMIC and niri need. The contract unit has a start limit, and emulation can be slower. The limit was 90 seconds in the images of run 51691671265 and is 300 seconds in images that `install-desktop.sh` builds now.
 
-Status, from run 51691671265 (all six flavors, ring `testing`, TCG emulation): on arm64, the boot of marlin to a serial login prompt is **proven** for gnome, kde, cosmic, niri, xfce and tuna. The result holds only for these digests. In the earlier run 51595425357, the kernel stopped with an Oops after switch root for cosmic (row 263 of the [failure catalog](ci-troubleshooting/failures/row-263-the-arm64-boot-probe-reports-stage-boot-login-false.md)). The cosmic digest is the same in both runs.
+Status, from the scheduled run [52745491733](https://github.com/tuna-os/tunaos/actions/runs/52745491733) (2026-12-30, `main` at `239218986`, all six flavors, ring `testing`, TCG emulation): on arm64, the boot of marlin to a serial login prompt is **proven** for gnome, kde, cosmic, niri, xfce and tuna. All six jobs passed with the contract marker `ok`. The result holds only for these digests.
+
+Earlier runs tested other images. Run 51691671265 booted all six flavors to a login prompt, but tuna reported the marker `absent` ([row 280](ci-troubleshooting/failures/row-280-the-arm64-boot-probe-reports-contract-marker-absent.md)). In run 51595425357, before it, the kernel stopped with an Oops after switch root for cosmic (row 263 of the [failure catalog](ci-troubleshooting/failures/row-263-the-arm64-boot-probe-reports-stage-boot-login-false.md)). The cosmic digest was the same in those two runs.
 
 | Flavor | Boot to login prompt | `contract_marker` | Image digest |
 |---|---|---|---|
-| gnome | proven | `ok` | `sha256:143e40bd29df154ecd183147c749206e3b639a357e18e62815d880c75e460f6f` |
-| kde | proven | `ok` | `sha256:c429e3a6ee17c7f578ce78eef66cd3466bd1e4229393d123aaa6ffa234368958` |
-| niri | proven | `ok` | `sha256:f7bcf6c4c28605469cf33c9ff9f185c9c8fe519b773a2145f1ba92f1e6e25d0d` |
-| xfce | proven | `ok` | `sha256:7ed2d260f0a2a8452576f8b6e20fc08b088a19d8b6b80e9d0505272d8b0db0ac` |
-| tuna | proven | `absent` ([row 280](ci-troubleshooting/failures/row-280-the-arm64-boot-probe-reports-contract-marker-absent.md)) | `sha256:e76befe46e729a8a3dfa9efc8fce86c9db39e59b4fb2f573cdcb71e7c3a137de` |
-| cosmic | proven | `ok` | `sha256:2ba1e1edf7c2d63663bbdfc79c19c437bf7aadb197e41ed9c44794620c23b600` |
+| gnome | proven | `ok` | `sha256:f6364a628296fb8d9caa1a083836c36a22b4dfefee9b0ca5289b772052b45665` |
+| kde | proven | `ok` | `sha256:94bd49f800ea267ac7eb2f216705ff0ed58f2a598e3340063daf4e30f6b476b7` |
+| niri | proven | `ok` | `sha256:3f8c5ed02d307dee9c9c217c7079943a16770c6e6482ab07ecf1e98b4eebdaf9` |
+| xfce | proven | `ok` | `sha256:f0f12909b25d86b133e29349346b1733476594e251bd2ad4e67d5cdfa76c2fef` |
+| tuna | proven | `ok` | `sha256:a9e5ff62cc99e6883a02f9fbf7f57ea811dcb09b9847d3a8d16bab822b4c2877` |
+| cosmic | proven | `ok` | `sha256:f4e615ca612e99f56e45e4f6889263daab71a45543416e73ab3827bf75fdfa86` |
 
 The rendered desktop is **unproven** for all six flavors. The arm64 installer test is **not run**. `image-installer.yml` has a dispatch-only `arm64` input (#6221) that runs only `marlin:gnome` on `ubuntu-24.04-arm`: it resolves the cell with `matrix.py --arch arm64`, builds the medium and publishes nothing. Its first run, 51992376727, stopped at the Flatpak bake with `error: Nothing matches org.tunaos.letters in remote flatpark`, because FlatPark publishes no aarch64 build of `org.tunaos.letters`. When the build arch is not x86_64, `installer-medium/flatpak/bake-flatpaks.sh` now checks each ref with `flatpak remote-info` first. It leaves out an app that its remote does not publish for that arch, prints a `::warning::` line and passes the app to `scripts/check-flatpak-medium.py --absent`, so the check still fails on any other missing or extra app. This matches `flatpak preinstall` in the image, which skips a ref that no remote carries. On x86_64 every declared ref stays mandatory. The `marlin:gnome` arm64 medium build is **proven** by run 52440686121 (2026-12-29, `main`, `arm64=true`, `publish=false`): it built `medium.iso` and left out the four Flatpaks with no aarch64 build (`org.tunaos.compass`, `org.tunaos.decks`, `org.tunaos.tables` and `org.tunaos.letters`). That run ran no stage. The job now also runs the seven stages with `run_e2e.py --arch arm64`: `qemu-system-aarch64` on the `virt` machine with AAVMF and a software TPM, TCG emulation, the USB lane only and an ext4 root. It waits up to 2400 s for SSH and 1800 s for the frontend. Secure Boot and virgl are not supported on arm64. No run of this e2e lane is recorded, so all seven stages are **not run**. The other five marlin desktops are **not run**; the job takes `marlin:gnome` only, until one run shows how long the stages take under TCG.
 

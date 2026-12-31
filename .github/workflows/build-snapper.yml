@@ -141,6 +141,10 @@ jobs:
         run: snapper/runner-setup.sh
 
       - name: Build the in-house session snaps
+        env:
+          # A gate may test with an upstream release asset when its recipe
+          # cannot build (snapper/ci.sh fallback_snap). publish never does.
+          UPSTREAM_FALLBACK: "1"
         run: snapper/ci.sh snaps
 
       - name: Fetch snaps

@@ -16,6 +16,9 @@ ConditionPathExists=/usr/libexec/fishermand
 DefaultDependencies=no
 Requires=fishermand-sysinstall.socket fishermand-cryptenroll.socket fishermand-shutdown.socket fishermand-fisherman.socket
 After=fishermand-sysinstall.socket fishermand-cryptenroll.socket fishermand-shutdown.socket fishermand-fisherman.socket
+# Without this socket fishermand copies the medium and does not say why
+# (tunaOS#4908).
+After=medium-migrate.socket
 Wants=modprobe@loop.service modprobe@dm_mod.service
 After=modprobe@loop.service modprobe@dm_mod.service
 Conflicts=shutdown.target

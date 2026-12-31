@@ -91,6 +91,8 @@ from guest_checks import (  # noqa: F401  (names re-exported for callers and tes
     REBOOT_PROBE_LIMIT,
     REBOOT_PROBE_PAUSE,
     RECOVERY_KEY_CHECK,
+    disk_has_tpm_token,
+    nothing_sealed_verdict,
     RUNTIME_DIR,
     SCREEN_H,
     SCREEN_W,
@@ -203,12 +205,14 @@ from stage_walkers import (  # noqa: F401  (names re-exported for callers and te
     cosmic_language_page,
     disk_radio_by_label,
     dump_failure,
+    enter_disk_passphrase,
     entry_value,
     initial_setup_command,
     installer_made_account,
     installer_windows,
     key_press,
     language_verdict,
+    leave_overview,
     photograph_progress,
     pick_gdm_user,
     pick_greeter_user,
@@ -777,6 +781,11 @@ def start_swtpm(work, name):
 # 47129219542) and left no output: no line of bootc, no journal, no sign of
 # whether the pull moved, the guest was starved or SSH died.
 SWITCH_UNIT = "e2e-bootc-switch"
+# bootc runs in a second unit that systemd starts directly (tunaOS#6532). On
+# SELinux that puts it in install_t, as `sudo bootc` and uupd.service do, so it
+# may write a label that the booted policy does not have. Under /bin/sh in a
+# unit it stays unconfined_service_t and the kernel refuses that label.
+SWITCH_BOOTC_UNIT = "bootc-e2e-switch"
 SWITCH_LOG = "/var/log/e2e-bootc-switch.log"
 SWITCH_RC = "/run/e2e-bootc-switch.rc"
 SWITCH_BUDGET = 2400
@@ -815,6 +824,8 @@ SWITCH_DIAGNOSTICS = (
     "echo '--- memory and pressure'; free -m; cat /proc/pressure/cpu /proc/pressure/io /proc/pressure/memory 2>&1; "
     "echo '--- disk'; df -h / /sysroot /var 2>&1; du -sxm /sysroot/composefs/* 2>&1 | tail -n 10; "
     "echo '--- kernel'; dmesg 2>&1 | grep -iE 'oom|blocked for more|hung_task|segfault|i/o error|ext4|erofs|overlay' | tail -n 30; "
+    "echo '--- selinux'; getenforce 2>&1; ls -Z /usr/bin/bootc 2>&1; "
+    "dmesg 2>&1 | grep -iE 'avc:|selinux' | tail -n 20; "
     "echo '--- network'; ip -br addr 2>&1; cat /proc/net/dev; "
     "command -v curl >/dev/null && timeout 30 curl -s -o /dev/null -w 'ghcr.io %{http_code} in %{time_total}s\\n' https://ghcr.io/v2/; "
     "echo '--- journal tail'; journalctl -b --no-pager -o short-monotonic -n 400 2>&1 "
@@ -842,14 +853,16 @@ def watched_bootc_switch(
     switch_args = f"--transport {transport} {target}" if transport else target
     start = (
         f"rm -f {SWITCH_RC} {SWITCH_LOG}; ({SERIAL_JOURNAL}) 2>&1; "
-        f"systemd-run --unit={SWITCH_UNIT} --quiet --setenv=RUST_LOG=info --setenv=NO_COLOR=1 "
+        f"systemd-run --unit={SWITCH_UNIT} --quiet "
         f"-p StandardOutput=append:{SWITCH_LOG} -p StandardError=append:{SWITCH_LOG} "
         # No "$" here: systemd expands variables in the command of a unit.
         # Only the echo goes to SWITCH_RC. A redirect after `fi` also took
         # the stdout of bootc ("Queued for next boot: ..."), so the file
         # never read as a bare number and the harness waited the whole
         # budget after a switch that had succeeded (tunaOS#5406).
-        f"/bin/sh -c 'if bootc switch {switch_args}; then echo 0 > {SWITCH_RC}; else echo 1 > {SWITCH_RC}; fi'"
+        f"/bin/sh -c 'if systemd-run --unit={SWITCH_BOOTC_UNIT} --quiet --wait --pipe --collect "
+        "--setenv=RUST_LOG=info --setenv=NO_COLOR=1 "
+        f"bootc switch {switch_args}; then echo 0 > {SWITCH_RC}; else echo 1 > {SWITCH_RC}; fi'"
         " 2>&1"
     )
     result = {"rc": None, "output": "", "samples": []}
@@ -998,7 +1011,8 @@ def run_cell(args):
                 if stage["id"] == "live-boot" and getattr(args, "btrfs_seed", False):
                     print("  probe seed-sprout: the live root is a btrfs sprout that can migrate")
                 if migrate:
-                    print("  probe seed-migrate: io.tunaos.Install.Migrate moves the live root to the target disk")
+                    who = "fishermand" if getattr(args, "fishermand_install", False) else "io.tunaos.Install.Migrate"
+                    print(f"  probe seed-migrate: {who} moves the live root to the target disk")
                     print("  probe seed-reboot: the target disk starts without the medium and keeps the live file")
                     print("  probe seed-switch-rollback: bootc switch and bootc rollback keep the live file")
                     print("  probe seed-upgrade-rollback: bootc upgrade and bootc rollback keep the live file")
@@ -1064,7 +1078,7 @@ def run_boot(args, boot, shots, evidence):
     arch = getattr(args, "arch", "amd64")
     seed_records = []
     try:
-        if args.tpm:
+        if getattr(args, "vtpm", args.tpm):
             swtpm_proc, tpm_sock = start_swtpm(work, boot)
         vars_copy = work / f"ovmf-vars-{boot}.fd"
         shutil.copyfile(args.ovmf_vars, vars_copy)
@@ -1117,7 +1131,7 @@ def run_boot(args, boot, shots, evidence):
             nonlocal vm, swtpm_proc, tpm_sock
             stop(vm, graceful=180)
             stop_recording(boot)
-            if args.tpm:
+            if getattr(args, "vtpm", args.tpm):
                 stop(swtpm_proc)
                 swtpm_proc, tpm_sock = start_swtpm(work, boot)
             vm = start("disk", f"serial-{boot}-installed.log")
@@ -1565,6 +1579,8 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
     png, dark = settled_shot(shot, "6-desktop-status")
     key_opens = recovery_key_opens_the_disk(args)
     unlock_verdict(stage_results, key_opens, getattr(args, "recovery_key_source", None))
+    if getattr(args, "vtpm", False) and not args.tpm:
+        nothing_sealed_verdict(stage_results, disk_has_tpm_token(args))
     # The desktop of a user is up when a session of class `user` is on a seat.
     # A greeter alone is the first-boot setup or a login that nobody drove.
     # The user's session stays listed when a greeter takes the display (#6047).
@@ -1774,7 +1790,9 @@ def seed_migrate_record(args, sprout):
     A timeout or an SSH failure is a failed record, never an exception."""
     start, stopped = time.monotonic(), None
     lane = "tpm" if getattr(args, "tpm", False) else "no-tpm"
-    command = f"sudo -n bash -c {shlex.quote(MIGRATE_PROBE)} migrate-probe {MIGRATE_LIMIT} {lane} 2>&1"
+    installer = "fishermand" if getattr(args, "fishermand_install", False) else "probe"
+    command = f"sudo -n bash -c {shlex.quote(MIGRATE_PROBE)} migrate-probe {MIGRATE_LIMIT} {lane}"
+    command += " fishermand 2>&1" if installer == "fishermand" else " 2>&1"
     try:
         _, out = ssh_run(args.ssh_port, args.ssh_key, command, timeout=MIGRATE_SSH_LIMIT, stdin=f"{E2E_PASSWORD}\n")
     except subprocess.TimeoutExpired as exc:
@@ -1788,10 +1806,11 @@ def seed_migrate_record(args, sprout):
     replies, output = migrate_replies(facts.pop("replies", ""))
     if stopped is None and not facts:
         stopped = f"the migration probe gave no answer: {out.strip()[-300:] or 'no output'}"
-    problems = [stopped] if stopped else migrate_problems(facts, replies, output, sprout)
+    problems = [stopped] if stopped else migrate_problems(facts, replies, output, sprout, installer == "fishermand")
     record = {
         "id": "seed-migrate",
         "status": "fail" if problems else "pass",
+        "installer": installer,
         **facts,
         "replies": replies,
         "elapsed-seconds": round(time.monotonic() - start, 1),
@@ -2897,9 +2916,20 @@ def middle_stages_atspi(args, shot, qmp, stage_results, app, a11y=None):
     marker_first(args)
     try:
         if not native:
+            if ocr_fallback.ocr_available():
+                leave_overview(
+                    shot, qmp.send_keys, lambda png: ocr_fallback.page_text(ocr_fallback.words(png))
+                )
             walk_install(driver, app, shot, act, qmp.send_keys)
-        # The copy runs; the next page is the recovery key or the done page.
-        driver.wait_for(app, {Page.RECOVERY_KEY, Page.COMPLETE}, timeout=900)
+        # The copy runs; the next page is the recovery key or the done page,
+        # with the disk passphrase page first where the TPM gets no key.
+        after_copy = driver.wait_for(
+            app, {Page.PASSPHRASE, Page.RECOVERY_KEY, Page.COMPLETE}, timeout=900
+        )
+        if after_copy is Page.PASSPHRASE:
+            shot("3-passphrase")
+            enter_disk_passphrase(driver, app, act, qmp.send_keys)
+            driver.wait_for(app, {Page.RECOVERY_KEY, Page.COMPLETE}, timeout=120)
     except DriverError as exc:
         log_snapshot(driver)
         error = str(exc)
@@ -3672,6 +3702,19 @@ def finish(evidence, boot, stage_results, code, a11y=None):
     return code
 
 
+# The desktops whose installer frontend is gnome-setup.
+GNOME_SETUP_DESKTOPS = ("gnome", "tuna", "pantheon")
+
+
+def asks_passphrase_with_tpm(cell, secure_boot):
+    """Whether this install asks for a disk passphrase although there is a TPM.
+
+    gnome-setup does with Secure Boot off (patch 0013), and the installer
+    service seals nothing then (tuna-os/ohio#590)."""
+    desktop = cell.partition(":")[2].split("-")[0]
+    return not secure_boot and desktop in GNOME_SETUP_DESKTOPS
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cell", default="tromso:kde")
@@ -3731,6 +3774,13 @@ def main(argv=None):
         "io.tunaos.Install.Migrate, start that disk without the medium, switch to --candidate, roll back, upgrade to --candidate, roll back and stop there: "
         "no installer stage runs (GRUB cells only, implies --btrfs-seed)",
     )
+    parser.add_argument(
+        "--fishermand-install",
+        action="store_true",
+        default=False,
+        help="with --btrfs-migrate: fishermand makes the partitions, moves the live system and makes an account, "
+        "with the calls of an installer frontend (implies --btrfs-migrate)",
+    )
     parser.add_argument("--virgl", dest="virgl", action="store_true", default=False)
     parser.add_argument("--no-virgl", dest="virgl", action="store_false")
     parser.add_argument("--kvm", dest="kvm", action="store_true", default=True)
@@ -3754,10 +3804,16 @@ def main(argv=None):
         parser.error(ARM64_HAS_NO_SECURE_BOOT_OR_VIRGL)
     if args.stamp_timeout is None:
         args.stamp_timeout = ARM64_STAMP_TIMEOUT if arm64 else STAMP_TIMEOUT
+    args.btrfs_migrate = args.btrfs_migrate or args.fishermand_install
     if args.btrfs_migrate:
         if args.filesystem != "btrfs":
             parser.error(f"--btrfs-migrate needs a btrfs cell, not --filesystem {args.filesystem}")
         args.btrfs_seed = True
+    # --tpm gives the VM a TPM. Whether the install seals the disk to it is
+    # another matter, and args.tpm below means that.
+    args.vtpm = args.tpm
+    if args.tpm and not args.btrfs_migrate and asks_passphrase_with_tpm(args.cell, args.secure_boot):
+        args.tpm = False
     code, variables = AAVMF_FILES if arm64 else OVMF_FILES[args.secure_boot]
     args.ovmf_code = args.ovmf_code or code
     args.ovmf_vars = args.ovmf_vars or variables

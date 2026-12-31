@@ -1,4 +1,4 @@
-"""The nightly image-installer run on the matrix board (tunaOS#5966).
+"""The scheduled image-installer runs on the matrix board (tunaOS#5966).
 
 Each cell of image-installer.yml uploads a result file per boot lane. The
 board reads them, binds them to the promoted digest, and states next to the
@@ -234,7 +234,37 @@ def test_failures_and_dates_do_not_fail_the_pull_request_drift_check(monkeypatch
         gms.structural("\n".join([*empty, "## Next"])) == gms.structural("\n".join([*full, "## Next"])))
 
 
-def test_the_grid_is_the_one_the_nightly_runs():
+def test_a_sunday_result_outlives_six_runs_of_the_promoted_cells(monkeypatch):
+    """Only the Sunday run covers a cell that is not promoted (#5855)."""
+    config = gms.tunaos_config.load()
+    matrix = _load("installer_e2e_matrix", SCRIPTS / "installer-e2e/matrix.py")
+    rows = matrix.load_policy().cells(config, promoted_only=False)
+    weekly = next(c["cell"] for c in rows if matrix.is_grid_cell(c) and not c["promoted"]
+                  and c["cell"].split(":")[0] in config["variants"])
+    nightly = next(c["cell"] for c in rows if matrix.is_grid_cell(c) and c["promoted"]
+                   and c["cell"].split(":")[0] in config["variants"])
+    # Runs 1 (Sunday, the grid) to 7 (the Saturday after it), newest first.
+    runs = [{"databaseId": n, "createdAt": f"2027-01-{n + 2:02d}T06:23:00Z"} for n in range(7, 0, -1)]
+
+    def gh(*args):
+        if args[:2] == ("run", "list"):
+            return runs[:int(args[args.index("--limit") + 1])]
+        run = int(args[-1].split("/runs/")[1].split("/")[0])
+        cells = [nightly, weekly] if run == 1 else [nightly]
+        return [{"artifacts": [_artifact(run * 10 + i, cell.replace(":", "-"))
+                               for i, cell in enumerate(cells)]}]
+
+    collect = iir.collect
+    monkeypatch.setattr(gms, "gh_json_required", gh)
+    monkeypatch.setattr(gms, "registry_and_namespace", lambda: ("reg", "o"))
+    monkeypatch.setattr(gms.image_installer_results, "collect", lambda *args: collect(
+        *args, fetch=lambda repo, number: _files(), resolve=lambda *_: CURRENT))
+    found = gms.image_installer_results_by_cell()
+    assert found[weekly]["run_id"] == "1"
+    assert found[nightly]["run_id"] == "7"
+
+
+def test_the_grid_is_the_one_the_sunday_run_tests():
     """Falsification: a selection rule changed in matrix.py alone."""
     matrix = _load("installer_e2e_matrix", SCRIPTS / "installer-e2e/matrix.py")
     config = gms.tunaos_config.load()

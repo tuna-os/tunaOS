@@ -399,7 +399,7 @@ A test pins it and fails one year before the expiry date.
 
 ## The e2e run with Secure Boot on
 
-`image-installer.yml` has the input `secure_boot`, off by default. A nightly,
+`image-installer.yml` has the input `secure_boot`, off by default. A scheduled run,
 a push and a pull request never set it. **Two cells are proven with Secure Boot
 on: `flounder:kde` (systemd-boot) and `albacore:gnome` (GRUB). Each other cell
 is unproven.**

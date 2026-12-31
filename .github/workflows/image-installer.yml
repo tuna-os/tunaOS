@@ -81,6 +81,11 @@ on:
         required: false
         default: false
         type: boolean
+      fishermand_install:
+        description: "With the btrfs_migrate lane: fishermand does the install, with an account (implies btrfs_migrate, never published)"
+        required: false
+        default: false
+        type: boolean
       record:
         description: "Record each VM's screen to an mp4 (the install walkthrough video)"
         required: false
@@ -98,6 +103,11 @@ on:
         type: string
       secure_boot:
         description: "Boot the VMs with Secure Boot on (distro-chain cells only; such a run is never published)"
+        required: false
+        default: false
+        type: boolean
+      visual_qualify:
+        description: "yellowfin:gnome only: build the medium from :gnome-testing and fail unless every visual receipt passed (#4103; never published)"
         required: false
         default: false
         type: boolean
@@ -145,6 +155,11 @@ on:
         required: false
         default: false
         type: boolean
+      fishermand_install:
+        description: "With the btrfs_migrate lane: fishermand does the install, with an account (implies btrfs_migrate, never published)"
+        required: false
+        default: false
+        type: boolean
       record:
         description: "Record each VM's screen at 10 fps to an mp4 artifact (the install walkthrough video)"
         required: false
@@ -172,6 +187,11 @@ on:
         required: false
         default: false
         type: boolean
+      visual_qualify:
+        description: "yellowfin:gnome only: build the medium from :gnome-testing and fail unless every visual receipt passed (#4103; never published)"
+        required: false
+        default: false
+        type: boolean
   # A branch run needs no merge: label the PR `run-installer-e2e`. workflow_dispatch
   # only lists a workflow once its file is on the default branch. Never
   # publishes; the label gate and the paths keep it off unrelated PRs.
@@ -189,12 +209,16 @@ on:
     paths:
       - installer-medium/**
       - .github/workflows/image-installer.yml
-  # Nightly test of every cell of the tunaos.org grid (matrix.py --grid), after
-  # the testing build and Post-Testing E2E settle. The owner asked for it on
-  # 2026-12-01 (#4910). It only tests: a scheduled run never publishes.
-  # tunaos.org reads the records of these runs to colour the grid.
+  # Scheduled test after the testing build and Post-Testing E2E settle. The
+  # owner asked for it on 2026-12-01 (#4910). It only tests: a scheduled run
+  # never publishes. tunaos.org reads the records of these runs to colour the
+  # grid. Monday to Saturday runs the promoted cells, which keeps the nightly
+  # that ADR 0018 counts. Sunday runs every cell of the grid (matrix.py
+  # --grid), so a cell that is not promoted gets one result a week (#5855).
+  # CELL_FILTER of the resolve job reads the Sunday cron string.
   schedule:
-    - cron: "23 6 * * *"
+    - cron: "23 6 * * 1-6"
+    - cron: "23 6 * * 0"
 
 permissions: {}
 
@@ -212,7 +236,7 @@ permissions: {}
 # An arm64=true dispatch runs only arm64-medium; it also gets a per-run group
 # even with publish: true, so it cannot be evicted while pending (#6221).
 concurrency:
-  group: image-installer-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'run-installer-e2e' && format('-other-label-{0}', github.run_id) || '' }}${{ github.event_name == 'push' && '-push' || '' }}${{ github.event_name == 'workflow_dispatch' && (!inputs.publish || inputs.arm64) && format('-dispatch-{0}', github.run_id) || '' }}
+  group: image-installer-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'run-installer-e2e' && format('-other-label-{0}', github.run_id) || '' }}${{ github.event_name == 'push' && '-push' || '' }}${{ github.event_name == 'workflow_dispatch' && (!inputs.publish || inputs.arm64 || inputs.visual_qualify) && format('-dispatch-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -250,14 +274,19 @@ jobs:
         timeout-minutes: 5
         env:
           SECURE_BOOT: ${{ inputs.secure_boot || false }}
+          VISUAL_QUALIFY: ${{ inputs.visual_qualify || false }}
           # A labelled pull request runs one canary cell, not every promoted
           # cell: ten six-hour jobs per push is not a review aid.
-          CELL_FILTER: ${{ inputs.cell || (github.event_name == 'pull_request' && 'albacore:gnome') || (github.event_name == 'schedule' && 'grid') || '' }}
+          CELL_FILTER: ${{ inputs.cell || (github.event_name == 'pull_request' && 'albacore:gnome') || (github.event_name == 'schedule' && github.event.schedule == '23 6 * * 0' && 'grid') || '' }}
         run: |
           set -euo pipefail
-          # Empty input: the promoted cells. A named cell: any supported cell
-          # of the resolver, promoted or not; matrix.py prints why an
-          # unverified or headless cell cannot run.
+          # The visual receipt exists for one cell only (#4103).
+          [[ "${VISUAL_QUALIFY:-}" != "true" || "$CELL_FILTER" == "yellowfin:gnome" ]] \
+            || { echo "::error::visual_qualify takes cell yellowfin:gnome only, not '$CELL_FILTER'"; exit 1; }
+          # Empty filter (push, weekday schedule, dispatch with no cell): the
+          # promoted cells. `grid` is the Sunday schedule. A named cell: any
+          # supported cell of the resolver, promoted or not; matrix.py prints
+          # why an unverified or headless cell cannot run.
           if [[ "$CELL_FILTER" == "grid" ]]; then
             matrix=$(python3 scripts/installer-e2e/matrix.py --grid)
           elif [[ -n "$CELL_FILTER" ]]; then
@@ -308,8 +337,12 @@ jobs:
 
       - name: Resolve the arm64 cell
         timeout-minutes: 5
+        env:
+          VISUAL_QUALIFY: ${{ inputs.visual_qualify || false }}
         run: |
           set -euo pipefail
+          [[ "${VISUAL_QUALIFY:-}" != "true" ]] \
+            || { echo "::error::visual_qualify takes cell yellowfin:gnome on amd64 only"; exit 1; }
           python3 scripts/installer-e2e/matrix.py --arch arm64 --cell "$CELL" | jq .
 
       - name: Prepare arm64 host
@@ -444,11 +477,11 @@ jobs:
       && github.ref == 'refs/heads/main' && vars.VM_TEST_RUNNER == 'runs-on')
       && format('runs-on={0}/runner=kvm-amd64', github.run_id) || 'ubuntu-24.04' }}
     # The sum of the step budgets below (90 + build 60 + e2e 120 + failed-lane
-    # log 2 + lane verdicts 1), which
+    # log 2 + visual gate 1 + lane verdicts 1), which
     # tests/test_a_job_budget_covers_its_own_steps.py requires. 122 successful
     # e2e jobs from 2026-12-02 to 2026-12-04 took 25-57 min (p50 32); the
     # longest failed ones took 109-113 min and still uploaded their evidence.
-    timeout-minutes: 273
+    timeout-minutes: 274
     permissions:
       contents: read
       packages: write
@@ -474,15 +507,16 @@ jobs:
       CELL_GPU: ${{ matrix.gpu }}
       CELL_READY_TIMEOUT: ${{ matrix.live_ready_timeout || 300 }}
       WORK: /mnt/image-installer
-      # Dispatch publishes only when asked; a pull request and the nightly
-      # never do (the nightly is a test of the grid, not a release).
+      # Dispatch publishes only when asked; a pull request and a scheduled
+      # run never do (a scheduled run is a test, not a release).
       # A called run (tunaos_ref set) publishes only when the caller asks.
       # A run on a branch other than the default one builds and tests the
       # medium and publishes nothing (#4838). A called run reads the caller's
       # ref, so it publishes only from the caller's default branch.
+      # A visual qualification medium is built from :testing: never published.
       # A medium with diagnosis kernel arguments is not the product medium:
       # it is never published. Nor is a btrfs seed medium (tunaOS#4908).
-      PUBLISH: ${{ github.event_name != 'pull_request' && github.event.repository.default_branch == github.ref_name && !inputs.live_kargs && !inputs.btrfs_seed && !inputs.btrfs_migrate && (inputs.boot || 'both') == 'both' && (inputs.disk_cache || 'default') == 'default' && (inputs.runner || 'hosted') == 'hosted' && inputs.publish }}
+      PUBLISH: ${{ github.event_name != 'pull_request' && github.event.repository.default_branch == github.ref_name && !inputs.live_kargs && !inputs.btrfs_seed && !inputs.btrfs_migrate && !inputs.fishermand_install && !inputs.visual_qualify && (inputs.boot || 'both') == 'both' && (inputs.disk_cache || 'default') == 'default' && (inputs.runner || 'hosted') == 'hosted' && inputs.publish }}
       TPM: ${{ (github.event_name != 'workflow_dispatch' && !inputs.tunaos_ref) || inputs.tpm }}
       SIBLING_IMAGE: ${{ matrix.sibling && matrix.image || '' }}
       BOOT: ${{ inputs.boot || 'both' }}
@@ -492,6 +526,8 @@ jobs:
       RECORD: ${{ inputs.record || false }}
       # Opt-in Secure Boot proof (tunaOS#4955): never published.
       SECURE_BOOT: ${{ inputs.secure_boot || false }}
+      # Opt-in visual qualification of yellowfin:gnome (#4103): never published.
+      VISUAL_QUALIFY: ${{ inputs.visual_qualify || false }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -633,7 +669,7 @@ jobs:
             # baseline is the image that the medium is built from. The
             # candidate is the caller's digest, or else a nightly tag newer
             # than the baseline, or else the baseline itself: a dispatch and
-            # the nightly grid send none, and stage 7 stayed `todo`
+            # a scheduled run send none, and stage 7 stayed `todo`
             # (brussels:xfce, run 47052226564, tunaOS#5378). Never an older
             # nightly (a flavor-dated image such as snapper:gnome is installed as
             # published, so it takes the previous build, #5662): that is a bootc downgrade, and the reboot into it
@@ -679,6 +715,14 @@ jobs:
           fi
           echo "baseline=$baseline" >> "$GITHUB_OUTPUT"
           echo "candidate=$candidate" >> "$GITHUB_OUTPUT"
+          # Visual qualification builds the medium from :testing, pinned to
+          # the digest read once above (#4103). Every other run sets neither.
+          if [[ "${VISUAL_QUALIFY:-}" == "true" ]]; then
+            [[ "$baseline" =~ ^sha256:[0-9a-f]{64}$ ]] \
+              || { echo "::error::no digest for $image-testing"; exit 1; }
+            echo "source_ref=$image-testing" >> "$GITHUB_OUTPUT"
+            echo "source_image=${image%:*}@$baseline" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Allow unprivileged user namespaces (flatpak bwrap)
         # The medium build bakes Flatpaks with `flatpak install`, which runs
@@ -721,15 +765,21 @@ jobs:
           # guest that never reaches sshd is in the evidence. A dispatch
           # names its own; with none the medium is the product medium.
           MEDIUM_LIVE_KARGS: ${{ inputs.live_kargs || (github.event_name == 'pull_request' && 'console=tty0 console=ttyS0,115200 systemd.journald.forward_to_console=1') || '' }}
-          MEDIUM_BTRFS_SEED: ${{ (inputs.btrfs_seed || inputs.btrfs_migrate) && '1' || '0' }}
+          MEDIUM_BTRFS_SEED: ${{ (inputs.btrfs_seed || inputs.btrfs_migrate || inputs.fishermand_install) && '1' || '0' }}
+          # Empty (every other run): the live layer uses the cell's published ref.
+          MEDIUM_SOURCE_IMAGE: ${{ steps.base.outputs.source_image }}
         run: |
           set -euo pipefail
           # build-medium.sh skips the chain check when the mode is empty: fail closed.
           [[ -z "$MEDIUM_SECURE_BOOT" || "$(sudo printenv MEDIUM_SECURE_BOOT)" == "$MEDIUM_SECURE_BOOT" ]] \
             || { echo "::error::sudo dropped MEDIUM_SECURE_BOOT"; exit 1; }
+          # An unset source builds from the un-suffixed tag: fail closed.
+          [[ "${VISUAL_QUALIFY:-}" != "true" ]] || [[ -n "$MEDIUM_SOURCE_IMAGE" \
+            && "$(sudo --preserve-env=MEDIUM_LIVE_KARGS,MEDIUM_BTRFS_SEED,MEDIUM_SOURCE_IMAGE printenv MEDIUM_SOURCE_IMAGE)" == "$MEDIUM_SOURCE_IMAGE" ]] \
+            || { echo "::error::no pinned source image, or sudo dropped MEDIUM_SOURCE_IMAGE"; exit 1; }
           ssh-keygen -q -t ed25519 -N '' -f "$WORK/id_ed25519"
           # sudo drops the environment; name the variables it keeps.
-          sudo --preserve-env=MEDIUM_LIVE_KARGS,MEDIUM_BTRFS_SEED \
+          sudo --preserve-env=MEDIUM_LIVE_KARGS,MEDIUM_BTRFS_SEED,MEDIUM_SOURCE_IMAGE \
             installer-medium/build-medium.sh "$CELL" "$WORK/medium.iso"
 
       - name: End-to-end with screenshots
@@ -741,6 +791,10 @@ jobs:
           BASELINE: ${{ steps.base.outputs.baseline }}
           BTRFS_SEED: ${{ inputs.btrfs_seed || false }}
           BTRFS_MIGRATE: ${{ inputs.btrfs_migrate || false }}
+          FISHERMAND_INSTALL: ${{ inputs.fishermand_install || false }}
+          # The visual receipt records them (#4103); empty on every other run.
+          VISUAL_SOURCE_REF: ${{ steps.base.outputs.source_ref }}
+          MEDIUM_SOURCE_IMAGE: ${{ steps.base.outputs.source_image }}
         run: |
           set -euo pipefail
           eff="$FORCE_INPUT"
@@ -773,6 +827,7 @@ jobs:
           seed=()
           [[ "$BTRFS_SEED" != "true" ]] || seed=(--btrfs-seed)
           [[ "$BTRFS_MIGRATE" != "true" ]] || seed+=(--btrfs-migrate)
+          [[ "$FISHERMAND_INSTALL" != "true" ]] || seed+=(--fishermand-install)
           # The fishermand commit of this medium, named in the stages record.
           E2E_FISHERMAN_REF=$(python3 -c 'import tomllib; print(tomllib.load(open("tunaos.toml","rb"))["installer_medium"]["fisherman_ref"])')
           export E2E_FISHERMAN_REF
@@ -822,7 +877,9 @@ jobs:
         uses: actions/upload-artifact@v7.0.2
         with:
           name: image-installer-${{ matrix.tag }}
-          retention-days: 7
+          # Above the 7 days between two full-grid runs (#5855), so a result
+          # does not expire before the next one exists.
+          retention-days: 9
           if-no-files-found: warn
           path: |
             ${{ env.WORK }}/e2e/screenshots/
@@ -842,6 +899,19 @@ jobs:
           retention-days: 3
           if-no-files-found: warn
           path: ${{ env.WORK }}/e2e/recordings/
+
+      - name: Visual qualification gate
+        # After the uploads, so a failed gate keeps its evidence. The stage
+        # verdicts are not changed (#4103).
+        if: always() && env.VISUAL_QUALIFY == 'true'
+        timeout-minutes: 1
+        env:
+          SOURCE_REF: ${{ steps.base.outputs.source_ref }}
+          SOURCE_IMAGE: ${{ steps.base.outputs.source_image }}
+        run: |
+          set -euo pipefail
+          python3 scripts/installer-e2e/visual_receipt.py "$WORK/e2e/evidence" \
+            --boot "$BOOT" --source-ref "$SOURCE_REF" --source-image "$SOURCE_IMAGE"
 
       - name: Install Cosign
         if: github.event_name != 'pull_request' && env.PUBLISH == 'true' && !inputs.secure_boot

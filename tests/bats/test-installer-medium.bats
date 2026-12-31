@@ -334,7 +334,7 @@ print(tomllib.load(open(sys.argv[1] + "/tunaos.toml", "rb"))["installer_medium"]
 			[[ "${output}" != *"podman build"* && "${output}" != *"build-fishermand.sh"* ]]
 			continue
 		fi
-		[[ "${output}" == *"live: frontend ${frontend}, fishermand https://github.com/tuna-os/installer.git @ ${ref}"* ]]
+		[[ "${output}" == *"live: frontend ${frontend}, fishermand https://github.com/tuna-os/fisherman.git @ ${ref}"* ]]
 		[[ "${output}" == *"build-fishermand.sh"* || "${output}" == *"fishermand: "* ]]
 		[[ "${output}" == *"install-frontend: ${frontend} -> /stage"* ]]
 	done <<<"${cells}"

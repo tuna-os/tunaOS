@@ -178,6 +178,11 @@ def collect(doc, pins_by_name: dict[str, str] | None = None) -> list[tuple[str, 
                     ref = (pins_by_name or {}).get(file_hit.group(1))
                     if ref:
                         pins.append(("oci", ref))
+                        # The per-arch sibling Containerfile.el10 mounts at the
+                        # same path on arm64.
+                        arm = pins_by_name.get(f"{file_hit.group(1)}-aarch64")
+                        if arm:
+                            pins.append(("oci", arm))
                     else:
                         pins.append(("oci-unpinned", baseurl))
                 elif baseurl.startswith("file://"):

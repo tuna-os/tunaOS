@@ -40,7 +40,7 @@ newer image. --drop-pre-fix-installers makes the first kind `unqualified` with
 the reason `installer-predates-tpm-fix`. --fail-on-stale-pins exits 1 when a
 stale pin is left in the snapshot, and writes no output.
 
---installer-results reads the nightly image-installer results
+--installer-results reads the scheduled image-installer results
 (docs/matrix-provenance.json) and adds `offer.app` to every entry: whether the
 desktop app offers the target (`offered`), hides it behind a switch as not
 tested (`untested`) or never offers it (`withheld`), with the evidence and its

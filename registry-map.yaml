@@ -46,6 +46,10 @@ images:
     registry: ghcr
     path: tuna-os/tunaos-packages
     tag: gnome50-el10-x86_64
+  gnome50-el10-packages-aarch64:
+    registry: ghcr
+    path: tuna-os/tunaos-packages
+    tag: gnome50-el10-aarch64
 
   akmods:
     registry: ghcr
