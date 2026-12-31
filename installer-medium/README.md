@@ -260,6 +260,11 @@ Ventoy ISO mode support: its initrd does not have `medium-exfat`.
   `bonito:gnome` only (run 51563357760).
 - `hooks/medium-migrate-finish`: puts the boot files on the disk that the live
   system moved to. GRUB cells only, and only the `btrfs_migrate` probe calls it.
+  On a composefs root it then runs `post.d/30-medium-composefs-verity`, which
+  makes fs-verity strict. That needs `fsverity` in the live image. This step is
+  unproven (tested with a stub only), and no published cell can reach it: the
+  composefs cells are ext4, so they have no btrfs seed, and they use
+  systemd-boot, which `medium-migrate-finish` refuses (`installer-medium/docs/cells.md`).
   On `bonito:gnome` from USB without Secure Boot, the restart from that disk
   with a TPM unlock and `bootc switch` with rollback are proven (run
   51607852357), and so are `bootc upgrade` and rollback (run 51994636608). Under

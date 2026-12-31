@@ -349,7 +349,16 @@ commands and writes to no disk. It does these steps:
    enrols nothing: the caller prepares the volume before `Run`.
 4. Remove `EFI/tunaos-live` from the target ESP.
 5. Fail if no boot entry names the new root and the LUKS volume.
-6. Add a firmware boot entry. If that fails, print a warning: the firmware must
+6. Run `post.d/30-medium-composefs-verity`. This step is unproven (tested with
+   a stub only), and no published cell can reach it: every composefs cell is
+   ext4, so it has no btrfs seed, and uses systemd-boot, so it has no separate
+   `/boot` and this script refuses it (`cells.md`). It does nothing on an ostree
+   root, also one that has `composefs/objects` (bootc unified storage).
+   On a composefs root it checks each object against its sha512 name, enables
+   fs-verity and makes the `composefs=?` or `composefs.digest=?` karg strict, in
+   the entries of `/boot` and of the ESP. A session that booted composefs fails
+   if there is no repository or no entry with the karg.
+7. Add a firmware boot entry. If that fails, print a warning: the firmware must
    then start `EFI/BOOT`.
 
 It refuses these cases before it writes to a disk, also with `--dry-run`. To
@@ -366,7 +375,9 @@ moment, or reads them where the live system has them mounted:
 - The ESP of the medium has no `EFI/BOOT` loader for this architecture.
 - A target partition is smaller than that of the medium, is mounted, or holds
   an open volume.
-- A tool that it needs, or `post_finish.py`, is absent.
+- A tool that it needs, `post_finish.py` or the verity hook is absent. A
+  composefs session also needs `fsverity` (package `fsverity-utils`). The medium
+  build does not install it.
 
 Limits:
 
@@ -467,6 +478,10 @@ waits for no other install step. Each hook in
   the migrated root. See "Boot files on the target".
 - `medium-migrate.socket` and `medium-migrate.service` serve the Varlink
   interface `io.tunaos.Install.Migrate` in the live session.
+- `hooks/post.d/30-medium-composefs-verity` makes fs-verity strict on a
+  composefs root. `medium-migrate-finish` runs it. Tested only with a stub
+  `fsverity` on a fake tree. Its test in a VM, with a real `fsverity`, is
+  `not run`.
 
 ## Varlink interface
 
@@ -501,7 +516,8 @@ These items remain:
 - A caller. The pinned `fishermand` does not call `Run` or
   `medium-migrate-finish` yet. Only the probe does.
 - TPM enrolment outside the probe.
-- fs-verity and the strict loader entry for composefs, and systemd-boot cells.
+- A VM test of `30-medium-composefs-verity` with a real `fsverity`, `fsverity`
+  in the live image of composefs cells, and systemd-boot cells.
 - New UUIDs for `/boot` and the ESP.
 
 ## Out of scope
