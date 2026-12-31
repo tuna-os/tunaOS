@@ -2483,7 +2483,8 @@ build_qcow2 = false
 # gurnard (Ubuntu 24.04 + Pantheon) is retired (tunaOS#4731): Pantheon is
 # marlin:pantheon now. Its published ghcr.io/tuna-os/gurnard tags stay frozen
 # and keep working; nothing builds them. Ubuntu Pantheon users move to
-# grouper:pantheon once tunaOS#5433 lands. See docs/PANTHEON-BASES.md.
+# grouper:pantheon (tunaOS#5433), which is held until it is proven. See
+# docs/PANTHEON-BASES.md.
 [variants.grouper]
 emoji = "🪸"
 asahi_verify = true
@@ -2608,6 +2609,19 @@ id = "xfce"
 stage = 2
 build_image = true
 build_iso = true
+
+[[variants.grouper.flavors]]
+# The Pantheon stack that Tideforge builds for resolute (tunaOS#5433),
+# Wayland only. Held from promotion until a built candidate has passed the
+# GPU-runner strict test, a signed publish and the installer cell. None has run.
+id = "pantheon"
+stage = 2
+platforms = ["linux/amd64"]
+build_image = true
+build_iso = false
+build_qcow2 = false
+luks_e2e = false
+promotion_hold = true
 
 # ── Ubuntu interim (rolling non-LTS) ─────────────────────────────────────
 # Stingray is the one non-LTS Ubuntu variant. It follows Ubuntu's current
@@ -5621,28 +5635,10 @@ packages = [
 
 # Pantheon Desktop Manifest (elementary OS)
 #
-# Pantheon is NOT in the Ubuntu archive. Verified against ubuntu:resolute with
-# main+universe+restricted+multiverse all enabled: gala, wingpanel,
-# pantheon-session and switchboard are all ABSENT; only `plank` exists. The
-# desktop comes exclusively from elementary's own PPA.
-#
-# That PPA publishes the full set for noble (24.04). For resolute (26.04) it
-# had only seven sources on 2026-11-27, with no wingpanel, greeter, dock or
-# files. This is why Pantheon is a variant on a noble base rather than a
-# grouper flavour: grouper is Ubuntu 26.04, where this desktop cannot be
-# installed today.
-#
-# Every package name below was verified published for noble via the Launchpad
-# API (getPublishedBinaries, exact_match, status=Published) rather than
-# guessed. Names in this ecosystem are not guessable — the reverse-DNS
-# `io.elementary.*` scheme is used for some components and bare names for
-# others, and several obvious guesses resolve to nothing:
-#   pantheon-desktop            -> does not exist
-#   pantheon-session            -> does not exist (see io.elementary.session)
-#   io.elementary.files         -> not published for noble in this PPA
-#   pantheon-session-settings   -> not published for noble in this PPA
-# Do not add an unverified name here. An unresolvable name is what shipped a
-# desktop-less image in tunaos-packages#132.
+# Pantheon is not in the Ubuntu or Debian archives. grouper takes it from
+# Tideforge (the apt section below), Arch and Gentoo from their own profiles.
+# Do not add an unverified package name to the apt list: one unresolvable name
+# fails the whole transaction (tunaos-packages#132).
 [desktops.pantheon]
 display_manager = "lightdm"
 after_install = [
@@ -5719,110 +5715,74 @@ required = [
 ]
 
 [desktops.pantheon.packages.apt]
+# grouper (Ubuntu resolute, tunaOS#5433). The archive has no Pantheon, so
+# Tideforge (tuna-os/tunaos-packages) builds it from elementary's sources; the
+# rest of this list is in resolute main or universe. Every name was read from
+# the served Packages indexes on 2026-12-31 (amd64), and the dependency closure
+# of the list resolved there (622 packages).
+#
+# Not installed, because no source has it for resolute: the Switchboard plugs,
+# io.elementary.mail, the elementary wallpapers and touchegg (multi-touch
+# gestures).
 required = [
-  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
-  "orca",
+  # The shell. No metapackage is built, so each part is named. wingpanel
+  # without its indicators draws an empty bar, and the dock without the apps
+  # behind its launchers draws an empty dock (tunaOS#5149).
   "gala",
   "io.elementary.wingpanel",
-  "wingpanel",
-  # The shell and what it shows. The image had gala, wingpanel and the greeter
-  # and nothing else: wingpanel logged "Unable to scan indicators folder
-  # /usr/lib/x86_64-linux-gnu/wingpanel" (no indicator packages), the dock
-  # logged 10x dock_app_system_add_app 'app_info != NULL' (none of its pinned
-  # launchers had a .desktop), and the stage 6 picture of gurnard:pantheon run
-  # 46122173243 was wallpaper plus a lone '+' (tunaOS#5149). elementary's own
-  # `elementary-desktop` meta Recommends all of these plus printers, hplip,
-  # fwupd and ~40 hunspell packages, so the shell-level meta and the named
-  # indicators are installed instead. Every name was read from the Packages
-  # index of ppa:elementary-os/stable for noble (amd64 and arm64, both present)
-  # on 2026-11-28; touchegg comes from noble universe.
-  #   pantheon-shell Depends: gala, io.elementary.dock, io.elementary.notifications,
-  #   io.elementary.wingpanel, pantheon-xsession-settings, touchegg.
-  #   elementary-desktop Recommends exactly these indicators + quick-settings.
-  "pantheon-shell",
-  "wingpanel-indicator-bluetooth",
-  # wingpanel-indicator-bluetooth needs the GSettings schema
-  # io.elementary.desktop.bluetooth, which io.elementary.bluetooth-daemon ships.
-  # Without it wingpanel dies on a fatal GLib-GIO-ERROR ("Settings schema ... is
-  # not installed", SIGTRAP) and is restarted every second: gurnard:pantheon
-  # run 46154695400 (no top bar). Reproduced headless in ubuntu:24.04 (Xvfb +
-  # gala + wingpanel): with the indicator alone it aborts, with the daemon it runs.
+  "io.elementary.dock",
+  "io.elementary.notifications",
+  "io.elementary.applications-menu",
+  "io.elementary.panel.bluetooth",
+  # The bluetooth indicator needs the GSettings schema that this daemon ships.
+  # Without it wingpanel dies on a fatal GLib-GIO-ERROR and restarts forever
+  # (gurnard:pantheon run 46154695400).
   "io.elementary.bluetooth-daemon",
-  "wingpanel-indicator-datetime",
-  "wingpanel-indicator-keyboard",
-  "wingpanel-indicator-network",
-  "wingpanel-indicator-nightlight",
-  "wingpanel-indicator-notifications",
-  "wingpanel-indicator-power",
-  "wingpanel-indicator-sound",
+  "io.elementary.panel.datetime",
+  "io.elementary.panel.keyboard",
+  "io.elementary.panel.network",
+  "io.elementary.panel.nightlight",
+  "io.elementary.panel.notifications",
+  "io.elementary.panel.power",
+  "io.elementary.panel.sound",
   "io.elementary.quick-settings",
-  # Icons, stylesheet, wallpapers, sounds, fonts (Depends/Recommends of
-  # elementary-artwork).
-  "elementary-artwork",
+  "io.elementary.stylesheet",
+  "elementary-icon-theme",
+  "elementary-default-settings",
   "io.elementary.settings",
-  # The dock's default launchers (io.elementary.dock gschema, `launchers`):
-  # files, epiphany, mail, tasks, calendar, music, videos, photos, appcenter
-  # (io.elementary.installer is pinned too and is not installed on purpose).
+  "io.elementary.settings-daemon",
+  "io.elementary.portals",
+  # The apps behind the dock's default launchers.
   "pantheon-files",
-  "io.elementary.mail",
   "io.elementary.tasks",
   "maya-calendar",
   "pantheon-photos",
-  # NOT installed on purpose: appcenter, org.gnome.epiphany, io.elementary.music
-  # and io.elementary.videos. They are flatpak stubs (no .desktop in the deb);
-  # the PPA's org.gnome.epiphany adds the system flatpak remote `appcenter`, and
-  # tunaos.toml configures only flathub and tuna-os, so verify-flatpak-remotes
-  # stops the build (Build Gurnard 46146029995). Ubuntu's epiphany-browser
-  # cannot be installed next to the PPA (libgranite-7-7, 46141782177). Their
-  # dock launchers stay empty until a flatpak install.
+  "io.elementary.terminal",
   "io.elementary.greeter",
   # The greeter's only account-creation path: with no user on the installed
-  # disk, io.elementary.greeter 8.1.2 (src/MainWindow.vala load_users) runs
-  # `io.elementary.initial-setup`, and nothing in this list depends on it.
-  # Without it the bundled installer (which creates no account) leaves a
-  # system nobody can log in to.
+  # disk, io.elementary.greeter (src/MainWindow.vala load_users) runs
+  # `io.elementary.initial-setup`, and nothing else depends on it.
   "io.elementary.initial-setup",
-  # The screen reader (standard line A6). It also brings gir1.2-atspi-2.0,
-  # which the installer e2e harness needs to read the pages: without it,
-  # gurnard:pantheon run 45826234346 stopped at stage 2 with "Namespace
-  # Atspi not available".
-  "orca",
-  # The live-ISO customize step needs pkexec and the polkit daemon. Its
-  # container has no DNS, so installing them there fails ("Package 'pkexec'
-  # has no installation candidate"; Build Gurnard 46164859591, #4505).
-  "polkitd",
-  "pkexec",
   "pantheon-agent-polkit",
-  "elementary-default-settings",
-  "elementary-icon-theme",
-  "io.elementary.terminal",
-  "io.elementary.settings-daemon",
+  # The session files. resolute's gnome-session has no X11 session, and this
+  # ships pantheon-wayland.desktop only.
   "pantheon-xsession-settings",
-  # pantheon-xsession-settings Depends on gnome-session-bin, and the Pantheon
-  # session requires org.gnome.SettingsDaemon.* components.
-  # Nothing here pulls in the package that ships them (the noble archive's
-  # gnome-settings-daemon: /usr/libexec/gsd-* and the .desktop files; only
-  # wingpanel-indicator-sound and io.elementary.settings.display name it, and
-  # this list names neither). Measured in the live session (iso-builder run
-  # 43540046366): gnome-session logs "Unable to find required component
-  # 'org.gnome.SettingsDaemon.*'" for all 16, starts gnome-session-failed,
-  # and the user sees "Oh no! Something has gone wrong" before gala ever
-  # launches. at-spi2-core provides the org.a11y.Bus service the same session
-  # logged as missing.
+  # The session requires org.gnome.SettingsDaemon.* components and nothing
+  # above depends on the package that ships them. at-spi2-core provides
+  # org.a11y.Bus (gurnard, iso-builder run 43540046366).
   "gnome-settings-daemon",
   "at-spi2-core",
-  # gnome-session-bin only Recommends gnome-session-common, which ships the
-  # systemd user units (gnome-session-x11@.target, gnome-session@.target,
-  # gnome-session-manager@.service) that gala's units (io.elementary.gala.target,
-  # io.elementary.gala@x11.service) hang off. Measured in the live session
-  # (iso-builder run 43558956094): with the gsd packages present, gnome-session
-  # logs "Unit gnome-session-x11@pantheon.target not found", falls back to the
-  # non-systemd startup, waits 90 s for gala.desktop to register, then
-  # "Unrecoverable failure in required component gala.desktop" and
-  # gnome-session-failed shows "Oh no!". Verified in a noble container:
-  # apt --no-install-recommends gala pantheon-xsession-settings installs
-  # gnome-session-bin but leaves /usr/lib/systemd/user without gnome-session-*.
+  # gnome-session-bin only Recommends this; it ships the systemd user units
+  # (gnome-session@.target) that the session hangs off (gurnard, iso-builder
+  # run 43558956094).
   "gnome-session-common",
+  # A screen reader. Every desktop image has one:
+  # tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
+  # The live-ISO customize step needs pkexec and the polkit daemon, and its
+  # container has no DNS (#4505).
+  "polkitd",
+  "pkexec",
   "lightdm",
   "xserver-xorg",
   "accountsservice",
@@ -5835,8 +5795,11 @@ required = [
   "gvfs-fuse",
 ]
 
-[[desktops.pantheon.packages.apt.ppa]]
-repo = "ppa:elementary-os/stable"
+[[desktops.pantheon.packages.apt.repos]]
+name = "tideforge"
+uri = "https://repo.tunaos.org/tideforge/ubuntu/"
+suite = "./"
+keyring_url = "https://repo.tunaos.org/tideforge/ubuntu/tideforge.gpg"
 condition = "ubuntu"
 
 # Tuna Desktop (formerly Roost, renamed in tuna-desktop#536) on every TunaOS
