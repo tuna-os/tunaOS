@@ -8,11 +8,11 @@ on:
   workflow_dispatch:
     inputs:
       scenario:
-        description: "One scenario (empty runs all)"
+        description: "One scenario (or all)"
         required: false
-        default: ""
+        default: all
         type: choice
-        options: ["", erase-used, beside-windows, beside-linux]
+        options: [all, erase-used, beside-windows, beside-linux]
   pull_request:
     paths:
       - .github/workflows/installer-disk-scenarios.yml
@@ -90,7 +90,7 @@ jobs:
         run: |
           set -euo pipefail
           only=()
-          [[ -z "$SCENARIO" ]] || only=(--scenario "$SCENARIO")
+          [[ -z "$SCENARIO" || "$SCENARIO" == all ]] || only=(--scenario "$SCENARIO")
           sudo python3 scripts/installer-e2e/disk_scenarios.py --medium "$WORK/medium.iso" \
             --work "$WORK/run" --ssh-key "$WORK/id_ed25519" "${only[@]}"
 
