@@ -1,5 +1,5 @@
 ---
-symptom: "Installer stage 7: `bootc switch` fails with `fsetxattr(security.selinux): Invalid argument` on EL10 (`wahoo`, `skipjack:gnome`, `albacore:gnome`, `yellowfin:gnome`, run 52766345781, #6532)"
+symptom: "fsetxattr(security.selinux): Invalid argument"
 area: "installer"
 ---
 
