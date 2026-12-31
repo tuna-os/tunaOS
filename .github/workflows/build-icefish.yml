@@ -199,55 +199,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - name: Restore Nix binary cache
-        id: nix_cache
-        uses: actions/cache/restore@v6.1.0
-        with:
-          path: ${{ runner.temp }}/nix-cache
-          key: >-
-            icefish-nix-${{ runner.os }}-${{ runner.arch }}-packages-${{
-            matrix.package }}-${{
-            hashFiles('flake.lock', 'flake.nix', 'tunaos.toml',
-            'icefish/pkgs/**', 'icefish/patches/**', 'icefish/modules/**',
-            'icefish/tests/**', 'icefish/keys/**', 'installer-medium/**',
-            'build_scripts/checks/verify-branding*.sh',
-            'build_scripts/checks/verify-desktop-experience.sh',
-            'build_scripts/checks/verify-base-contract.sh',
-            'build_scripts/lib/flatpakrepo-pin.sh',
-            'build_scripts/lib/identity.env',
-            'build_scripts/desktop/niri-system-config.sh',
-            'build_scripts/desktop/dms-release-line.sh',
-            'system_files/usr/share/backgrounds/tunaos/**',
-            'system_files/usr/share/plymouth/themes/**',
-            'system_files/usr/share/pixmaps/tunaos.svg',
-            'system_files/usr/share/plasma/look-and-feel/**',
-            'system_files/usr/share/wallpapers/**',
-            'system_files/usr/share/kde-settings/kde-profile/default/xdg/kdeglobals',
-            'system_files/usr/share/niri/**',
-            'system_files/usr/libexec/tunaos/dms-wallpaper') }}
-          restore-keys: |
-            icefish-nix-${{ runner.os }}-${{ runner.arch }}-packages-${{ matrix.package }}-
-      - name: Initialize Nix binary cache
-        continue-on-error: true
-        run: |
-          cache_dir="${RUNNER_TEMP}/nix-cache"
-          mkdir -p "$cache_dir/nar" "$cache_dir/realisations"
-          if [[ ! -f "$cache_dir/nix-cache-info" ]]; then
-            printf '%s\n' \
-              'StoreDir: /nix/store' \
-              'WantMassQuery: 1' \
-              'Priority: 30' \
-              >"$cache_dir/nix-cache-info"
-          fi
-          if ! python3 icefish/ci/nix_cache_prune.py snapshot; then
-            echo "::warning::Nix binary cache snapshot failed; continuing without baseline."
-            exit 1
-          fi
       - uses: cachix/install-nix-action@v32.1.0
-        with:
-          extra_nix_config: |
-            extra-substituters = file://${{ runner.temp }}/nix-cache?trusted=true
-            post-build-hook = ${{ github.workspace }}/icefish/ci/nix-cache-hook.sh
       - name: Build
         env:
           PACKAGE: ${{ matrix.package }}
@@ -259,25 +211,6 @@ jobs:
         run: |
           file -L result/libexec/fishermand
           ! ldd result/libexec/fishermand
-      - name: Prune Nix binary cache
-        id: nix_cache_prune
-        if: success() && github.ref == 'refs/heads/main' && steps.nix_cache.outputs.cache-hit != 'true'
-        continue-on-error: true
-        run: |
-          if ! python3 icefish/ci/nix_cache_prune.py prune; then
-            echo "::warning::Nix binary cache prune failed; skipping cache save."
-            exit 1
-          fi
-      - name: Save Nix binary cache
-        if: >-
-          success() && github.ref == 'refs/heads/main'
-          && steps.nix_cache.outputs.cache-hit != 'true'
-          && steps.nix_cache_prune.outputs.save == 'true'
-        continue-on-error: true
-        uses: actions/cache/save@v6.1.0
-        with:
-          path: ${{ runner.temp }}/nix-cache
-          key: ${{ steps.nix_cache.outputs.cache-primary-key }}
 
   # A pull request builds and boots only the flavors that it alters. Nix can
   # say which: the derivation path of an image is a hash of all that goes into
@@ -359,59 +292,11 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           ls -l /dev/kvm
 
-      - name: Restore Nix binary cache
-        id: nix_cache
-        uses: actions/cache/restore@v6.1.0
-        with:
-          path: ${{ runner.temp }}/nix-cache
-          key: >-
-            icefish-nix-${{ runner.os }}-${{ runner.arch }}-build-${{
-            matrix.flavor }}-${{
-            hashFiles('flake.lock', 'flake.nix', 'tunaos.toml',
-            'icefish/pkgs/**', 'icefish/patches/**', 'icefish/modules/**',
-            'icefish/tests/**', 'icefish/keys/**', 'installer-medium/**',
-            'build_scripts/checks/verify-branding*.sh',
-            'build_scripts/checks/verify-desktop-experience.sh',
-            'build_scripts/checks/verify-base-contract.sh',
-            'build_scripts/lib/flatpakrepo-pin.sh',
-            'build_scripts/lib/identity.env',
-            'build_scripts/desktop/niri-system-config.sh',
-            'build_scripts/desktop/dms-release-line.sh',
-            'system_files/usr/share/backgrounds/tunaos/**',
-            'system_files/usr/share/plymouth/themes/**',
-            'system_files/usr/share/pixmaps/tunaos.svg',
-            'system_files/usr/share/plasma/look-and-feel/**',
-            'system_files/usr/share/wallpapers/**',
-            'system_files/usr/share/kde-settings/kde-profile/default/xdg/kdeglobals',
-            'system_files/usr/share/niri/**',
-            'system_files/usr/libexec/tunaos/dms-wallpaper') }}
-          restore-keys: |
-            icefish-nix-${{ runner.os }}-${{ runner.arch }}-build-${{ matrix.flavor }}-
-
-      - name: Initialize Nix binary cache
-        continue-on-error: true
-        run: |
-          cache_dir="${RUNNER_TEMP}/nix-cache"
-          mkdir -p "$cache_dir/nar" "$cache_dir/realisations"
-          if [[ ! -f "$cache_dir/nix-cache-info" ]]; then
-            printf '%s\n' \
-              'StoreDir: /nix/store' \
-              'WantMassQuery: 1' \
-              'Priority: 30' \
-              >"$cache_dir/nix-cache-info"
-          fi
-          if ! python3 icefish/ci/nix_cache_prune.py snapshot; then
-            echo "::warning::Nix binary cache snapshot failed; continuing without baseline."
-            exit 1
-          fi
-
       - uses: cachix/install-nix-action@v32.1.0
         with:
           extra_nix_config: |
             system-features = nixos-test benchmark big-parallel kvm
             max-jobs = auto
-            extra-substituters = file://${{ runner.temp }}/nix-cache?trusted=true
-            post-build-hook = ${{ github.workspace }}/icefish/ci/nix-cache-hook.sh
 
       - name: Build image
         env:
@@ -449,27 +334,6 @@ jobs:
           df -h "$XDG_RUNTIME_DIR" /run/user/"$(id -u)"
           ./install-driver/bin/nixos-test-driver -o evidence/install 2>&1 | tee evidence/install/log.txt
           exit "${PIPESTATUS[0]}"
-
-      - name: Prune Nix binary cache
-        id: nix_cache_prune
-        if: success() && github.ref == 'refs/heads/main' && steps.nix_cache.outputs.cache-hit != 'true'
-        continue-on-error: true
-        run: |
-          if ! python3 icefish/ci/nix_cache_prune.py prune; then
-            echo "::warning::Nix binary cache prune failed; skipping cache save."
-            exit 1
-          fi
-
-      - name: Save Nix binary cache
-        if: >-
-          success() && github.ref == 'refs/heads/main'
-          && steps.nix_cache.outputs.cache-hit != 'true'
-          && steps.nix_cache_prune.outputs.save == 'true'
-        continue-on-error: true
-        uses: actions/cache/save@v6.1.0
-        with:
-          path: ${{ runner.temp }}/nix-cache
-          key: ${{ steps.nix_cache.outputs.cache-primary-key }}
 
       - name: Upload screenshots and logs
         if: always()
@@ -533,58 +397,11 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           ls -l /dev/kvm
 
-      - name: Restore Nix binary cache
-        id: nix_cache
-        uses: actions/cache/restore@v6.1.0
-        with:
-          path: ${{ runner.temp }}/nix-cache
-          key: >-
-            icefish-nix-${{ runner.os }}-${{ runner.arch }}-update-signature-${{
-            hashFiles('flake.lock', 'flake.nix', 'tunaos.toml',
-            'icefish/pkgs/**', 'icefish/patches/**', 'icefish/modules/**',
-            'icefish/tests/**', 'icefish/keys/**', 'installer-medium/**',
-            'build_scripts/checks/verify-branding*.sh',
-            'build_scripts/checks/verify-desktop-experience.sh',
-            'build_scripts/checks/verify-base-contract.sh',
-            'build_scripts/lib/flatpakrepo-pin.sh',
-            'build_scripts/lib/identity.env',
-            'build_scripts/desktop/niri-system-config.sh',
-            'build_scripts/desktop/dms-release-line.sh',
-            'system_files/usr/share/backgrounds/tunaos/**',
-            'system_files/usr/share/plymouth/themes/**',
-            'system_files/usr/share/pixmaps/tunaos.svg',
-            'system_files/usr/share/plasma/look-and-feel/**',
-            'system_files/usr/share/wallpapers/**',
-            'system_files/usr/share/kde-settings/kde-profile/default/xdg/kdeglobals',
-            'system_files/usr/share/niri/**',
-            'system_files/usr/libexec/tunaos/dms-wallpaper') }}
-          restore-keys: |
-            icefish-nix-${{ runner.os }}-${{ runner.arch }}-update-signature-
-
-      - name: Initialize Nix binary cache
-        continue-on-error: true
-        run: |
-          cache_dir="${RUNNER_TEMP}/nix-cache"
-          mkdir -p "$cache_dir/nar" "$cache_dir/realisations"
-          if [[ ! -f "$cache_dir/nix-cache-info" ]]; then
-            printf '%s\n' \
-              'StoreDir: /nix/store' \
-              'WantMassQuery: 1' \
-              'Priority: 30' \
-              >"$cache_dir/nix-cache-info"
-          fi
-          if ! python3 icefish/ci/nix_cache_prune.py snapshot; then
-            echo "::warning::Nix binary cache snapshot failed; continuing without baseline."
-            exit 1
-          fi
-
       - uses: cachix/install-nix-action@v32.1.0
         with:
           extra_nix_config: |
             system-features = nixos-test benchmark big-parallel kvm
             max-jobs = auto
-            extra-substituters = file://${{ runner.temp }}/nix-cache?trusted=true
-            post-build-hook = ${{ github.workspace }}/icefish/ci/nix-cache-hook.sh
 
       # Outside the Nix sandbox and on RUNNER_TEMP, as the build job runs its
       # tests.
@@ -596,27 +413,6 @@ jobs:
           install -d -m 0700 "$XDG_RUNTIME_DIR"
           set -o pipefail
           ./update-driver/bin/nixos-test-driver -o evidence/update-signature 2>&1 | tee evidence/update-signature/log.txt
-
-      - name: Prune Nix binary cache
-        id: nix_cache_prune
-        if: success() && github.ref == 'refs/heads/main' && steps.nix_cache.outputs.cache-hit != 'true'
-        continue-on-error: true
-        run: |
-          if ! python3 icefish/ci/nix_cache_prune.py prune; then
-            echo "::warning::Nix binary cache prune failed; skipping cache save."
-            exit 1
-          fi
-
-      - name: Save Nix binary cache
-        if: >-
-          success() && github.ref == 'refs/heads/main'
-          && steps.nix_cache.outputs.cache-hit != 'true'
-          && steps.nix_cache_prune.outputs.save == 'true'
-        continue-on-error: true
-        uses: actions/cache/save@v6.1.0
-        with:
-          path: ${{ runner.temp }}/nix-cache
-          key: ${{ steps.nix_cache.outputs.cache-primary-key }}
 
       - name: Upload the test log
         if: always()
@@ -757,33 +553,3 @@ jobs:
             evidence/**/log.txt
           if-no-files-found: ignore
           retention-days: 14
-
-  # Keep at most one Actions cache generation per matrix leg on main so key
-  # churn cannot exceed the repository's 10 GiB cache limit. Runs in its own
-  # push/schedule-only job so pull_request jobs never hold actions: write.
-  cleanup-nix-cache:
-    name: Prune old Nix caches
-    needs: [packages, build, update-signature]
-    if: >-
-      ${{ !cancelled() && github.event_name != 'pull_request'
-      && github.ref == 'refs/heads/main'
-      && !inputs.gpu_only && !inputs.boot_loop }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      actions: write
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - name: Prune older Icefish Nix cache generations
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-        run: |
-          if ! python3 icefish/ci/nix_cache_prune.py gc-remote; then
-            echo "::warning::Remote Icefish Nix cache GC failed; keeping existing caches."
-            exit 1
-          fi

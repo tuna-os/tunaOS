@@ -246,46 +246,20 @@ can change.
 
 ## CI binary cache
 
-`build-icefish.yml` uses a free GitHub Actions-cache-backed `file://` Nix
-substituter on its `packages`, `build`, and `update-signature` jobs (`eval`
-only evaluates/formats and does not cache). This is a stopgap; the dedicated
-binary cache in
-[#5241](https://github.com/tuna-os/tunaOS/issues/5241) (Attic or Cachix) is
-not deployed yet.
+Decision record, 2026-12-31
+([#5241](https://github.com/tuna-os/tunaOS/issues/5241)).
 
-- **Restore and substituter.** Each job restores `$RUNNER_TEMP/nix-cache` before
-  installing Nix, initializes `nix-cache-info` (`Priority: 30`) when missing,
-  and configures `extra-substituters = file://$RUNNER_TEMP/nix-cache?trusted=true`
-  plus `post-build-hook = icefish/ci/nix-cache-hook.sh`. Keys are scoped per job
-  and flavor/package by the flake's inputs (`flake.lock`, `flake.nix`,
-  `tunaos.toml`, `icefish/pkgs/**`, `icefish/patches/**`, `icefish/modules/**`,
-  `icefish/tests/**`, `icefish/keys/**`, `installer-medium/**`, and the
-  `build_scripts/` and `system_files/` inputs read by `flake.nix`), with
-  per-job `restore-keys` only (no cross-job fallback).
-- **Hook execution as `root`.** `nix-daemon` invokes
-  [`ci/nix-cache-hook.sh`](ci/nix-cache-hook.sh) as `root` with a minimal
-  environment (`RUNNER_TEMP` stripped and Nix omitted from `PATH`), so the hook
-  adds Nix profile directories to `PATH`, discovers the `file://` directory from
-  `nix.conf`, copies newly built paths with `nix copy --no-recursive --to ...?compression=zstd`
-  (so dependencies that reference image outputs do not pull closures into the
-  cache), runs `chmod -R a+rX` so the runner user can archive them, and exits `0`
-  on cache errors.
-- **Skip and size bounds.** The hook skips image, disk and archive outputs
-  (`*-oci`, `*-nixos-bootc-image-*`, `*.tar`, `*.tar.*`, `*.tarball`, `*.tgz`,
-  `*.tbz2`, `*.txz`, `*.tzst`, `*.iso`, `*.qcow2`, `*.raw`, `*.img`) and any
-  output containing a file over 128 MiB. Only `refs/heads/main` prunes and saves
-  caches (pull requests restore `main`'s entries without uploading PR-scoped
-  caches). Before saving on
-  `refs/heads/main` after a cache miss,
-  [`ci/nix_cache_prune.py`](ci/nix_cache_prune.py) skips the upload unless new
-  `.narinfo` entries were added and evicts oldest pre-existing entries (plus
-  orphan `nar/` files) to cap each cached matrix-leg entry at 128 MiB
-  (`DEFAULT_MAX_BYTES`). After `packages`, `build`, and `update-signature`
-  finish on `refs/heads/main`, the `cleanup-nix-cache` job (`actions: write`)
-  runs `nix_cache_prune.py gc-remote` to keep only the newest generation per
-  matrix leg (`DEFAULT_KEEP_GENERATIONS = 1`) and delete older `icefish-nix-*`
-  entries on `refs/heads/main`, keeping steady-state usage bounded within the
-  repository's 10 GiB cache limit.
+- CI has no Nix binary cache yet.
+- A home-grown `file://` cache kept in the GitHub Actions cache was tried in
+  [PR #6409](https://github.com/tuna-os/tunaOS/pull/6409) and dropped.
+- A future cache must hold complete closures. Nix refused a path whose
+  references the cache lacked (reproduced in review with Nix 2.32.9). Any
+  eviction must keep the closures complete.
+- Jobs that publish images must accept only signed substitutes. Keep the
+  signing key away from build steps, and do not use `trusted=true`.
+- Prove the cache with a real Nix: a second run must substitute from the first.
+- A signed cache needs a key or a hosted service. That is a separate decision
+  on #5241.
 
 ## Layout
 
@@ -296,7 +270,7 @@ not deployed yet.
 | `pkgs/` | remora, uupd, tuna-desktop, fishermand, gnome-setup and the installer medium payload. |
 | `tests/` | The two VM tests of each flavor, the boot loop and the update signature test. |
 | `patches/` | The patch to nixos-bootc. |
-| `ci/` | Workflow helpers: niri GPU test, publishing, update-delta measurement, and the Nix binary cache hook/pruner. |
+| `ci/` | The niri GPU job of the workflow. |
 
 The flavors are `base` and the `desktops` of the `[[sibling_images]]` record
 with `id = "icefish"` in `tunaos.toml`, in lowercase. To add a desktop, add

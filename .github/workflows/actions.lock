@@ -41,7 +41,6 @@ workflows:
     '.github/workflows/build-guppy.yml': []
     '.github/workflows/build-hummingbird.yml': []
     '.github/workflows/build-icefish.yml':
-        - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
         - 'actions/upload-artifact@v7.0.2'
         - 'cachix/install-nix-action@v32.1.0'
