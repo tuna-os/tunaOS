@@ -31,9 +31,15 @@ AKMODS = "ublue-os/akmods-nvidia-open"
 JUSTFILE_STREAM = re.search(
     r'env\("COREOS_STABLE_VERSION", "(\d+)"\)', (ROOT / "Justfile").read_text(encoding="utf-8")
 ).group(1)
+HWE_STREAM = re.search(
+    r"HWE_COREOS_STABLE_VERSION:-(\d+)",
+    (ROOT / "scripts" / "build-image-inner.sh").read_text(encoding="utf-8"),
+).group(1)
 AKMODS_ROLES = [
     "akmods-nvidia-open-centos-10",
     f"akmods-nvidia-open-coreos-stable-{JUSTFILE_STREAM}",
+    # EL10 HWE keeps its own stream (HWE_COREOS_STABLE_VERSION).
+    f"akmods-nvidia-open-coreos-stable-{HWE_STREAM}",
 ]
 
 # Build argument -> the scripts/resolve-image.sh roles that fill it.

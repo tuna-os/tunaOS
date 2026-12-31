@@ -30,7 +30,7 @@ status; a planned outcome or a green draft PR is not a shipped result.
 | Yellowfin | AlmaLinux Kitten 10 | GNOME, KDE, COSMIC, Niri, XFCE | Beta |
 | Albacore | AlmaLinux 10 | GNOME, KDE, COSMIC, Niri, XFCE | Beta |
 | Skipjack | CentOS Stream 10 | GNOME, KDE, COSMIC, Niri, XFCE | Beta |
-| Bonito / Bonito Rawhide | Fedora 44 / Rawhide | GNOME, KDE, COSMIC, Niri, XFCE | Beta |
+| Bonito / Bonito Rawhide | Fedora 45 / Rawhide | GNOME, KDE, COSMIC, Niri, XFCE | Beta |
 | Sailfin | openSUSE Tumbleweed (rolling) | GNOME, KDE, COSMIC, Niri, XFCE | Beta |
 | Guppy | Gentoo Linux (source-based) | GNOME, KDE, XFCE; Pantheon held from promotion | Beta |
 | Grouper | Ubuntu 26.04 | GNOME, KDE, COSMIC, XFCE | Beta (RFC 010) |

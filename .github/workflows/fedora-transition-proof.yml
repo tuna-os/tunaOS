@@ -1,0 +1,149 @@
+name: Fedora transition proof
+permissions:
+  contents: read
+  packages: read
+# Builds every bonito flavor on the base in tunaos.toml, and upgrades the
+# published bonito:gnome to it on an installed disk. Run it before a Fedora
+# base change merges: existing installs follow the published tags. Nothing is
+# pushed; the images stay on the runner.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/fedora-transition-proof.yml
+      - scripts/fedora-upgrade-proof.sh
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: "bonito ${{ matrix.chain }} (${{ matrix.arch }})"
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+        # Each chain is a flavor after its parents, in build order.
+        chain:
+          - base base-hwe
+          - base base-nvidia
+          - base gnome gnome-hwe
+          - base gnome gnome-nvidia
+          - base gnome gnome-t2
+          - base gnome gnome-x13s
+          - base gnome gnome-asahi
+          - base kde
+          - base cosmic
+          - base niri
+          - base xfce
+          - base tuna
+        exclude:
+          - {arch: arm64, chain: base base-nvidia}
+          - {arch: arm64, chain: base gnome gnome-nvidia}
+          - {arch: arm64, chain: base gnome gnome-t2}
+          - {arch: arm64, chain: base tuna}
+          - {arch: amd64, chain: base gnome gnome-x13s}
+          - {arch: amd64, chain: base gnome gnome-asahi}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Free up disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /usr/local/share/boost /opt/hostedtoolcache/CodeQL /usr/share/swift || true
+          df -h /
+
+      - name: Upgrade runner podman stack
+        run: sudo python3 scripts/setup-runner-podman.py
+
+      - name: Install yq
+        uses: $/.github/actions/setup-yq
+
+      - name: Install just
+        uses: $/.github/actions/setup-just
+
+      # Rootful and IS_CI=1, as reusable-build-image.yml builds it. Each flavor
+      # chains on the image the step before it built.
+      - name: Build the chain
+        env:
+          CHAIN: ${{ matrix.chain }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          parent=""
+          for flavor in ${CHAIN}; do
+            echo "::group::bonito:${flavor}"
+            sudo env "PATH=${PATH}" SKIP_RECHUNK=1 \
+              just build bonito "${flavor}" "linux/${ARCH}" 1 "${flavor}" "${parent}"
+            echo "::endgroup::"
+            parent="localhost/bonito:${flavor}"
+          done
+          sudo podman run --rm "${parent}" sh -c 'test "$(rpm -E %fedora)" = 45'
+          sudo podman run --rm "${parent}" sh -c 'rpm -qa | grep -E "^(kernel-core|kernel-16k-core|gnome-shell|plasma-workspace|niri|ghostty|tuna-desktop|xfce4-session|cosmic-session|kmod-nvidia|nvidia-driver)" | sort'
+
+      - name: Verify the Apple Silicon image
+        if: contains(matrix.chain, 'gnome-asahi')
+        run: sudo ./scripts/verify-asahi-image.sh localhost/bonito:gnome-asahi --no-pull
+
+  upgrade:
+    name: "Upgrade an installed bonito:gnome to Fedora 45"
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Free up disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /usr/local/share/boost /opt/hostedtoolcache/CodeQL /usr/share/swift || true
+          df -h /
+
+      - name: Upgrade runner podman stack
+        run: sudo python3 scripts/setup-runner-podman.py
+
+      - name: Install yq
+        uses: $/.github/actions/setup-yq
+
+      - name: Install just
+        uses: $/.github/actions/setup-just
+
+      - name: Install QEMU
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils ovmf openssh-client
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Build bonito:gnome
+        run: |
+          set -euo pipefail
+          for flavor in base gnome; do
+            sudo env "PATH=${PATH}" SKIP_RECHUNK=1 \
+              just build bonito "${flavor}" linux/amd64 1 "${flavor}"
+          done
+
+      - name: Upgrade and roll back
+        run: |
+          image="$(bash scripts/published-image-ref.sh bonito gnome ghcr)"
+          bash scripts/fedora-upgrade-proof.sh "${image}" localhost/bonito:gnome 44 45
+
+      - name: Upload the guest logs
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: fedora-upgrade-proof
+          path: upgrade-evidence/
+          if-no-files-found: warn

@@ -36,12 +36,18 @@ tunaOS tracks Fedora bases on an **N (current stable) + rawhide** model,
    development per the exit criteria in VARIANT-LIFECYCLE.md — tunaOS does
    not carry more than one GA-track Fedora stable base at a time.
 
+## Before a base change merges
+
+Dispatch `fedora-transition-proof.yml` on the branch. It builds each Bonito
+flavor on the new base and upgrades an installed, published `bonito:gnome` to
+it, then rolls back. Nothing is pushed.
+
 ## Fedora 45 sequencing
 
 **Maintainer decision, 2026-12-30**: Fedora 45 shipped in November 2026, so
 Bonito moves to Fedora 45 before its promotion. Fedora 44 does not reach GA
-first. This replaces the trigger below for this transition only. Bonito stays
-on Fedora 44 until the base change merges.
+first. This replaces the trigger below for this transition only. The base is
+now `fedora-bootc:45`.
 
 - **Now (Q3 2026)**: Bonito (Fedora 44) GA is the active goal (#272, Q3
   milestone). Bonito Rawhide (#637) continues as the preview lane and is the
@@ -81,7 +87,7 @@ so the next transition is a checklist instead of a search.
 | Location | What | Note |
 |---|---|---|
 | `registry-map.yaml` → `fedora-bootc.tag` | duplicate of the base version | **no consumers** — nothing calls `registry_ref fedora-bootc`, so it can drift without any build failing |
-| `Justfile:4` → `coreos_stable_version` | akmods/CoreOS stream for bonito | the value every real build uses |
+| `Justfile:4` → `coreos_stable_version` | akmods/CoreOS stream for bonito | the value every real build uses. EL10 HWE has its own stream, `HWE_COREOS_STABLE_VERSION` in `scripts/build-image-inner.sh`, and does not move with Bonito |
 | `scripts/build-image-inner.sh` → `COREOS_STABLE_VERSION` default | same, for direct invocation | had drifted to `41` while the Justfile said `43`; both moved to `44` with the HWE stream (tunaOS#2518) |
 | `registry-map.yaml` → `akmods-nvidia-open-coreos-stable-<N>` | the pinned akmods image for that stream | rename the entry, its `tag` and its `digest`; an overlay build stops when the stream has no pin (tunaOS#4697) |
 | `build_scripts/overlay/overrides/nvidia/20-nvidia.sh` → `FEDORA_AKMODS_VERSION` fallback | negativo17 nvidia userspace tree | only a fallback; the live value is derived from the akmods bundle's dist tag |

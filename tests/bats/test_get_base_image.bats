@@ -39,10 +39,10 @@ strip_digest() {
   [ "$(strip_digest "$output")" = "quay.io/centos-bootc/centos-bootc:stream10" ]
 }
 
-@test "bonito → fedora-bootc:44" {
+@test "bonito → fedora-bootc:45" {
   run bash "$SCRIPT" bonito
   [ "$status" -eq 0 ]
-  [ "$(strip_digest "$output")" = "quay.io/fedora/fedora-bootc:44" ]
+  [ "$(strip_digest "$output")" = "quay.io/fedora/fedora-bootc:45" ]
 }
 
 # ── Agreement with build-config.yml ──────────────────────────────────────────

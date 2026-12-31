@@ -250,7 +250,7 @@ def test_an_el10_build_refuses_to_mix_architectures(tmp_path):
         ("yellowfin", "Containerfile.el10", "0", None, "nvidia-driver-selinux-el10"),
         ("yellowfin", "Containerfile.overlay", "0", "akmods-nvidia-open-centos-10", "nvidia-driver-selinux-el10"),
         ("yellowfin", "Containerfile.overlay", "1", "akmods-nvidia-open-coreos-stable-44", "nvidia-driver-selinux-fc44"),
-        ("bonito", "Containerfile.overlay", "0", "akmods-nvidia-open-coreos-stable-44", "nvidia-driver-selinux-fc44"),
+        ("bonito", "Containerfile.overlay", "0", "akmods-nvidia-open-coreos-stable-45", "nvidia-driver-selinux-fc44"),
     ],
 )
 def test_every_pinned_build_argument_is_the_resolvers_output(

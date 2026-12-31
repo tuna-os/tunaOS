@@ -86,7 +86,7 @@ Defined in `tunaos.toml`. The workflow is `build-variant.yml` → `reusable-buil
 | `yellowfin` | 🐠 | AlmaLinux Kitten 10 | dnf | Beta |
 | `albacore` | 🐟 | AlmaLinux 10 | dnf | Beta |
 | `skipjack` | 🍣 | CentOS Stream 10 | dnf | Beta |
-| `bonito` | 🎣 | Fedora 44 | dnf | Beta |
+| `bonito` | 🎣 | Fedora 45 | dnf | Beta |
 | `wahoo` | 🎏 | Fedora ELN (EL11 preview, rolling) | dnf | Experimental |
 | `bonito-rawhide` | 🐉 | Fedora Rawhide (rolling) | dnf | Beta |
 | `hummingbird` | 🐦 | Fedora Hummingbird (hardened rolling Rawhide) | dnf | Experimental |

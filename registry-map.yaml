@@ -69,11 +69,19 @@ images:
     digest: sha256:24703cde965f4dc439ecea2b2524784718318e5f3e18e16a1ee0fbca366d205e
     tag: centos-10
 
+  # EL10 HWE (scripts/build-image-inner.sh, HWE_COREOS_STABLE_VERSION).
   akmods-nvidia-open-coreos-stable-44:
     registry: ghcr
     path: ublue-os/akmods-nvidia-open
     digest: sha256:8a47c4602ef664c4ca97ebe184f0c7383c2ec2e154636b2487b94f9aeb126ed7
     tag: coreos-stable-44
+
+  # Bonito (Justfile, COREOS_STABLE_VERSION).
+  akmods-nvidia-open-coreos-stable-45:
+    registry: ghcr
+    path: ublue-os/akmods-nvidia-open
+    digest: sha256:7841135576ea2eb6d7d5dd42d2565c8e4a3103cbef3bdbc521640b8748cc2e18
+    tag: coreos-stable-45
 
   # --- Bootc base images ---
   almalinux-bootc:
@@ -94,7 +102,7 @@ images:
   fedora-bootc:
     registry: quay
     path: fedora/fedora-bootc
-    tag: "44"
+    tag: "45"
 
   # --- Tool images ---
   coreos-chunkah:
