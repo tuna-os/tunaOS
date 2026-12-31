@@ -27,6 +27,11 @@
   {
     "variant": "albacore",
     "flavor": "cosmic",
+    "arch": "aarch64"
+  },
+  {
+    "variant": "albacore",
+    "flavor": "cosmic",
     "arch": "x86_64"
   },
   {
@@ -792,6 +797,11 @@
   {
     "variant": "skipjack",
     "flavor": "cosmic",
+    "arch": "aarch64"
+  },
+  {
+    "variant": "skipjack",
+    "flavor": "cosmic",
     "arch": "x86_64"
   },
   {
@@ -1043,6 +1053,11 @@
     "variant": "yellowfin",
     "flavor": "base-nvidia",
     "arch": "x86_64"
+  },
+  {
+    "variant": "yellowfin",
+    "flavor": "cosmic",
+    "arch": "aarch64"
   },
   {
     "variant": "yellowfin",

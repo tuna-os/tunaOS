@@ -774,8 +774,8 @@ build_qcow2 = false
 
 [[variants.yellowfin.flavors]]
 # Tuna Desktop (tuna_rollout above, tunaOS#3195): el10 package target.
-# amd64 only: gtkgreet is published for EL10 x86_64 only, and the
-# boot gate and session qualification run on amd64.
+# amd64 only: rpm/el10/aarch64 holds tuna-desktop up to beta.2 and the el10
+# section pins beta.3 (tunaOS#5973). Boot and session qualification run on amd64.
 id = "tuna"
 stage = 2
 platforms = ["linux/amd64"]
@@ -798,10 +798,10 @@ build_qcow2 = true
 
 [[variants.yellowfin.flavors]]
 id = "cosmic"
-# COSMIC on EL10 comes from the Tideforge tier at
-# repo.tunaos.org/repo/10-stream-x86_64 (manifests/desktops/
-# cosmic.yaml), which publishes x86_64 only -- same shape as xfce.
-platforms = ["linux/amd64"]
+# COSMIC on EL10 comes from the Tideforge tier: repo/10-stream-x86_64 and
+# rpm/el10/aarch64 (manifests/desktops/cosmic.yaml). The PR builds arm64
+# in tuna-pr-images.yml (tunaOS#5973).
+platforms = ["linux/amd64", "linux/arm64"]
 stage = 2
 build_image = true
 build_iso = true
@@ -909,8 +909,8 @@ build_qcow2 = false
 
 [[variants.yellowfin.flavors]]
 id = "cosmic-hwe"
-# Layers on cosmic, which is amd64-only while the Tideforge COSMIC
-# tier has no aarch64 index (see cosmic above).
+# amd64 only: -hwe on arm64 needs its own review of the kernel and
+# drivers (tunaOS#5973), although cosmic below it builds arm64.
 platforms = ["linux/amd64"]
 stage = 3
 build_image = true
@@ -989,8 +989,7 @@ stage = 3
 build_image = true
 build_iso = true
 build_qcow2 = false
-# x86_64 only. The xfce-wayland repo constraint (no aarch64) applied
-# already; the nvidia overlay narrows further — no amd64/v2, because
+# x86_64 only: the nvidia overlay has no arm64 and no amd64/v2, because
 # Kitten v2 kernels are ARCH=x86_64_v2 and the akmods kmods are
 # x86_64 builds, so the exact-EVR kmod install can never match there
 # (overrides/nvidia/10-kernel-swap.sh hard-fails off x86_64).
@@ -1046,8 +1045,8 @@ build_qcow2 = false
 
 [[variants.albacore.flavors]]
 # Tuna Desktop (tuna_rollout above, tunaOS#3196): el10 package target.
-# amd64 only: gtkgreet is published for EL10 x86_64 only, and the
-# boot gate and session qualification run on amd64.
+# amd64 only: rpm/el10/aarch64 holds tuna-desktop up to beta.2 and the el10
+# section pins beta.3 (tunaOS#5973). Boot and session qualification run on amd64.
 id = "tuna"
 stage = 2
 platforms = ["linux/amd64"]
@@ -1070,10 +1069,10 @@ build_qcow2 = true
 
 [[variants.albacore.flavors]]
 id = "cosmic"
-# COSMIC on EL10 comes from the Tideforge tier at
-# repo.tunaos.org/repo/10-stream-x86_64 (manifests/desktops/
-# cosmic.yaml), which publishes x86_64 only -- same shape as xfce.
-platforms = ["linux/amd64"]
+# COSMIC on EL10 comes from the Tideforge tier: repo/10-stream-x86_64 and
+# rpm/el10/aarch64 (manifests/desktops/cosmic.yaml). The PR builds arm64
+# in tuna-pr-images.yml (tunaOS#5973).
+platforms = ["linux/amd64", "linux/arm64"]
 stage = 2
 build_image = true
 build_iso = true
@@ -1181,8 +1180,8 @@ build_qcow2 = false
 
 [[variants.albacore.flavors]]
 id = "cosmic-hwe"
-# Layers on cosmic, which is amd64-only while the Tideforge COSMIC
-# tier has no aarch64 index (see cosmic above).
+# amd64 only: -hwe on arm64 needs its own review of the kernel and
+# drivers (tunaOS#5973), although cosmic below it builds arm64.
 platforms = ["linux/amd64"]
 stage = 3
 build_image = true
@@ -1261,8 +1260,7 @@ stage = 3
 build_image = true
 build_iso = true
 build_qcow2 = false
-# x86_64 only. The xfce-wayland repo constraint (no aarch64) applied
-# already; the nvidia overlay narrows further — no amd64/v2, because
+# x86_64 only: the nvidia overlay has no arm64 and no amd64/v2, because
 # Kitten v2 kernels are ARCH=x86_64_v2 and the akmods kmods are
 # x86_64 builds, so the exact-EVR kmod install can never match there
 # (overrides/nvidia/10-kernel-swap.sh hard-fails off x86_64).
@@ -1318,8 +1316,8 @@ build_qcow2 = false
 
 [[variants.skipjack.flavors]]
 # Tuna Desktop (tuna_rollout above, tunaOS#3197): el10 package target.
-# amd64 only: gtkgreet is published for EL10 x86_64 only, and the
-# boot gate and session qualification run on amd64.
+# amd64 only: rpm/el10/aarch64 holds tuna-desktop up to beta.2 and the el10
+# section pins beta.3 (tunaOS#5973). Boot and session qualification run on amd64.
 id = "tuna"
 stage = 2
 platforms = ["linux/amd64"]
@@ -1342,10 +1340,10 @@ build_qcow2 = true
 
 [[variants.skipjack.flavors]]
 id = "cosmic"
-# COSMIC on EL10 comes from the Tideforge tier at
-# repo.tunaos.org/repo/10-stream-x86_64 (manifests/desktops/
-# cosmic.yaml), which publishes x86_64 only -- same shape as xfce.
-platforms = ["linux/amd64"]
+# COSMIC on EL10 comes from the Tideforge tier: repo/10-stream-x86_64 and
+# rpm/el10/aarch64 (manifests/desktops/cosmic.yaml). The PR builds arm64
+# in tuna-pr-images.yml (tunaOS#5973).
+platforms = ["linux/amd64", "linux/arm64"]
 stage = 2
 build_image = true
 build_iso = true
@@ -1457,8 +1455,8 @@ build_qcow2 = false
 
 [[variants.skipjack.flavors]]
 id = "cosmic-hwe"
-# Layers on cosmic, which is amd64-only while the Tideforge COSMIC
-# tier has no aarch64 index (see cosmic above).
+# amd64 only: -hwe on arm64 needs its own review of the kernel and
+# drivers (tunaOS#5973), although cosmic below it builds arm64.
 platforms = ["linux/amd64"]
 stage = 3
 build_image = true
@@ -1612,7 +1610,7 @@ build_qcow2 = false
 [[variants.wahoo.flavors]]
 # COSMIC 1.6.0 from eln-extras — 23 of 24 manifest packages present
 # (only cosmic-wallpapers absent). Notably needs NO extra repo, unlike
-# the el10 section's x86_64-only repo.tunaos.org Tideforge tier, so it
+# the el10 section's repo.tunaos.org Tideforge tier, so it
 # keeps arm64: ELN has fprintd-1.94.5-6.eln158 in eln-appstream (#2049).
 id = "cosmic"
 stage = 2
@@ -3747,9 +3745,17 @@ optional = [
   "cosmic-store",
 ]
 
+# One index per machine: `arch` is matched against `uname -m`.
 [[desktops.cosmic.packages.el10.repos]]
 name = "tunaos-cosmic"
 baseurl = "https://repo.tunaos.org/repo/10-stream-x86_64/"
+arch = "x86_64"
+priority = 10
+
+[[desktops.cosmic.packages.el10.repos]]
+name = "tunaos-cosmic-aarch64"
+baseurl = "https://repo.tunaos.org/rpm/el10/aarch64/"
+arch = "aarch64"
 priority = 10
 
 [desktops.cosmic.packages.zypper]
@@ -5910,14 +5916,30 @@ required = [
   "adwaita-sans-fonts",
 ]
 
+# One index per machine: `arch` is matched against `uname -m`. The aarch64
+# index has no tuna-desktop beta.3 yet, so the tuna cells stay amd64.
 [[desktops.tuna.packages.el10.repos]]
 name = "tunaos-el10"
 baseurl = "https://repo.tunaos.org/repo/10/x86_64/"
+arch = "x86_64"
 priority = 100
 
 [[desktops.tuna.packages.el10.repos]]
 name = "tunaos-xfce"
 baseurl = "https://repo.tunaos.org/xfce/10-stream-x86_64/"
+arch = "x86_64"
+priority = 100
+
+[[desktops.tuna.packages.el10.repos]]
+name = "tunaos-el10-aarch64"
+baseurl = "https://repo.tunaos.org/rpm/el10/aarch64/"
+arch = "aarch64"
+priority = 100
+
+[[desktops.tuna.packages.el10.repos]]
+name = "tunaos-xfce-aarch64"
+baseurl = "https://repo.tunaos.org/xfce/10-stream-aarch64/"
+arch = "aarch64"
 priority = 100
 
 [desktops.tuna.packages.fedora]
@@ -6738,10 +6760,27 @@ optional = [
   "ristretto",
 ]
 
+# One index per machine: `arch` is matched against `uname -m`.
 [[desktops.xfce.packages.el10.repos]]
 name = "tunaos-xfce"
 baseurl = "https://repo.tunaos.org/xfce/10-stream-x86_64/"
+arch = "x86_64"
 priority = 10
+
+[[desktops.xfce.packages.el10.repos]]
+name = "tunaos-xfce-aarch64"
+baseurl = "https://repo.tunaos.org/xfce/10-stream-aarch64/"
+arch = "aarch64"
+priority = 10
+
+# greetd on aarch64. Priority 100, so the COPR below (99) still wins as it does
+# on x86_64: this greetd ships no greeter account and no PAM services, and xfce
+# does not run greetd-system-integration.
+[[desktops.xfce.packages.el10.repos]]
+name = "tunaos-el10-aarch64"
+baseurl = "https://repo.tunaos.org/rpm/el10/aarch64/"
+arch = "aarch64"
+priority = 100
 
 [[desktops.xfce.packages.el10.copr]]
 repo = "yselkowitz/cosmic-epel"
@@ -7806,7 +7845,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "12541009366566a51e389514ffc8fc955a68bd1e8562c046ae321ad37edbc375"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "cba3d6f38e85d191a5af74775cc6426940bcedc4697499333e1a630c25cf6473"
+target_observation_sha256 = "7817b1a02272b64f9ef38935df220b340bf5c1b287e48dcf6d6763a302321bf7"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"

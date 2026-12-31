@@ -50,7 +50,7 @@ case "${1:-}" in
 			# (~kennylevinsen). No fork is involved anywhere in the stack.
 			# This paragraph exists because the previous wording named a
 			# personal namespace and was read as naming the source.
-			# (EL10 x86_64 only — build-config restricts xfce* platforms).
+			# (desktops.xfce names the x86_64 and aarch64 indices.)
 			# NOTE: the stack is not published yet — the EL10 xfce flavors
 			# are commented out in build-config until tunaos-packages#65
 			# lands. This branch is the intended install path once it does.

@@ -561,18 +561,21 @@ def test_pr_images_skip_drafts_and_start_when_a_draft_is_marked_ready():
     assert "!github.event.pull_request.draft" in wf["jobs"]["tuna_build_inputs"]["if"]
 
 
-def test_el10_gnome_builds_arm64_before_merge():
+def test_el10_desktops_build_arm64_before_merge():
     """tunaOS#5973: the arm64 image build is the proof for the arm64 cells, so
     the pull request runs it, publishing nothing."""
     jobs = workflow()["jobs"]
     job = jobs["arm64_el10_gnome"]
     canary = jobs["canary_cells"]
-    assert job["strategy"]["matrix"] == {"variant": ["yellowfin", "albacore", "skipjack"]}
+    assert job["strategy"]["matrix"] == {
+        "variant": ["yellowfin", "albacore", "skipjack"],
+        "flavor": ["gnome", "cosmic", "xfce"],
+    }
     for key in ("needs", "if", "permissions", "uses"):
         assert job[key] == canary[key], key
     assert "secrets" not in job
     inputs = job["with"]
-    assert inputs["flavor"] == "gnome"
+    assert inputs["flavor"] == "${{ matrix.flavor }}"
     assert inputs["publish"] is False
     assert inputs["sbom"] is False
     assert inputs["platforms"] == "linux/arm64"

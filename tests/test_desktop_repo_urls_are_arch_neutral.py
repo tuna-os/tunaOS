@@ -29,13 +29,11 @@ before this was changed -- $basearch is only right if both actually exist.
 A broader "no manifest may hardcode an arch" rule sounds better and is wrong.
 Two other pins are deliberate and say so in their own comments:
 
-  * cosmic.yaml el10 `tunaos-cosmic` -> .../repo/10-stream-x86_64/, the
-    Tideforge COSMIC tier. It publishes no symmetric aarch64 index, so
-    $basearch there would point aarch64 at a prefix that does not exist, and
-    the repo writer sets skip_if_unavailable=False, so it would hard-fail the
-    build; the EL10 cosmic flavors are pinned to linux/amd64 instead.
-  * xfce.yaml el10 `tunaos-xfce` -> .../xfce/10-stream-x86_64/, an
-    x86_64-only lane.
+  * cosmic.yaml el10 -> .../repo/10-stream-x86_64/ and .../rpm/el10/aarch64/.
+    The two prefixes differ in shape, so $basearch cannot name both; each
+    record has an `arch` key instead (tunaOS#5973).
+  * xfce.yaml el10 -> one record per arch too: amd64/v2 images must read the
+    x86_64 index, which the manifest selects with `uname -m`.
 
 Pinning a rule those two must violate would either red-line them or invite
 someone to "fix" them into a broken state.
