@@ -127,6 +127,11 @@
   {
     "variant": "albacore",
     "flavor": "xfce",
+    "arch": "aarch64"
+  },
+  {
+    "variant": "albacore",
+    "flavor": "xfce",
     "arch": "x86_64"
   },
   {
@@ -897,6 +902,11 @@
   {
     "variant": "skipjack",
     "flavor": "xfce",
+    "arch": "aarch64"
+  },
+  {
+    "variant": "skipjack",
+    "flavor": "xfce",
     "arch": "x86_64"
   },
   {
@@ -1153,6 +1163,11 @@
     "variant": "yellowfin",
     "flavor": "tuna",
     "arch": "x86_64"
+  },
+  {
+    "variant": "yellowfin",
+    "flavor": "xfce",
+    "arch": "aarch64"
   },
   {
     "variant": "yellowfin",

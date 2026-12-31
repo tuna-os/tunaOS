@@ -827,9 +827,10 @@ stage = 2
 build_image = true
 build_iso = true
 build_qcow2 = false
-# tunaOS xfce-wayland stack comes from repo.tunaos.org, which only
-# publishes EL10 x86_64 packages — no aarch64 until the repo grows one.
-platforms = ["linux/amd64", "linux/amd64/v2"]
+# EL10 XFCE comes from xfce/10-stream-x86_64 and xfce/10-stream-aarch64
+# (manifests/desktops/xfce.yaml). The PR builds arm64 in
+# tuna-pr-images.yml (tunaOS#5973).
+platforms = ["linux/amd64", "linux/amd64/v2", "linux/arm64"]
 
 [[variants.yellowfin.flavors]]
 # ── Stage 3 ────────────────────────────────────────────────────────────
@@ -979,8 +980,8 @@ stage = 3
 build_image = true
 build_iso = false
 build_qcow2 = false
-# tunaOS xfce-wayland stack comes from repo.tunaos.org, which only
-# publishes EL10 x86_64 packages — no aarch64 until the repo grows one.
+# No arm64: -hwe on arm64 needs its own review of the kernel and
+# drivers (tunaOS#5973), although xfce below it builds arm64.
 platforms = ["linux/amd64", "linux/amd64/v2"]
 
 [[variants.yellowfin.flavors]]
@@ -1098,9 +1099,10 @@ stage = 2
 build_image = true
 build_iso = true
 build_qcow2 = false
-# tunaOS xfce-wayland stack comes from repo.tunaos.org, which only
-# publishes EL10 x86_64 packages — no aarch64 until the repo grows one.
-platforms = ["linux/amd64", "linux/amd64/v2"]
+# EL10 XFCE comes from xfce/10-stream-x86_64 and xfce/10-stream-aarch64
+# (manifests/desktops/xfce.yaml). The PR builds arm64 in
+# tuna-pr-images.yml (tunaOS#5973).
+platforms = ["linux/amd64", "linux/amd64/v2", "linux/arm64"]
 
 [[variants.albacore.flavors]]
 # ── Stage 3 ────────────────────────────────────────────────────────────
@@ -1250,8 +1252,8 @@ stage = 3
 build_image = true
 build_iso = false
 build_qcow2 = false
-# tunaOS xfce-wayland stack comes from repo.tunaos.org, which only
-# publishes EL10 x86_64 packages — no aarch64 until the repo grows one.
+# No arm64: -hwe on arm64 needs its own review of the kernel and
+# drivers (tunaOS#5973), although xfce below it builds arm64.
 platforms = ["linux/amd64", "linux/amd64/v2"]
 
 [[variants.albacore.flavors]]
@@ -1369,9 +1371,10 @@ stage = 2
 build_image = true
 build_iso = true
 build_qcow2 = false
-# tunaOS xfce-wayland stack comes from repo.tunaos.org, which only
-# publishes EL10 x86_64 packages — no aarch64 until the repo grows one.
-platforms = ["linux/amd64"]
+# EL10 XFCE comes from xfce/10-stream-x86_64 and xfce/10-stream-aarch64
+# (manifests/desktops/xfce.yaml). The PR builds arm64 in
+# tuna-pr-images.yml (tunaOS#5973).
+platforms = ["linux/amd64", "linux/arm64"]
 
 [[variants.skipjack.flavors]]
 # ── Stage 3 ────────────────────────────────────────────────────────────
@@ -2576,8 +2579,7 @@ build_iso = true
 # nothing else — no arm64 build of cosmic-session/cosmic-comp/etc exists
 # for any series (Launchpad getPublishedBinaries). grouper otherwise
 # builds both arches, so the arm64 job was the ONLY failure in run
-# 31088031074 while amd64 built clean. Same shape as the amd64 cosmic
-# pin on the EL10 variants for the x86_64-only Tideforge tier.
+# 31088031074 while amd64 built clean.
 #
 # This PPA dependency is tracked for removal in tunaOS#964 — see the
 # status note at the top of manifests/desktops/cosmic.yaml's apt:
