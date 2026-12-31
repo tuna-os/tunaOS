@@ -580,7 +580,7 @@ def test_both_publish_paths_provide_syft():
     script = (ROOT / "icefish/ci/niri-gpu.sh").read_text()
     exported = re.search(r"export -f (.+)", script).group(1).split()
     flake = (ROOT / "flake.nix").read_text()
-    inherited = re.search(r"inherit \(pkgs\) (mesa [^;]+);", flake).group(1).split()
+    inherited = re.search(r"inherit \(pkgs\)\s+(mesa\s[^;]+);", flake).group(1).split()
     for tool in ("syft", "jq"):
         assert f'{tool}() {{ nix run .#{tool} -- "$@"; }}' in script
         assert tool in exported

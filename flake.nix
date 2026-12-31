@@ -451,7 +451,13 @@
         # pushes and signs with this skopeo and cosign, and makes its SBOM with
         # this syft and jq: all from the locked nixpkgs, not from the channel
         # of the day (tunaOS#5489).
-        inherit (pkgs) mesa skopeo cosign syft jq;
+        inherit (pkgs)
+          mesa
+          skopeo
+          cosign
+          syft
+          jq
+          ;
         remora = pkgs.callPackage "${ice}/pkgs/remora.nix" { };
         fishermand = pkgs.callPackage "${ice}/pkgs/fishermand.nix" {
           src = fishermandSrc;
