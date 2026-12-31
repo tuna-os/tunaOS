@@ -1,3 +1,8 @@
+---
+symptom: "localectl set-x11-keymap"
+area: "desktop"
+---
+
 # niri types US although the installer or `localectl` chose another layout
 
 **Symptom.** On a TunaOS niri image the session keeps the US layout after
