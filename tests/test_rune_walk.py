@@ -5,6 +5,8 @@ shared/wizard: the walker must fill the account, choose the 64 GiB target and
 not the other disks, and never press past a question that is still counting.
 """
 
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -104,3 +106,54 @@ def test_failure_and_gate_pages_fail(button):
 
 def test_keys_for_typed_text():
     assert rune_walk.keys_for("Ab 1-") == ["shift-a", "b", "spc", "1", "minus"]
+
+
+class LocalGuest:
+    """A guest whose shell is a local one, with `sudo` that only runs its words."""
+
+    def __init__(self, tmp_path):
+        stubs = tmp_path / "stubs"
+        stubs.mkdir()
+        (stubs / "sudo").write_text('#!/bin/sh\n[ "$1" = -n ] && shift\nexec "$@"\n')
+        (stubs / "sudo").chmod(0o755)
+        self.env = {"HOME": str(tmp_path / "home"), "PATH": f"{stubs}:{os.environ['PATH']}"}
+
+    def run(self, command, stdin=None, check=False):
+        return subprocess.run(
+            ["sh", "-c", command], input=stdin, capture_output=True, text=True, env=self.env, check=check
+        )
+
+
+@pytest.mark.parametrize("receipt, marker_stays", [(None, False), ("", False), ('{"schemaVersion":1}', True)])
+def test_the_live_marker_is_dropped_only_without_a_media_receipt(tmp_path, receipt, marker_stays):
+    etc = tmp_path / "bootc-installer"
+    etc.mkdir()
+    (etc / "live-iso-mode").touch()
+    if receipt is not None:
+        (etc / "media-input.json").write_text(receipt)
+    rune_walk.drop_bare_live_marker(LocalGuest(tmp_path), etc=str(etc))
+    assert (etc / "live-iso-mode").exists() is marker_stays
+
+
+def test_the_frontends_install_log_is_collected_when_other_files_are_missing(tmp_path):
+    state = tmp_path / "home/.var/app" / rune_walk.APP_ID / ".local/state/tuna-installer"
+    state.mkdir(parents=True)
+    (state / "install.log").write_text("error: fisherman says why\n")
+    out = tmp_path / "out"
+    out.mkdir()
+    rune_walk.collect_logs(LocalGuest(tmp_path), out, failed=False)
+    assert "fisherman says why" in (out / "rune-installer.log").read_text()
+
+
+def test_one_log_that_cannot_be_read_does_not_lose_the_others(tmp_path):
+    class Hangs(LocalGuest):
+        def run(self, command, stdin=None, check=False):
+            if "podman" in command:
+                raise subprocess.TimeoutExpired(command, 120)
+            return super().run(command, stdin, check)
+
+    out = tmp_path / "out"
+    out.mkdir()
+    rune_walk.collect_logs(Hangs(tmp_path), out, failed=True)
+    assert "TimeoutExpired" in (out / "guest-podman-images.log").read_text()
+    assert {f"{name}.log" for name in rune_walk.FAILURE_LOGS} <= {p.name for p in out.iterdir()}
