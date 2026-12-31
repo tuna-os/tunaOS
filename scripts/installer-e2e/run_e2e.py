@@ -1917,6 +1917,7 @@ def seed_reboot_record(args, boot, migrated, qmp, shot, restart_from_disk, unloc
     timeout, an SSH failure or a VM that does not start is a failed record,
     never an exception."""
     start, facts, probe, error, installed = time.monotonic(), {}, {}, None, False
+    fault = None
     try:
         try:
             ssh_run(args.ssh_port, args.ssh_key, "sudo systemctl poweroff", timeout=30)
@@ -1925,6 +1926,7 @@ def seed_reboot_record(args, boot, migrated, qmp, shot, restart_from_disk, unloc
         restart_from_disk()
         installed, proof = wait_installed_system(args, shot, unlock=unlock)
         if installed:
+            fault = secure_boot_fault(args, boot, "installed")
             facts, probe = read_reboot_facts(args, migrated.get("marker", ""))
             if probe.pop("complete"):
                 error = "; ".join(seed_reboot_problems(facts, migrated))
@@ -1943,6 +1945,8 @@ def seed_reboot_record(args, boot, migrated, qmp, shot, restart_from_disk, unloc
             )
     except (DriverError, subprocess.SubprocessError, OSError) as exc:
         error = f"the restart from the migrated disk stopped: {exc}"
+    if fault:
+        error = f"{error}; {fault}" if error else fault
     tpm = {}
     if unlock.tpm:
         asked = unlock.boot_asked()
