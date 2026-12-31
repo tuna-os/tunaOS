@@ -226,7 +226,7 @@ def test_only_a_missing_record_counts_as_no_record(monkeypatch, returncode, stdo
         assert ds.published_record("o/r") == expected
 
 
-def test_coverage_is_the_nightly_grid():
+def test_coverage_is_the_sunday_grid():
     cells = ds.grid_cells()
     assert cells["yellowfin-gnome"] == "yellowfin:gnome"
     assert cells["bonito-rawhide-kde"] == "bonito-rawhide:kde"

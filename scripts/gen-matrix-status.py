@@ -1755,10 +1755,9 @@ def image_installer_section(cells, desktop_matrix, stage, results):
         "switched and rolled back.",
         "",
         (
-            "`image-installer.yml` builds an installer medium and drives it in a "
-            "VM, booted once as a CD and once as a USB disk. Promoted cells run "
-            "Monday to Saturday, and all grid cells run on Sunday. ✅ means "
-            "both lanes passed live boot, the installer pages, "
+            "`image-installer.yml` builds an installer medium for each cell every "
+            "night and drives it in a VM, booted once as a CD and once as a USB "
+            "disk. ✅ means both lanes passed live boot, the installer pages, "
             "install, unlock, first-boot setup and the desktop check, on the image "
             f"that is published now. {FAIL} means a stage failed, on that image or "
             "before the run could name its image. "
@@ -2205,7 +2204,7 @@ def build_pair(inputs: dict | None = None) -> tuple[str, dict]:
         "",
         "This is the ISO of the older installer path, tested by hand-started "
         "runs of `installer-smoke.yml`. *Image installer* above tests the "
-        "installer medium on a schedule. "
+        "installer medium every night. "
         f"For {total - tested} combinations, nobody has confirmed that this "
         "ISO's installer appears on screen.",
         "",
@@ -2327,7 +2326,7 @@ VOLATILE_LINE = re.compile(
     # Present only while a Gate reports a branding failure; which cells and
     # check ids it names move with every build run.
     r"|Branding failures: "
-    # The same, for the nightly installer run.
+    # The same, for the scheduled installer run.
     r"|Image installer failures: "
     r")"
 )

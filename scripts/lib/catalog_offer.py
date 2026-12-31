@@ -12,7 +12,7 @@ is that answer, computed from the evidence on every run:
 
 The evidence for one target, newest first:
 
-  image-installer  the nightly image-installer.yml run, as docs/matrix-provenance.json
+  image-installer  the scheduled image-installer.yml runs, as docs/matrix-provenance.json
                    records it. It installs the same published image with an
                    installer medium in a VM. It does not test the ISO the app builds.
   browser-receipt  the committed BrowserIsoQualificationReceipt/v1 that qualifies

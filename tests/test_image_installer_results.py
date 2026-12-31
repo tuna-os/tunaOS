@@ -1,4 +1,4 @@
-"""The nightly image-installer run on the matrix board (tunaOS#5966).
+"""The scheduled image-installer runs on the matrix board (tunaOS#5966).
 
 Each cell of image-installer.yml uploads a result file per boot lane. The
 board reads them, binds them to the promoted digest, and states next to the
@@ -264,7 +264,7 @@ def test_a_sunday_result_outlives_six_runs_of_the_promoted_cells(monkeypatch):
     assert found[nightly]["run_id"] == "7"
 
 
-def test_the_grid_is_the_one_the_nightly_runs():
+def test_the_grid_is_the_one_the_sunday_run_tests():
     """Falsification: a selection rule changed in matrix.py alone."""
     matrix = _load("installer_e2e_matrix", SCRIPTS / "installer-e2e/matrix.py")
     config = gms.tunaos_config.load()

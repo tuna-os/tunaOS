@@ -489,8 +489,8 @@ jobs:
       CELL_GPU: ${{ matrix.gpu }}
       CELL_READY_TIMEOUT: ${{ matrix.live_ready_timeout || 300 }}
       WORK: /mnt/image-installer
-      # Dispatch publishes only when asked; a pull request and the nightly
-      # never do (the nightly is a test of the grid, not a release).
+      # Dispatch publishes only when asked; a pull request and a scheduled
+      # run never do (a scheduled run is a test, not a release).
       # A called run (tunaos_ref set) publishes only when the caller asks.
       # A run on a branch other than the default one builds and tests the
       # medium and publishes nothing (#4838). A called run reads the caller's
