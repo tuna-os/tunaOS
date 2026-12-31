@@ -789,6 +789,37 @@ FLATPAK_STATE = (
 )
 
 
+# --installer-account: start the installer again with a recipe that asks for
+# the account. The recipe of a tunaOS image lists no `user` step, and our
+# installer on Rune then leaves the account to the first boot. The file is in
+# the runtime directory of the live user, so nothing of it reaches the disk.
+# The autostart unit starts again, so the launcher and its environment are the
+# ones of the medium. The stamp goes first: the new process writes its own.
+ASK_FOR_ACCOUNT = r"""
+import json, os, re, subprocess, sys
+from pathlib import Path
+
+run = Path(f"/run/user/{os.getuid()}")
+env = dict(os.environ, XDG_RUNTIME_DIR=str(run), DBUS_SESSION_BUS_ADDRESS=f"unix:path={run}/bus")
+recipe = json.loads(Path("/etc/bootc-installer/recipe.json").read_text())
+if any(step.get("template") == "user" for step in recipe["steps"].values()):
+    sys.exit("the recipe of the image asks for the account already")
+recipe["steps"]["user"] = {"template": "user"}
+asks = run / "installer-e2e-recipe.json"
+asks.write_text(json.dumps(recipe))
+pids = subprocess.run(["pgrep", "-u", str(os.getuid()), "-f", "^/usr/bin/bootc-installer-"], capture_output=True, text=True).stdout.split()
+if not pids:
+    sys.exit("no installer on Rune runs")
+unit = Path(f"/proc/{pids[0]}/cgroup").read_text().strip().rsplit("/", 1)[-1]
+if not re.fullmatch(r"app-.*autostart\.service", unit):
+    sys.exit(f"the installer runs in {unit}, not in its autostart unit")
+(run / "tuna-installer-ready").unlink(missing_ok=True)
+for words in (["set-environment", f"BOOTC_CUSTOM_RECIPE={asks}"], ["restart", unit]):
+    subprocess.run(["systemctl", "--user", *words], env=env, check=True)
+print(f"restarted {unit}")
+"""
+
+
 # The stamp of a sandboxed frontend is not in $XDG_RUNTIME_DIR of the host:
 # flatpak binds $XDG_RUNTIME_DIR of the sandbox to .flatpak/APP/xdg-run, and an
 # older one to app/APP (installer-smoke.yml and e2e-installer-gui-checks.sh

@@ -9,6 +9,7 @@ itself offline, a bootc digest read from the wrong deployment, or a
 import hashlib
 import importlib.util
 import json
+import os
 import re
 import shlex
 import socket
@@ -5321,3 +5322,79 @@ def test_gnome_initial_setup_makes_the_account_after_our_rune_installer():
     assert not stage_walkers.installer_made_account(rune, "bonito:gnome")
     assert stage_walkers.installer_made_account(rune, "yellowfin:xfce")
     assert stage_walkers.installer_made_account(rune, "snapper:gnome")
+
+
+def _ask_args(**more):
+    return types.SimpleNamespace(ssh_port=2222, ssh_key="key", installer_account=True, **more)
+
+
+def test_the_installer_asks_for_the_account_when_the_run_says_so(monkeypatch):
+    # tunaOS#6510: the recipe of the image has no `user` step, so the test
+    # starts the installer again with one, and waits for its new stamp.
+    sent, stamps = [], iter([1, 0])
+
+    def ssh_result(_port, _key, *remote, stdin=None, **_kw):
+        sent.append((remote, stdin))
+        return subprocess.CompletedProcess(remote, 0, "restarted app-x@autostart.service\n", "")
+
+    monkeypatch.setattr(run_e2e, "ssh_result", ssh_result)
+    monkeypatch.setattr(run_e2e, "ssh_run", lambda *_a, **_k: (next(stamps), ""))
+    monkeypatch.setattr(run_e2e.time, "sleep", lambda _s: None)
+    rune = stage_walkers.RUNE_APP_PREFIX + ".Rune"
+    assert run_e2e.ask_for_account(_ask_args(), rune) == ""
+    assert sent == [(("python3 -",), run_e2e.ASK_FOR_ACCOUNT)]
+    assert next(stamps, None) is None
+
+
+def test_another_installer_is_not_started_again(monkeypatch):
+    monkeypatch.setattr(run_e2e, "ssh_result", lambda *_a, **_k: pytest.fail("touched the guest"))
+    assert "org.gnome.Setup" in run_e2e.ask_for_account(_ask_args(), "org.gnome.Setup")
+
+
+def test_an_installer_that_does_not_start_again_is_an_error(monkeypatch):
+    monkeypatch.setattr(
+        run_e2e, "ssh_result", lambda *_a, **_k: subprocess.CompletedProcess([], 1, "", "no installer on Rune runs")
+    )
+    rune = stage_walkers.RUNE_APP_PREFIX + ".Rune"
+    assert "no installer on Rune runs" in run_e2e.ask_for_account(_ask_args(), rune)
+
+
+def test_the_guest_script_adds_the_account_step(tmp_path):
+    """Run the guest script against a fake /etc, /run and systemctl."""
+    recipe = tmp_path / "recipe.json"
+    recipe.write_text(json.dumps({"imgref": "x", "steps": {"disk": {"template": "disk"}}}))
+    (tmp_path / "tuna-installer-ready").touch()
+    cgroup = tmp_path / "cgroup"
+    cgroup.write_text("0::/user.slice/app.slice/app-org.tunaos.installer\\x2dlive@autostart.service\n")
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    for name, body in (("pgrep", "echo 42"), ("systemctl", f'echo "$*" >>{tmp_path}/calls')):
+        (tools / name).write_text(f"#!/bin/sh\n{body}\n")
+        (tools / name).chmod(0o755)
+    script = (
+        run_e2e.ASK_FOR_ACCOUNT.replace("/etc/bootc-installer/recipe.json", str(recipe))
+        .replace('f"/run/user/{os.getuid()}"', repr(str(tmp_path)))
+        .replace('f"/proc/{pids[0]}/cgroup"', repr(str(cgroup)))
+    )
+    env = {**os.environ, "PATH": f"{tools}:{os.environ['PATH']}"}
+    done = subprocess.run([sys.executable, "-"], input=script, env=env, capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr
+    asks = json.loads((tmp_path / "installer-e2e-recipe.json").read_text())
+    assert asks["steps"] == {"disk": {"template": "disk"}, "user": {"template": "user"}} and asks["imgref"] == "x"
+    assert not (tmp_path / "tuna-installer-ready").exists()
+    assert (tmp_path / "calls").read_text().splitlines() == [
+        f"--user set-environment BOOTC_CUSTOM_RECIPE={tmp_path}/installer-e2e-recipe.json",
+        "--user restart app-org.tunaos.installer\\x2dlive@autostart.service",
+    ]
+
+
+def test_the_workflow_wires_installer_account_and_never_publishes_it():
+    triggers, job = _workflow()
+    for event in ("workflow_dispatch", "workflow_call"):
+        entry = triggers[event]["inputs"]["installer_account"]
+        assert entry["type"] == "boolean" and entry["default"] is False
+    terms = [t.strip() for t in job["env"]["PUBLISH"].strip("${} ").split("&&")]
+    assert "!inputs.installer_account" in terms
+    e2e = next(s for s in job["steps"] if s.get("name") == "End-to-end with screenshots")
+    assert "inputs.installer_account" in e2e["env"]["INSTALLER_ACCOUNT"]
+    assert "account=(--installer-account)" in e2e["run"] and '"${account[@]}"' in e2e["run"]

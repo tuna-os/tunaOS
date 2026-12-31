@@ -110,6 +110,12 @@ is still the live one, so the harness records `live-file-survives` as
 `unverified`. On EL10 cells the
 reboot handoff is a TODO marker until #4908 and #4909 land.
 
+The `installer_account` input (default off) makes our installer on Rune ask for
+the account on a cell where `gnome-initial-setup` makes it (#6510). The harness
+starts the installer again in the live session with a recipe that has a `user`
+step, types the account, and stage 5 logs in as it. The medium does not change.
+Such a run never publishes.
+
 The `btrfs_seed` input (default off) marks the btrfs root of the medium as a
 seed (#4908). The harness then adds a `seed-sprout` record after stage 1. It
 says whether the live root is a writable sprout that
