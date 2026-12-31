@@ -407,18 +407,45 @@ the hashes of the harness, contract, config, assets and judged frames.
 | image binding | same boot, expected digest, all bindings present |
 | greeter | captured after a restart, before any login; bound to its own boot ID and digest |
 | splash | frames of the greeter restart, and the theme, asset and plugin bytes in the built initramfs |
+| login | typed at the greeter after its frame; not yet run in a VM |
 
-The greeter comes last. The harness restarts the installed system, answers the
-disk prompt if there is one, and takes the frame when seat0 has a greeter. It
-types no login, changes no setting and ends no session. A seat with a session and
-no greeter is `not-run`. A seat that gets no greeter in time, or that a
-first-boot wizard holds, is `blocked`. A wrong mark, a frame without the
+The greeter restart comes after the session surfaces. The harness restarts the
+installed system, answers the disk prompt if there is one, and takes the frame
+when seat0 has a greeter. The greeter assertion itself types no login, changes no
+setting and ends no session. A seat with a session and no greeter is `not-run`. A
+seat that gets no greeter in time, or that a first-boot wizard holds, is
+`blocked`. A wrong mark, a frame without the
 account's name or another digest is `failed`. Stage 7 starts from this new boot,
 so a guest that does not come back also fails stage 7.
 
 This restart keeps its own recovery-key state, so stage 7 can still type the key.
 On a TPM lane, a passphrase prompt here is recorded as `disk-passphrase-asked`
 and printed as a warning. It changes no verdict.
+
+### Login from the greeter
+
+The lane types a login. This is not yet run in a VM.
+
+After the greeter passed, and after the splash is judged, the harness chooses the
+test account in GDM's list and types its password over QMP, as stage 5 does. It
+adds no autologin, injects no session and changes no guest setting.
+
+`login` is `passed` when logind shows an active graphical session of class `user`
+on seat0 for the test account, its desktop is GNOME, and the boot ID and booted
+digest are those of the greeter. The wait is 120 seconds.
+
+| Outcome | When |
+|---|---|
+| `not-run` | the greeter did not pass, so no secret was typed |
+| `blocked` | the login could not be typed, no session appeared in time, or logind gave no answer |
+| `failed` | a session of another account or desktop, a changed boot ID or another digest |
+
+No frame is taken from the password until the session is proven, and the screen
+recording (`record`) repeats its last frame meanwhile. When the login is not
+proven, the receipt takes no further frame and the recording of that lane stays
+held. A proven login is followed by one frame of the session, which no check
+judges. Stage 7 then starts from a boot with a logged-in session and restarts the
+guest itself.
 
 ### Splash frames
 
@@ -530,7 +557,7 @@ fix (`cff9bcb21`). The tag was read after the run. The receipt's
 | About: mark | `failed` | unproven | the Bluefin wordmark; the image predates the fix |
 | cleanup, image binding | `passed` | proven | |
 | greeter | `passed` | proven | "Tester" and the yellowfin lettermark, before any login |
-| login from the greeter into the session | | not run | this lane types no login |
+| login from the greeter into the session | | not run | the lane typed no login in this run |
 | splash | `failed` | unproven | the canonical fish (`cdrom` frame 013, `usb` frame 018) |
 
 The splash `failed` on a harness fault: the check did not accept the `.plymouth`
@@ -592,7 +619,7 @@ shipped image.
 | cleanup, image binding | `passed` | `passed` | proven | |
 | greeter | `passed` | `passed` | proven | "Tester" and the yellowfin lettermark, before any login |
 | splash | `passed` | `passed` | proven | the canonical fish above the disk passphrase prompt (frame 018 and frame 031) |
-| login from the greeter into the session | | | not run | this lane types no login |
+| login from the greeter into the session | | | not run | the lane typed no login in this run |
 
 The sha256 of each frame that a receipt names matches the file in the artifact.
 
