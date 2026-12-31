@@ -42,13 +42,11 @@ _code() { grep -v '^[[:space:]]*#' "$1"; }
   [ "$status" -eq 0 ]
 }
 
-@test "EL10 installs a checksum-pinned QML fallback after the COPR transaction" {
-  local installer="${REPO_ROOT}/build_scripts/desktop/niri.sh"
+@test "the QML fallback checks a pinned checksum" {
   local fallback="${REPO_ROOT}/build_scripts/install-dms-qml-fallback.sh"
   local versions="${REPO_ROOT}/image-versions.yaml"
 
   [ -x "$fallback" ]
-  _code "$installer" | grep -qF '/run/context/build_scripts/install-dms-qml-fallback.sh'
   _code "$fallback" | grep -qF '/usr/share/quickshell/dms-greeter/DMSGreeter.qml'
   _code "$fallback" | grep -qF 'sha256sum --check --strict'
   grep -qE '^[[:space:]]+dms_qml: "v[0-9]' "$versions"
@@ -56,7 +54,7 @@ _code() { grep -v '^[[:space:]]*#' "$1"; }
 }
 
 @test "the path that actually builds niri reaches the QML fallback" {
-  # The test above pins niri.sh, which is the LEGACY installer. Every variant
+  # A legacy installer once held the only call. Every variant
   # that ships niri takes the manifest path instead, and it never sources
   # niri.sh — so that assertion held while the fallback ran on nothing. Three
   # EL10 variants failed their niri build on the missing payload the same day

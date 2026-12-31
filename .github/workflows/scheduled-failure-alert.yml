@@ -24,6 +24,7 @@ name: Scheduled failure alert
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers] no checkout or artifacts, job only reads run metadata of scheduled runs and files issues
     workflows:
+      - "Attest SBOMs"
       - "Adoption metrics snapshot"
       - "arm64 boot probe"
       - "Asahi hardware smoke (Tier 2 rental)"
@@ -41,9 +42,9 @@ on:
       - "Build Marlin"
       - "Build Sailfin"
       - "Build Skipjack"
-      - "Build Stingray [experimental]"
-      - "Build Wahoo [experimental]"
-      - "Build Wolffish [experimental]"
+      - "Build Stingray (experimental)"
+      - "Build Wahoo (experimental)"
+      - "Build Wolffish (experimental)"
       - "Build Yellowfin"
       - "Catalog Facts"
       - "Bump base images"
@@ -72,6 +73,7 @@ on:
       - "R2 dependency report"
       - "Randomized Tests"
       - "Re-run startup failures"
+      - "Renovate health"
       - "Renovate PR age"
       - "Scorecard supply-chain security"
       - "Snapshot upstreams"

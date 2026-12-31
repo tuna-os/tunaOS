@@ -8,7 +8,7 @@
   ],
   "platform": "linux/amd64",
   "base_image": "docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c",
-  "observed_at": "2026-12-31T01:17:52Z",
+  "observed_at": "2026-12-31T05:45:08Z",
   "configuration_files": {
     "Containerfile.debian": {
       "sha256": "a12a96b07a5f91fa82a3447ad60d06fc6fa7d844b1038e2aca7afc873df5f1d4",
@@ -31,8 +31,8 @@
       "size": 36024
     },
     "build_scripts/20-packages.sh": {
-      "sha256": "76dfeec44ef4d8b489e511af3cbadd6535578213086e828074317a5b84d3a149",
-      "size": 7585
+      "sha256": "7dd9ba810f5b40fb0d6ffab233e7f28c7973b8a5383667ccb59fad3f7efc69e7",
+      "size": 7400
     },
     "build_scripts/30-image-packages.sh": {
       "sha256": "73f7d08409bad8badb446d602c55a34be4ceca7abe3d4051cf5a5ed4b751bbc2",

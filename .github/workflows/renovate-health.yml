@@ -1,0 +1,90 @@
+name: Renovate health
+
+# Roadmap Q1 2027, priority 7: measure whether Renovate works in every tuna-os
+# repository. renovate-pr-age.yml covers only the PRs of this repository.
+#
+# One issue holds the report. It is rewritten in place, and closed when no
+# repository is halted or stalled. See docs/DEPENDENCY-FRESHNESS.md.
+
+on:
+  schedule:
+    - cron: "19 9 * * 1" # Mondays
+  workflow_dispatch:
+  # A change to the report runs it against the live organization, with no write.
+  pull_request:
+    paths:
+      - ".github/workflows/renovate-health.yml"
+      - "scripts/renovate-health.py"
+
+permissions:
+  contents: read
+
+# One scheduled run at a time; other runs get their own group and are never
+# replaced while pending (docs/schedule-policy.md).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event_name != 'schedule' && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    name: Measure (no issue write)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Measure Renovate health
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 scripts/renovate-health.py --output report.md
+          cat report.md
+          cat report.md >>"$GITHUB_STEP_SUMMARY"
+
+  report:
+    name: Measure and update the tracking issue
+    if: github.event_name != 'pull_request' && github.repository == 'tuna-os/tunaos'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Measure Renovate health
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 scripts/renovate-health.py --output report.md --verdict verdict
+          cat report.md >>"$GITHUB_STEP_SUMMARY"
+      - name: Create, update or close the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          title="[deps] Renovate health across tuna-os"
+          # Exact-title match: a search query would also hit near-duplicates.
+          existing=$(gh issue list --state open --label dependencies --limit 200 --json number,title \
+            | jq -r --arg t "$title" '[.[] | select(.title == $t) | .number] | first // empty')
+          {
+            cat report.md
+            echo
+            echo "Rewritten weekly by \`.github/workflows/renovate-health.yml\`; closed when no repository is halted or stalled."
+          } >body.md
+          if [[ "$(cat verdict)" == clear ]]; then
+            if [[ -n "$existing" ]]; then
+              gh issue edit "$existing" --body-file body.md
+              gh issue close "$existing" --comment "No repository is halted or stalled. Closing."
+            fi
+          elif [[ -n "$existing" ]]; then
+            gh issue edit "$existing" --body-file body.md
+          else
+            gh issue create --title "$title" --label dependencies --body-file body.md
+          fi

@@ -506,6 +506,11 @@
   },
   {
     "variant": "grouper",
+    "flavor": "pantheon",
+    "arch": "x86_64"
+  },
+  {
+    "variant": "grouper",
     "flavor": "tuna",
     "arch": "x86_64"
   },

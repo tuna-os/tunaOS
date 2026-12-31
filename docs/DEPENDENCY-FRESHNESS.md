@@ -292,30 +292,40 @@ The rollout is complete only when each existing repository passes this list.
 The project-starter gate protects new repositories but does not prove the
 migration of older repositories.
 
+## Health report
+
+`renovate-health.yml` runs each Monday. It runs `scripts/renovate-health.py`,
+which reads every repository of the organization and gives each active one a
+status:
+
+| Status | Meaning |
+|---|---|
+| halted | Renovate cannot propose updates: a config error issue is open, or the onboarding PR is not merged |
+| stalled | An update PR has been open more than 14 days |
+| not configured | Not a fork, and no Renovate config or activity |
+| warning | The Dependency Dashboard reports a fault, or the config does not extend the org preset |
+
+The report is in one tunaOS issue, `[deps] Renovate health across tuna-os`. The
+workflow closes it when no repository is halted or stalled. The report is not
+committed. Run it by hand with `python3 scripts/renovate-health.py`.
+
+It needs only the workflow's `GITHUB_TOKEN`, so it does not see:
+
+- Private repositories.
+- Renovate's run logs, which are in the Mend developer portal. A repository that
+  Mend stopped scanning shows no fault here. Check the date of its last PR.
+
 ## Monthly health check
 
-The supply-chain owner runs a fleet check monthly and after a change to the
-shared preset. Derive the report from GitHub each time; do not commit a
-hand-maintained repository-status table.
+The supply-chain owner reads the health report monthly and after a change to the
+shared preset. The report does not cover these items. Check them by hand:
 
 ```bash
-# Configuration failures raised by Renovate
-gh search issues --owner tuna-os --state open --match title \
-  '"Action Required: Fix Renovate Configuration"'
-
-# Open bot queues; inspect age, failing checks, and duplicate ecosystems
+# Open bot queues; inspect failing checks and duplicate ecosystems
 gh search prs --owner tuna-os --state open --author app/renovate
 gh search prs --owner tuna-os --state open --author app/dependabot
-
-# Configs that declare the shared preset (compare with the live repo inventory)
-gh search code --owner tuna-os --filename renovate.json \
-  '"local>tuna-os/.github"'
-gh repo list tuna-os --limit 200 --json name,isArchived
 ```
 
-The report records the command timestamp, halted configurations, oldest open
-bot PR, unreviewed major updates, policy-check failures, missing active-repo
-coverage, and remediation issue or PR. List archived repos in the report, but
-do not run automation for them. A healthy month has no halted config and no
-local bypass of major-update review. Each stale bot PR has an owner and an
-unblock condition.
+Record unreviewed major updates, policy-check failures and the remediation
+issue or PR. A healthy month has no halted repository and no local bypass of
+major-update review. Each stale bot PR has an owner and an unblock condition.

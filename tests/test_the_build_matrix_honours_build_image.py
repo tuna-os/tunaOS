@@ -112,8 +112,8 @@ def test_the_filtered_matrix_is_the_cell_count_we_publish():
     assert built < total, (
         "no flavor is turned off at all; either the config changed shape or "
         "build_image stopped being used, and the filter is now a no-op")
-    assert built == 166, (
-        f"the matrix builds {built} flavors; the published cell count is 166. "
+    assert built == 167, (
+        f"the matrix builds {built} flavors; the published cell count is 167. "
         "If the matrix legitimately changed size, update docs/MATRIX-STATUS.md, "
         "the README and this number together.")
 

@@ -1508,6 +1508,12 @@
    }
   },
   {
+   "cell": "grouper:pantheon",
+   "image": "ghcr.io/tuna-os/grouper:pantheon",
+   "read": "2026-12-31",
+   "unverified": "image not published: ghcr.io/tuna-os/grouper:pantheon answered HTTP 404"
+  },
+  {
    "cell": "grouper:tuna",
    "image": "ghcr.io/tuna-os/grouper:tuna",
    "read": "2026-11-25",
