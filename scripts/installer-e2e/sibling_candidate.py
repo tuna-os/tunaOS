@@ -16,8 +16,8 @@ fs-verity digest as the booted deployment", run 48599498654). When no newer
 build exists, the pick is then the newest older build with another digest,
 or no candidate at all when no build with another digest exists.
 
-A sibling has no <flavor>-testing or -candidate tag, and a dispatch or the
-nightly grid sends no candidate. Stage 7 then stayed `todo` and the run exited
+A sibling has no <flavor>-testing or -candidate tag, and a dispatch or a
+scheduled run sends no candidate. Stage 7 then stayed `todo` and the run exited
 3 after stages 1-6 passed (brussels:xfce, run 47052226564, tunaOS#5378).
 
 An older nightly is a downgrade. Run 47394151031 (brussels:xfce) installed

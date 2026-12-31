@@ -27,6 +27,10 @@
 # overlay whose base-digest the base tag no longer names, however the tag moved
 # or the dispatched rebuild was lost (#5888).
 name: Live Overlay Artifacts
+# Per-cell fan-out, not retries: every dispatch for a day's promotions runs on
+# the same main SHA. The cell and base digest tell the rerun audit them apart;
+# only a repeated title is a retry (#5894).
+run-name: "Live Overlay ${{ inputs.variant || 'all' }}:${{ inputs.flavors || 'all' }} ${{ inputs.base_index_digest }}"
 
 on:
   workflow_dispatch:

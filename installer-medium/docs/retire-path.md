@@ -55,8 +55,9 @@ it (tunaOS#5966). `live-initramfs.yml` has no row: it builds an ISO only to
 publish its initramfs. Nothing is deleted yet: ADR 0018 keeps the ISO path as
 the default until the suite meets its exit criteria, and then as a fallback
 for two `:stable` promotions. So each lane stays while that ISO exists.
-`image-installer.yml` tests the installer medium, not this ISO. Its nightly
-run takes the amd64 grid cells: plain desktops only, so no `-nvidia`, `-hwe`
+`image-installer.yml` tests the installer medium, not this ISO. Its Sunday
+run takes the amd64 grid cells (Monday to Saturday it takes the promoted
+cells): plain desktops only, so no `-nvidia`, `-hwe`
 or other hardware flavor.
 
 | Lane | Decision | What only this lane covers | Before it can go |

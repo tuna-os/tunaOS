@@ -66,7 +66,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `guppy-pantheon-image-probe.yml` | PR-deterministic + post-merge | Guppy Pantheon image probe | each PR, manual | — |
 | `guppy-pantheon-overlay-probe.yml` | PR-deterministic + post-merge | Guppy Pantheon overlay probe | each PR, manual | — |
 | `hybrid-third-party.yml` | PR-deterministic + post-merge + scheduled | Hybrid medium third-party tools | each PR, `23 11 * * *`, manual | — |
-| `image-installer.yml` | PR-deterministic + post-merge + scheduled | Image installer | each PR, push, `23 6 * * *`, manual, caller cadence | — |
+| `image-installer.yml` | PR-deterministic + post-merge + scheduled | Image installer | each PR, push, `23 6 * * 1-6`, `23 6 * * 0`, manual, caller cadence | — |
 | `installer-fisherman-pins.yml` | PR-deterministic + post-merge + scheduled | Installer fisherman pins | each PR, `0 5 * * *`, manual | — |
 | `installer-screenshots.yml` | post-merge + scheduled | Installer Walkthrough Screenshots | `20 5 * * 1`, manual | — |
 | `installer-smoke.yml` | post-merge | Installer Smoke | manual | — |
@@ -138,7 +138,8 @@ Four kinds of gate stand between a change and a published image:
   the gate fails on a `FAIL` marker.
 - **The installer e2e.** `image-installer.yml` builds the hybrid medium. It
   then runs the seven-stage install from a USB image and from a CD image. It
-  has no nightly schedule. A pull request with the label `run-installer-e2e` runs one
+  runs the promoted cells Monday to Saturday and all grid cells on Sunday. A
+  pull request with the label `run-installer-e2e` runs one
   cell, and a dispatch runs any cell. [IMAGE-INSTALLER.md](IMAGE-INSTALLER.md)
   describes it, including the hosted GPU path.
 - **The sibling gates.** Brussels and Tromsø publish `latest` without a boot

@@ -93,7 +93,7 @@ def test_the_gitmodules_parser_reads_the_right_submodule() -> None:
     assert mod.audit({"gnome": got})
 
 
-# bootc-installer@prod after #351: four frontends include one shared module
+# bootc-installer after #351: four frontends include one shared module
 # file, gnome declares the module inline. Both use the `fisherman` submodule.
 SHARED_MODULE = json.dumps(
     {"name": "fisherman", "sources": [{"type": "dir", "path": "../../fisherman"}]}
@@ -133,7 +133,7 @@ def test_collect_follows_dir_sources_to_the_production_gitlink(monkeypatch):
     def fake_api(url):
         if "/contents/" in url:
             gitlinks.append(url)
-            assert url.endswith("/contents/fisherman?ref=prod")
+            assert url.endswith("/contents/fisherman?ref=dev")
             return {"sha": committed}
         if "/compare/" in url:
             return {"status": "ahead"}

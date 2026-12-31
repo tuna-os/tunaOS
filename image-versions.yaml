@@ -55,12 +55,20 @@ images:
   # gnome-shell 50.0-3, mutter 50.0-4, gdm 50.0-3, gtk4 4.21.6, glib2 2.88.0-1
   # (tunaos-packages run 33857079036).
   #
-  # x86_64 only: the chain has no aarch64 leg, so EL10 GNOME stays off on
-  # Apple Silicon until one exists.
+  # One pin per architecture: Containerfile.el10 mounts the one that matches
+  # TARGETARCH (tunaOS#5973).
   - name: gnome50-el10-packages
     image: ghcr.io/tuna-os/tunaos-packages
     tag: gnome50-el10-x86_64
     digest: sha256:b279ab7c95e48fdc14ad083169fd79cd87b04a5d2aba90d3a8ba1580f7de944d
+
+  # The aarch64 leg of the same stack (gnome-shell 50.0-4, mutter 50.0-4,
+  # gdm 50.0-3). The install was measured on CentOS Stream 10 aarch64 in
+  # tunaos-packages run 50962645118.
+  - name: gnome50-el10-packages-aarch64
+    image: ghcr.io/tuna-os/tunaos-packages
+    tag: gnome50-el10-aarch64
+    digest: sha256:6c6df0158cf08b13da79c33f9e847b2a3e3b8d84dbcec6879f93f9871cbc9adc
 
   # An unmodified, signed copy of negativo17's nvidia-driver-selinux for EL10
   # (`/repository`, one noarch RPM and its source), from tunaos-packages

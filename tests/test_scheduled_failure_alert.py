@@ -76,6 +76,18 @@ def test_only_scheduled_failures_and_recoveries_are_handled():
     assert "cancelled" not in cond
 
 
+def test_no_listener_reads_a_run_title_as_the_workflow_name():
+    """`workflow_run.name` is the run's title once a workflow sets `run-name`,
+    so a title that names the run would orphan the tracking issue (#5894)."""
+    titled = {d["name"] for d in map(_load, WORKFLOWS.glob("*.y*ml")) if "run-name" in d}
+    for path in WORKFLOWS.glob("*.y*ml"):
+        listener = _triggers(_load(path)).get("workflow_run")
+        if listener and titled & set(listener["workflows"]):
+            assert "github.event.workflow_run.name" not in path.read_text(encoding="utf-8"), (
+                f"{path.name}: read github.event.workflow.name instead"
+            )
+
+
 @pytest.mark.skipif(not shutil.which("jq"), reason="jq not installed")
 class TestAlertScript:
     @staticmethod

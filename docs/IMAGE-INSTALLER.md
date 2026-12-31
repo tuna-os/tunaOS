@@ -8,10 +8,28 @@ each promoted cell. One standard applies to all desktops.
 ## Cells
 
 `scripts/installer-e2e/matrix.py` reads the resolved cells of
-`scripts/lib/installer_medium.py`. The nightly run takes the promoted cells.
-A workflow dispatch with a cell name takes any supported cell, promoted or
-not. `installer-medium/docs/cells.md` lists every cell and its status. A new
-promoted cell joins the nightly run with no workflow edit.
+`scripts/lib/installer_medium.py`. A workflow dispatch with a cell name takes
+any supported cell, promoted or not. `installer-medium/docs/cells.md` lists
+every cell and its status. A new promoted cell joins the nightly run with no
+workflow edit.
+
+## Schedule
+
+| When (06:23 UTC) | Cells |
+|---|---|
+| Monday to Saturday | The promoted cells |
+| Sunday | All grid cells (`matrix.py --grid`) |
+
+Promoted cells keep their nightly run, so the ADR 0018 count of 14 green
+nightlies for them is unchanged. Cells that are not promoted get a result
+weekly instead of daily (#5855). The per-cell evidence artifact stays for 9
+days, so a Sunday result lasts until the next one.
+
+Baseline before the split, from #5855: about 3,050 job-minutes per run, 77 jobs,
+wall time 524 and 453 minutes, and 3 of 4 runs failed (runs 50063937566 and
+49858859852). The 7-day measurement after the split is **not run**. It must
+record job-minutes per day, jobs per run, peak concurrent slots, wall time and
+failure rate.
 
 | Desktop of the cell | GUI input | Display |
 |---|---|---|
@@ -172,8 +190,8 @@ only once its file is on the default branch.
 Dispatch runs publish nothing unless you set `publish`. Only a run on the
 default branch publishes, also with `publish` set. A run on another branch
 builds and tests the medium, then stops. A called run uses the caller's ref,
-so it publishes only from the caller's default branch. The nightly
-schedule is off until the first green dispatch and the owner's go-ahead.
+so it publishes only from the caller's default branch. A scheduled run never
+publishes.
 CI publishes only after all stages pass on a cell. It pushes the OCI
 layout from `chunk-publish.py` to `ghcr.io`, then signs the digest with
 keyless cosign. The receipt holds the digest, the config hash, and the

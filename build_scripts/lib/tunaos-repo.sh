@@ -42,6 +42,18 @@ tunaos_repo_shim_present() {
 	getent hosts "${TUNAOS_REPO_BUILD_HOST}" >/dev/null 2>&1
 }
 
+# repo_gpgcheck for repository URL $1. 1 only in a qualification build of the
+# signed hummingbird index (build-image-inner.sh adds the marker host): the
+# mirror that production builds read is not checked here.
+tunaos_repo_metadata_gpgcheck() {
+	if [[ "$1" == "${TUNAOS_REPO_URL}hummingbird/20251124-"* ]] &&
+		getent hosts tunaos-repo-signed.internal >/dev/null 2>&1; then
+		echo 1
+	else
+		echo 0
+	fi
+}
+
 # Print URL $1, mapped to the build shim if it names repo.tunaos.org.
 tunaos_repo_url() {
 	local url="$1"
