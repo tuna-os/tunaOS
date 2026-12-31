@@ -19,7 +19,6 @@ curl --retry 3 --fail -L \
 	"https://github.com/ryanoasis/nerd-fonts/releases/download/v3.4.0/JetBrainsMono.tar.xz" \
 	-o "$DOWNLOADS_DIR/JetBrainsMono.tar.xz"
 
-# The Flathub descriptor is fetched and checked by lib/fetch-flathub-repo.sh below.
 curl --retry 3 --fail \
 	-o "$DOWNLOADS_DIR/bluefin.pdf" "https://github.com/ublue-os/bluefin-docs/releases/download/0.1/bluefin.pdf"
 
