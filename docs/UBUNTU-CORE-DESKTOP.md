@@ -509,10 +509,16 @@ Limits of the first in-house snaps:
   and `hardware-observe` for each in-house session, and `login-session-observe`
   for Xfce (libseat reads `/run/systemd/sessions/*`; run 52356491836 logged
   `Could not check if session was active: Permission denied` without it).
-- The private session bus of Xfce owns many bus names. A `strict` session
-  needs `dbus` slots for them, or another answer. None is written.
-- labwc may also need write access to `/dev/shm/wlroots-*` (wlroots
-  `util/shm.c`). No run has shown that denial, so no snapd patch grants it.
+- The devmode gate of run 52779447825 recorded what a strict Xfce session
+  would be denied. For it, the recipe has the `accountsservice`,
+  `mount-observe` and `shutdown` plugs and a `dbus` slot for each of the 12
+  bus names the session binds, and
+  `snapper/snapd/0005-session-snap-xfce-record.patch` adds rules for
+  `/dev/shm/wlroots-*`, the AppArmor query of `dbus-daemon` and the logind
+  `Ping`. Some recorded lines are still denied, and the file list of that run
+  is cut (384 lines, 150 shown). See
+  [the list](ci-troubleshooting/failures/5608-xfce-strict-session-gate.md#grouped-record-of-run-52779447825).
+  Strict Xfce is unproven.
 - The boot gate fails on a strict session's AppArmor denials. `snapper-report`
   prints every `apparmor="DENIED"` line of the session snap's profiles in
   `--- apparmor session denials`, and `boot()` in `snapper/ci.sh` fails on any
@@ -525,7 +531,7 @@ Limits of the first in-house snaps:
   would block in a `devmode` session. It has the `ALLOWED` and seccomp lines of
   the session snap's profiles, at most 150 of each kind (file, D-Bus,
   seccomp). A `snapper-cut:` line gives the total of a kind that was cut. The
-  list does not fail the gate. No run has produced it yet: unproven.
+  list does not fail the gate.
 - The login screen is GDM from the GNOME snap set, and the first-boot wizard
   is the GNOME wizard. These images seed the GNOME snaps for them.
 - Each session runs on a private session bus. The user bus of the host does not

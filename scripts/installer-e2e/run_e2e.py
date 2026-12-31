@@ -780,6 +780,11 @@ def start_swtpm(work, name):
 # 47129219542) and left no output: no line of bootc, no journal, no sign of
 # whether the pull moved, the guest was starved or SSH died.
 SWITCH_UNIT = "e2e-bootc-switch"
+# bootc runs in a second unit that systemd starts directly (tunaOS#6532). On
+# SELinux that puts it in install_t, as `sudo bootc` and uupd.service do, so it
+# may write a label that the booted policy does not have. Under /bin/sh in a
+# unit it stays unconfined_service_t and the kernel refuses that label.
+SWITCH_BOOTC_UNIT = "bootc-e2e-switch"
 SWITCH_LOG = "/var/log/e2e-bootc-switch.log"
 SWITCH_RC = "/run/e2e-bootc-switch.rc"
 SWITCH_BUDGET = 2400
@@ -818,6 +823,8 @@ SWITCH_DIAGNOSTICS = (
     "echo '--- memory and pressure'; free -m; cat /proc/pressure/cpu /proc/pressure/io /proc/pressure/memory 2>&1; "
     "echo '--- disk'; df -h / /sysroot /var 2>&1; du -sxm /sysroot/composefs/* 2>&1 | tail -n 10; "
     "echo '--- kernel'; dmesg 2>&1 | grep -iE 'oom|blocked for more|hung_task|segfault|i/o error|ext4|erofs|overlay' | tail -n 30; "
+    "echo '--- selinux'; getenforce 2>&1; ls -Z /usr/bin/bootc 2>&1; "
+    "dmesg 2>&1 | grep -iE 'avc:|selinux' | tail -n 20; "
     "echo '--- network'; ip -br addr 2>&1; cat /proc/net/dev; "
     "command -v curl >/dev/null && timeout 30 curl -s -o /dev/null -w 'ghcr.io %{http_code} in %{time_total}s\\n' https://ghcr.io/v2/; "
     "echo '--- journal tail'; journalctl -b --no-pager -o short-monotonic -n 400 2>&1 "
@@ -845,14 +852,16 @@ def watched_bootc_switch(
     switch_args = f"--transport {transport} {target}" if transport else target
     start = (
         f"rm -f {SWITCH_RC} {SWITCH_LOG}; ({SERIAL_JOURNAL}) 2>&1; "
-        f"systemd-run --unit={SWITCH_UNIT} --quiet --setenv=RUST_LOG=info --setenv=NO_COLOR=1 "
+        f"systemd-run --unit={SWITCH_UNIT} --quiet "
         f"-p StandardOutput=append:{SWITCH_LOG} -p StandardError=append:{SWITCH_LOG} "
         # No "$" here: systemd expands variables in the command of a unit.
         # Only the echo goes to SWITCH_RC. A redirect after `fi` also took
         # the stdout of bootc ("Queued for next boot: ..."), so the file
         # never read as a bare number and the harness waited the whole
         # budget after a switch that had succeeded (tunaOS#5406).
-        f"/bin/sh -c 'if bootc switch {switch_args}; then echo 0 > {SWITCH_RC}; else echo 1 > {SWITCH_RC}; fi'"
+        f"/bin/sh -c 'if systemd-run --unit={SWITCH_BOOTC_UNIT} --quiet --wait --pipe --collect "
+        "--setenv=RUST_LOG=info --setenv=NO_COLOR=1 "
+        f"bootc switch {switch_args}; then echo 0 > {SWITCH_RC}; else echo 1 > {SWITCH_RC}; fi'"
         " 2>&1"
     )
     result = {"rc": None, "output": "", "samples": []}

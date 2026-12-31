@@ -92,7 +92,16 @@ changes its bootloader from that record. A maintainer decision in `decisions`
 replaces the derived target of a variant. The same file records which bootc
 backend accepts systemd-boot, and which bases publish a signed UKI.
 
-### Secure Boot
+### Disks that already hold something
+
+`image-installer.yml` installs onto an empty disk.
+`installer-disk-scenarios.yml` runs `scripts/installer-e2e/disk_scenarios.py`
+on virtual disks that are in use (LVM, RAID, swap, LUKS) or shared with Windows
+or another Linux. It cancels, installs through `fishermand`, starts the
+installed disk without the medium, and checks that the old partitions did not
+change.
+
+## Secure Boot
 
 Each supported cell has a `secure_boot` mode (tunaOS#4955):
 

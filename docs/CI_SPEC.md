@@ -17,7 +17,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `arm64-boot-probe.yml` | PR-deterministic + post-merge + scheduled | arm64 boot probe | each PR, `23 4 * * 3`, manual | — |
 | `asahi-hw-nightly-one.yml` | post-merge + scheduled | Asahi hardware smoke (one) | caller cadence | — |
 | `asahi-hw-nightly.yml` | post-merge + scheduled | Asahi hardware smoke (Tier 2 rental) | `16 6 * * *`, manual | — |
-| `attest-sbom.yml` | post-merge | Attest SBOMs | workflow completion, manual | — |
+| `attest-sbom.yml` | post-merge + scheduled | Attest SBOMs | `40 4 * * *`, workflow completion, manual | — |
 | `aurora-trial-families.yml` | PR-deterministic + post-merge | Aurora trial (families) | each PR, manual | — |
 | `aurora-trial.yml` | PR-deterministic + post-merge | Aurora trial | each PR, manual | — |
 | `bootc-lifecycle.yml` | post-merge + scheduled | `lifecycle` | `10 5 * * 4`, manual | `lifecycle`: 8d |
@@ -36,11 +36,11 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `build-sailfin.yml` | post-merge + scheduled | Build Sailfin | `50 9 * * *`, manual | — |
 | `build-skipjack.yml` | post-merge + scheduled | Build Skipjack | `20 11 * * *`, manual | — |
 | `build-snapper.yml` | PR-deterministic + post-merge | Build Snapper | each PR, push, manual | — |
-| `build-stingray.yml` | post-merge + scheduled | Build Stingray [experimental] | `50 1 * * 0`, manual | — |
+| `build-stingray.yml` | post-merge + scheduled | Build Stingray (experimental) | `50 1 * * 0`, manual | — |
 | `build-toolchain.yml` | PR-deterministic + post-merge | build-toolchain | each PR, push, manual | — |
 | `build-variant.yml` | PR-deterministic + post-merge + scheduled | Unified Build | caller cadence | — |
-| `build-wahoo.yml` | post-merge + scheduled | Build Wahoo [experimental] | `20 1 * * 6`, manual | — |
-| `build-wolffish.yml` | post-merge + scheduled | Build Wolffish [experimental] | `35 1 * * *`, manual | — |
+| `build-wahoo.yml` | post-merge + scheduled | Build Wahoo (experimental) | `20 1 * * 6`, manual | — |
+| `build-wolffish.yml` | post-merge + scheduled | Build Wolffish (experimental) | `35 1 * * *`, manual | — |
 | `build-yellowfin.yml` | post-merge + scheduled | Build Yellowfin | `20 9 * * *`, manual | — |
 | `bump-base-images.yml` | post-merge + scheduled | Bump base images | `30 22 * * *`, manual | — |
 | `catalog-facts.yml` | post-merge + scheduled | Catalog Facts | `12 6 * * *`, manual | — |
@@ -67,6 +67,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `guppy-pantheon-overlay-probe.yml` | PR-deterministic + post-merge | Guppy Pantheon overlay probe | each PR, manual | — |
 | `hybrid-third-party.yml` | PR-deterministic + post-merge + scheduled | Hybrid medium third-party tools | each PR, `23 11 * * *`, manual | — |
 | `image-installer.yml` | PR-deterministic + post-merge + scheduled | Image installer | each PR, push, `23 6 * * 1-6`, `23 6 * * 0`, manual, caller cadence | — |
+| `installer-disk-scenarios.yml` | PR-deterministic + post-merge | Installer disk scenarios | each PR, manual | — |
 | `installer-fisherman-pins.yml` | PR-deterministic + post-merge + scheduled | Installer fisherman pins | each PR, `0 5 * * *`, manual | — |
 | `installer-screenshots.yml` | post-merge + scheduled | Installer Walkthrough Screenshots | `20 5 * * 1`, manual | — |
 | `installer-smoke.yml` | post-merge | Installer Smoke | manual | — |
@@ -76,7 +77,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `lint.yml` | PR-deterministic | Lint and Check | merge queue, caller cadence | — |
 | `live-initramfs.yml` | post-merge | Live Initramfs Artifacts | manual | — |
 | `live-iso-bootc.yml` | PR-deterministic + post-merge | Live ISOs (Tacklebox) | each PR, manual | — |
-| `live-overlay.yml` | post-merge + scheduled | Live Overlay Artifacts | push, `30 9 * * 3`, manual | — |
+| `live-overlay.yml` | post-merge + scheduled | Live Overlay Artifacts | push, `30 9 * * 3`, `57 */6 * * *`, manual | — |
 | `luks-e2e.yml` | post-merge + scheduled | `install` | `0 7 1 * *`, `5 7 1 */3 *`, manual, caller cadence | `install`: 35d |
 | `matrix-status.yml` | PR-deterministic + post-merge + scheduled | Matrix Status | each PR, `5 6 * * *`, workflow completion, manual | — |
 | `measure-ci-cadence.yml` | post-merge | Measure CI cadence | manual | — |
@@ -98,6 +99,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `ratchet.yml` | PR-deterministic + post-merge | Ratchet | each PR, merge queue, push, manual | — |
 | `renovate-checksum-pins.yml` | post-merge | Renovate checksum pins | push | — |
 | `renovate-gated-automerge.yml` | post-merge | Renovate gated automerge | push, workflow completion | — |
+| `renovate-health.yml` | PR-deterministic + post-merge + scheduled | Renovate health | each PR, `19 9 * * 1`, manual | — |
 | `renovate-pr-age.yml` | post-merge + scheduled | Renovate PR age | `10 7 * * *`, manual | — |
 | `rerun-infra-failures.yml` | post-merge | Re-run infra failures | workflow completion, manual | — |
 | `rerun-startup-failures.yml` | post-merge + scheduled | Re-run startup failures | `13 */3 * * *`, manual | — |

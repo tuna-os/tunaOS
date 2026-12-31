@@ -69,12 +69,13 @@ yq_bin() { command -v yq; }
 	fedora="$(yq -r '.packages.fedora.packages[]' "$GNOME" | sort)"
 	hummingbird="$(yq -r '.packages.hummingbird.packages[]' "$GNOME" | sort)"
 	[ -n "$fedora" ]
-	# Hummingbird = fedora's list plus the two laptop-audio packages (#2064).
-	[ "$({ printf '%s\n' "$fedora"; printf '%s\n' alsa-firmware alsa-sof-firmware; } | sort -u)" = "$hummingbird" ]
+	# Hummingbird = fedora's list plus the two laptop-audio packages (#2064)
+	# and appstream for the live installer (#6569).
+	[ "$({ printf '%s\n' "$fedora"; printf '%s\n' alsa-firmware alsa-sof-firmware appstream; } | sort -u)" = "$hummingbird" ]
 
 	# Both families refer to one authoritative TOML group; hummingbird alone
-	# adds the audio firmware that linux-firmware does not supply.
-	run python3 -c 'import sys; sys.path.insert(0, sys.argv[1]+"/scripts"); from lib import tunaos_config; d=tunaos_config.load(); p=d["desktops"]["gnome"]["packages"]; assert p["fedora"]["include"] == p["hummingbird"]["include"] == ["gnome-fedora"]; assert "required" not in p["fedora"]; assert p["hummingbird"]["required"] == ["alsa-sof-firmware", "alsa-firmware"]' "$REPO_ROOT"
+	# adds the audio firmware that linux-firmware does not supply, and appstream.
+	run python3 -c 'import sys; sys.path.insert(0, sys.argv[1]+"/scripts"); from lib import tunaos_config; d=tunaos_config.load(); p=d["desktops"]["gnome"]["packages"]; assert p["fedora"]["include"] == p["hummingbird"]["include"] == ["gnome-fedora"]; assert "required" not in p["fedora"]; assert p["hummingbird"]["required"] == ["alsa-sof-firmware", "alsa-firmware", "appstream"]' "$REPO_ROOT"
 	[ "$status" -eq 0 ]
 }
 

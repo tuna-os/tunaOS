@@ -33,6 +33,7 @@ SIMULATED = (
 EXCLUDED = {
     "build-snapper.yml": "the pull_request job is read-only (gate build and QEMU boot, multi-gigabyte); the push/sign job never runs on pull_request",
     "actions-security.yml": "read-only lockfile and zizmor checks; no secret or write path",
+    "renovate-health.yml": "read-only measurement on a PR; the job with issues: write does not run on a PR",
     "arm64-boot-probe.yml": "read-only install and boot of published arm64 images (multi-gigabyte, emulated); the GHCR login uses GITHUB_TOKEN to pull, and nothing is pushed",
     "aurora-trial-families.yml": "read-only arm64 image builds (multi-gigabyte) with no secret, login or push; the token is the same for every persona",
     "aurora-trial.yml": "read-only arm64 image builds (multi-gigabyte) with no secret, login or push; the token is the same for every persona",
@@ -45,6 +46,7 @@ EXCLUDED = {
     "guppy-pantheon-overlay-probe.yml": "multi-hour Portage build in the Gentoo stage3; read-only token, no secret, never publishes",
     "hybrid-third-party.yml": "multi-hour medium build and QEMU boots; same-repository head only, read-only token, never publishes",
     "image-installer.yml": "label-gated multi-hour QEMU run under KVM; same-repository head only, never publishes",
+    "installer-disk-scenarios.yml": "multi-hour medium build and QEMU boots; same-repository head only, read-only token, never publishes",
     "installer-fisherman-pins.yml": "read-only cross-repository check; no secret or write path",
     "iso-e2e.yml": "builds or boots a live ISO under privileged KVM",
     "publish-proof.yml": "read-only proof against a registry inside the job; needs Docker, no secret or write path",

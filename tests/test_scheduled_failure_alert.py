@@ -28,6 +28,9 @@ ALERT = WORKFLOWS / "scheduled-failure-alert.yml"
 # today; daily-verify.yml left this list with its cron (#5856).
 SELF_REPORTING: dict[str, str] = {}
 
+# The run title live-overlay.yml gives its six-hourly drift check (#5888).
+DRIFT_TITLE = "Live Overlay drift check"
+
 
 def _load(path: Path) -> dict:
     return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
@@ -76,6 +79,16 @@ def test_only_scheduled_failures_and_recoveries_are_handled():
     assert "cancelled" not in cond
 
 
+def test_the_drift_check_is_titled_as_one():
+    """The alert tells a drift check from the weekly full run by its title."""
+    overlay = _load(WORKFLOWS / "live-overlay.yml")
+    drift = _triggers(overlay)["schedule"][1]["cron"]
+    assert (f"github.event.schedule == '{drift}' && "
+            f"format('{DRIFT_TITLE} {{0}}', github.run_number)") in overlay["run-name"]
+    env = _load(ALERT)["jobs"]["alert"]["steps"][0]["env"]
+    assert env["DISPLAY_TITLE"] == "${{ github.event.workflow_run.display_title }}"
+
+
 def test_no_listener_reads_a_run_title_as_the_workflow_name():
     """`workflow_run.name` is the run's title once a workflow sets `run-name`,
     so a title that names the run would orphan the tracking issue (#5894)."""
@@ -94,7 +107,8 @@ class TestAlertScript:
     def _script() -> str:
         return _load(ALERT)["jobs"]["alert"]["steps"][0]["run"]
 
-    def _run(self, tmp_path, conclusion: str, open_issues: list[dict]):
+    def _run(self, tmp_path, conclusion: str, open_issues: list[dict],
+             display_title: str = "Check base image pins"):
         stub = tmp_path / "bin"
         stub.mkdir()
         log = tmp_path / "gh.log"
@@ -121,6 +135,7 @@ class TestAlertScript:
             "WORKFLOW_NAME": "Check base image pins",
             "WORKFLOW_PATH": ".github/workflows/check-base-image-pins.yml",
             "CONCLUSION": conclusion,
+            "DISPLAY_TITLE": display_title,
             "RUN_ID": "42",
             "RUN_URL": "https://example.test/runs/42",
             "RUN_ATTEMPT": "1",
@@ -158,3 +173,13 @@ class TestAlertScript:
     def test_success_with_no_open_issue_does_nothing(self, tmp_path):
         calls = self._run(tmp_path, "success", [])
         assert not any(c.startswith(("issue create", "issue close", "issue comment")) for c in calls)
+
+    def test_a_green_drift_check_leaves_the_issue_open(self, tmp_path):
+        """It can build nothing, so it says nothing about the failed run."""
+        calls = self._run(tmp_path, "success", [{"number": 7, "title": self.TITLE}],
+                          f"{DRIFT_TITLE} 12")
+        assert not any(c.startswith(("issue create", "issue close", "issue comment")) for c in calls)
+
+    def test_a_failed_drift_check_is_still_reported(self, tmp_path):
+        calls = self._run(tmp_path, "failure", [], f"{DRIFT_TITLE} 12")
+        assert any(c.startswith("issue create") for c in calls)

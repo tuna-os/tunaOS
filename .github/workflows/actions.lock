@@ -19,6 +19,7 @@ workflows:
         - 'actions/checkout@v7.0.1'
     '.github/workflows/attest-sbom.yml':
         - 'actions/checkout@v7.0.1'
+        - 'anchore/sbom-action@v0.24.4'
         - 'sigstore/cosign-installer@v4.1.4'
     '.github/workflows/aurora-trial-families.yml':
         - 'actions/checkout@v7.0.1'
@@ -137,6 +138,9 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'actions/upload-artifact@v7.0.2'
         - 'sigstore/cosign-installer@v4.1.4'
+    '.github/workflows/installer-disk-scenarios.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'actions/upload-artifact@v7.0.2'
     '.github/workflows/installer-fisherman-pins.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/installer-screenshots.yml':
@@ -239,6 +243,8 @@ workflows:
     '.github/workflows/renovate-checksum-pins.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/renovate-gated-automerge.yml': []
+    '.github/workflows/renovate-health.yml':
+        - 'actions/checkout@v7.0.1'
     '.github/workflows/renovate-pr-age.yml': []
     '.github/workflows/rerun-infra-failures.yml': []
     '.github/workflows/rerun-startup-failures.yml':

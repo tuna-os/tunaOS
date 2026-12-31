@@ -4022,7 +4022,9 @@ optional = [
   "orca",
 ]
 # Laptop audio firmware is separate from linux-firmware (tunaOS#2064).
-required = ["alsa-sof-firmware", "alsa-firmware"]
+# appstream: the live installer (gnome-setup) links libappstream.so.5 and no
+# package of this set pulls it in (tunaOS#6569, run 52766345781).
+required = ["alsa-sof-firmware", "alsa-firmware", "appstream"]
 include = [
   "gnome-fedora",
 ]
@@ -7581,13 +7583,11 @@ gpg_fingerprint = "A2A6AE245C8B2FC3A5CCCC5487283E7A6DFC22BC"
 # (#595). It also moves the running system to the disk on a btrfs seed
 # medium (#594, #602), releases a disk before an erase and keeps the
 # partitions on a free-space install (#604), and reports copy progress (#601).
+# It maps the LUKS root as "root", so a bootc update can still boot (#613,
+# tunaOS#5780). SysInstall Run seals no TPM key with Secure Boot off (#615,
+# tuna-os/ohio#590); gnome-setup patch 0013 asks for the passphrase there.
 # Until 2026-12-30 the medium built an installer commit
 # (4d101ccc).
-# One fix is not on `dev` yet, tuna-os/fisherman#561 (the LUKS root is mapped
-# as "root", tunaOS#5780): installer-medium/daemon/patches/ carries it.
-# The same directory carries 0002: SysInstall Run seals no TPM key with
-# Secure Boot off (tuna-os/ohio#590). gnome-setup patch 0013 asks for the
-# passphrase there, so the two move together.
 # Move the pin with a reviewed bump, never to a branch name.
 # systemd_ref is a pinned systemd main commit: the Varlink sysinstall API
 # needs post-262, and encrypted-root support reached main in systemd#44337
@@ -7601,7 +7601,7 @@ schema_version = 2
 systemd_repo = "https://github.com/systemd/systemd.git"
 systemd_ref = "5371d8fe424c2183db505f570c9465691b9da489"
 fisherman_repo = "https://github.com/tuna-os/fisherman.git"
-fisherman_ref = "5665bdb6536e7f979c0119d67c8f7c8045c10c75"
+fisherman_ref = "34e1104b0b75c4d12a2cf097214ea3fbbf498057"
 chunk_bytes = 134217728
 headless = ["base"]
 

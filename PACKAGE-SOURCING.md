@@ -80,20 +80,20 @@ The next review is the quarterly refresh due on 2027-04-07.
 | COPR `@asahi/fedora-remix-branding`, COPR `@asahi/u-boot`, CentOS Hyperscale SIG | Apple Silicon kernel, boot chain and branding | `*-asahi` flavors only | 2027-04-07 |
 | `ppa:ubuntu-asahi/ubuntu-asahi` | Apple Silicon kernel and hardware enablement | `*-asahi` flavors on Ubuntu only | 2027-04-07 |
 | COPR `sharpenedblade/t2linux` | Kernel and hardware enablement for T2 Macs | `*-t2` flavors only | 2027-04-07 |
+| CachyOS repositories | The distribution's own repository for the CachyOS kernel and tuning packages. The bootstrap packages and their key are pinned | `*-cachyos` flavors only | 2027-04-07 |
+| openSUSE Virtualization (`Virtualization:containers` on OBS) | Container and boot tools for the `sailfin` base. The key is committed, and the image build removes the repository | `sailfin` | 2027-04-07 |
 
 ### Not admitted (decided 2026-12-30)
 
 | Source | Decision | What changes it |
 |---|---|---|
-| CachyOS repositories | Admit after a fix | `build_scripts/overlay/cachyos.sh` installs the keyring packages with `SigLevel = Never`. Verify them first |
-| openSUSE Virtualization | Admit after a fix | `Containerfile.opensuse` adds the repository with `-G`, which turns the signature check off. Turn it on |
 | niri COPRs: `zirconium/packages`, `yalter/niri-git`, `avengemedia/danklinux`, `avengemedia/dms-git`, `yselkowitz/wlroots-epel`, `ligenix/enterprise-cosmic` | Rejected, still in use | Move the packages to Tideforge |
 | `ppa:avengemedia/danklinux`, `ppa:avengemedia/dms` | Rejected | No image uses them now |
 | Gentoo GURU overlay | Rejected | No image uses it now |
 | OBS `home:mrkcee` | Rejected | No image uses it now |
 | `ppa:elementary-os/stable` | Rejected for now | Decide again when a Pantheon image on Ubuntu needs it; gurnard is retired |
 | Aurora Silicon `fedora-aurora` | Deferred | Decide before an image that uses it is published |
-| Packman Essentials | Deferred | The audit below missed it. `Containerfile.opensuse` and `install-desktop.sh` use it for the codecs of `sailfin` |
+| Packman Essentials | Deferred | The audit of 2026-08-13 missed it. It is in the audit table now, with a recommendation. The maintainer decides |
 
 ## Audit findings (2026-08-13, ahead of the 08-22 checkpoint)
 
@@ -118,10 +118,11 @@ migration performed by this audit**.
 | Aurora Silicon `fedora-aurora`, release `testing-f45-20261224.2` | Apple Silicon kernel, Mesa and boot chain, and the packages they require | `build_scripts/asahi/install-aurora-stack.sh` (`ASAHI_STACK=aurora`), run only by `.github/workflows/aurora-trial.yml`. No published consumer | Tier-3 candidate, trial only, hardware-scoped | [ADR 0020](docs/adr/0020-apple-silicon-kernel-and-mesa-stack.md). One pinned release, not the moving feed. The script checks the key fingerprint, the sha256 and the signature of the metadata archive, and dnf checks each RPM. An `includepkgs` list keeps out the forks that the dependencies do not need, and the repository does not stay in the image. Admission is required before an image is published |
 | `ppa:avengemedia/danklinux`, `ppa:avengemedia/dms` | Niri/DankMaterialShell packages on Ubuntu | `build_scripts/desktop/niri.sh` (Ubuntu Niri) | Tier-3 candidate, variant-scoped | Supplies packages absent from the Ubuntu archive; migrate to Tideforge where feasible, or admit explicitly before adding new consumers |
 | `sharpenedblade/t2linux` COPR | T2 kernel and hardware enablement | `[hardware.t2]` in `tunaos.toml` (`build_scripts/overlay/hardware-profile.sh`) | Tier-3 candidate, hardware-scoped | Required for Apple T2 hardware support; never enabled on non-T2 images |
-| CachyOS repositories | CachyOS kernel and tuning packages | `build_scripts/overlay/cachyos.sh` | Tier-3 candidate, hardware/performance-scoped | Distribution-owned repositories used only by CachyOS overlays; pin and review independently of generic Arch packages |
+| CachyOS repositories | CachyOS kernel and tuning packages | `build_scripts/overlay/cachyos.sh` | Tier-3 candidate, hardware/performance-scoped | Distribution-owned repositories used only by CachyOS overlays; pin and review independently of generic Arch packages. The bootstrap packages carry SHA-256 pins, and pacman verifies them against the committed key (`config/package-keys/`) |
 | Gentoo GURU overlay | Niri and related Gentoo ebuilds | No published consumer | **Tier-3 candidate** | Community overlay supplies packages missing from Gentoo main, but no current manifest enables it; admission is required before adding a consumer. |
 | `duxlabs-dev/dux-shell`, `duxlabs-dev/dux-gop`, `InioX/matugen` source, at pinned commits | Dux Modular Shell (DMS), its process list and its color generator | `build_scripts/opensuse/build-dms.sh`, the `dms-build` stage of `Containerfile.opensuse` (sailfin:niri) | Built in-house from upstream source | Tumbleweed has none of the three. Upstream's openSUSE packages are on OBS and are not admitted. The factory's `quickshell` RPM fits one Qt release only, and Tumbleweed moved on from it (Qt 6.11 to 6.12), so the image build compiles against the Qt it installs. Arch has DMS in `extra` (`dux-shell`) |
-| openSUSE Virtualization repository | Container tooling on openSUSE | `Containerfile.opensuse` | Tier-3 candidate, base-scoped | Official openSUSE project repository, but separate from the base system repos; verify package necessity and signing before admission |
+| openSUSE Virtualization repository | Container tooling on openSUSE | `Containerfile.opensuse` | Tier-3 candidate, base-scoped | Official openSUSE project repository, but separate from the base system repos. The build imports the committed key and keeps the signature check on |
+| Packman Essentials (`ftp.gwdg.de` mirror) | Full codec builds of FFmpeg, GStreamer and VLC libraries for `sailfin` | `Containerfile.opensuse`, `build_scripts/desktop/install-desktop.sh` | Tier-3 candidate, base-scoped | Community third party, not openSUSE. The repository stays enabled in the published image. The build imports the committed key (fingerprint `F887 5B88 0D51 8B6B 8C53 0D13 45A1 D067 1ABD 1AFB`), which expires on 2027-03-31. A closure planned for 2026-12-31 was [reported cancelled on 2026-11-10](https://victorhckinthefreeworld.com/2026/11/10/la-comunidad-seguira-manteniendo-el-repositorio-packman/): long-time contributors take over, and the move of the infrastructure was still open. **Recommendation:** admit it for `sailfin` only, and review it again before 2027-03-31. openSUSE's own FFmpeg does not decode H.264 or HEVC, so the image would lose that without it |
 | In-repo `gentoo-overlay/` (repo name `tunaos`) | `gnome-extra/gnome-initial-setup` 50.1 | `Containerfile.gentoo` (desktop-build stage), `[desktops.gnome.packages.emerge]` in `tunaos.toml` | Built in-house from the upstream GNOME release tarball | No ebuild exists in ::gentoo or any overlay (tunaOS#4426). The ebuild compiles the upstream tarball, whose BLAKE2B/SHA256/SHA512 are pinned in the overlay's Manifest (SHA256 equals download.gnome.org's published sha256sum); no third-party binaries |
 | In-repo `gentoo-overlay/` (repo name `tunaos`) | The Pantheon stack for guppy (#5436): `dev-libs/granite`, `x11-wm/gala`, `x11-misc/{wingpanel*,switchboard}`, `pantheon-base/*`, `pantheon-extra/*` | `[desktops.pantheon.packages.emerge]` in `tunaos.toml`; `guppy:pantheon`, held from promotion | Built in-house from the upstream elementary release tarballs | `::gentoo` has only granite 7 of the Pantheon stack. Each ebuild compiles the upstream tarball, whose BLAKE2B/SHA256/SHA512 are pinned in the overlay's Manifest; no third-party binaries. The `pimvullers/elementary` overlay was read for dependencies only and is not a source. Probe run [51871970108](https://github.com/tuna-os/tunaOS/actions/runs/51871970108) resolved and built every Pantheon ebuild then in the overlay, and the whole set (proven). Eleven Switchboard plugs (`x11-misc/switchboard-plug-*`) were added after that run; run [51903548195](https://github.com/tuna-os/tunaOS/actions/runs/51903548195) resolved and built them (proven). Run [52568048210](https://github.com/tuna-os/tunaOS/actions/runs/52568048210) (2026-12-29, about 2h32m, no layer cache) built the `guppy:pantheon` image and passed its desktop checks (proven). The boot gate login, the GPU-runner strict test, the signed publish and the installer cell are not run. The About plug is not carried: it needs PackageKit, which `::gentoo` lacks. Running the desktop is unproven |
 
@@ -240,8 +241,10 @@ Add `--offline` to print only the scan.
   `--no-gpgcheck`, `--gpg-auto-import-keys`, `SigLevel = Never|TrustAll`,
   `gpgcheck=0`, `--nogpgcheck` or `--nosignature`. A source that stays verified
   another way (a digest-pinned `file://` mount) carries
-  `package-source-exempt: <reason>` on the line. Sites already on main stay
-  inventory until they are fixed.
+  `package-source-exempt: <reason>` on the line. The Sailfin and CachyOS
+  bootstrap sites now import committed keys and verify signatures; remaining
+  legacy or digest-pinned sites stay listed in `EXEMPT_SCRIPT_INVENTORY` inside
+  `scripts/check-package-sources.py` until each site moves to a pinned source.
 
 ---
 

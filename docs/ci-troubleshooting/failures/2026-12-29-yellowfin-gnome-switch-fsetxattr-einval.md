@@ -27,6 +27,5 @@ label. One hypothesis, not measured: the target carries a label that the booted
 policy does not define. `hummingbird:tuna` shows the same error (run
 52116840296, `docs/WHAT-WE-CAN-PROVE.md`).
 
-**Fix:** none yet. The harness runs a plain `bootc switch`, as a user does, so it
-has no workaround. To find the cause, list the labels of the target image and
-check each one against the booted policy of the source image.
+**Fix:** the harness did not run `bootc` as a user does. See
+[6532](6532-stage-7-bootc-ran-as-unconfined-service.md).
