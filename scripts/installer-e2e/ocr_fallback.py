@@ -171,6 +171,51 @@ def step_name(found):
     return ""
 
 
+def text_lines(found):
+    """The words of a page as lines, top to bottom: [(center y, text)]."""
+    lines = []
+    for word in sorted(found, key=lambda w: w[2] + w[4] // 2):
+        center = word[2] + word[4] // 2
+        if lines and center - lines[-1][0] <= 8:
+            lines[-1][1].append(word)
+        else:
+            lines.append((center, [word]))
+    return [(y, " ".join(w[0] for w in sorted(line, key=lambda w: w[1]))) for y, line in lines]
+
+
+LANGUAGE_TITLE_RE = re.compile(r"\bselect\s+(?:\S+\s+)?language\b", re.IGNORECASE)
+SETUP_BUTTON_RE = re.compile(r"\b(?:back|next|skip)\b", re.IGNORECASE)
+
+
+def language_page(found, button):
+    """What the "Select a language" page of cosmic-initial-setup shows (tunaOS#4517).
+
+    `button` is the accent_button of the picture. `rows` counts the text lines
+    between the title (or the search box below it) and the button row; it is
+    None when no button row was found, because the list then has no end.
+    """
+    lines = text_lines(found)
+    title = next((y for y, text in lines if LANGUAGE_TITLE_RE.search(text)), None)
+    if title is None:
+        return {"title": False}
+    below = [(y, text) for y, text in lines if y > title]
+    # A disabled Next has no accent: then the words of the row end the list.
+    # The lowest candidate, because the list can hold an accent block too.
+    ends = [y for y, text in below if SETUP_BUTTON_RE.search(text)]
+    if button is not None and button[1] > title:
+        ends.append(button[1])
+    if not ends:
+        return {"title": True, "rows": None, "next-enabled": False}
+    end = max(ends)
+    search = next((y for y, text in below if "search" in text.lower()), title)
+    rows = [text for y, text in below if search < y < end - 16 and re.search(r"[^\W\d_]{3,}", text)]
+    return {
+        "title": True,
+        "rows": len(rows),
+        "next-enabled": button is not None and button[1] >= end - 24,
+    }
+
+
 def label_at(found, *label):
     """The vertical center and left edge of the first place where `label` is, or None."""
     want = [part.lower() for part in label]

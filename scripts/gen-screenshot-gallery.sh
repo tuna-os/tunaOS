@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 # scripts/gen-screenshot-gallery.sh — regenerate docs/SCREENSHOTS.md from
-# whatever captures exist under docs/images/. One page, every screenshot the
-# pipeline produces (desktops, installer flows, e2e boot evidence), so visual
+# whatever captures exist under docs/images/. One page for the screenshots that
+# the pipeline commits (installer flows, e2e boot evidence), so visual
 # verification is a single scroll instead of an artifact scavenger hunt.
 #
-# Run by the commit-to-repo jobs in weekly-desktop-screenshots.yml and
-# installer-screenshots.yml; safe to run locally any time.
+# Run by installer-screenshots.yml and installer-smoke.yml; safe to run locally any time.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -19,17 +18,12 @@ OUT="docs/SCREENSHOTS.md"
 	echo "> commit fresh captures. Edit the script, not this file."
 	echo
 
-	if compgen -G "docs/images/desktops/*.png" >/dev/null; then
-		echo "## Desktops (live-session captures, weekly)"
-		echo
-		echo "| Variant:Flavor | Capture |"
-		echo "|---|---|"
-		for png in docs/images/desktops/*.png; do
-			base="$(basename "$png" .png)"
-			echo "| \`${base}\` | ![${base}](images/desktops/${base}.png) |"
-		done
-		echo
-	fi
+	echo "## Desktops"
+	echo
+	echo "The desktop pictures are not in git. The"
+	echo "[\`screenshots\` release](https://github.com/tuna-os/tunaOS/releases/tag/screenshots)"
+	echo "lists them with their dates."
+	echo
 
 	if compgen -G "docs/images/installer/*.png" >/dev/null; then
 		echo "## Installer flows (walkthrough captures, weekly)"

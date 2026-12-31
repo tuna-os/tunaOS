@@ -21,8 +21,10 @@ substantial E2E coverage, just not under this path:
 ## Btrfs root sweep (#4906)
 
 Both ISO E2E and LUKS E2E take an `allow_btrfs` boolean input. It defaults to
-`false`. Scheduled and PR runs therefore keep measuring the current ext4 or
-xfs path. Pass `true` for one cell at a time:
+`false`, which keeps the cell's default: btrfs for the cells in `tunaos.toml`
+`[installer] btrfs_cells`, ext4 or xfs for the rest. Scheduled and PR runs
+therefore measure what each cell ships. Pass `true` to force btrfs for one cell
+at a time:
 
 ```bash
 gh workflow run iso-e2e.yml --repo tuna-os/tunaos \

@@ -1,0 +1,115 @@
+{
+  "schemaVersion": 1,
+  "qualificationId": "acme-gnome-amd64",
+  "generatedAt": "2026-01-02T04:00:00Z",
+  "image": {
+    "manifestDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "configDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "sourceReceipt": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "configReceipt": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "platform": {
+    "os": "linux",
+    "architecture": "amd64",
+    "variant": null
+  },
+  "reuse": {
+    "mode": "built",
+    "producerRunId": null,
+    "artifactId": null
+  },
+  "releasePass": false,
+  "summary": {
+    "passed": 0,
+    "failed": 1,
+    "skipped": 0,
+    "not-run": 5
+  },
+  "assertions": [
+    {
+      "name": "build",
+      "status": "not-run",
+      "timestamp": null,
+      "classification": null,
+      "reasonCode": null,
+      "commandId": null,
+      "exitCode": null,
+      "evidenceIds": []
+    },
+    {
+      "name": "boot",
+      "status": "not-run",
+      "timestamp": null,
+      "classification": null,
+      "reasonCode": null,
+      "commandId": null,
+      "exitCode": null,
+      "evidenceIds": []
+    },
+    {
+      "name": "install",
+      "status": "not-run",
+      "timestamp": null,
+      "classification": null,
+      "reasonCode": null,
+      "commandId": null,
+      "exitCode": null,
+      "evidenceIds": []
+    },
+    {
+      "name": "target-reboot",
+      "status": "not-run",
+      "timestamp": null,
+      "classification": null,
+      "reasonCode": null,
+      "commandId": null,
+      "exitCode": null,
+      "evidenceIds": []
+    },
+    {
+      "name": "cleanup",
+      "status": "not-run",
+      "timestamp": null,
+      "classification": null,
+      "reasonCode": null,
+      "commandId": null,
+      "exitCode": null,
+      "evidenceIds": []
+    },
+    {
+      "name": "diagnostics",
+      "status": "failed",
+      "timestamp": "2026-01-02T04:00:00Z",
+      "classification": "harness",
+      "reasonCode": "malformed-evidence",
+      "commandId": null,
+      "exitCode": null,
+      "evidenceIds": [
+        "run-log"
+      ]
+    }
+  ],
+  "firstFailure": {
+    "stage": "diagnostics",
+    "timestamp": "2026-01-02T04:00:00Z",
+    "classification": "harness",
+    "reasonCode": "malformed-evidence",
+    "commandId": null,
+    "exitCode": null,
+    "evidenceIds": [
+      "run-log"
+    ]
+  },
+  "evidence": [
+    {
+      "id": "run-log",
+      "url": "https://ci.example.org/runs/789",
+      "sha256": "sha256:8888888888888888888888888888888888888888888888888888888888888888"
+    },
+    {
+      "id": "screenshots",
+      "url": "https://ci.example.org/runs/789/artifacts/987",
+      "sha256": "sha256:9999999999999999999999999999999999999999999999999999999999999999"
+    }
+  ]
+}

@@ -32,6 +32,8 @@ set -euo pipefail
 # generated identity adapter.
 # shellcheck source=../build_scripts/lib/identity.env
 . "$(dirname "${BASH_SOURCE[0]}")/../build_scripts/lib/identity.env"
+# shellcheck source=lib/repo-shim.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/repo-shim.sh"
 
 VARIANT="${1:?usage: $0 <variant> <group> [repo]}"
 # "default"/"flagship"/"" all select the empty-suffix flagship group.
@@ -161,6 +163,13 @@ RECIPE_FILE="${OUT_DIR}/recipe.json"
 # Assemble the bootable_environments array with jq so quoting/escaping is safe.
 ENVS_JSON="[]"
 FIRST_REF=""
+# The image's repo files still name repo.tunaos.org; customize-live.sh reaches
+# GHCR through the shim at this address (run 52018171740).
+# The inert unit-test mode builds nothing, so it starts no daemon.
+trap 'tunaos_unregister_repo_shim_user' EXIT
+if [[ "${TUNAOS_ALLOW_UNPRIVILEGED:-0}" != "1" ]]; then
+	tunaos_start_repo_shim "$REPO_ROOT"
+fi
 for flavor in "${SELECTED[@]}"; do
 	ref="$(tunaos_image_ref "$VARIANT" "$flavor" "$REPO" "$flavor")"
 	[[ -z "$FIRST_REF" ]] && FIRST_REF="$ref"
@@ -174,11 +183,15 @@ for flavor in "${SELECTED[@]}"; do
 	mkdir -p "$customize_dir"
 	cp -a "${REPO_ROOT}/live-iso/common/src/." "$customize_dir/"
 	cp "${REPO_ROOT}/image-versions.yaml" "$customize_dir/"
+	cp "${REPO_ROOT}/build_scripts/lib/tunaos-repo.sh" "$customize_dir/"
 	mv "${customize_dir}/customize-live.sh" "${customize_dir}/customize-live-real.sh"
 	chmod 0755 "${customize_dir}/customize-live-real.sh"
 	{
 		echo '#!/usr/bin/env bash'
 		echo 'export TUNA_SESSION_ROOT=/'
+		if [[ -n "${TUNA_REPO_SHIM_ADDR:-}" ]]; then
+			printf 'export TUNA_REPO_SHIM_ADDR=%q\n' "$TUNA_REPO_SHIM_ADDR"
+		fi
 		printf 'export TUNA_LIVE_PAYLOAD_REF=%q\n' "$ref"
 		echo 'exec bash "$(dirname "${BASH_SOURCE[0]}")/customize-live-real.sh" "$@"'
 	} >"${customize_dir}/customize-live.sh"

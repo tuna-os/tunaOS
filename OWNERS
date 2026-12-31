@@ -1,0 +1,8 @@
+# Pipelines-as-Code ACL (tektoncd/pipelines-as-code, read from the default
+# branch). PaC already trusts org members and repo collaborators; OWNERS only
+# adds senders. hive-lite's GitHub Apps are neither, so their `/retest` and
+# `/test` comments were refused ("not allowed to trigger CI"). Logins must
+# match exactly, `[bot]` suffix included.
+approvers:
+  - hanthor-hive-agent[bot]
+  - tuna-reef-hive[bot]

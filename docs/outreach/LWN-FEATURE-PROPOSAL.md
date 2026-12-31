@@ -42,8 +42,6 @@ general length is about 1,500 words; it favors news and analysis over tutorials.
 
 ## Internal feature research draft
 
-<!-- ste-disable: internal feature research explores the technical reporting voice for LWN readers -->
-
 ### Desktop composition becomes an image problem
 
 Enterprise Linux desktops present a familiar tension. Administrators want a
@@ -220,8 +218,6 @@ measurements, not results reported by this repository. Publishing the method
 and unsuccessful cases alongside any gains would make a future case study
 useful to other administrators, even if its conclusions apply only to one
 desktop, one hardware family, and a limited set of applications.
-
-<!-- ste-enable -->
 
 ## Outreach handoff and timing
 

@@ -109,6 +109,15 @@ fi
 for dms_dir in DankMaterialShell dms; do
 	install -d -m 0755 "${ml_root}${home}/.config/${dms_dir}"
 	touch "${ml_root}${home}/.config/${dms_dir}/.firstlaunch"
+	# With .firstlaunch, DMS 2.1 opens "What's New" over the installer (run
+	# 50838111534, usb-1-live-boot.png) unless .changelog-<major.minor> exists.
+	# The image build puts that marker for its own DMS in /etc/skel
+	# (niri-system-config.sh, tunaOS#5975).
+	for marker in "${ml_root}/etc/skel/.config/${dms_dir}"/.changelog-*; do
+		if [[ -f ${marker} ]]; then
+			touch "${ml_root}${home}/.config/${dms_dir}/${marker##*/}"
+		fi
+	done
 done
 # The hook runs as root; the session runs as the live user.
 if [[ $(id -u) -eq 0 ]]; then

@@ -76,11 +76,12 @@ on:
         default: ""
         type: string
       allow_btrfs:
-        # #4906: the per-cell btrfs root gate. Off keeps the monthly sweep on
-        # the current filesystem; on, the dev ISO requests a btrfs root so
-        # this workflow drives fisherman's encrypted install on btrfs. Flip a
-        # cell's default only after that cell is green.
-        description: "Build the dev ISO with a btrfs root (per-cell #4906 gate)"
+        description: "Force the btrfs root opt-in; unchecked keeps the cell default (tunaOS#4906)"
+        required: false
+        default: false
+        type: boolean
+      virgl:
+        description: "Give the guest virgl over vgem (niri needs it); the pixel gate stays fatal (tunaOS#6326)"
         required: false
         default: false
         type: boolean
@@ -133,7 +134,12 @@ on:
         default: ""
         type: string
       allow_btrfs:
-        description: "Build the dev ISO with a btrfs root (see the dispatch input)."
+        description: "Opt in to the btrfs root (see the dispatch input)."
+        required: false
+        default: false
+        type: boolean
+      virgl:
+        description: "Give the guest virgl over vgem (see the dispatch input)."
         required: false
         default: false
         type: boolean
@@ -147,7 +153,7 @@ on:
     # string that fired) is how the generate-matrix step tells the two
     # schedules apart — workflow_dispatch inputs don't apply to `schedule`
     # events, so there is no `inputs.tpm_autounlock` to read here.
-    - cron: "0 7 1 */3 *"
+    - cron: "5 7 1 */3 *"
 
 # Least privilege (tunaOS#3413): the matrix cells run a root build of a
 # separately-hosted repository and only read. contents: write and actions: read
@@ -157,6 +163,14 @@ on:
 permissions:
   contents: read
   packages: read
+
+# One scheduled run at a time; other runs get their own group and are never
+# replaced while pending (docs/schedule-policy.md).
+# A literal prefix, because github.workflow is the caller's name under
+# workflow_call. The inputs keep a caller's matrix legs apart.
+concurrency:
+  group: luks-e2e-${{ github.ref }}-${{ inputs.variant }}-${{ inputs.flavor }}${{ github.event_name != 'schedule' && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: false
 
 jobs:
   # Build the {variant, flavor} matrix from build-config.yml (every variant x
@@ -190,8 +204,10 @@ jobs:
           # as a string, not booleans, because event.schedule IS the literal
           # cron expression from the `on.schedule` list.
           TPM_DISPATCH: ${{ inputs.tpm_autounlock || false }}
-          TPM_SCHEDULE: ${{ github.event.schedule == '0 7 1 */3 *' }}
+          TPM_SCHEDULE: ${{ github.event.schedule == '5 7 1 */3 *' }}
           VISUAL_JOURNEY: ${{ inputs.visual_journey || false }}
+          ALLOW_BTRFS: ${{ inputs.allow_btrfs || false }}
+          VIRGL: ${{ inputs.virgl || false }}
           VISUAL_INDEX_DIGEST: ${{ inputs.visual_index_digest }}
           VISUAL_PLATFORM_DIGEST: ${{ inputs.visual_platform_digest }}
         run: |
@@ -234,8 +250,10 @@ jobs:
           # sweep. A single-cell post-build call or the quarterly TPM sweep
           # has a deliberately partial matrix and must leave that gallery
           # untouched; its per-cell artifact remains available for diagnosis.
+          # A virgl run records no timelapse, so it has nothing to publish.
           if [[ "$FILTER_VARIANT" == "all" && "$FILTER_FLAVOR" == "all" &&
-                "$TPM_AUTOUNLOCK" == "false" ]]; then
+                "$TPM_AUTOUNLOCK" == "false" && "$ALLOW_BTRFS" != "true" &&
+                "$VIRGL" != "true" ]]; then
             echo "publish_latest=true" >> "$GITHUB_OUTPUT"
           else
             echo "publish_latest=false" >> "$GITHUB_OUTPUT"
@@ -349,7 +367,7 @@ jobs:
     runs-on: ubuntu-latest
     # 90 min was sized for the old local-only bootc install (no network
     # pull). fisherman now does a full image pull over the QEMU guest's NAT
-    # networking (see docs/ci-troubleshooting/failure-catalog.md §4 bug #19) — slower than a
+    # networking (see docs/ci-troubleshooting/failures/row-019-*.md) — slower than a
     # host-level pull — on top of build + boot + install + reboot + boot
     # verification. The host-side OCI archive transfer added for image-store
     # compatibility can add tens of minutes on the larger variants; 150 min
@@ -531,6 +549,30 @@ jobs:
 
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # The hosted GPU path of image-installer.yml (docs/IMAGE-INSTALLER.md):
+      # vgem gives QEMU a render node and Mesa renders on it in software.
+      # vncdotool captures the screen, which screendump cannot do under GL.
+      - name: Prepare the hosted virgl display
+        if: inputs.virgl
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y qemu-system-gui qemu-system-modules-opengl \
+            libegl1 libegl-mesa0 libgl1-mesa-dri libgbm1 python3-venv
+          # Root runs this code, so every file is hashed. vncdotool is an sdist:
+          # its build backend comes first, and pip must not fetch another one.
+          sudo python3 -m venv /opt/vncdotool
+          sudo /opt/vncdotool/bin/pip install --require-hashes -r requirements-vncdotool-build.txt
+          sudo /opt/vncdotool/bin/pip install --require-hashes --no-build-isolation -r requirements-vncdotool.txt
+          sudo ln -s /opt/vncdotool/bin/vncdo /usr/local/bin/vncdo
+          if [[ ! -e /dev/dri/renderD128 ]]; then
+            sudo apt-get install -y "linux-modules-extra-$(uname -r)" || true
+            sudo modprobe vgem || true
+          fi
+          test -c /dev/dri/renderD128
+          qemu-system-x86_64 -device help | grep -F virtio-vga-gl
+
       # Build a dev (SSHD-enabled) live ISO for this cell. dev=1 wires the
       # liveuser SSH login that iso-e2e.sh --luks drives the install over.
       #
@@ -585,12 +627,7 @@ jobs:
           # reusable-build-artifacts.yml: the live-customize container gets no
           # resolver on ubuntu-latest unless it shares the host network.
           TBOX_CUSTOMIZE_NETWORK: host
-          # #4906: opt-in btrfs root for the LUKS cell. Named here and in the
-          # --preserve-env list below so sudo-rs cannot silently drop it: a
-          # dropped flag rebuilds the ext4/xfs recipe and reports a green
-          # install that never tested btrfs. build-iso-tacklebox.sh exports it
-          # into the live-customize container for the backend probe.
-          TUNAOS_INSTALLER_ALLOW_BTRFS: ${{ inputs.allow_btrfs && '1' || '0' }}
+          TUNAOS_INSTALLER_ALLOW_BTRFS: ${{ inputs.allow_btrfs && '1' || '' }}
         # Name the variables; do not use `sudo -E`. ubuntu-latest is Ubuntu
         # 26.04, and its sudo-rs ignores -E ("preserving the entire
         # environment is not supported, '-E' is ignored"). Every cell of
@@ -603,7 +640,7 @@ jobs:
           # Root, not bare — same reason as installer-screenshots.yml: on a
           # GitHub-hosted runner the rootless commit exceeds tacklebox's
           # hardcoded 600s bound, while the root path completes in ~133s.
-          sudo --preserve-env=TACKLEBOX_FROM_SOURCE,TBOX_CUSTOMIZE_NETWORK,GITHUB_REPOSITORY_OWNER,TUNAOS_INSTALLER_ALLOW_BTRFS \
+          sudo --preserve-env=TACKLEBOX_FROM_SOURCE,TBOX_CUSTOMIZE_NETWORK,TUNAOS_INSTALLER_ALLOW_BTRFS,GITHUB_REPOSITORY_OWNER \
             env "PATH=$PATH" just iso "${VARIANT}" "${FLAVOR}" ghcr "" 1
           ISO=$(find .build -maxdepth 3 -name "*.iso" | head -1)
           [[ -n "$ISO" ]] || { echo "::error::dev ISO not produced"; exit 1; }
@@ -678,6 +715,10 @@ jobs:
           TUNAOS_E2E_VISUAL_JOURNEY: ${{ inputs.visual_journey && '1' || '0' }}
           TUNAOS_VISUAL_INDEX_DIGEST: ${{ inputs.visual_index_digest }}
           TUNAOS_VISUAL_PLATFORM_DIGEST: ${{ inputs.visual_platform_digest }}
+          # This workflow builds a dev ISO: never proof of a shipped system.
+          TUNAOS_EVIDENCE_CLASS: modified-canary
+          TUNAOS_INSTALLER_ALLOW_BTRFS: ${{ inputs.allow_btrfs && '1' || '' }}
+          TUNAOS_E2E_VIRGL: ${{ inputs.virgl && '1' || '' }}
         run: |
           if [[ "$TUNAOS_E2E_VISUAL_JOURNEY" == "1" ]]; then
             mkdir -m 700 luks-out
@@ -742,8 +783,15 @@ jobs:
           # reason as the two below it: `sudo -E` is subject to sudoers
           # env_keep/env_reset, and a gate flag that silently fails to arrive
           # turns a gate back into a warning without saying so.
+          gpu=()
+          if [[ "$TUNAOS_E2E_VIRGL" == "1" ]]; then
+            # udev re-creates the node 0660, so widen it right before QEMU.
+            sudo chmod a+rw /dev/dri/renderD128
+            gpu=(TBOX_E2E_GPU=virgl TUNAOS_PIXEL_GATE_VIRGL=require
+              TBOX_E2E_OVMF_RAM=/usr/share/ovmf/OVMF.fd)
+          fi
           . scripts/lib/sudo-env.sh
-          sudo "$(tunaos_sudo_preserve_env)" env FISHERMAN_OVERRIDE="$FISHERMAN_OVERRIDE" \
+          sudo "$(tunaos_sudo_preserve_env)" env "${gpu[@]}" FISHERMAN_OVERRIDE="$FISHERMAN_OVERRIDE" \
             E2E_WALL_CLOCK_DEADLINE="$E2E_WALL_CLOCK_DEADLINE" \
             TUNAOS_E2E_VERIFY_TPM_AUTOUNLOCK="$TUNAOS_E2E_VERIFY_TPM_AUTOUNLOCK" \
             E2E_CHECKPOINT_STRICT="$E2E_CHECKPOINT_STRICT" \
@@ -751,6 +799,8 @@ jobs:
             TUNAOS_VISUAL_INDEX_DIGEST="$TUNAOS_VISUAL_INDEX_DIGEST" \
             TUNAOS_VISUAL_PLATFORM_DIGEST="$TUNAOS_VISUAL_PLATFORM_DIGEST" \
             TUNAOS_VISUAL_IMAGE_REPOSITORY="${TUNAOS_VISUAL_IMAGE_REPOSITORY:-}" \
+            TUNAOS_EVIDENCE_CLASS="$TUNAOS_EVIDENCE_CLASS" \
+            TUNAOS_INSTALLER_ALLOW_BTRFS="$TUNAOS_INSTALLER_ALLOW_BTRFS" \
             ./scripts/iso-e2e.sh "${ISO_PATH}" --luks \
             --output "$E2E_OUTPUT" \
             --memory 10240 \
@@ -783,8 +833,19 @@ jobs:
           EVIDENCE_ARCH: amd64
           EVIDENCE_STATUS: ${{ job.status }}
           BUNDLE_CELL: ${{ matrix.variant }}:${{ matrix.flavor }}
+          # The test-only values iso-e2e.sh types by default, not secrets. Its
+          # exports end with its step, and the redaction below needs them.
+          TUNAOS_E2E_INSTALL_PASSWORD: tunaose2e
+          TUNAOS_E2E_LUKS_PASS: tunaos-e2e-luks
         run: |
           sudo chown -R "$USER:$(id -gn)" luks-out 2>/dev/null || true
+          # Before the bundle, so that it copies the redacted text. A log that
+          # cannot be redacted is removed rather than uploaded.
+          python3 scripts/install-checkpoints.py luks-out --redact-logs || {
+            echo "::warning::log redaction failed; removing the text logs"
+            sudo rm -f luks-out/{serial,live-serial,installed-serial,luks-evidence}.log \
+              luks-out/visual-journey.*/*.log
+          }
           for ppm in "${E2E_OUTPUT:-luks-out}"/*.ppm; do
             [[ -f "$ppm" ]] || continue
             convert "$ppm" "${ppm%.ppm}.png" || true

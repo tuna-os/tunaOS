@@ -235,6 +235,23 @@ ucs2() { # <ascii>
 	done
 }
 
+@test "no boot loader entries is skipped on live media and fails when installed" {
+	# Falsification: drop the is_live_boot branch, or its tacklebox patterns,
+	# and a live boot fails; skip unconditionally and the installed boot passes.
+	local cmdline
+	for cmdline in 'root=live:CDLABEL=TUNAOS rd.live.image' \
+		'root=tbox:CDLABEL=TUNAOS tacklebox.live.squashimg=LiveOS/squashfs.img'; do
+		echo "BOOT_IMAGE=/vmlinuz ${cmdline}" >"$ROOT/proc/cmdline"
+		BRANDING_CHECK_STATUS=()
+		check_boot_bls
+		[ "$(status_of boot.bls)" = skip ]
+	done
+	echo 'BOOT_IMAGE=/vmlinuz root=UUID=1' >"$ROOT/proc/cmdline"
+	BRANDING_CHECK_STATUS=()
+	check_boot_bls
+	[ "$(status_of boot.bls)" = fail ]
+}
+
 efivar() { # <BootNNNN> <label> [loader path]
 	local f="$ROOT/sys/firmware/efi/efivars/$1-8be4df61-93ca-11d2-aa0d-00e098032b8c"
 	mkdir -p "${f%/*}"
@@ -279,6 +296,45 @@ efivar() { # <BootNNNN> <label> [loader path]
 	[[ "${BRANDING_CHECK_DETAIL[boot.efi]}" == *"is not labelled NAME 'Yellowfin'"* ]]
 }
 
+aleph() { # <time of the installed image> <time of the booted image>
+	mkdir -p "$ROOT/sysroot"
+	printf '{"image":"x","timestamp":"%s"}' "$1" >"$ROOT/sysroot/.bootc-aleph.json"
+	stub bootc "printf '{\"status\":{\"booted\":{\"image\":{\"timestamp\":\"$2\"}}}}'"
+}
+
+@test "an upgraded system keeps the entry its installation wrote: not judged (#5972)" {
+	# Falsification: drop installed_from_older_image and the first case fails;
+	# ignore the times and the fresh installation passes.
+	efivar Boot000A "AlmaLinux Kitten" '\EFI\almalinux\shimx64.efi'
+	aleph 2026-11-07T01:00:00Z 2026-12-19T20:39:52.526880367Z
+	check_boot_efi
+	[ "$(status_of boot.efi)" = skip ]
+	[[ "${BRANDING_CHECK_DETAIL[boot.efi]}" == *"Boot000A 'AlmaLinux Kitten'"* ]]
+	aleph 2026-12-19T20:39:52Z 2026-12-19T20:39:52.526880367Z
+	check_boot_efi
+	[ "$(status_of boot.efi)" = fail ]
+	# An entry that is not the installed system's own is still judged.
+	aleph 2026-11-07T01:00:00Z 2026-12-19T20:39:52Z
+	efivar Boot000B "Fedora" '\EFI\BOOT\BOOTX64.EFI'
+	check_boot_efi
+	[ "$(status_of boot.efi)" = fail ]
+}
+
+@test "a migration keeps the old system's entry next to a named one (#5972)" {
+	# Falsification: drop the BRANDING_ROLLBACK_ENTRY case and it fails.
+	efivar Boot0008 "Fedora" '\EFI\fedora\shimx64.efi'
+	BRANDING_ROLLBACK_ENTRY=/boot/loader/entries/bootc-migrate-rollback.conf
+	check_boot_efi
+	[ "$(status_of boot.efi)" = fail ]
+	efivar Boot0009 "Yellowfin" '\EFI\fedora\shimx64.efi'
+	check_boot_efi
+	[ "$(status_of boot.efi)" = pass ]
+	[[ "${BRANDING_CHECK_DETAIL[boot.efi]}" == *"Boot0008 'Fedora'"* ]]
+	BRANDING_ROLLBACK_ENTRY=""
+	check_boot_efi
+	[ "$(status_of boot.efi)" = fail ]
+}
+
 @test "the booted initramfs must carry the variant's own splash theme" {
 	# Falsification: expect the project default (tunaos) and yellowfin passes
 	# with the wrong theme.
@@ -300,29 +356,47 @@ efivar() { # <BootNNNN> <label> [loader path]
 	[ "$(status_of initramfs.plymouth)" = pass ]
 }
 
-@test "flatpak remotes must equal the configured set (bonito's fedora remotes fail)" {
-	# Falsification: test containment instead of equality and the extra
-	# fedora remote passes.
+@test "flatpak remotes: the configured ones must be there (bonito's fedora remotes fail)" {
 	printf 'flathub\thttps://dl.flathub.org/repo/\ntuna-os\toci+https://tunaos.org/flatpak\n' \
 		>"$ROOT/usr/share/tunaos/flatpak-remotes.expected"
-	stub flatpak 'printf "flathub\thttps://dl.flathub.org/repo/\ntuna-os\toci+https://tunaos.org/flatpak\nfedora\toci+https://registry.fedoraproject.org/\n"'
-	check_flatpak_remotes
-	[ "$(status_of flatpak.remotes)" = fail ]
-	BRANDING_CHECK_STATUS=()
 	stub flatpak 'printf "tuna-os\toci+https://tunaos.org/flatpak\nflathub\thttps://dl.flathub.org/repo\n"'
 	check_flatpak_remotes
 	[ "$(status_of flatpak.remotes)" = pass ]
+	BRANDING_CHECK_STATUS=()
+	# A configured remote is missing.
+	stub flatpak 'printf "flathub\thttps://dl.flathub.org/repo/\n"'
+	check_flatpak_remotes
+	[ "$(status_of flatpak.remotes)" = fail ]
+	BRANDING_CHECK_STATUS=()
+	# A configured remote has another URL.
+	stub flatpak 'printf "flathub\thttps://example.org/repo\ntuna-os\toci+https://tunaos.org/flatpak\n"'
+	check_flatpak_remotes
+	[ "$(status_of flatpak.remotes)" = fail ]
 }
 
-@test "the live session's installer-local remote is excluded on live boots only" {
-	# Falsification: drop the live filter and the live boot fails.
+@test "flatpak remotes: extra ones pass, but not a Fedora one (#5972, escape-hatch#1013)" {
 	printf 'flathub\thttps://dl.flathub.org/repo/\n' >"$ROOT/usr/share/tunaos/flatpak-remotes.expected"
-	stub flatpak 'printf "flathub\thttps://dl.flathub.org/repo/\ninstaller-local\tfile:///run/x\n"'
-	echo 'BOOT_IMAGE=/vmlinuz root=live:CDLABEL=TUNAOS rd.live.image' >"$ROOT/proc/cmdline"
+	# A bundle install's origin remote has no URL; an upgrade keeps tuna-os.
+	stub flatpak 'printf "flathub\thttps://dl.flathub.org/repo/\nmediawriter-origin\t\ntuna-os\toci+https://tunaos.org/flatpak\n"'
 	check_flatpak_remotes
 	[ "$(status_of flatpak.remotes)" = pass ]
 	BRANDING_CHECK_STATUS=()
-	echo 'BOOT_IMAGE=/vmlinuz root=UUID=1' >"$ROOT/proc/cmdline"
+	stub flatpak 'printf "flathub\thttps://dl.flathub.org/repo/\nfedora\toci+https://registry.fedoraproject.org/\n"'
+	check_flatpak_remotes
+	[ "$(status_of flatpak.remotes)" = fail ]
+	BRANDING_CHECK_STATUS=()
+	# Fedora's registry under another name.
+	stub flatpak 'printf "flathub\thttps://dl.flathub.org/repo/\nmine\toci+https://registry.fedoraproject.org/\n"'
+	check_flatpak_remotes
+	[ "$(status_of flatpak.remotes)" = fail ]
+}
+
+@test "flatpak remotes: an image without the expected list compares names" {
+	stub flatpak 'printf "flathub\thttps://dl.flathub.org/repo/\nmine\thttps://example.org/repo\n"'
+	check_flatpak_remotes
+	[ "$(status_of flatpak.remotes)" = pass ]
+	BRANDING_CHECK_STATUS=()
+	stub flatpak 'printf "mine\thttps://example.org/repo\n"'
 	check_flatpak_remotes
 	[ "$(status_of flatpak.remotes)" = fail ]
 }
@@ -385,10 +459,18 @@ dm() { # <unit>
 	ln -sfn "/usr/lib/systemd/system/$1" "$ROOT/etc/systemd/system/display-manager.service"
 }
 
+greeter_state() { # what cosmic-set-branding.sh installs for the greeter
+	mkdir -p "$ROOT/usr/libexec/tunaos" "$ROOT/usr/lib/systemd/system/cosmic-greeter.service.d"
+	install -m0755 "${BATS_TEST_DIRNAME}/../../build_scripts/desktop/cosmic-greeter-wallpaper.sh" "$ROOT/usr/libexec/tunaos/cosmic-greeter-wallpaper"
+	printf '[Service]\nExecStartPre=-/usr/libexec/tunaos/cosmic-greeter-wallpaper\n' \
+		>"$ROOT/usr/lib/systemd/system/cosmic-greeter.service.d/50-tunaos-wallpaper.conf"
+}
+
 @test "cosmic: the stock cosmic-bg default fails, the variant's passes" {
 	# Falsification: check only that the config file exists and stock passes.
 	wallpapers
 	dm cosmic-greeter.service
+	greeter_state
 	mkdir -p "$ROOT/usr/share/cosmic/com.system76.CosmicBackground/v1"
 	echo '(output: "all", source: Path("/usr/share/backgrounds/cosmic/orion.jpg"))' >"$ROOT/usr/share/cosmic/com.system76.CosmicBackground/v1/all"
 	run "${CHECKS}/verify-branding-cosmic.sh" yellowfin
@@ -444,17 +526,34 @@ dm() { # <unit>
 	[ "$status" -eq 0 ]
 }
 
-@test "cosmic: a theme-specific default naming stock art fails; the greeter fallback is only noted" {
-	# Falsification: ignore CosmicBackground.Dark and the stock dark default passes.
+@test "xfce: the legacy xfce-teal.jpg name in xfdesktop is not a compiled default (tunaOS#6174)" {
+	# Falsification: exclude only the .png legacy names and the absent jpg fails.
+	wallpapers
+	dm greetd.service
+	mkdir -p "$ROOT/etc/greetd" "$ROOT/usr/bin" "$ROOT/usr/share/backgrounds/xfce"
+	printf '[default_session]\ncommand = "gtkgreet"\n' >"$ROOT/etc/greetd/config.toml"
+	echo 'url("file:///usr/share/backgrounds/tunaos/tunaos-default.jpg")' >"$ROOT/etc/greetd/gtkgreet.css"
+	printf 'ELF\0/usr/share/backgrounds/xfce/xfce-teal.jpg\0/usr/share/images/desktop-base/default\0' >"$ROOT/usr/bin/xfdesktop"
+	run "${CHECKS}/verify-branding-xfce.sh" yellowfin --runtime
+	[ "$status" -eq 0 ]
+}
+
+@test "cosmic: a theme-specific default naming stock art fails, and so does a greeter with no state" {
+	# Falsification: ignore CosmicBackground.Dark and the stock dark default
+	# passes; drop check_greeter_state and the missing drop-in passes.
 	wallpapers
 	dm cosmic-greeter.service
+	greeter_state
 	for id in com.system76.CosmicBackground com.system76.CosmicBackground.Dark; do
 		mkdir -p "$ROOT/usr/share/cosmic/$id/v1"
 		echo '(source: Path("/usr/share/backgrounds/tunaos/tunaos-default.jpg"))' >"$ROOT/usr/share/cosmic/$id/v1/all"
 	done
 	run "${CHECKS}/verify-branding-cosmic.sh" yellowfin --runtime
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"compiled-in fallback (open, not judged)"* ]]
+	rm "$ROOT/usr/lib/systemd/system/cosmic-greeter.service.d/50-tunaos-wallpaper.conf"
+	run "${CHECKS}/verify-branding-cosmic.sh" yellowfin --runtime
+	[ "$status" -eq 1 ]
+	greeter_state
 	echo '(source: Path("/usr/share/backgrounds/cosmic/orion_nebula.jpg"))' >"$ROOT/usr/share/cosmic/com.system76.CosmicBackground.Dark/v1/all"
 	run "${CHECKS}/verify-branding-cosmic.sh" yellowfin --runtime
 	[ "$status" -eq 1 ]
@@ -538,6 +637,30 @@ dm() { # <unit>
 	# Falsification: restore ExecStart=-/usr/libexec/tunaos/verify-branding.
 	! grep -rnE 'ExecStart=-/usr/libexec/tunaos/verify-(branding|dms-greeter)' "${REPO_ROOT}/build_scripts"
 	grep -q 'niri) companion desktop.niri.greeter verify-dms-greeter TUNAOS_DMS_GREETER_OK' "${REPO_ROOT}/build_scripts/checks/verify-branding.sh"
+}
+
+
+@test "companion: *_SKIP with exit 0 records skip rather than fail (tunaOS#5394)" {
+	# Falsification: remove the *_SKIP branch in verify-branding.sh companion()
+	# and verify-dms-greeter emitting TUNAOS_DMS_GREETER_SKIP records fail.
+	here="$STUB"
+	eval "$(sed -n '/^companion()/,/^}/p' "${REPO_ROOT}/build_scripts/checks/verify-branding.sh")"
+
+	stub verify-dms-greeter 'echo "TUNAOS_DMS_GREETER_SKIP variant=sailfin reason=greeter-not-dms greeter=greetd mode=runtime"'
+	companion desktop.niri.greeter verify-dms-greeter TUNAOS_DMS_GREETER_OK
+	[ "$(status_of desktop.niri.greeter)" = skip ]
+
+	stub verify-dms-greeter 'echo "TUNAOS_DMS_GREETER_OK variant=yellowfin greeter=dms mode=runtime"'
+	companion desktop.niri.greeter verify-dms-greeter TUNAOS_DMS_GREETER_OK
+	[ "$(status_of desktop.niri.greeter)" = pass ]
+
+	stub verify-dms-greeter 'echo "TUNAOS_DMS_GREETER_SKIP variant=sailfin"; exit 1'
+	companion desktop.niri.greeter verify-dms-greeter TUNAOS_DMS_GREETER_OK || true
+	[ "$(status_of desktop.niri.greeter)" = fail ]
+
+	stub verify-dms-greeter 'echo "no marker"'
+	companion desktop.niri.greeter verify-dms-greeter TUNAOS_DMS_GREETER_OK || true
+	[ "$(status_of desktop.niri.greeter)" = fail ]
 }
 
 # tunaOS#5242: a non-FHS base (NixOS) keeps /usr for bootc only; the identity

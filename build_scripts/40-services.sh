@@ -155,6 +155,26 @@ fi
 # checks/verify-flatpak-remotes.sh stops the build if the unit is enabled.
 systemctl mask flatpak-add-fedora-repos.service
 
+# uupd installs updates (docs/USER-GUIDE.md). bootc's own timer runs
+# `bootc upgrade --apply`, which restarts the computer. Only the dnf path at
+# the end of this file masked it, so the first-boot presets enabled it on the
+# apt bases (tunaOS#5976).
+systemctl mask bootc-fetch-apply-updates.timer bootc-fetch-apply-updates.service
+
+# Keep units off through the first boot: tunaos_first_boot_disable NAME UNIT...
+#
+# `systemctl disable` at build time is not enough. The first boot applies the
+# presets, and a unit with an [Install] section that no preset names is
+# ENABLED. The apt bases have no `disable *`, and 90-systemd.preset enables
+# networkd on the bases that do (tunaOS#5976). The first preset file that names
+# a unit wins, so 50- comes before the distribution's 90-*.
+tunaos_first_boot_disable() {
+	local dir="${TUNAOS_SYSTEMD_PRESET_DIR:-/usr/lib/systemd/system-preset}" name="$1"
+	shift
+	install -d "$dir"
+	printf 'disable %s\n' "$@" >"${dir}/50-tunaos-${name}.preset"
+}
+
 # ── apt (Ubuntu/Debian) path ──────────────────────────────────────────
 # 40-services upstream is Universal-Blue/Fedora-specific (uupd, authselect,
 # rpm-ostree, ublue-* units, the Fedora /usr/lib/systemd/logind.conf path).
@@ -373,6 +393,16 @@ tunaos_enable_network_manager() {
 		systemctl enable "$net_unit"
 		if [[ "$net_unit" == systemd-networkd.service ]]; then
 			tunaos_networkd_wired_profile
+		else
+			# NetworkManager has the links, so networkd-wait-online can
+			# only time out and fail (tunaOS#5976).
+			tunaos_first_boot_disable network \
+				systemd-networkd.service \
+				systemd-networkd.socket \
+				systemd-networkd-varlink.socket \
+				systemd-networkd-varlink-metrics.socket \
+				systemd-networkd-resolve-hook.socket \
+				systemd-networkd-wait-online.service
 		fi
 		return 0
 	fi
@@ -537,7 +567,14 @@ if [[ "${PKG_MGR:-}" == "apt" ]]; then
 		safe_disable ssh.service
 		safe_disable sshd.socket
 		safe_disable ssh.socket
+		# The first boot would enable it again (tunaOS#5976).
+		tunaos_first_boot_disable sshd \
+			sshd.service ssh.service sshd.socket ssh.socket
 	fi
+
+	# Orca starts Speech Dispatcher in the user's session. The system-wide
+	# service failed at boot on installed grouper images (tunaOS#5976).
+	tunaos_first_boot_disable speech speech-dispatcherd.service
 
 	tunaos_enable_network_manager
 
@@ -792,7 +829,7 @@ UNIT
 systemctl enable tunaos-base-contract.service
 safe_enable ublue-system-setup.service
 systemctl --global enable ublue-user-setup.service
-systemctl mask bootc-fetch-apply-updates.timer bootc-fetch-apply-updates.service auditd.service audit-rules.service
+systemctl mask auditd.service audit-rules.service
 safe_enable check-sb-key.service
 
 # Authselect configuration (Fedora/EL-only; guard for safety)

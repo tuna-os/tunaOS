@@ -17,6 +17,8 @@
   image,
   # flake.nix brandOf: the names the image must carry (from tunaos.toml).
   brand,
+  # flake.nix `build`: the version and date `bootc status` must show.
+  build,
   # Regex the screen must show once the image is up (greeter or login).
   expectText,
 }:
@@ -83,7 +85,26 @@ in
 
     # The driver does not stop a create_machine VM at cleanup: without the
     # crash() below the builder waits on it forever, pass or fail.
-    import time, re
+    import subprocess, tempfile, time, re
+
+    def read_greeter():
+      """OCR text of the screen: the driver's read, then one of a grey copy
+      twice the size. On a wallpaper the driver's read alone finds nothing of
+      cosmic-greeter and no clock on niri (run 51101727570)."""
+      text = target.get_screen_text()
+      with tempfile.TemporaryDirectory() as tmp:
+        target.send_monitor_command(f"screendump {tmp}/screen.ppm")
+        subprocess.run(["magick", f"{tmp}/screen.ppm", "-colorspace", "Gray",
+                        "-resize", "200%", f"{tmp}/large.ppm"], check=True, timeout=60)
+        try:
+          text += subprocess.run(
+            ["tesseract", f"{tmp}/large.ppm", "-", "--oem", "2", "--psm", "11",
+             "-c", "debug_file=/dev/null"],
+            check=True, timeout=60, capture_output=True, text=True).stdout
+        except subprocess.TimeoutExpired:
+          print("=== the second OCR read did not finish in 60 s")
+      return text
+
     try:
       with subtest("Published ${flavor} image boots, not to emergency mode"):
         # systemd's status lines and the serial getty's banner reach the
@@ -121,6 +142,15 @@ in
           " && echo TESTER-ADMIN-$((40 + 2))\n")
         target.wait_for_console_text(r"TESTER-ADMIN-42", timeout=120)
 
+      with subtest("bootc status shows the version and date of the commit"):
+        # tunaOS#5981: every build said 0.1.0 and 1970. The echoed command has
+        # neither value, so only bootc's own output matches.
+        target.send_console(
+          "echo Tester-pw-1 | sudo -S bootc status --format json"
+          " | jq -r '.status.booted.image | \"BUILD \" + .version + \" \" + .timestamp'\n")
+        target.wait_for_console_text(
+          r"BUILD ${lib.escapeRegex build.version} ${lib.escapeRegex build.created}", timeout=120)
+
       if "${flavor}" != "base":
         with subtest("Published ${flavor} image shows its greeter"):
           # OCR of a greeter is noisy: one read missed the clock that the
@@ -129,12 +159,12 @@ in
           # First let the first-boot prompt's tty1 give way to the greeter:
           # its "Username:" would match the expected text too.
           time.sleep(45)
-          # One OCR read per try, not wait_for_text: its multi-variant OCR
+          # read_greeter, not wait_for_text: the driver's multi-variant OCR
           # hung for 56 minutes on niri's near-blank software-GL screen (PR #5
           # run 46883952058) and left tesseract running.
           deadline = time.time() + 180
           while True:
-            text = target.get_screen_text()
+            text = read_greeter()
             if re.search(r"${expectText}", text) or time.time() > deadline:
               break
             time.sleep(10)

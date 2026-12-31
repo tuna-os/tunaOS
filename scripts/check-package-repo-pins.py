@@ -8,11 +8,12 @@ manifests point at.
 
 These pins break in ways a build log reads as something else entirely:
 
-- repo.tunaos.org snapshot URLs are immutable datestamps (the hummingbird
-  manifest pins 20251124 — a snapshot nobody will think about until the day
-  the bucket is cleaned).
+- repo.tunaos.org URLs name a repository, not a live host: it was removed on
+  2026-12-19 and builds read those paths from GHCR through
+  scripts/ghcr-repo-shim.py (docs/adr/0019-packages-from-ghcr.md). They are
+  probed through that same shim, so a missing route or artifact fails here.
 - COPR projects are personal infrastructure. jreilly1821/c10s-gnome-50 is a
-  declared single point of failure (#391); yalter/niri-git and the
+  declared single point of failure (#391); the
   avengemedia repos are other people's. A deleted COPR 404s at dnf time,
   mid-build, per flavor.
 - PPAs and the tideforge APT repo fail the same way for the apt family.
@@ -28,12 +29,17 @@ silently become a hole.
 from __future__ import annotations
 
 import datetime
+import functools
 import glob
+import importlib.util
 import json
 import re
 import sys
+import threading
 import urllib.error
 import urllib.request
+from http.server import ThreadingHTTPServer
+from pathlib import Path
 
 import yaml
 
@@ -41,6 +47,16 @@ MANIFEST_GLOB = "manifests/desktops/*.yaml"
 IMAGE_VERSIONS = "image-versions.yaml"
 TIMEOUT = 25
 UA = {"User-Agent": "tunaos-repo-pin-check (+https://github.com/tuna-os/tunaOS)"}
+
+TUNAOS_REPO_URL = "https://repo.tunaos.org/"
+# The shim answers only after it has read every manifest of an artifact and
+# retried GHCR itself, so it needs longer than a plain repository URL.
+SHIM_TIMEOUT = 180
+
+_spec = importlib.util.spec_from_file_location(
+    "ghcr_repo_shim", Path(__file__).with_name("ghcr-repo-shim.py"))
+ghcr_repo_shim = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(ghcr_repo_shim)
 
 # dnf repo variables we can resolve statically. Anything left unresolved after
 # this substitution is reported as SKIP rather than guessed at.
@@ -162,6 +178,11 @@ def collect(doc, pins_by_name: dict[str, str] | None = None) -> list[tuple[str, 
                     ref = (pins_by_name or {}).get(file_hit.group(1))
                     if ref:
                         pins.append(("oci", ref))
+                        # The per-arch sibling Containerfile.el10 mounts at the
+                        # same path on arm64.
+                        arm = pins_by_name.get(f"{file_hit.group(1)}-aarch64")
+                        if arm:
+                            pins.append(("oci", arm))
                     else:
                         pins.append(("oci-unpinned", baseurl))
                 elif baseurl.startswith("file://"):
@@ -249,11 +270,30 @@ def probe_oci(ref: str) -> tuple[int, bytes]:
         return 0, b""
 
 
+@functools.cache
+def shim_url() -> str:
+    """Start the build's GHCR shim in this process and return its base URL."""
+    handler = ghcr_repo_shim.Handler
+    handler.routes = ghcr_repo_shim.load_routes(ghcr_repo_shim.ROUTES_FILE)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return f"http://127.0.0.1:{server.server_port}/"
+
+
 def probe(url: str) -> tuple[int, bytes]:
-    """(status, body). The body rides along so content-age needs no re-fetch."""
+    """(status, body). The body rides along so content-age needs no re-fetch.
+
+    A repo.tunaos.org URL is asked of the GHCR shim, as in a build: 404 means
+    no route or no such file, 502 means GHCR did not serve the artifact.
+    """
+    timeout = TIMEOUT
+    if url.startswith(TUNAOS_REPO_URL):
+        url = shim_url() + url.removeprefix(TUNAOS_REPO_URL)
+        timeout = SHIM_TIMEOUT
     req = urllib.request.Request(url, headers=UA, method="GET")
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             return resp.status, resp.read()
     except urllib.error.HTTPError as e:
         return e.code, b""
@@ -366,6 +406,8 @@ def main() -> int:
             print(f"FAIL  {kind:5s} {code}  {url}")
             what = ("OCI package-repo pin (the digest behind a file:// "
                     "baseurl) no longer resolves" if kind == "oci"
+                    else "package-repo pin is not served from GHCR through "
+                    "scripts/ghcr-repo-shim.py" if url.startswith(TUNAOS_REPO_URL)
                     else "package-repo pin no longer resolves")
             print(f"::error::{what} (HTTP {code}): {url} — an image that "
                   f"references it cannot be rebuilt (rebuildable criterion, W7)")

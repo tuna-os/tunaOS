@@ -7,7 +7,7 @@
 #   buildah build --target=base-no-de --file Containerfile.arch .
 #   buildah build --target=kde --file Containerfile.arch .
 
-ARG BASE_IMAGE="docker.io/archlinux/archlinux:latest@sha256:8d1267eaf1d2714b5973f83f3f6c49982dc88b0edd8b70b2af741a36d6813083"
+ARG BASE_IMAGE="docker.io/archlinux/archlinux:latest@sha256:1aed91f98fc1cbbf557306c4f796f3f034469456ba7e4fd72e6ed53f36be2073"
 ARG COMMON_IMAGE_REF="ghcr.io/projectbluefin/common:unpinned-must-override"
 
 ARG DESKTOP_FLAVOR="${DESKTOP_FLAVOR:-gnome}"
@@ -234,14 +234,14 @@ RUN echo 'en_US.UTF-8 UTF-8' >> /etc/locale.gen && \
 # alias symlinks, tmpfiles.d and prepare-root.conf) lives in ostree-layout.sh;
 # only the pacman-specific cache removal is left here.
 #
-# aarch64 turns composefs off (tunaOS#2903). composefs mounts its metadata
-# image as EROFS, and Arch Linux ARM's linux-aarch64 is built with
-# `# CONFIG_EROFS_FS is not set` (archlinuxarm/PKGBUILDs core/linux-aarch64/
-# config at 7.3.1-1, checked 2026-11-06), so ostree-prepare-root could not
-# mount the root of an installed marlin arm64 system. Maintainer decision on
-# #2903: traditional ostree until ALARM enables CONFIG_EROFS_FS; then delete
-# this conditional. dracut-config.sh reads the `enabled = no` that
-# ostree-layout.sh writes and keeps erofs out of the initramfs.
+# aarch64 turns the composefs seal off (tunaOS#2903). The first reason was that
+# Arch Linux ARM's linux-aarch64 had no EROFS (config at 7.3.1-1). Its 7.4.0-3
+# config has CONFIG_EROFS_FS=m but still `# CONFIG_FS_VERITY is not set` (checked
+# 2026-12-24), so keep this until ALARM enables CONFIG_FS_VERITY: `enabled = yes`
+# makes the install scripts select ext4 with fs-verity, which that kernel cannot
+# read (tunaOS#5425, see the install configuration step below). The image has no
+# bootupd payload, so bootc still installs it with the composefs backend. bootc's
+# own dracut module puts erofs in the initramfs; dracut-config.sh does not.
 RUN --mount=type=bind,from=context,source=/,target=/run/context \
     rm -rf /usr/lib/sysimage/log /usr/lib/sysimage/cache/pacman/pkg && \
     if [ "$(uname -m)" = "aarch64" ]; then export TUNAOS_COMPOSEFS=no; fi && \
@@ -369,6 +369,7 @@ RUN --mount=type=bind,from=context,source=/,target=/run/context \
 # Then the image-wide additions from tunaos.toml (build_scripts/30-image-packages.sh).
 RUN --mount=type=bind,from=context,source=/,target=/run/context \
     /run/context/build_scripts/install-remora.sh && \
+    /run/context/build_scripts/install-rpak.sh && \
     /run/context/build_scripts/30-image-packages.sh
 
 # The numbered base scripts (40-services, 90-image-info, 99-cleanup) that
@@ -401,8 +402,19 @@ RUN --mount=type=tmpfs,dst=/tmp \
   /run/context/build_scripts/90-image-info.sh
 RUN --mount=type=bind,from=context,source=/,target=/run/context \
   /run/context/build_scripts/92-variant-customizations.sh
-RUN bootc install print-configuration | jq -e \
-    '.filesystem.root.type == "ext4" and .bootloader == "systemd"'
+# aarch64 installs on xfs. Arch Linux ARM's linux-aarch64 has `# CONFIG_FS_VERITY
+# is not set` (config at 7.4.0-3, checked 2026-12-24), and a kernel without it
+# refuses to open() a file that has the ext4 verity flag. bootc sets that flag on
+# ext4 and btrfs, so the initramfs could not open the composefs image: `Operation
+# not supported (os error 95)`, boot probe run 51493718372 (tunaOS#5425). On xfs
+# bootc does not require fs-verity. Delete the branch when ALARM enables it.
+RUN root_fs=ext4; \
+    if [ "$(uname -m)" = "aarch64" ]; then \
+        root_fs=xfs; \
+        sed -i 's/^type = "ext4"$/type = "xfs"/' /usr/lib/bootc/install/50-marlin.toml; \
+    fi; \
+    bootc install print-configuration | jq -e --arg root_fs "$root_fs" \
+    '.filesystem.root.type == $root_fs and .bootloader == "systemd"'
 RUN --mount=type=tmpfs,dst=/tmp \
   --mount=type=tmpfs,dst=/boot \
   --mount=type=bind,from=context,source=/,target=/run/context \
@@ -424,10 +436,14 @@ RUN ln -sf /var/opt /opt 2>/dev/null || true
 # ==============================================================================
 # Desktop stages — manifest-driven via install-desktop.sh
 # ==============================================================================
+# [tunaos] is here for this transaction only: xdg-desktop-portal-gnome comes
+# from it, not from [extra] (tunaOS#6206).
 FROM base-no-de AS gnome
 COPY --from=common /system_files/bluefin /
 RUN --mount=type=bind,from=context,source=/,target=/run/context \
-    /run/context/build_scripts/desktop/install-desktop.sh gnome
+    /run/context/build_scripts/desktop/arch-tunaos-repo.sh add && \
+    /run/context/build_scripts/desktop/install-desktop.sh gnome && \
+    /run/context/build_scripts/desktop/arch-tunaos-repo.sh remove
 RUN ln -sf /var/opt /opt 2>/dev/null || true
 
 FROM base-no-de AS kde
@@ -440,20 +456,24 @@ RUN --mount=type=bind,from=context,source=/,target=/run/context \
     /run/context/build_scripts/desktop/install-desktop.sh cosmic
 RUN ln -sf /var/opt /opt 2>/dev/null || true
 
+# [tunaos] is here for this transaction only: cardwire, iio-niri, the Maple
+# fonts, valent and xdg-desktop-portal-gnome come from it (tunaos.toml,
+# desktops.niri-arch).
 FROM base-no-de AS niri
 RUN --mount=type=bind,from=context,source=/,target=/run/context \
-    /run/context/build_scripts/desktop/install-desktop.sh niri
+    /run/context/build_scripts/desktop/arch-tunaos-repo.sh add && \
+    /run/context/build_scripts/desktop/install-desktop.sh niri && \
+    /run/context/build_scripts/desktop/arch-tunaos-repo.sh remove
 RUN ln -sf /var/opt /opt 2>/dev/null || true
 
 # Experimental Tuna Desktop session (formerly Roost): in-house signed packages
 # (upstream tuna-desktop#69, renamed in #536).
 FROM base-no-de AS tuna
 RUN --mount=type=bind,from=context,source=/,target=/run/context \
-    pacman-key --init && \
-    pacman-key --add /run/context/experiences/tuna/tideforge-public.gpg && \
-    pacman-key --lsign-key 4E5CC9F8B3B521793D95266E629BE6EA45188366 && \
-    printf '\n[tunaos]\nSigLevel = Required DatabaseOptional\nServer = https://repo.tunaos.org/pacman/arch/$arch\n' >> /etc/pacman.conf && \
+    /run/context/build_scripts/desktop/arch-tunaos-repo.sh add && \
     pacman -Sy --noconfirm && \
+    install -Dm0644 /run/context/build_scripts/desktop/tuna-sssd.sysusers /usr/lib/sysusers.d/00-tunaos-sssd.conf && \
+    systemd-sysusers 00-tunaos-sssd.conf && \
     /run/context/build_scripts/desktop/install-desktop.sh tuna
 RUN bootc container lint
 

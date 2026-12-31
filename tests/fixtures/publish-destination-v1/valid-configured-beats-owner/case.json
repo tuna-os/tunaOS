@@ -1,0 +1,6 @@
+{
+  "description": "[build.publish] has precedence over the repository owner",
+  "env": {
+    "GITHUB_REPOSITORY_OWNER": "someone-else"
+  }
+}

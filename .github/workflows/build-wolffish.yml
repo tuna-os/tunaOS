@@ -1,10 +1,12 @@
-name: Build Wolffish [experimental]
+name: Build Wolffish (experimental)
 permissions:
   contents: read
   packages: write
   id-token: write
   actions: write
 on:
+  schedule:
+    - cron: "35 1 * * *"
   workflow_dispatch:
     inputs:
       flavor:

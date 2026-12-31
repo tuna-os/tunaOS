@@ -35,7 +35,7 @@ The generic installer `build_scripts/desktop/install-desktop.sh` reads the gener
 | `scripts/resolve-image.sh` | Resolves image refs (base, common, brew, akmods) |
 | `scripts/build-image-inner.sh` | The build engine (env-var driven, replaces old Justfile monolith) |
 | `build_scripts/desktop/install-desktop.sh` | Generic manifest-driven DE installer |
-| `build_scripts/lib.sh` | Shared library (OS detection, pkg abstraction, retry logic) |
+| `build_scripts/lib.sh` | Shared library facade; platform in `lib/platform.sh`, package adapters in `lib/packages.sh` |
 
 ### Containerfiles
 
@@ -83,8 +83,8 @@ Defined in `tunaos.toml`. The workflow is `build-variant.yml` → `reusable-buil
 
 | Variant | Fish | Base | Pkg Mgr | Status |
 |---------|------|------|---------|--------|
-| `yellowfin` | 🐠 | AlmaLinux Kitten 10 | dnf | Mature |
-| `albacore` | 🐟 | AlmaLinux 10 | dnf | Mature |
+| `yellowfin` | 🐠 | AlmaLinux Kitten 10 | dnf | Beta |
+| `albacore` | 🐟 | AlmaLinux 10 | dnf | Beta |
 | `skipjack` | 🍣 | CentOS Stream 10 | dnf | Beta |
 | `bonito` | 🎣 | Fedora 44 | dnf | Beta |
 | `wahoo` | 🎏 | Fedora ELN (EL11 preview, rolling) | dnf | Experimental |
@@ -92,7 +92,7 @@ Defined in `tunaos.toml`. The workflow is `build-variant.yml` → `reusable-buil
 | `hummingbird` | 🐦 | Fedora Hummingbird (hardened rolling Rawhide) | dnf | Experimental |
 | `sailfin` | ⛵ | openSUSE Tumbleweed (rolling) | zypper | Beta |
 | `guppy` | 🌈 | Gentoo Linux (source-based) | portage | Beta |
-| `wolffish` | 🐺 | Wolfi (Chainguard, rolling, glibc) | apk | Experimental, dispatch-only; base, gnome, cosmic, tuna and xfce (#5345); niri builds in CI (run 49616777518) and passes the desktop contract (run 50080025114); its boot check and a person's review of the session screenshot are unproven. `tuna` builds and boots in CI; image only |
+| `wolffish` | 🐺 | Wolfi (Chainguard, rolling, glibc) | apk | Experimental, built every night; base, gnome, cosmic, tuna, xfce and kde (#5345); kde builds and boots in CI (run 49211835474) and passes the desktop contract (run 50494747404), and a person has not yet reviewed its session screenshot; niri builds in CI (run 49616777518) and passes the desktop contract (run 50080025114); its installer e2e passes in CI (run 50590588339), and a person read the session screenshots of that run (#5353). `tuna` builds and boots in CI; image only |
 | `gurnard` | 🤖 | Ubuntu 24.04 Noble | apt | Experimental |
 | `grouper` | 🪸 | Ubuntu 26.04 | apt | Beta |
 | `stingray` | 🐟 | Ubuntu interim (non-LTS, `ubuntu:rolling`) | apt | Experimental, dispatch-only |
@@ -156,7 +156,8 @@ artifacts.
 | `--luks`, `--ssh-only`, `--kickstart`, `--app-launch` | SSH | **dev ISOs only** |
 | `--published` | QEMU monitor (`sendkey` + `screendump` + OCR) | **any ISO, including published** |
 
-Production images ship sshd disabled (`40-services.sh` turns it off unless
+Production images ship sshd disabled (`40-services.sh` turns it off, and
+`checks/sshd-default.sh` keeps it off through the first boot, unless
 `ENABLE_SSHD=1`), so every SSH-based mode fails on media a user can download
 — `--luks` dies at `ERROR: SSH not available`. For years that meant the LUKS
 gate, the smoke checks and the installer GUI checks only ever ran against dev
@@ -204,7 +205,7 @@ No new shell script needed. `install-desktop.sh` handles it.
 ## Adding a New Variant
 
 1. Find/build a bootc-compatible base image
-2. Add detection to `build_scripts/lib.sh` (IS_* flag, PKG_MGR)
+2. Add detection to `build_scripts/lib/platform.sh` (IS_* flag, PKG_MGR)
 3. Add the variant to `tunaos.toml`
 4. Add the package-manager family tables to each `[desktops.*]` profile in `tunaos.toml`
 5. (Optional) Create a `Containerfile.<variant>` if the variant needs bootc conversion
@@ -227,7 +228,7 @@ No new shell script needed. `install-desktop.sh` handles it.
 
 Issue [#687](https://github.com/tuna-os/tunaOS/issues/687) tracks the outreach and community growth initiatives:
 
-- **Prerequisites & Gating**: Community outreach is gated on working ISO downloads (#561), which is confirmed operational.
+- **Prerequisites & Gating**: Community outreach is gated on a working install path: Escape Hatch or the browser ISO builder. TunaOS publishes no ISO files.
 - **Automated / Repository Actions**:
   - Discussions release announcements & triage response.
   - Triage and tagging of `good-first-issue` items across sub-repositories (`gtk-office-suite`, `Tavern`).

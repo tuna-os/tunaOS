@@ -274,9 +274,10 @@ run_layout() {
 }
 
 @test "Containerfile.arch turns composefs off on aarch64 only (tunaOS#2903)" {
-  # Arch Linux ARM's linux-aarch64 has `# CONFIG_EROFS_FS is not set`, and
-  # composefs mounts its metadata image as EROFS, so an installed marlin arm64
-  # system could not mount its root. The override must sit in the same RUN as
+  # Arch Linux ARM's linux-aarch64 has `# CONFIG_FS_VERITY is not set`, and
+  # `enabled = yes` makes the install scripts select an ext4 root with
+  # fs-verity, which that kernel cannot read (tunaOS#5425).
+  # The override must sit in the same RUN as
   # the ostree-layout.sh call (an env var does not survive into another RUN)
   # and must be conditional: amd64 marlin keeps composefs.
   local run
@@ -327,4 +328,41 @@ run_layout() {
   run_layout
   [ "$status" -eq 0 ]
   grep -qx 'root:x:0:0:root:/root:/bin/zsh' "$FIXTURE/etc/passwd"
+}
+
+@test "ostree-layout.sh: creates missing /etc/skel and keeps existing skel files (tunaOS#5394)" {
+  rm -rf "$FIXTURE/etc/skel"
+  run_layout
+  [ "$status" -eq 0 ]
+  [ -d "$FIXTURE/etc/skel" ]
+
+  echo custom >"$FIXTURE/etc/skel/.bashrc"
+  run_layout
+  [ "$status" -eq 0 ]
+  [ "$(cat "$FIXTURE/etc/skel/.bashrc")" = custom ]
+}
+
+@test "ostree-layout.sh: apk's per-package SBOMs survive the /var wipe (tunaOS#5348)" {
+  mkdir -p "$FIXTURE/var/lib/db/sbom"
+  echo spdx >"$FIXTURE/var/lib/db/sbom/bash.spdx.json"
+  run_layout
+  [ "$status" -eq 0 ]
+  [ "$(cat "$FIXTURE/usr/lib/sysimage/apk-sbom/bash.spdx.json")" = spdx ]
+  # Later layers (apk add in the desktop stage) and tools use the /var path.
+  [ "$(readlink "$FIXTURE/var/lib/db/sbom")" = "../../../usr/lib/sysimage/apk-sbom" ]
+  [ "$(cat "$FIXTURE/var/lib/db/sbom/bash.spdx.json")" = spdx ]
+  # And a booted machine, whose /var starts empty, gets the link from tmpfiles.
+  grep -qx 'L+ /var/lib/db/sbom - - - - ../../../usr/lib/sysimage/apk-sbom' \
+    "$FIXTURE/usr/lib/tmpfiles.d/apk-sbom.conf"
+
+  run_layout
+  [ "$status" -eq 0 ]
+  [ "$(cat "$FIXTURE/var/lib/db/sbom/bash.spdx.json")" = spdx ]
+}
+
+@test "ostree-layout.sh: a base without apk SBOMs gets no SBOM link" {
+  run_layout
+  [ "$status" -eq 0 ]
+  [ ! -e "$FIXTURE/var/lib/db" ]
+  [ ! -e "$FIXTURE/usr/lib/tmpfiles.d/apk-sbom.conf" ]
 }

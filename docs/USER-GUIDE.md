@@ -113,17 +113,15 @@ runs that back each cell.
 
 ### Option A — ISO installer
 
-Download an ISO for your variant/desktop (where published), write it to a
-USB stick, boot it, and follow the installer. The published ISOs run
-[fisherman](https://github.com/tuna-os/fisherman) under a GUI
-frontend and support encrypted installs (§10).
+TunaOS does not publish ISO files. Make the installer yourself, in one of two
+ways:
 
-A new installer medium replaces that path. It has one native installer for
-each desktop, on the `fishermand` daemon
-([source](https://github.com/tuna-os/installer)). CI builds one hybrid image
-for each cell. You can write it to a USB drive or burn it to a CD. We have not
-published it for download yet. [What we can prove](WHAT-WE-CAN-PROVE.md) lists
-the cells that passed the full install test.
+- [Escape Hatch](https://github.com/tuna-os/escape-hatch#download), the desktop app for Windows, macOS and Linux, writes a USB installer.
+- The [browser builder](https://iso.tunaos.org) makes an ISO file on your own
+  computer. Write it to a USB drive or use it in a virtual machine.
+
+Then boot the USB drive and follow the installer. [What we can
+prove](WHAT-WE-CAN-PROVE.md) lists the cells that passed the full install test.
 
 ### Option B — from any existing bootc system
 
@@ -161,7 +159,10 @@ model, same habits — with TunaOS specifics called out.
 
 ### Updates
 
-Updates arrive as new image builds from nightly CI.
+Updates arrive as new image builds from nightly CI. The bare tag that you
+installed (for example `yellowfin:gnome`) is the stable ring. It gets a new
+image after that image has soaked on the `-testing` tag for some days with no
+release blocker ([docs/IMAGE-TAGS.md](IMAGE-TAGS.md#rings)).
 **[uupd](https://github.com/ublue-os/uupd)** (the Universal Blue updater, on
 a systemd timer) applies them automatically — the same updater Bluefin and
 Aurora use. It also keeps Flatpaks and Homebrew current. Staged updates
@@ -178,6 +179,17 @@ sudo bootc status           # what you're on, what's staged
 `bootc-fetch-apply-updates.timer`, which our images mask — one
 updater, not two.)
 
+To get each image on the day it passes CI, switch to the `-testing` tag. To go
+back, switch to the bare tag again:
+
+```bash
+sudo bootc switch --enforce-container-sigpolicy ghcr.io/tuna-os/yellowfin:gnome-testing
+sudo bootc switch --enforce-container-sigpolicy ghcr.io/tuna-os/yellowfin:gnome
+```
+
+If an update is bad, `sudo bootc rollback` returns to the previous
+deployment on the next reboot.
+
 ### ujust — the task runner
 
 Like the rest of the family, TunaOS ships **`ujust`**: curated `just` recipes
@@ -189,6 +201,19 @@ available on your image.
 `tailscaled` is enabled by default, same as Aurora: `sudo tailscale up` and
 you're on your tailnet. Prefer another VPN? `sudo tailscale down` and use
 NetworkManager as usual.
+
+### SSH, off by default
+
+Every image includes the SSH server, but it does not start. To turn it on now
+and at every boot:
+
+```bash
+sudo systemctl enable --now sshd
+```
+
+On the Debian and Ubuntu images the service is `ssh`, not `sshd`.
+
+Updates keep your choice. To turn it off, use `disable --now`.
 
 ### Changing system defaults
 
@@ -293,17 +318,34 @@ packages. Report results in
 
 ## 7. Apps: Flatpak, Homebrew, containers
 
-- **Apps from the image.** Each desktop image has a list of apps. The list has
-  Bazaar (an app store), Firefox, and Letters, Tables and Decks from the GTK
-  Office Suite. GNOME adds Extension Manager. GNOME, KDE, COSMIC, niri and Tuna
-  Desktop add Compass, a launcher for Wayland. Flathub supplies Bazaar and
-  Firefox. The TunaOS Flatpak remote (`tuna-os`) supplies the suite and Compass.
-  The image registers that remote for the whole system. The first start with a
-  network downloads the apps and their two runtimes, about 850 MB. Remove an app
-  with `flatpak uninstall`. The system does not install it again.
-- **Graphical apps** come from **Flathub**, enabled out of the box — via
-  your desktop's software center (GNOME Software / KDE Discover) or
-  `flatpak install flathub org.mozilla.firefox`.
+- **Apps from the image.** Each desktop image declares a curated app list. The list
+  has Bazaar (an app store), Firefox, and Letters, Tables, and Decks from the
+  GTK Office Suite. GNOME adds Extension Manager. GNOME, KDE, COSMIC, niri, and
+  Tuna Desktop add Compass, a launcher for Wayland. Tuna Desktop adds Agents, an AI
+  assistant that stays off until you choose an agent. Flathub (`flathub`) supplies
+  Bazaar, Firefox, Extension Manager, and shared runtimes. FlatPark (`flatpark`)
+  supplies the office suite, Compass, and Agents. Every desktop image registers both
+  `flathub` and `flatpark` system-wide (FlatPark pinned to the reviewed
+  signing key). The first boot with a network downloads the declared
+  apps and their runtimes, about 850 MB. Remove an app with `flatpak uninstall`. The system does not install it again.
+- **Graphical apps and `rpak`.** Use your desktop's software center (Bazaar,
+  GNOME Software, or KDE Discover) or the command line, for example
+  `rpak install flathub org.mozilla.firefox`.
+  [`rpak`](https://github.com/flatpark/rpak) wraps `flatpak`: it downloads
+  extra-data installers in parallel. After `install` and `update`, it deletes
+  the cached copies from your user installation, or from any installation it can
+  write to. For a system installation that you cannot write to, it deletes
+  nothing there and prints the `sudo rpak clean` command that frees the space.
+  Once a cached copy is gone, `flatpak --no-pull` cannot redeploy that app
+  offline. In interactive `bash` and `fish` shells that read the system profile,
+  `flatpak install`, `flatpak update` and `flatpak upgrade` run through `rpak`.
+  Some bases read `/etc/profile.d` in login shells only; type `rpak` there.
+  Use `command flatpak` to skip it. Every other `flatpak` command, including
+  `uninstall`, is stock Flatpak. `rpak uninstall` differs: on a terminal it
+  also asks whether to delete the app's data. GUI stores and automatic updates
+  call `flatpak` directly. `rpak` updates with your OS image.
+  Icefish (the NixOS image) is the exception: it has no `rpak`. Use `flatpak`
+  there. Its desktop images have both Flathub and FlatPark.
 - **CLI tools** come from **Homebrew**, baked into the image the same way
   Bluefin does it (`ghcr.io/ublue-os/brew`): `brew install ripgrep`.
 - **Everything else** works great in containers. `distrobox` / `toolbox`

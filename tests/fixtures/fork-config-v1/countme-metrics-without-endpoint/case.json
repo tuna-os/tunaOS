@@ -1,0 +1,4 @@
+{
+  "description": "A metrics page needs a report endpoint.",
+  "command": "validate"
+}

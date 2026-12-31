@@ -12,6 +12,31 @@ The installer sets a passphrase and schedules one-time enrollment for the next b
 isn't enrolled yet at that point, so the passphrase is still required. Every
 boot after that should be prompt-free.
 
+## Installs from an ISO with an old installer
+
+An installer built before 2026-11-10 wrote the enrollment unit and its key to a
+folder that the installed system does not read
+([fisherman#360](https://github.com/tuna-os/fisherman/issues/360), tunaOS#5971).
+TPM enrollment never ran there, so each boot asks for the passphrase. An upgrade
+does not repair this. Look for the key file:
+
+```sh
+sudo ls -l /sysroot/etc/fisherman/tpm2-enroll.key
+```
+
+If the file exists, it contains your passphrase or your recovery key in plain
+text. Only root can read it, and it is on the encrypted disk. Make sure that you
+know your passphrase or recovery key. Then delete the file and enroll the TPM:
+
+```sh
+sudo mount -o remount,rw /sysroot
+sudo rm /sysroot/etc/fisherman/tpm2-enroll.key
+ujust enable-luks-tpm2
+```
+
+These repair steps come from the installer source. No test has run them on an
+affected install.
+
 ## Re-enrolling manually
 
 You can also run enrollment by hand if you disabled it or need to re-seal after a firmware or Secure Boot change invalidates the old seal:
@@ -46,13 +71,13 @@ TPM2 auto-unlock needs the systemd `tpm2-tss` dracut module in the initramfs. Th
 | albacore | AlmaLinux 10 | ✅ | ✅ (RPM/dracut-config.sh probe) | ✅ native installer e2e: run 46083821418 (TPM on, stage 5 boots the installed system without a prompt) | |
 | bonito | Fedora 44 | ✅ | ✅ (RPM/dracut-config.sh probe) | ✅ `bonito:tuna`, run 46189487282; `bonito:kde`, `bonito:cosmic`, `bonito:xfce`, `bonito:niri`: see [What we can prove](WHAT-WE-CAN-PROVE.md) | |
 | bonito-rawhide | Fedora Rawhide | ✅ | ✅ (RPM/dracut-config.sh probe) | _pending E2E_ | same Containerfile.el10 path as bonito |
-| hummingbird | Fedora Hummingbird | ✅ | **Missing in the published image** (`hummingbird:tuna` has only the fido2 and pkcs11 plugins) | Fails: stage 5 of run 46235546660 asks for the passphrase | same Containerfile.el10 path as bonito Fix: tunaOS#5187 (merged) adds the `tpm2-tss` drop-in and the build check to the dnf path. Stages 4 and 5 are unproven until a rebuilt image is tested. |
+| hummingbird | Fedora Hummingbird | ✅ | ✅ (`tunaos-tpm2` dracut module + `verify-initramfs-tpm2.sh` build check, tunaOS#5187) | ✅ `hummingbird:tuna`, run 52116840296 (stage 4 `tpm-unlock: pass`, stage 5 boots without passphrase prompt) | same Containerfile.el10 path as bonito; fix #5187 verified on rebuilt image (`sha256:0c52658b0ffaa69f62f7e0ebbf195d140d8e0dc4eb5f584e01f6f71330ec142c`, digest match) via run 52116840296 (2026-12-27; stages 1–6 pass on USB and CD, stage 7 `switch-rollback` fails). Earlier run 46235546660 asked for the passphrase before the rebuild. |
 | sailfin | openSUSE Tumbleweed | ✅ | ✅ (`tpm2.0-tools` installed; `tpm2-tss` requested in the dracut drop-in, build checks the token plugin) | _pending E2E_ | Until tunaOS#5175 the initramfs was built with `--omit tpm2-tss` and held no libtss2 and no `libcryptsetup-token-systemd-tpm2.so`, so a TPM-enrolled root asked for the passphrase. Needs a rebuilt image. |
 | flounder | Debian 13 Trixie | ✅ | ✅ (`tpm2-tools` installed explicitly) | _pending E2E_ | |
 | flounder-sid | Debian Sid | ✅ | ✅ (`tpm2-tools` installed explicitly) | _pending E2E_ | same `Containerfile.debian` path as flounder |
 | grouper | Ubuntu 26.04 | ✅ | ✅ (`tpm2-tools` installed explicitly; dracut drop-in `25-tunaos-tpm2.conf` adds `tpm2-tss`; `finalize.sh` checks the token plugin) | ✅ `grouper:tuna`, run 46233709017 | composefs/systemd-boot |
 | gurnard | Ubuntu 24.04 (Pantheon) | ✅ | ✅ (`tpm2-tools` installed explicitly; same drop-in and `finalize.sh` check as grouper, tunaOS#5142 and #5143) | ✅ `gurnard:pantheon`, run 46170085570 | same `Containerfile.ubuntu` path as grouper Until tunaOS#5141 the initramfs had `systemd-cryptsetup` but no libtss2 and no TPM2 token plugin, so the installed system stopped in the emergency shell. |
-| marlin | Arch | ✅ | ✅ (`tpm2-tools` installed; `dracut-config.sh` requests `tpm2-tss` when `tpm2_pcrread` exists, build checks the token plugin) | Fails on the old image: `marlin:tuna`, run 46211392105 asked for the passphrase (before #5180). No run on a rebuilt image. | Until tunaOS#5175 `pacman` installed no `tpm2-tools`, the probe omitted the module and the initramfs had only the fido2 and pkcs11 token plugins: the installed system asked for the passphrase (marlin:tuna run 46211392105). Needs a rebuilt image. |
+| marlin | Arch | ✅ | ✅ (`tpm2-tools` installed; `dracut-config.sh` requests `tpm2-tss` when `tpm2_pcrread` exists, build checks the token plugin) | Fails on the old image: `marlin:tuna`, run 46211392105 asked for the passphrase (before #5180). No LUKS or TPM run on a rebuilt image. | Until tunaOS#5175 `pacman` installed no `tpm2-tools`, the probe omitted the module and the initramfs had only the fido2 and pkcs11 token plugins: the installed system asked for the passphrase (marlin:tuna run 46211392105). Run 51732845083 rebuilt and promoted `marlin:tuna` with the fix (#5180). No LUKS or TPM run on that image is recorded here. |
 | guppy | Gentoo | ✅ | ✅ (`app-crypt/tpm2-tools` emerged; `dracut-config.sh` requests `tpm2-tss` when `tpm2_pcrread` exists, build checks the token plugin) | Fails on the old image: `guppy:xfce` and `guppy:kde`, runs 47232649155 and 47232639225, asked for the passphrase (before tunaOS#5414). No run on a rebuilt image. | Until tunaOS#5414 `Containerfile.gentoo` omitted `tpm2-tss` because the image had no `tpm2` binary. The initramfs had `systemd-cryptsetup` but no libtss2 and no `libcryptsetup-token-systemd-tpm2.so`, and the installer still enrolled the TPM. Needs a rebuilt image. |
 | wolffish | Wolfi | ✅ | ✅ (`tpm2-tss` installed; Wolfi has no `tpm2-tools`, so `dracut-config.sh` names the token plugin and the four libtss2 libraries as `install_items`; the build checks them) | Fails on the old image: `wolffish:cosmic`, run 47905867282, asked for the passphrase. No run on a rebuilt image. | The base image had no libtss2 and the probe omitted the module: the initramfs had the pkcs11 token plugin and not the TPM2 one. Needs a rebuilt image. |
 

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Collect one authenticated browser ISO qualification receipt (#3381).
 
-Usage: collect-qualification-receipt.py <iso-builder-run-id> <slug>
+Usage: collect-qualification-receipt.py <escape-hatch-run-id> <slug>
 
 Downloads `qualification-receipt-<slug>-run<id>-a<attempt>` from a successful
-tuna-os/iso-builder ci.yml run on main, authenticates receipt.json against its
+tuna-os/escape-hatch iso-builder-ci.yml run on main, authenticates receipt.json against its
 build-provenance bundle with `gh attestation verify`, validates it against
 BrowserIsoQualificationReceipt/v1 (scripts/lib/qualification_receipt.py), and
 writes its exact bytes to iso-qualification/receipts/<sha256 hex>.json.
@@ -171,7 +171,7 @@ def collect(run_id: int, slug: str, receipts_dir: Path) -> tuple[dict[str, Any],
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("run_id", type=int, help="tuna-os/iso-builder ci.yml run ID")
+    parser.add_argument("run_id", type=int, help="tuna-os/escape-hatch iso-builder-ci.yml run ID")
     parser.add_argument("slug", help="edition slug, as in iso-<slug>-run<id>-a<attempt>")
     parser.add_argument("--receipts-dir", type=Path, default=qualification_receipt.RECEIPTS_DIR,
                         help=argparse.SUPPRESS)

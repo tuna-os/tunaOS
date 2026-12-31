@@ -11,13 +11,9 @@ repo.tunaos.org/gnome50/10-stream-x86_64: 466 binary names measured
 
 Two facts the manifest and build-config must keep agreeing on:
 
-  * the tier is x86_64 only (the aarch64 path 404s), and the floor is 50, so
-    an arm64 GNOME leg on EL10 would be the base's 49 -- not allowed to ship.
-    The EL10 gnome flavors are pinned to amd64 until the tier grows an
-    aarch64 index, exactly as xfce's tier pins xfce and as hummingbird's
-    desktops are pinned (tests/test_hummingbird_arm64_honesty.py). Whoever
-    re-adds linux/arm64 deletes the variant from PINNED below in the same
-    change -- the reviewable claim that the aarch64 tier now exists.
+  * each architecture has its own pinned repository, and the floor is 50.
+    The EL10 gnome flavors build amd64, amd64/v2 and arm64 (tunaOS#5973);
+    -hwe and gnome-asahi wait for their own kernel and driver review.
   * install-desktop.sh honours the section-level `pre_install:` the tier
     needs (glib2/fontconfig/gjs/gobject-introspection first, then
     gnome50-el10-compat), and runs it before the group install.
@@ -57,8 +53,6 @@ TAG = "gnome50-el10-x86_64"
 MOUNT = f"/run/{PIN}"
 TIER = f"file://{MOUNT}"
 EL10_VARIANTS = ("yellowfin", "albacore", "skipjack")
-# EL10 variants whose gnome cells are amd64-only until the tier has aarch64.
-PINNED = {"yellowfin", "albacore", "skipjack"}
 AMD64 = ["linux/amd64", "linux/amd64/v2"]
 
 
@@ -141,27 +135,21 @@ def test_the_script_no_longer_treats_a_copr_as_a_stack_source():
 # ── Architecture honesty ─────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("variant", sorted(PINNED))
-def test_el10_gnome_is_amd64_only_until_the_tier_has_aarch64(variants, variant):
+@pytest.mark.parametrize("variant", EL10_VARIANTS)
+def test_el10_gnome_builds_arm64(variants, variant):
     flavors = {f["id"]: f for f in variants[variant]["flavors"]}
-    for fid in ("gnome", "gnome-hwe"):
-        assert flavors[fid].get("platforms") == AMD64, (
-            f"{variant}:{fid} declares {flavors[fid].get('platforms', variants[variant]['platforms'])}; "
-            "re-adding arm64 requires an aarch64 cell in tunaos-packages and removing the "
-            "variant from PINNED in the same change"
-        )
+    assert flavors["gnome"].get("platforms") == [*AMD64, "linux/arm64"]
+    # The arm64 measurement covered neither the -hwe nor the Asahi kernel.
+    assert flavors["gnome-hwe"].get("platforms") == AMD64
     asahi = flavors.get("gnome-asahi")
     if asahi is not None:
-        assert asahi.get("build_image") is False, (
-            f"{variant}:gnome-asahi is the arm64 leg of gnome and cannot build while gnome is amd64-only"
-        )
+        assert asahi.get("build_image") is False
 
 
 def test_the_other_desktops_keep_their_arches(variants):
-    """The pin is about the GNOME tier, not the variant: kde/niri and base
-    are untouched (cosmic carries its own tier pin, see
-    tests/test_el10_cosmic_comes_from_the_tideforge_tier.py)."""
-    for variant in PINNED:
+    """kde and base declare no platforms of their own (cosmic carries its own
+    tier pin, see tests/test_el10_cosmic_comes_from_the_tideforge_tier.py)."""
+    for variant in EL10_VARIANTS:
         flavors = {f["id"]: f for f in variants[variant]["flavors"]}
         assert "platforms" not in flavors["base"]
         assert "platforms" not in flavors["kde"]
@@ -254,7 +242,7 @@ def test_the_containerfile_declares_the_stage_and_mounts_it_on_gnome_only():
         "the default must be a tag that cannot resolve, like COMMON/BREW/UTAH, "
         "so a bare `podman build` fails loudly instead of pulling an unpinned repo"
     )
-    assert f"FROM ${{GNOME50_EL10_PACKAGES_IMAGE_REF}} AS {PIN}" in text
+    assert f"FROM ${{GNOME50_EL10_PACKAGES_IMAGE_REF}} AS {PIN}-amd64" in text
     mount = f"--mount=type=bind,from={PIN},source=/repository,target={MOUNT}"
     stages = re.split(r"^FROM ", text, flags=re.M)
     mounted = [s.split("\n", 1)[0] for s in stages if mount in s]
@@ -287,3 +275,108 @@ def test_the_pin_checker_resolves_the_manifest_baseurl_to_the_image():
         "oci-unpinned and fail the nightly check"
     )
     assert "oci-unpinned" not in set(kinds.values())
+
+
+# ── aarch64: its own pin, selected by the build's architecture (tunaOS#5973) ──
+
+ARM_PIN = f"{PIN}-aarch64"
+ARM_ARG = "GNOME50_EL10_PACKAGES_AARCH64_IMAGE_REF"
+
+
+def test_the_aarch64_repository_has_its_own_digest_pin():
+    images = yaml.safe_load(IMAGE_VERSIONS.read_text())["images"]
+    arm = {i["name"]: i for i in images}[ARM_PIN]
+    assert arm["image"] == IMAGE
+    assert arm["tag"] == "gnome50-el10-aarch64"
+    assert re.fullmatch(r"sha256:[0-9a-f]{64}", arm["digest"])
+    assert yaml.safe_load(REGISTRY_MAP.read_text())["images"][ARM_PIN]["tag"] == arm["tag"]
+
+
+def test_the_aarch64_pin_resolves_and_reaches_the_build(tmp_path):
+    yq = tmp_path / "yq"
+    yq.write_text(
+        "#!/usr/bin/env bash\n"
+        f"case \"$*\" in *'\"{ARM_PIN}\"'*) echo sha256:{'ef' * 32} ;; *) exit 1 ;; esac\n"
+    )
+    yq.chmod(yq.stat().st_mode | stat.S_IEXEC)
+    out = subprocess.run(
+        ["bash", str(RESOLVE), "yellowfin", ARM_PIN],
+        check=False, capture_output=True, text=True, cwd=ROOT,
+        env={**os.environ, "YQ": str(yq)},
+    )
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.strip() == f"{IMAGE}@sha256:{'ef' * 32}"
+    text = INNER.read_text()
+    assert f'="$(resolve_image_ref {ARM_PIN})"' in text
+    assert f'"{ARM_ARG}=${{gnome50_el10_packages_aarch64_ref}}"' in text
+
+
+def test_the_containerfile_has_one_repository_stage_per_architecture():
+    """Which one a build takes is TARGETARCH, which build-image-inner.sh passes
+    (tests/test_build_uses_the_single_image_resolver.py runs it)."""
+    text = CONTAINERFILE.read_text()
+    preamble = text[: re.search(r"^FROM ", text, flags=re.MULTILINE).start()]
+    assert re.search(r"^ARG TARGETARCH$", preamble, flags=re.MULTILINE)
+    assert f'ARG {ARM_ARG}="{IMAGE}:unpinned-must-override"' in preamble
+    froms = re.findall(r"^FROM (\S+) AS (\S+)$", text, flags=re.MULTILINE)
+    stages = {name: source for source, name in froms}
+    assert stages[f"{PIN}-amd64"] == "${GNOME50_EL10_PACKAGES_IMAGE_REF}"
+    assert stages[f"{PIN}-arm64"] == f"${{{ARM_ARG}}}"
+    assert stages[PIN] == f"{PIN}-${{TARGETARCH}}"
+
+
+GUARD = ROOT / "build_scripts" / "checks" / "mounted-repo-arch.sh"
+
+
+@pytest.mark.parametrize(
+    "machine,packages,accepted",
+    [
+        ("x86_64", ["a.x86_64.rpm", "b.noarch.rpm"], True),
+        ("aarch64", ["a.aarch64.rpm", "b.noarch.rpm"], True),
+        ("aarch64", ["a.x86_64.rpm", "b.noarch.rpm"], False),
+        ("x86_64", ["a.aarch64.rpm", "b.noarch.rpm"], False),
+        ("aarch64", ["b.noarch.rpm"], False),
+        ("x86_64", [], False),
+    ],
+)
+def test_the_mount_guard_rejects_a_repository_for_another_arch(tmp_path, machine, packages, accepted):
+    """A direct `podman build` gets no TARGETARCH from the engine, so the gnome
+    stage checks what it actually mounted (tunaOS#5973)."""
+    repo = tmp_path / "repo" / "build-chain"  # the layout of the published image
+    repo.mkdir(parents=True)
+    for name in packages:
+        (repo / name).touch()
+    uname = tmp_path / "uname"
+    uname.write_text(f"#!/usr/bin/env bash\necho {machine}\n")
+    uname.chmod(uname.stat().st_mode | stat.S_IEXEC)
+    out = subprocess.run(
+        ["bash", str(GUARD), str(tmp_path / "repo")],
+        check=False, capture_output=True, text=True,
+        env={**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"},
+    )
+    assert (out.returncode == 0) is accepted, out.stderr
+    if not accepted:
+        assert machine in out.stderr
+
+
+def test_the_gnome_stage_runs_the_mount_guard_before_the_install():
+    assert GUARD.stat().st_mode & stat.S_IEXEC
+    stages = re.split(r"^FROM ", CONTAINERFILE.read_text(), flags=re.MULTILINE)
+    gnome = next(s for s in stages if s.startswith("base-no-de AS gnome\n"))
+    guard = f"/run/context/build_scripts/checks/{GUARD.name} {MOUNT} &&"
+    assert guard in gnome
+    assert gnome.index(guard) < gnome.index("desktop/install-desktop.sh gnome")
+
+
+def test_the_pin_checker_probes_the_aarch64_pin_too():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "crpp", ROOT / "scripts" / "check-package-repo-pins.py"
+    )
+    crpp = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(crpp)
+
+    pins = crpp.oci_pins(str(IMAGE_VERSIONS))
+    collected = crpp.collect(yaml.safe_load(GNOME.read_text()), pins)
+    assert ("oci", pins[ARM_PIN]) in collected

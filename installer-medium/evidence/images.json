@@ -146,6 +146,12 @@
    }
   },
   {
+   "cell": "albacore:gnome-nvidia-hwe",
+   "image": "ghcr.io/tuna-os/albacore:gnome-nvidia-hwe",
+   "read": "2026-12-30",
+   "unverified": "Gate boot passed (run 52773504100, tunaOS#2518); no scan of the published image yet; scan after the next rebuild"
+  },
+  {
    "cell": "albacore:kde",
    "image": "ghcr.io/tuna-os/albacore:kde",
    "read": "2026-11-25",
@@ -1502,6 +1508,12 @@
    }
   },
   {
+   "cell": "grouper:pantheon",
+   "image": "ghcr.io/tuna-os/grouper:pantheon",
+   "read": "2026-12-31",
+   "unverified": "image not published: ghcr.io/tuna-os/grouper:pantheon answered HTTP 404"
+  },
+  {
    "cell": "grouper:tuna",
    "image": "ghcr.io/tuna-os/grouper:tuna",
    "read": "2026-11-25",
@@ -1596,6 +1608,12 @@
    }
   },
   {
+   "cell": "guppy:pantheon",
+   "image": "ghcr.io/tuna-os/guppy:pantheon",
+   "read": "2026-12-30",
+   "unverified": "image not published: ghcr.io/tuna-os/guppy:pantheon answered HTTP 404"
+  },
+  {
    "cell": "guppy:tuna",
    "image": "ghcr.io/tuna-os/guppy:tuna",
    "read": "2026-11-25",
@@ -1646,7 +1664,7 @@
    "probe": {
     "bootloader": "grub2",
     "composeFsBackend": "false",
-    "filesystem": "xfs"
+    "filesystem": "btrfs"
    }
   },
   {
@@ -1672,7 +1690,7 @@
    "probe": {
     "bootloader": "grub2",
     "composeFsBackend": "false",
-    "filesystem": "xfs"
+    "filesystem": "btrfs"
    }
   },
   {
@@ -1698,7 +1716,7 @@
    "probe": {
     "bootloader": "grub2",
     "composeFsBackend": "false",
-    "filesystem": "xfs"
+    "filesystem": "btrfs"
    }
   },
   {
@@ -2392,6 +2410,12 @@
    }
   },
   {
+   "cell": "skipjack:gnome-nvidia-hwe",
+   "image": "ghcr.io/tuna-os/skipjack:gnome-nvidia-hwe",
+   "read": "2026-12-30",
+   "unverified": "built since tunaOS#2518: its own Gate boot has not run; scan after the first rebuild"
+  },
+  {
    "cell": "skipjack:kde",
    "image": "ghcr.io/tuna-os/skipjack:kde",
    "read": "2026-11-25",
@@ -3037,6 +3061,12 @@
     "composeFsBackend": "false",
     "filesystem": "xfs"
    }
+  },
+  {
+   "cell": "yellowfin:gnome-nvidia-hwe",
+   "image": "ghcr.io/tuna-os/yellowfin:gnome-nvidia-hwe",
+   "read": "2026-12-30",
+   "unverified": "built since tunaOS#2518: its own Gate boot has not run; scan after the first rebuild"
   },
   {
    "cell": "yellowfin:kde",

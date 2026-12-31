@@ -5,10 +5,11 @@
 # niri refuses software EGL renderers, so on the hosted runners (virtio-gpu,
 # no virgl) it runs but draws nothing. Here the VM gets virgl through the
 # host's render node, and niri-install-boot-gl asserts niri did not refuse
-# the renderer. Only then, on main, is ${IMAGE}:niri pushed.
+# the renderer. Only then, on main, is ${IMAGE}:niri published (publish.sh).
 #
-# Env: PUSH=1 to push and sign; IMAGE, REGISTRY_TOKEN, GITHUB_ACTOR, and the
-# ACTIONS_ID_TOKEN_REQUEST_* pair for keyless cosign.
+# Env: PUSH=1 to push and sign; IMAGE, REGISTRY_TOKEN, GITHUB_ACTOR, the
+# ACTIONS_ID_TOKEN_REQUEST_* pair for keyless cosign, and COSIGN_PRIVATE_KEY
+# and COSIGN_PASSWORD for the key signature (publish.sh, sign-key.sh).
 set -euo pipefail
 
 mkdir -p /etc/nix
@@ -124,8 +125,8 @@ if [ "${PUSH:-0}" = 1 ]; then
 	skopeo() { nix run .#skopeo -- "$@"; }
 	cosign() { nix run .#cosign -- "$@"; }
 	echo "$REGISTRY_TOKEN" | skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-	skopeo copy --digestfile digest oci:image:latest "docker://${IMAGE}:niri"
-	skopeo copy oci:image:latest "docker://${IMAGE}:niri-$(date -u +%Y%m%d)"
 	echo "$REGISTRY_TOKEN" | cosign login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-	cosign sign --yes "${IMAGE}@$(cat digest)"
+	# publish.sh runs in its own bash and needs the locked tools above.
+	export -f skopeo cosign
+	bash icefish/ci/publish.sh "${IMAGE}" niri
 fi

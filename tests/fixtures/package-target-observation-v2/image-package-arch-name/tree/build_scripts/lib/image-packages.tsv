@@ -1,0 +1,2 @@
+# variant	flavor	action	name
+synthetic	*	optional	curl:i386

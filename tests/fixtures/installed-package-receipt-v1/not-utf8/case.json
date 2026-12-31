@@ -1,0 +1,6 @@
+{
+  "description": "One byte of the package name is not UTF-8.",
+  "variant": "yellowfin",
+  "manager": "dnf",
+  "package": "tree"
+}

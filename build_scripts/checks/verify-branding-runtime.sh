@@ -303,6 +303,12 @@ esp_release() {
 	rmdir "$1" 2>/dev/null || true
 }
 
+# dracut live media, or tacklebox live media (Escape Hatch USB sticks boot with
+# root=tbox:CDLABEL=... tacklebox.live.squashimg=...; escape-hatch#1050).
+is_live_boot() {
+	grep -qE '(^| )(rd\.live\.image|root=live:|root=tbox:|tacklebox\.live\.)' "${R}/proc/cmdline" 2>/dev/null
+}
+
 check_boot_bls() {
 	local pretty dir f title found=0 uki=0 bad="" good="" esp rollback="" file="${R}/etc/os-release"
 	local -a dirs=() esps=()
@@ -328,6 +334,7 @@ check_boot_bls() {
 			# purpose. Only this exact file name is exempt.
 			if [[ "${f##*/}" == bootc-migrate-rollback.conf ]]; then
 				rollback="${f#"$R"}"
+				BRANDING_ROLLBACK_ENTRY="$rollback"
 				continue
 			fi
 			title="$(sed -n 's/^title[[:space:]]\+//p' "$f" | head -1)"
@@ -345,6 +352,8 @@ check_boot_bls() {
 	if [[ "$found" -eq 0 ]]; then
 		if [[ "$uki" -eq 1 ]]; then
 			record boot.bls skip "no BLS entries; type-2 UKI entries take their title from the UKI's embedded os-release"
+		elif is_live_boot; then
+			record boot.bls skip "live media boots without boot loader entries"
 		else
 			record boot.bls fail "no boot loader entries under /boot, /boot/efi, /efi or an unmounted ESP"
 		fi
@@ -400,8 +409,19 @@ efibootmgr_entries() {
 	done
 }
 
+# True when the system was installed from an older image than the booted one.
+# bootc writes .bootc-aleph.json once, at the installation. False when either
+# time is unknown, so the check stays strict.
+installed_from_older_image() {
+	local installed booted
+	installed="$(jq -r '.timestamp // empty' "${R}/sysroot/.bootc-aleph.json" 2>/dev/null)"
+	booted="$(bootc status --json 2>/dev/null | jq -r '.status.booted.image.timestamp // empty' 2>/dev/null)"
+	# Both are RFC 3339 in UTC; compare to the second.
+	[[ -n "$installed" && -n "$booted" && "${installed:0:19}" < "${booted:0:19}" ]]
+}
+
 check_boot_efi() {
-	local entries num label path hits bad="" shims="" n=0 name file="${R}/etc/os-release"
+	local entries num label path hits bad="" shims="" stale="" named=0 n=0 name file="${R}/etc/os-release"
 	[[ -r "$file" ]] || file="${R}/usr/lib/os-release"
 	name="$(osr_get "$file" NAME)"
 	if [[ ! -d "${R}/sys/firmware/efi" ]]; then
@@ -416,22 +436,45 @@ check_boot_efi() {
 	while IFS=$'\t' read -r num label path; do
 		[[ -n "$num" ]] || continue
 		n=$((n + 1))
-		hits="$(deny_hits "$label")"
-		[[ -z "$hits" ]] || bad+="${num} '${label}' (${hits}); "
 		# The entry bootupd/shim's fallback creates for the installed system
 		# (\EFI\<vendor>\shim*.efi) carries the system's name. Composefs /
 		# systemd-boot bases create none.
 		if grep -qiE '\\EFI\\[^\\|]+\\shim[^\\|)]*\.efi' <<<"$path"; then
 			shims+="${num}='${label}' "
-			[[ -n "$name" && "$label" == "$name" ]] || bad+="${num} '${label}' loads $(grep -oiE '\\EFI\\[^\\|]+\\shim[^\\|)]*\.efi' <<<"$path" | head -1) but is not labelled NAME '${name}'; "
+			if [[ -n "$name" && "$label" == "$name" ]]; then
+				named=1
+				hits="$(deny_hits "$label")"
+				[[ -z "$hits" ]] || bad+="${num} '${label}' (${hits}); "
+			else
+				stale+="${num} '${label}' loads $(grep -oiE '\\EFI\\[^\\|]+\\shim[^\\|)]*\.efi' <<<"$path" | head -1) but is not labelled NAME '${name}'; "
+			fi
+		else
+			hits="$(deny_hits "$label")"
+			[[ -z "$hits" ]] || bad+="${num} '${label}' (${hits}); "
 		fi
 	done <<<"$entries"
+	# A shim entry with another name is a branding fault of this image, except
+	# where the image did not write it (tunaOS#5972):
+	#   - a move from another system keeps that system's entry until the user
+	#     commits, next to one with this system's name;
+	#   - bootupd writes the entry at the installation and never renames it, so
+	#     an upgraded system keeps the name that its first image wrote.
+	local kept=""
+	if [[ -n "$stale" && "$named" -eq 1 && -n "${BRANDING_ROLLBACK_ENTRY:-}" ]]; then
+		kept="$stale"
+		stale=""
+	fi
+	if [[ -z "$bad" && -n "$stale" ]] && installed_from_older_image; then
+		record boot.efi skip "installed from an older image, which wrote: ${stale%; }"
+		return
+	fi
+	bad+="$stale"
 	if [[ "$n" -eq 0 ]]; then
 		record boot.efi fail "UEFI boot but no Boot#### entry readable (efibootmgr/efivarfs)"
 	elif [[ -n "$bad" ]]; then
 		record boot.efi fail "firmware boot entries: ${bad%; }"
 	else
-		record boot.efi pass "${n} firmware boot entries, none names upstream; shim entries: ${shims:-none}"
+		record boot.efi pass "${n} firmware boot entries, none names upstream; shim entries: ${shims:-none}${kept:+(not checked, a migration can still go back: ${kept%; })}"
 	fi
 }
 
@@ -498,23 +541,20 @@ check_initramfs_plymouth() {
 
 # --------------------------------------------------------------- flatpak --
 
-is_live_boot() {
-	grep -qE '(^| )(rd\.live\.image|root=live:)' "${R}/proc/cmdline" 2>/dev/null
-}
-
 check_flatpak_remotes() {
-	local got want url expected_file
+	local got want url expected_file missing fedora
 	expected_file="$(tunaos_share tunaos/flatpak-remotes.expected)"
 	if ! command -v flatpak >/dev/null 2>&1; then
 		record flatpak.remotes skip "flatpak is not installed"
 		return
 	fi
+	# Every configured remote must be there, at its URL. More remotes are the
+	# user's own: an upgrade or a move keeps them (escape-hatch ADR 0002).
 	# --show-disabled: flatpak-add-fedora-repos.service adds fedora-testing
 	# disabled, which is still a configured upstream remote.
-	# The live session adds installer-local (file://) for the offline
-	# installer (customize-live); it never reaches an installed system.
-	got="$(flatpak remotes --system --show-disabled --columns=name,url 2>/dev/null | awk 'NF { u = $2; sub(/\/$/, "", u); print $1 "\t" u }' |
-		{ if is_live_boot; then grep -v '^installer-local	'; else cat; fi; } | sort -u)"
+	got="$(flatpak remotes --system --show-disabled --columns=name,url 2>/dev/null | awk 'NF { u = $2; sub(/\/$/, "", u); print $1 "\t" u }' | sort -u)"
+	# A Fedora remote fails even when it is an extra one.
+	fedora="$(awk -F'\t' 'tolower($1) ~ /^fedora/ || tolower($2) ~ /fedoraproject\.org/ { print $1 }' <<<"$got" | tr '\n' ' ')"
 	if [[ -r "$expected_file" ]]; then
 		want="$(awk -F'\t' 'NF { u = $2; sub(/\/$/, "", u); print $1 "\t" u }' "$expected_file" | sort -u)"
 	else
@@ -525,10 +565,11 @@ check_flatpak_remotes() {
 		want="$(printf 'flathub\n%s' "${url:+tuna-os}" | sed '/^$/d' | sort -u)"
 		got="$(cut -f1 <<<"$got" | sort -u)"
 	fi
-	if [[ "$got" == "$want" ]]; then
+	missing="$(comm -13 <(printf '%s\n' "$got") <(printf '%s\n' "$want"))"
+	if [[ -z "$missing" && -z "$fedora" ]]; then
 		record flatpak.remotes pass "system remotes: $(cut -f1 <<<"$got" | tr '\n' ' ')"
 	else
-		record flatpak.remotes fail "system remotes [$(tr '\n\t' '; ' <<<"$got")] != configured [$(tr '\n\t' '; ' <<<"$want")]"
+		record flatpak.remotes fail "system remotes [$(tr '\n\t' '; ' <<<"$got")]: missing [$(tr '\n\t' '; ' <<<"$missing")], Fedora [${fedora% }]"
 	fi
 }
 

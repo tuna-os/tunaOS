@@ -499,7 +499,8 @@ STUB
   grep -qF 'display-manager-legacy.service' "$script"
   grep -qF 'leaving it' "$script"
   # The bare unconditional force must be gone.
-  run grep -cE '^\t\tln -sf "/usr/lib/systemd/system/\$\{_TD_DM\}\.service" \\$' "$script"
+  run grep -Fc 'ln -sf "/usr/lib/systemd/system/${_TD_DM}.service" \' "$script"
+  [ "$status" -le 1 ]
   [ "$output" -le 1 ]
 }
 
@@ -625,9 +626,14 @@ STUB
 
 @test "build contract statically verifies units and launchers, hard-fails KDE skew" {
   local script="${REPO_ROOT}/build_scripts/checks/verify-desktop-experience.sh"
-  # secureblue pattern: validate the enabled unit graph (system + user).
-  grep -qF 'systemd-analyze verify --recursive-errors=yes graphical.target' "$script"
-  grep -qF 'systemd-analyze verify --user --recursive-errors=yes default.target' "$script"
+  # secureblue pattern: validate the enabled unit graph (system + user),
+  # matching e2e-runtime-checks.sh (--man=no, gate on --recursive-errors=no,
+  # keep --recursive-errors=yes informational) and supplying XDG_RUNTIME_DIR
+  # for --user inside container builds (tunaOS#5587).
+  grep -qF 'systemd-analyze verify --man=no --recursive-errors=no graphical.target' "$script"
+  grep -qF 'systemd-analyze verify --user --man=no --recursive-errors=no default.target' "$script"
+  grep -qF 'XDG_RUNTIME_DIR=' "$script"
+  grep -qF -e '--recursive-errors=yes' "$script"
   grep -q 'SYSTEMD_VERIFY_FATAL' "$script"
   # aurora pattern: desktop-file-validate shipped launchers (warn-only default).
   grep -q 'desktop-file-validate' "$script"
@@ -1556,8 +1562,11 @@ STUB
   block="$(awk '/for \(\(i = 0; i < _TD_REPO_COUNT/,/^\tdone$/' "$script")"
   [ -n "$block" ]
   grep -qF 'echo "gpgcheck=1"' <<<"$block"
-  grep -qF 'echo "gpgkey=https://repo.tunaos.org/public.gpg"' <<<"$block"
-  grep -qF 'echo "repo_gpgcheck=0"' <<<"$block"
+  # The key URL goes through tunaos_repo_url: at build time it is read from
+  # GHCR through the build shim (build_scripts/lib/tunaos-repo.sh).
+  grep -qF 'echo "gpgkey=$(tunaos_repo_url https://repo.tunaos.org/public.gpg)"' <<<"$block"
+  # 0 except in the signed-index qualification build (lib/tunaos-repo.sh).
+  grep -qF 'echo "repo_gpgcheck=$(tunaos_repo_metadata_gpgcheck "${_TD_RB}")"' <<<"$block"
   # gpgcheck=0 exists exactly once, and only under the unsigned branch.
   [ "$(grep -cF 'echo "gpgcheck=0"' <<<"$block")" -eq 1 ]
   grep -qF 'if [[ "${_TD_RU}" == "true" ]]; then' <<<"$block"

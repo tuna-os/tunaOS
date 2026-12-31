@@ -21,7 +21,15 @@ remote.
 An app on `flatpark` needs the `[flatpak_remotes.flatpark]` table. An app
 on `tuna-os` needs a `remote_url` that is not empty.
 
-TunaOS uses no `tuna-os` remote. FlatPark publishes its own apps.
+Each remote must be signed. Its `.flatpakrepo` file needs a `GPGKey`, and a
+file with `Url=oci+...` also needs a `SignatureLookaside`. The image build fails
+without them (`build_scripts/checks/verify-flatpak-remotes.sh`).
+
+TunaOS uses no `tuna-os` remote. FlatPark publishes its own apps. On installed
+systems, interactive `flatpak install` and `update` run through `rpak`;
+`flatpak-preinstall.service`, GUI stores and offline medium builds call
+`/usr/bin/flatpak` directly. Icefish (NixOS) has no `rpak`; its desktop flavors
+register Flathub and FlatPark and declare the same apps (`flake.nix`).
 
 Unknown fields and duplicate IDs are invalid. Each desktop must exist in the primary configuration. An empty policy
 stays empty. There is no stock fallback.
@@ -41,7 +49,12 @@ GNOME also gets Extension Manager.
 
 GNOME, KDE, COSMIC, niri and Tuna Desktop get Compass (`org.tunaos.compass`,
 branch `stable`, from FlatPark). Compass runs only in a Wayland session, so XFCE and Pantheon,
-which start X11 sessions, do not get it. Lifafa, the mail client of the suite,
+which start X11 sessions, do not get it. Tuna Desktop also gets Agents
+(`org.tunaos.Agents`, branch `stable`, from FlatPark). Agents runs Oh My Pi (`omp`) on
+the host, and only the Tuna images ship it (`build_scripts/desktop/tuna-omp.sh`,
+329 MB installed). Neither does anything until the person picks an agent. The
+Icefish Tuna flavor declares both but ships no `omp`, so Agents has nothing to run
+there. Lifafa, the mail client of the suite,
 joins the list when FlatPark publishes it. The KCM script does not write a
 duplicate Bazaar declaration.
 
@@ -76,7 +89,7 @@ the `flatpark` declarations. It reads FlatPark's live `summary` and lists each
 declared ref that is missing for x86_64 or aarch64 (`--remote tuna-os` reads the
 OCI index of a fork's own remote).
 
-FlatPark publishes the Office Suite and Compass for x86_64 only. Thus aarch64
+FlatPark publishes the Office Suite, Compass and Agents for x86_64 only. Thus aarch64
 images do not get these apps. The check names the missing refs. The builder's
 default list
 (`default_flatpaks`) holds Flathub apps only, because the builder installs from
@@ -102,6 +115,97 @@ Native application capabilities and bundled installer roles also need verified
 image facts. Package intent alone is not proof of a usable terminal. Explicit
 live/target customization belongs to the consumer for runtime intent. This
 source change neither applies those requests nor removes installed apps.
+
+## Runtime smoke test
+
+`scripts/rpak-smoke.sh` runs real `rpak` and `flatpak` transactions in a
+disposable privileged container of a desktop image. It reports each step as
+`pass`, `fail`, `not run` or, for the `--no-pull` redeploy, `observed`. A step
+that did not run is not a pass. Dispatch `rpak-smoke.yml` to run it. The image
+must come from a commit that contains `8dcb27067`; an older image has no `rpak`
+and fails.
+
+`rpak-smoke.yml` run 51834603973 on `main` succeeded. Every judged step passed.
+It used rpak v0.5.2 and Flatpak 1.18.6 on
+`ghcr.io/tuna-os/yellowfin:gnome-testing`, digest
+`sha256:c17e7b6500c1edd479ffb8ef54171bfa7de586a22679d46429cda7738b0415ed`.
+These are proven on that image:
+
+- The `flathub` and `flatpark` system remotes are present.
+- Re-registration keeps a user's changes to a remote.
+- Install, update, list and uninstall work in system and user scope.
+- App data stays after uninstall.
+- A missing ref and a blocked extra-data fetch each fail with a non-zero exit.
+
+**Limitation:** do not rely on a `--no-pull` redeploy after cleanup. The run
+observed this step and did not judge it. The cached installer of the extra-data
+ref was gone, `flatpak install --reinstall --no-pull` exited 1, and the ref was
+left not installed.
+
+The smoke evidence covers that one image and architecture only. GUI stores and
+automatic updates call `/usr/bin/flatpak` directly. `rpak` does not change them,
+and they are unproven. arm64 is not run.
+
+### Live media and offline install
+
+The installer e2e run records the live session's `rpak` and Flatpak facts in its
+`live-boot` record. That record is report-only: the stage can pass without `rpak`.
+
+`image-installer.yml` run 52745536006 on `main` built a `yellowfin:gnome` medium
+and booted it on amd64 as a CD-ROM and as a USB disk, with the offline flag set.
+**The run's overall result is FAILURE: stage 7 `switch-rollback` failed on both
+media.** It is not a green cell, and it is no evidence for promotion.
+
+| On the live session | CD-ROM | USB |
+|---|---|---|
+| `rpak` command | not found | not found |
+| `rpak` version | none | none |
+| `rpak` contract file | not present | not present |
+| Flatpak engine | 1.18.4 | 1.18.4 |
+| `flathub` system remote (`https://dl.flathub.org/repo/`) | present | present |
+| `flatpark` system remote (`https://dl.flatpark.org/`) | present | present |
+
+| Stage | CD-ROM | USB |
+|---|---|---|
+| 1 `live-boot` | pass | pass |
+| 2 `installer-pages` | pass | pass |
+| 3 `install` | pass | pass |
+| 4 `unlock` | pass | pass |
+| 5 `first-boot-setup` | pass | pass |
+| 6 `desktop-status` | pass | pass |
+| 7 `switch-rollback` | fail | fail |
+
+- **Live ISO contents: unproven.** Neither medium has `rpak`.
+- **Offline install: proven for this cell.** The `install` stage passed on both.
+  This covers installation of a medium that has no `rpak`. It does not cover a
+  `--no-pull` redeploy of an app after cleanup.
+- **Switch and rollback: unproven.** On both media, `bootc switch` to
+  `yellowfin@sha256:ab03e74eed8605245b5c69af6ea85d92e55608e3680debce899225f5e4d9640e`
+  ended with `error: Switching: Switching (ostree): Pulling: Importing: Writing
+  merged filesystem to mtree: Writing content object: Setting xattrs:
+  fsetxattr(security.selinux): Invalid argument`. Rollback was not run.
+  [#6284](https://github.com/tuna-os/tunaOS/issues/6284) tracks this failure.
+- The visual receipt, which does not gate a stage, also failed on both media
+  (`about` and `greeter`; `splash` not run).
+
+**Why `rpak` is absent:** the medium is built from the
+`ghcr.io/tuna-os/yellowfin:gnome` ref. The installed system on both media reports
+image version `2e9eb48`, the commit label that `Containerfile.final` sets. That
+commit is older than the `rpak` merge `8dcb27067`, so the published image
+predates `rpak`. The evidence does not record the digest of that source image.
+It records the medium's own build
+(`sha256:9e01326431ae97c87eaf253d7afd1810ba7a7a8e71d9f1a7c25b3b57d29a367c`) and
+the `:gnome-testing` baseline
+(`sha256:9712c45eca2495acae11031bb523f04c2a6a2ccd55f46d48f9ce024de1144763`).
+To prove the live ISO contents, a run must show `rpak` on both media.
+
+The pictures `1-live-boot`, `4-done`, `6-desktop-status` and `7-failed` of both
+media were opened. They show the installer, "Installation Complete", the
+installed desktop, and then the greeter after the failed switch. They are in the
+run's artifact `image-installer-yellowfin-gnome`, which GitHub keeps for 7 days.
+
+The earlier run 51865366275 also had no `rpak` on either medium, and also failed
+at stage 7.
 
 ## Generated files and checks
 

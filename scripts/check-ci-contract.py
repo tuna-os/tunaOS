@@ -37,10 +37,9 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 CRITERIA = ROOT / ".github" / "green-criteria.yml"
 WORKFLOWS = ROOT / ".github" / "workflows"
-# The pull-request change filters of the required checks, which run on the
-# tuna-os cluster (.tekton/) and evaluate them with scripts/ci-pr-changes.py.
+# The pull-request change filters of the required checks: pr.yml's `changes`
+# job evaluates them with scripts/ci-pr-changes.py.
 PR_FILTERS = ROOT / ".github" / "pr-filters.yml"
-TEKTON = ROOT / ".tekton"
 
 # Triggers that fire without a human pressing a button. `workflow_dispatch`
 # and `workflow_call` are deliberately absent: a workflow that can only be
@@ -103,10 +102,9 @@ def pr_input_filter(doc: dict, job: str = "changes", name: str = "relevant") -> 
 def pr_check_filter(name: str, path: Path = PR_FILTERS) -> list[str]:
     """Patterns of a required check's pull-request change filter `name`.
 
-    The required checks run on pull requests as Pipelines-as-Code pipelines
-    (.tekton/), which always start -- a required check must report -- and
-    decide after the clone with scripts/ci-pr-changes.py whether the diff
-    touches this filter. `filters` entries match when any pattern matches,
+    pr.yml's `changes` job decides with scripts/ci-pr-changes.py whether the
+    diff touches this filter and calls the check's workflow only when it
+    does; pr.yml always reports the context, so a required check reports. `filters` entries match when any pattern matches,
     `every-filters` entries when every pattern does.
     """
     doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}

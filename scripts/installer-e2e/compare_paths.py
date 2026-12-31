@@ -26,6 +26,25 @@ def load_stages(evidence):
     return out
 
 
+def load_meta(evidence):
+    """{boot: {"disk_cache": str|None, "stage_seconds": dict}} from each
+    per-boot file; keys absent from older files come back as None / {}."""
+    out = {}
+    for path in sorted(Path(evidence).glob("*-stages.json")):
+        try:
+            data = json.loads(path.read_text())
+        except (json.JSONDecodeError, OSError):
+            continue
+        if not isinstance(data, dict) or "stages" not in data:
+            continue
+        seconds = data.get("stage_seconds")
+        out[path.stem.removesuffix("-stages")] = {
+            "disk_cache": data.get("disk_cache"),
+            "stage_seconds": seconds if isinstance(seconds, dict) else {},
+        }
+    return out
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--evidence", required=True)
@@ -37,6 +56,9 @@ def main(argv=None):
 
     medium = Path(args.medium)
     stages = load_stages(args.evidence)
+    meta = load_meta(args.evidence)
+    disk_caches = sorted({m["disk_cache"] for m in meta.values() if m["disk_cache"]})
+    disk_cache = ",".join(disk_caches) if disk_caches else None
     baseline = None
     if args.baseline and Path(args.baseline).exists():
         try:
@@ -46,9 +68,18 @@ def main(argv=None):
     comparison = {
         "medium_bytes": medium.stat().st_size if medium.exists() else None,
         "stages": stages,
+        "disk_cache": disk_cache,
+        "stage_seconds": {boot: m["stage_seconds"] for boot, m in meta.items()},
         "baseline": baseline,
     }
     Path(args.out).write_text(json.dumps(comparison, indent=2) + "\n")
+    stage3 = {
+        boot: m["stage_seconds"]["3"] for boot, m in meta.items() if "3" in m["stage_seconds"]
+    }
+    print(
+        f"disk_cache={disk_cache or 'unrecorded'} "
+        + ("stage3_seconds=" + ",".join(f"{b}:{v}" for b, v in stage3.items()) if stage3 else "stage3_seconds=none")
+    )
 
     if args.summary:
         order = (
@@ -76,6 +107,12 @@ def main(argv=None):
                     )
                     cells.append(status)
                 handle.write(f"| {stage} | {cells[0]} | {cells[1]} |\n")
+            handle.write(f"\ndisk_cache: {disk_cache or 'unrecorded'}\n")
+            if any(m["stage_seconds"] for m in meta.values()):
+                handle.write("\n| Boot | Stage | Seconds |\n|---|---|---|\n")
+                for boot, m in meta.items():
+                    for key, value in sorted(m["stage_seconds"].items()):
+                        handle.write(f"| {boot} | {key} | {value} |\n")
             handle.write(f"\nbaseline: {'present' if baseline else 'none found'}\n")
     return 0
 

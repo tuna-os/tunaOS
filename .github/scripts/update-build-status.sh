@@ -113,7 +113,10 @@ while IFS=$'\t' read -r variant emoji; do
 	unscored=$count
 	while IFS= read -r scan_id; do
 		((unscored > 0)) || break
-		stage_jobs=$(gh_read_retry api --paginate "repos/${repo}/actions/runs/${scan_id}/jobs?per_page=100" \
+		# 30 per page, not 100: GitHub ends a request after about 10 s with a
+		# 502, and 100 jobs of a large run take longer every time, so no
+		# number of retries helps (#5822).
+		stage_jobs=$(gh_read_retry api --paginate "repos/${repo}/actions/runs/${scan_id}/jobs?per_page=30" \
 			--jq '.jobs[] | select((.name | endswith(" / Promote")) or (.name | endswith(" / Gate"))) | [.name, .conclusion] | @tsv')
 		for flavor in "${configured[@]}"; do
 			[[ -n "${promo_of[$flavor]:-}" ]] && continue

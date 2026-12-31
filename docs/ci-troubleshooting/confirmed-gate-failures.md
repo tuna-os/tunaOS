@@ -843,6 +843,32 @@ addition to the release flags, then fetch each declared artifact. The unit test
 uses the previous defect: the report must query a matrix cell with
 `build_qcow2: false` when the weekly workflow captures it.
 
+## 33. Weekly boot report reads a dead ISO artifact and one fixed e2e cell (#5575)
+
+**Symptom:** The 2026-12-08 weekly boot report had `_not available_` in every
+ISO cell and `e2e ❓` on 67 of 68 cells. The report looked healthy at a glance
+while the pipeline had both ISO screenshots and per-cell boot results.
+
+**Measured cause:** `generate-boot-report.py` fetched
+`<variant>-<flavor>-boot-screenshot` with `gh run download`. The reusable
+artifact pipeline (5339b128a, 2026-08-14) renamed the ISO evidence artifact to
+`e2e-<variant>-<flavor>-<safeplatform>` and split the boot captures into
+`00-boot.png` / `10-ready.png`; the report kept the old name and the
+`screenshot.png` member. Every ISO cell had therefore been blank since the
+2026-08-31 report. The e2e status came only from `iso-e2e.yml`, whose schedule
+runs the fixed `albacore:gnome` cell, while the per-cell result is the
+`iso:<flavor> (<platform>) / ISO <variant>:<flavor>` job in each
+`build-<variant>.yml` run.
+
+**Fix:** Fetch the ISO artifact by its current name and read `10-ready.png`
+from the artifact zip API. Resolve the build status from the latest completed
+run, then read per-cell ISO jobs from the run that produced the screenshot
+and, failing that, from recent scheduled runs. Follow every jobs page: Build
+Yellowfin 47099057314 has 202 jobs, and reading only the 100-job page hid
+every ISO job sorted onto page 2/3. Retry transient 5xx responses.
+`tests/regressions/test_issue_5575_weekly_boot_report_uses_live_artifacts.py`
+pins the artifact names, pagination, and the per-cell matcher.
+
 ### Adoption reports show `desktop` or `latest` for different images
 
 **Symptom:** Image info reports `desktop` or `latest` for different images. It does not identify each flavor or the actual update tag.
@@ -1033,7 +1059,7 @@ capture first, then sends the graceful powerdown itself before the kill.
 
 **Measured cause:** The stock Arch `base` metapackage no longer ships `diffutils` or `less`, and Arch's default preset is `disable *`. `Containerfile.arch` skips `build_scripts/10-base-packages.sh`, so everything that phase provides elsewhere (`buildah`, `distrobox`, `fzf`) never reached marlin, and nothing enabled `bluetooth.service`. `bluez` was present only transitively via `fwupd`. All sixteen missing names resolve in Arch `core`/`extra` (verified with `pacman -Si` against the 20261011 base).
 
-**Fix:** `Containerfile.arch` installs all sixteen explicitly (`inetutils`, `diffutils`, `less`, `usbutils`, `man-db`, `fzf`, `buildah`, `distrobox`, `bluez`, `bluez-utils`, `sof-firmware`, `pipewire-alsa`, plus the updater path in the next row). `40-services.sh` enables `bluetooth.service` and `uupd.timer` on the pacman branch only. A marlin-scoped preset (`system_files_overrides/marlin/.../50-tunaos-marlin.preset`, delivered by `92-variant-customizations.sh`) preserves those symlinks through first-boot preset policy, with no change to any other variant.
+**Fix:** `Containerfile.arch` installs all sixteen explicitly (`inetutils`, `diffutils`, `less`, `usbutils`, `man-db`, `fzf`, `buildah`, `distrobox`, `bluez`, `bluez-utils`, `sof-firmware`, `pipewire-alsa`, plus the updater path in the next row). `40-services.sh` enables `bluetooth.service` and `uupd.timer` on the pacman branch only. A marlin-scoped preset (`system_files_overrides/marlin/usr/lib/systemd/system-preset/50-tunaos-marlin.preset`, delivered by `92-variant-customizations.sh`) preserves those symlinks through first-boot preset policy, with no change to any other variant.
 
 ### Marlin shipped uupd triggers without uupd (tunaOS#3356)
 
@@ -1066,11 +1092,3 @@ capture first, then sends the graceful powerdown itself before the kill.
 **Cause:** `scripts/iso-delivery-policy.py` validates `[iso_delivery]` in `tunaos.toml` and refuses any entry it cannot prove. Each entry needs a committed receipt at `iso-qualification/receipts/<hex>.json` that proves the same target (#3381). A bad entry stops the job. It never changes what uploads without a message.
 
 **Fix:** Empty `cutover_targets` to restore the prebuilt upload path. Otherwise correct the named field, or collect the receipt again with `scripts/collect-qualification-receipt.py`. `tests/test_iso_delivery_empty_policy_is_identity.py` proves that, when the policy is empty, each upload and each prune stays as it was.
-
-### STE fails on matrix prose
-
-**Symptom:** STE reports 1610 findings with a budget of 1609.
-
-**Cause:** A long sentence or a cluster of nouns in `docs/MATRIX-STATUS.md` crosses the budget.
-
-**Fix:** Split the sentence. For text inside the generated block, edit `scripts/gen-matrix-status.py` and render it again. Keep the budget at 1609. Preserve the dates when you replay saved evidence.

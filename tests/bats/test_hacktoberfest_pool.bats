@@ -47,7 +47,7 @@ SWEEP="${REPO_ROOT}/scripts/gfi-pool-report.sh"
   run grep -F 'archived:false' "$PLAN"
   [ "$status" -eq 0 ]
   # Assert the REASON, not one wording of it. This matched the literal phrase
-  # "is load-bearing", which an STE pass replaced with "is essential" — the
+  # "is load-bearing", which a wording pass replaced with "is essential" — the
   # document still gave the reason, and the test went red on the adjective.
   # What must survive is the fact that makes the filter necessary, so match
   # that instead.

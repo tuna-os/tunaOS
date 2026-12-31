@@ -7,28 +7,32 @@
     "xfce"
   ],
   "platform": "linux/amd64",
-  "base_image": "docker.io/library/debian:trixie@sha256:9c6e381421d0f48d1b8133e573f33c185ee16cbf505eda9c4a8a4791b25ea8a6",
-  "observed_at": "2026-12-18T12:28:19Z",
+  "base_image": "docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c",
+  "observed_at": "2026-12-31T05:45:08Z",
   "configuration_files": {
     "Containerfile.debian": {
-      "sha256": "0dab5a9d91a8ce0edb04c42fce23adb168ea7bf067abc2868659fa945757872d",
-      "size": 20290
+      "sha256": "a12a96b07a5f91fa82a3447ad60d06fc6fa7d844b1038e2aca7afc873df5f1d4",
+      "size": 20342
     },
     "scripts/resolve-image.sh": {
-      "sha256": "df71a3aa740a3cd78140394360558501540b486efb21baa6f56b53d438e58586",
-      "size": 3782
+      "sha256": "08dc7ac527799d1ef0936b34403384e974f428ce62966d6aaf3aef585f41bd6d",
+      "size": 5244
     },
     "build_scripts/10-base-packages.sh": {
-      "sha256": "9d3699ccbfa242c93f35c5c4f7895722b271567d7689406effa49ca57e996efc",
-      "size": 30077
+      "sha256": "8148c2075fc678dd7b6a9aab52d761952fce6cb1cbb2b0d079e136f2f3f786bc",
+      "size": 36112
     },
     "build_scripts/lib.sh": {
-      "sha256": "b266f2f2a80bebdbce13f2ab66667b1c1535ed9a11884038c873497e3c9e5dec",
-      "size": 38382
+      "sha256": "7be6400150a403484a5730d84ac513fe14c5d3cc69f3afe024ecfa6459bdf0e2",
+      "size": 4684
+    },
+    "build_scripts/lib/packages.sh": {
+      "sha256": "efcf6a6e6e0a3de452c20e3a9f73281fdea5b3fa89655a61e3c91d400cd3bbba",
+      "size": 36024
     },
     "build_scripts/20-packages.sh": {
-      "sha256": "76dfeec44ef4d8b489e511af3cbadd6535578213086e828074317a5b84d3a149",
-      "size": 7585
+      "sha256": "7dd9ba810f5b40fb0d6ffab233e7f28c7973b8a5383667ccb59fad3f7efc69e7",
+      "size": 7400
     },
     "build_scripts/30-image-packages.sh": {
       "sha256": "73f7d08409bad8badb446d602c55a34be4ceca7abe3d4051cf5a5ed4b751bbc2",
@@ -39,15 +43,15 @@
       "size": 6270
     },
     "build_scripts/desktop/install-desktop.sh": {
-      "sha256": "66c9d5537b827eb5119e2bf863be1d7e7499093827ce3022d041ebe1f5ba91cd",
-      "size": 78068
+      "sha256": "15659bfe84eb307daf63df9e165f0827f4aaad13c0aa3d785bf52cd03679faf7",
+      "size": 86316
     }
   },
   "configuration_extracts": {
     "scripts/build-image-inner.sh": {
       "extract": "primary-build-section",
-      "sha256": "4faed7a7056823b458fc2651e8435660860e762e507557a0d0b655b5a4386ca6",
-      "size": 14022
+      "sha256": "be72d5b4a0b3fdaed628e161016e2f5c204426fc00f3fe8a752ab414b335d1ee",
+      "size": 23794
     },
     "image-versions.yaml": {
       "extract": "common-image-pin",

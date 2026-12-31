@@ -7,7 +7,7 @@ you change:
 
 | Check | Command | Purpose |
 |---|---|---|
-| Format and lint | `just fix && just check` | Required before each commit; see the [contributor workflow](../CONTRIBUTING.md#pre-commit-mandatory). Run `just ste` for Markdown changes; see [prose checks](../CONTRIBUTING.md#prose-checks-ste). |
+| Format and lint | `just fix && just check` | Required before each commit; see the [contributor workflow](../CONTRIBUTING.md#pre-commit-mandatory). |
 | Unit suites | `just test-bats`, `just test-pytest`, or `just test` | Run shell tests, Python tests, or the full test recipe. |
 | Image and VM checks | `just test-cell <variant> <flavor>` or `just test-e2e <iso>` | Check a published container image or boot an ISO. These need Podman or QEMU; see the ISO instructions below. |
 
@@ -58,13 +58,16 @@ The selector unions the consumers of known local inputs:
 | Ubuntu or openSUSE recipe | `grouper` or `sailfin`, respectively |
 | Variant override or desktop-contract directory | Its admitted variant; `bonito` and `flounder` overrides include their rolling siblings |
 | Isolated existing variant edits in `tunaos.toml` | The changed admitted variants, compared with the PR base SHA |
+| Digest bumps of only EL10 stages in `image-versions.yaml` | The admitted EL10 variants |
 
 `resolve-flavor.sh`, `install-desktop.sh`, and the variant override installer
 show those consumers. Shared recipes (including EL10, final and overlay),
 build logic, shared manifests, pins, shared config, and unknown relevant
-paths keep **all eleven admitted `:tuna` cells**. Missing base history or
-unreadable config also keeps the full matrix. Shared changes never select
-only representative cells.
+paths select every admitted `:tuna` cell except `guppy`. A later push to a
+ready pull request narrows that set to one cell per recipe family, unless the
+pull request has the `full-matrix` label. See
+[Cell tiers on a later push](PIPELINE.md#cell-tiers-on-a-later-push-5857).
+Missing base history or unreadable config keeps the full matrix on every push.
 
 The five family canaries stay independent of this subset: `albacore:gnome`,
 `bonito:kde`, `marlin:cosmic`, `flounder:xfce` and `hummingbird:cosmic`.
@@ -72,6 +75,11 @@ All five run on the existing `Containerfile*`, `build_scripts/`, or `tunaos.toml
 same desktop contract and boot checks. PR jobs do not log in or push.
 They get no publication secrets. Regression coverage lives in
 `tests/test_pr_canary_cells.py` and `tests/test_tuna_admission.py`.
+
+The three `arm64 <variant>:gnome` jobs (yellowfin, albacore and skipjack) are
+also independent of this subset. They run on the same inputs as the canaries.
+They build for arm64 and run only the desktop contract that is part of the image
+build. They do not boot the image or publish it (#5973).
 
 TunaOS uses a QEMU-based end-to-end test harness to verify ISO images boot correctly and reach the live desktop environment.
 
@@ -135,7 +143,7 @@ Bluefin's testing→stable promotion model:
 | Artifact | Gate | Where |
 |---|---|---|
 | GHCR image `:<flavor>` | Manifest is pushed as `:<flavor>-candidate`; a **boot gate** (`verify_boot` job) installs it to a qcow2 with bootc, boots it in QEMU (`scripts/iso-e2e.sh --disk`), and only then the promote job writes `:<flavor>`, `:<flavor>-YYYYMMDD`, and per-arch tags. `base*` flavors skip the boot gate (no desktop) and promote after manifest. | `reusable-build-image.yml` |
-| Live ISOs | ISO is built, boot-verified in QEMU (`scripts/iso-e2e.sh`, readiness marker **or** screenshot-sanity fallback) and signed. No ISO is uploaded to R2 or to GitHub Releases: the run keeps it, or only its signed checksum, as a short-lived workflow artifact. Users get media from the GHCR image through the browser builder ([r2-exit.md](r2-exit.md)). | `reusable-build-artifacts.yml`, `publish-iso-groups.yml` |
+| Live ISOs | ISO is built, boot-verified in QEMU (`scripts/iso-e2e.sh`, readiness marker **or** screenshot-sanity fallback) and signed. No ISO is uploaded to R2 or to GitHub Releases: the run keeps it, or only its signed checksum, as a short-lived workflow artifact. Users get media from the GHCR image through the browser builder ([r2-exit.md](r2-exit.md)). | `reusable-build-artifacts.yml` |
 | PRs | Build + QEMU boot verification of the locally built image (amd64). | `reusable-build-image.yml` |
 
 The screenshot-sanity fallback exists because the EL10 bootc kernels ship
@@ -150,9 +158,11 @@ just verify-disk yellowfin.qcow2      # boot-gate a disk image
 ./scripts/iso-e2e.sh some.iso         # boot-gate an ISO
 ```
 
-Automated screenshots: `weekly-desktop-screenshots.yml` opens a refresh PR
-that adds real desktop captures for every variant × DE to
-`docs/images/desktops/`. `installer-screenshots.yml` drives the GUI installer
+Automated screenshots: `weekly-desktop-screenshots.yml` publishes the
+desktop picture of each cell from the scheduled `image-installer.yml` runs (all
+grid cells on Sunday, promoted cells also Monday to Saturday) to the
+[`screenshots` release](https://github.com/tuna-os/tunaOS/releases/tag/screenshots)
+([SCREENSHOT-RELEASE.md](SCREENSHOT-RELEASE.md)). `installer-screenshots.yml` drives the GUI installer
 and opens a refresh PR with the flow captures for `docs/images/installer/`.
 Then it boot-verifies the disk the walkthrough installed.
 
@@ -164,8 +174,9 @@ them.
 
 ## Code Coverage
 
-The `Unit Tests` job writes `coverage-python.xml` and sends it to Codecov with
-the `python` flag. It also keeps the XML as a workflow artifact for 30 days.
+The two pytest shard jobs write `coverage-python-1.xml` and
+`coverage-python-2.xml`. Both go to Codecov with the `python` flag, and Codecov
+merges them. Each XML file is also a workflow artifact for 30 days.
 Codecov applies the project and patch targets in
 [`codecov.yml`](../codecov.yml) to pull requests and pushes to `main`. GitHub
 OIDC authenticates each upload. The workflow does not use a long-lived token.

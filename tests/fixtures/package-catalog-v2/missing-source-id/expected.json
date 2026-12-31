@@ -1,0 +1,3 @@
+{
+  "rejected": "configured target source set differs from the exact reviewed set; missing source ids: trixie-updates; unexpected source ids: none"
+}

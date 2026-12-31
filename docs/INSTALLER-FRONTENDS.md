@@ -36,6 +36,11 @@ of every variant:
 | `xfce` | `frontends/xfce` | `org.tunaos.InstallerXfce` |
 | `base` | none | No medium: the flavor has no graphical session |
 
+This table is what the medium builds now. The
+[amendment of 2026-12-31 to ADR 0018](adr/0018-image-installer-suite-and-fisherman-retirement.md#amendment-2026-12-31-frontends-on-rune)
+moves `gnome`, `pantheon`, `kde`, `cosmic`, `niri` and `xfce` to the frontends
+on Rune of tuna-os/installer. Each row changes when its switch lands.
+
 `[installer_medium.frontends]` in `tunaos.toml` holds this map. A hardware
 flavor (`-hwe`, `-nvidia`, `-asahi`, `-x13s`, `-t2`, `-cachyos`, `-zfs`) uses
 the frontend of its desktop. All frontends talk to one backend, `fishermand`,
@@ -71,6 +76,8 @@ as a requirement, and not every desktop has shown it yet.
 Checks 3–5 come from `scripts/installer-walkthrough.py`. It drives the UI with
 QEMU `sendkey` (compositor-agnostic — no ydotool/Wayland tooling in the guest).
 It screendumps each screen, and emits TAP plus `walkthrough-<flavor>.json`.
+On a passphrase page it types a test value at each focus position. The frame of
+the filled page goes to `filled/`, apart from the numbered frames.
 
 Checks 1–2b are also available as a reusable TAP script:
 `scripts/e2e-installer-gui-checks.sh`. It runs inside the live guest over SSH

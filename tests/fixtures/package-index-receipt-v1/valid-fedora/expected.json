@@ -1,0 +1,17 @@
+{
+  "names": [
+    "fonts-example",
+    "tailscale"
+  ],
+  "receipt": {
+    "schema_version": 1,
+    "family": "fedora",
+    "format": "rpm-primary",
+    "repository": "https://rpm.example.org/fedora/os",
+    "release": "42",
+    "architecture": "x86_64",
+    "retrieved_at": "2026-01-09T00:00:00Z",
+    "path": "primary.xml",
+    "sha256": "e67a2ed7ea42400e49b29b9ed3099c97e7476963040378d7eb4ec29a40073f68"
+  }
+}

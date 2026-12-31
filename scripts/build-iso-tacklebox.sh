@@ -46,6 +46,8 @@ fi
 . "$(dirname "${BASH_SOURCE[0]}")/lib/platform-digest.sh"
 # shellcheck source=lib/hardware-live.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib/hardware-live.sh"
+# shellcheck source=lib/repo-shim.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/repo-shim.sh"
 
 # Source registry resolution for TUNA_REGISTRY mirror overrides.
 # Falls back to hardcoded ref if _registry.sh is unavailable.
@@ -216,11 +218,22 @@ rm -rf "$CUSTOMIZE_DIR"
 mkdir -p "$CUSTOMIZE_DIR"
 cp -a "${REPO_ROOT}/live-iso/common/src/." "$CUSTOMIZE_DIR/"
 cp "${REPO_ROOT}/image-versions.yaml" "$CUSTOMIZE_DIR/"
+cp "${REPO_ROOT}/build_scripts/lib/tunaos-repo.sh" "$CUSTOMIZE_DIR/"
+# The image's repo files still name repo.tunaos.org; customize-live.sh reaches
+# GHCR through the shim at this address (run 52018171740).
+# Keep the XDG cleanup above: this trap replaces it.
+trap 'tunaos_unregister_repo_shim_user; [[ -n "${SUDO_USER:-}" && "${SUDO_USER}" != root && -n "${XDG_RUNTIME_DIR:-}" ]] && rm -rf "$XDG_RUNTIME_DIR"' EXIT
+tunaos_start_repo_shim "$REPO_ROOT"
 mv "${CUSTOMIZE_DIR}/customize-live.sh" "${CUSTOMIZE_DIR}/customize-live-real.sh"
 chmod 0755 "${CUSTOMIZE_DIR}/customize-live-real.sh"
+# An explicit 1 or 0 wins; unset or empty takes this cell's default (#4906).
+TUNAOS_INSTALLER_ALLOW_BTRFS="$(python3 "${REPO_ROOT}/scripts/lib/btrfs_default.py" "$VARIANT" "$FLAVOR")"
 {
 	echo '#!/usr/bin/env bash'
 	echo 'export TUNA_SESSION_ROOT=/'
+	if [[ -n "${TUNA_REPO_SHIM_ADDR:-}" ]]; then
+		printf 'export TUNA_REPO_SHIM_ADDR=%q\n' "$TUNA_REPO_SHIM_ADDR"
+	fi
 	printf 'export TUNA_LIVE_BASE_IMAGE=%q\n' "$IMAGE_REF"
 	printf 'export TUNA_LIVE_BASE_DIGEST=%q\n' "$BASE_DIGEST"
 	printf 'export TUNA_LIVE_PLATFORM=%q\n' "$SOURCE_PLATFORM"
@@ -231,12 +244,10 @@ chmod 0755 "${CUSTOMIZE_DIR}/customize-live-real.sh"
 	else
 		printf 'export TUNA_LIVE_PAYLOAD_REF=%q\n' "$PAYLOAD_REF"
 	fi
-	# #4906: the backend probe runs inside this customize container, not on
-	# the host. An opt-in set on the build step is lost at that boundary unless
-	# the wrapper re-exports it, and the loss is silent: the recipe then says
-	# ext4/xfs and a "btrfs" run proves nothing. Default off keeps every other
-	# ISO build byte-for-byte on the current recipe.
-	printf 'export TUNAOS_INSTALLER_ALLOW_BTRFS=%q\n' "${TUNAOS_INSTALLER_ALLOW_BTRFS:-0}"
+	# The installer recipe is probed inside this container (#4906).
+	if [[ "${TUNAOS_INSTALLER_ALLOW_BTRFS:-0}" == "1" ]]; then
+		echo 'export TUNAOS_INSTALLER_ALLOW_BTRFS=1'
+	fi
 	echo 'exec bash "$(dirname "${BASH_SOURCE[0]}")/customize-live-real.sh" "$@"'
 } >"${CUSTOMIZE_DIR}/customize-live.sh"
 chmod 0755 "${CUSTOMIZE_DIR}/customize-live.sh"
@@ -319,8 +330,8 @@ SQUASHFS_XZ=0
 if tunaos_pkgbase_lacks_squashfs_zstd "$(tunaos_image_kernel_pkgbases "$IMAGE_REF")"; then
 	SQUASHFS_XZ=1
 	echo "==> ${IMAGE_REF}: kernel cannot mount zstd squashfs; building the live images with xz"
-	# Keep the XDG cleanup above: this trap replaces it.
-	trap 'tunaos_remove_mksquashfs_xz_shim; [[ -n "${SUDO_USER:-}" && "${SUDO_USER}" != root && -n "${XDG_RUNTIME_DIR:-}" ]] && rm -rf "$XDG_RUNTIME_DIR"' EXIT
+	# Keep the XDG and repo-shim cleanups above: this trap replaces them.
+	trap 'tunaos_remove_mksquashfs_xz_shim; tunaos_unregister_repo_shim_user; [[ -n "${SUDO_USER:-}" && "${SUDO_USER}" != root && -n "${XDG_RUNTIME_DIR:-}" ]] && rm -rf "$XDG_RUNTIME_DIR"' EXIT
 	tunaos_install_mksquashfs_xz_shim
 fi
 echo "==> Building ISO with tacklebox..."
@@ -331,7 +342,7 @@ fi
 echo "    recipe: ${RECIPE_FILE}"
 echo "    output: ${ISO_OUT}"
 
-tunaos_run_tacklebox "$RECIPE_FILE" "$OUT_DIR" "$ISO_OUT" "${TACKLEBOX_ARGS[@]}"
+tunaos_run_tacklebox_reported "$RECIPE_FILE" "$OUT_DIR" "$ISO_OUT" "${TACKLEBOX_ARGS[@]}"
 
 if [[ "$SQUASHFS_XZ" == 1 ]]; then
 	tunaos_remove_mksquashfs_xz_shim

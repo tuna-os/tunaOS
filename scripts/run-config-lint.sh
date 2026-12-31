@@ -49,6 +49,8 @@ yaml_files() { repo_files \( -name '*.yaml' -o -name '*.yml' \); }
 # becomes valid JSON (or an exclusion that hides a real file) is caught.
 invalid_json_fixtures=(
 	./tests/fixtures/portable-add-plan-v1/not-json/plan.json
+	./tests/fixtures/package-base-observation-v1/bad-json/observation.json
+	./tests/fixtures/package-target-observation-v2/bad-json/tree/observation.json
 )
 json_files() {
 	local prune=() fixture

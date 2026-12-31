@@ -59,6 +59,9 @@ ALLOWED = {
         "upstream dependency, resolved here for scripts/build-image-inner.sh",
     ("scripts/get-base-image.sh", "ghcr.io/tuna-os/archlinuxarm:latest"):
         "the Arch Linux ARM base image TunaOS builds and publishes; a base, not the fork's output",
+    ("scripts/contracts/targets.py", "ghcr.io/tuna-os/{variants[variant]"):
+        "the target list of the tunaos.org build-health page, which reports TunaOS's own images; "
+        "tuna-os/docs compares it byte for byte with its copy",
     ("scripts/installed-lifecycle-pilot.py", "ghcr.io/tuna-os/{config.variant}@sha256"):
         "error text of the installed-lifecycle pilot, which is pinned by image_re() to TunaOS's own "
         "skipjack/yellowfin/albacore digests (a qualification harness for TunaOS images, not a fork build path)",
@@ -67,6 +70,11 @@ ALLOWED = {
     ("scripts/diagnostics/rpm_rehearsal.json", "ghcr.io/tuna-os/tunaos-packages@sha256"):
         "digest-pinned TunaOS package repository that the signed-OCI consumer diagnostic "
         "rehearses against; an immutable upstream input, not the fork's destination",
+    (".github/workflows/qualify-hummingbird-oci.yml", "PACKAGES_REPO: ghcr.io/tuna-os/tunaos-packages"):
+        "the signed TunaOS package repository under qualification (#5926); an upstream input "
+        "that the job only pulls",
+    ("scripts/qualify-hummingbird-oci.py", 'REPOSITORY = "ghcr.io/tuna-os/tunaos-packages"'):
+        "the same upstream package repository; its signer identity is TunaOS's, so a fork cannot substitute it",
 }
 LITERAL = re.compile(r"ghcr\.io/tuna-os\b")
 
@@ -221,8 +229,6 @@ INLINE_REFS = (
     ("live-overlay.yml", "overlay", "Run live customize and publish overlay", "OUT",
      {"VARIANT": "yellowfin", "FLAVOR": "gnome", "SAFEPLATFORM": "linux-amd64", "GITHUB_RUN_ID": "1", "GITHUB_RUN_ATTEMPT": "1"},
      "ghcr.io/tuna-os/live-overlay:yellowfin-gnome-linux-amd64-1-1"),
-    ("publish-iso-groups.yml", "generate-matrix", "Build matrix from iso_groups ∩ variant flavors", "image",
-     {"pubname": "flounder", "probe_tag": "gnome-sid"}, "ghcr.io/tuna-os/flounder:gnome-sid"),
     ("catalog-facts.yml", "facts", "Probe this variant's catalog images", "IMG",
      {"CELL": "yellowfin:gnome"}, "ghcr.io/tuna-os/yellowfin:gnome"),
 )

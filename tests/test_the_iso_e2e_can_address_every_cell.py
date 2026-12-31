@@ -96,7 +96,7 @@ def test_allow_btrfs_dispatch_input_reaches_the_iso_build():
     build = next(s for s in doc["jobs"]["e2e"]["steps"]
                  if s.get("name") == "Build the ISO on this runner")
     assert build["env"]["TUNAOS_INSTALLER_ALLOW_BTRFS"] == (
-        "${{ inputs.allow_btrfs && '1' || '0' }}"), build["env"]
+        "${{ inputs.allow_btrfs && '1' || '' }}"), build["env"]
 
 
 def test_the_matrix_is_generated_not_hardcoded():

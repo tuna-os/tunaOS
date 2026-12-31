@@ -76,7 +76,7 @@ if [[ -z "$xfdesktop_bin" ]]; then
 	echo "  note: xfdesktop is not installed; no compiled default backdrop to check"
 else
 	defaults="$(grep -a -o -E '/usr/share/backgrounds/[A-Za-z0-9._/+-]+' "$xfdesktop_bin" | sort -u |
-		grep -vxE '/usr/share/backgrounds/xfce/xfce-(stripes|teal|verticals)\.png' || true)"
+		grep -vxE '/usr/share/backgrounds/xfce/xfce-((stripes|teal|verticals)\.png|teal\.jpg)' || true)"
 	if [[ -z "$defaults" ]]; then
 		echo "  note: no compiled default backdrop path found in ${xfdesktop_bin#"$R"}"
 	fi

@@ -265,3 +265,27 @@ def test_the_repositorys_own_workflows_are_pinned():
         assert pins.main() == 0
     finally:
         os.chdir(cwd)
+
+
+def test_a_sha_missing_from_the_workflows_lock_entry_fails(workflows, capsys):
+    """GitHub rejects the workflow at dispatch (HTTP 422) when its lock entry
+    does not list a ref it uses, so a SHA must be listed too."""
+    workflows("workflows/actions.lock", LOCK)
+    workflows("workflows/build.yml", f"      - uses: actions/checkout@{SHA}\n")
+
+    assert pins.main() == 1
+    assert "build.yml:1: SHA ref not in the workflow's" in capsys.readouterr().err
+
+
+def test_the_locked_tag_passes_where_the_unlisted_sha_failed(workflows):
+    workflows("workflows/actions.lock", LOCK)
+    workflows("workflows/build.yml", "      - uses: actions/checkout@v7.0.1\n")
+
+    assert pins.main() == 0
+
+
+def test_a_sha_passes_in_a_workflow_with_no_lock_entry(workflows):
+    workflows("workflows/actions.lock", LOCK)
+    workflows("workflows/other.yml", f"      - uses: actions/checkout@{SHA}\n")
+
+    assert pins.main() == 0

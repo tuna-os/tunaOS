@@ -678,7 +678,7 @@ def flatpak_remote(tmp_path, identity_text, flatpark_file=None):
     (tree / "build_scripts/lib/identity.env").write_text(identity_text, encoding="utf-8")
     source = (ROOT / "build_scripts/desktop/tuna-flatpak-remote.sh").read_text(encoding="utf-8")
     (tree / "build_scripts/desktop/tuna-flatpak-remote.sh").write_text(source.replace("/etc/flatpak", f"{tree}/etc/flatpak"))
-    for helper in ("flatpakrepo-pin.sh", "flatpakrepo-key.sh", "fetch-flathub-repo.sh"):
+    for helper in ("flatpakrepo-pin.sh", "flatpakrepo-key.sh", "fetch-flathub-repo.sh", "flathub.flatpakrepo"):
         shutil.copy2(ROOT / "build_scripts/lib" / helper, tree / "build_scripts/lib")
     shutil.copy2(ROOT / "build_scripts/checks/verify-flatpak-remotes.sh", tree / "build_scripts/checks")
     shutil.copy2(ROOT / "build_scripts/checks/fix-var-run.sh", tree / "build_scripts/checks")
@@ -688,10 +688,8 @@ def flatpak_remote(tmp_path, identity_text, flatpark_file=None):
     curl.write_text('#!/bin/sh\nwhile [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift;; http*) url="$1";; esac; shift; done\n'
                     f'echo "$url" >> "{tmp_path}/curl.log"\n'
                     f'case "$url" in *dl.flatpark.org*) cat "{flatpark_file}" > "$out"; exit 0;; esac\n'
-                    'case "$url" in *dl.flathub.org*) repo=https://dl.flathub.org/repo/;; *) repo=oci+https://flatpak.example;; esac\n'
-                    'printf "[Flatpak Repo]\\nUrl=%s\\n" "$repo" > "$out"\n'
-                    # lib/fetch-flathub-repo.sh keeps a Flathub descriptor only with a key.
-                    'case "$url" in *dl.flathub.org*) echo "GPGKey=AAAA" >> "$out";; esac\n')
+                    'printf "[Flatpak Repo]\\nUrl=oci+https://flatpak.example\\nGPGKey=AAAA\\n'
+                    'SignatureLookaside=https://flatpak.example/sigstore\\n" > "$out"\n')
     curl.chmod(0o755)
     result = subprocess.run(["bash", "-c", 'source "$1"', "_", str(tree / "build_scripts/desktop/tuna-flatpak-remote.sh")],
                             text=True, capture_output=True,
@@ -708,6 +706,24 @@ def flatpark_identity(fingerprint, url="https://dl.flatpark.org/flatpark.flatpak
     return fork
 
 
+def test_flatpark_pin_works_without_gpg_agent(tmp_path):
+    """Debian Sid installs gpg without gpg-agent, which gpg only recommends."""
+    descriptor, (pinned, _other) = flatpark_descriptor(tmp_path / "key")
+    target = tmp_path / "flatpark.flatpakrepo"
+    shutil.copy2(descriptor, target)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    gpg = bin_dir / "gpg"
+    # The real gpg, told that the agent program does not exist.
+    gpg.write_text(f'#!/bin/sh\nexec {shutil.which("gpg")} --agent-program /nonexistent/gpg-agent "$@"\n')
+    gpg.chmod(0o755)
+    result = subprocess.run(["bash", str(ROOT / "build_scripts/lib/flatpakrepo-pin.sh"), str(target), pinned],
+                            text=True, capture_output=True,
+                            env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"})
+    assert result.returncode == 0, result.stderr
+    assert target.read_text() != descriptor.read_text()
+
+
 def test_tuna_flatpak_remote_follows_the_configured_url(tmp_path):
     descriptor, (pinned, _other) = flatpark_descriptor(tmp_path / "key")
     stock = (ROOT / "build_scripts/lib/identity.env").read_text(encoding="utf-8")
@@ -718,7 +734,7 @@ def test_tuna_flatpak_remote_follows_the_configured_url(tmp_path):
     (stale / "tuna-os.flatpakrepo").write_text("[Flatpak Repo]\nUrl=oci+https://tunaos.org/flatpak\n")
     result, log, remotes = flatpak_remote(tmp_path / "stock", stock, descriptor)
     assert result.returncode == 0, result.stderr
-    assert log == ["https://dl.flathub.org/repo/flathub.flatpakrepo", "https://dl.flatpark.org/flatpark.flatpakrepo"]
+    assert log == ["https://dl.flatpark.org/flatpark.flatpakrepo"]
     assert not (remotes / "tuna-os.flatpakrepo").exists()
     assert "TUNAOS_FLATPAK_REMOTES_OK" in result.stdout
     expected = remotes.parents[2] / "usr/share/tunaos/flatpak-remotes.expected"
@@ -739,7 +755,7 @@ def test_tuna_flatpak_remote_follows_the_configured_url(tmp_path):
     drop_tuna_os_apps(fork)
     result, log, remotes = flatpak_remote(tmp_path / "none", config.render_identity(fork), descriptor)
     assert result.returncode == 0, result.stderr
-    assert log == ["https://dl.flathub.org/repo/flathub.flatpakrepo"]
+    assert log == []
     assert not (remotes / "tuna-os.flatpakrepo").exists() and not (remotes / "flatpark.flatpakrepo").exists()
 
 

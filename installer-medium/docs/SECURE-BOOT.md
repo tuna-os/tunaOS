@@ -21,7 +21,8 @@ menu.
 ## Verified facts
 
 Each row names its source. "Not verified" marks a claim with no source.
-The date of each measurement is 2026-11-25. These tables are evidence with a
+The date of each measurement is 2026-11-25, unless a section gives a different
+date. These tables are evidence with a
 date. They are not a live status.
 
 ### systemd
@@ -142,7 +143,12 @@ What the rows mean:
   GRUB has two signatures and still verifies. Rawhide stays on GRUB until a
   shim with the 2025 CA ships.
 - **EL10, Fedora 44, ELN, Hummingbird and each Ubuntu release** ship only an
-  unsigned systemd-boot. They stay on GRUB with `distro-chain`.
+  unsigned systemd-boot. They stay on GRUB with `distro-chain`. The Ubuntu
+  variants are the exception, by the maintainer decision of 2026-11-25
+  ([#4955](https://github.com/tuna-os/tunaOS/issues/4955#issuecomment-7152700988)):
+  grouper, gurnard and stingray keep systemd-boot and composefs, with
+  `tunaos-key`. The rows above stay as measured; `decisions` in
+  `installer-medium/evidence/bootloader-target.json` holds the decision.
 - **Arch, Gentoo, tromso and brussels** have no distro signature that a
   Microsoft-signed shim accepts. tunaOS must sign: `tunaos-key`.
 - No base has a systemd-boot with a Microsoft signature.
@@ -155,8 +161,67 @@ Not verified:
 - A boot on real firmware for any row, and the SBAT and dbx state there.
 - aarch64, except Debian 13 (signed, accepted) and Fedora Rawhide (signed,
   refused by the x64 shim certificate).
-- Points 2 and 3 of #4955: bootc support for `--bootloader systemd` per
-  backend, and distro-signed UKIs. This work did not measure them.
+- An install with `--bootloader systemd`, and a boot of a distro UKI. The two
+  sections below come from source and from signature checks.
+
+### bootc and `--bootloader systemd`
+
+This is point 2 of #4955. The data lives in `bootc_systemd_boot` in
+`installer-medium/evidence/bootloader-target.json`. The date is 2026-12-22.
+The rows come from the source of bootc. No install was run.
+
+| Backend | Accepts it | What bootc does | Source |
+|---|---|---|---|
+| composefs | yes | the composefs install calls install_systemd_boot, which runs bootctl install | [v1.16.10 `boot.rs`](https://github.com/bootc-dev/bootc/blob/v1.16.10/crates/lib/src/bootc_composefs/boot.rs#L1677), [v1.16.10 `bootloaders.md`](https://github.com/bootc-dev/bootc/blob/v1.16.10/docs/src/bootloaders.md?plain=1#L16) |
+| ostree | no | the ostree install stops with "bootupd is required for ostree-based installs" | [v1.16.10 `install.rs`](https://github.com/bootc-dev/bootc/blob/v1.16.10/crates/lib/src/install.rs#L1885-L1887), [v1.17.7 `install.rs`](https://github.com/bootc-dev/bootc/blob/v1.17.7/crates/lib/src/install.rs#L2212-L2214) |
+
+- The answer is the same at each tag from v1.15.2 to v1.17.7 that was read.
+- So a move of an ostree cell to systemd-boot is also a move to composefs.
+- A UKI in the image also selects the composefs backend
+  ([v1.16.10 `install.rs`](https://github.com/bootc-dev/bootc/blob/v1.16.10/crates/lib/src/install.rs#L1660-L1662)).
+
+### Signed UKIs per base
+
+This is point 3 of #4955. The data, with each package URL, lives in
+`signed_uki` in `installer-medium/evidence/bootloader-target.json`. The date
+is 2026-12-22. The method is the same as for systemd-boot above.
+
+| Base | UKI package | Signed | Signer | Shim accepts it | Evidence |
+|---|---|---|---|---|---|
+| AlmaLinux 10 | kernel-uki-virt 6.12.0-264.28.1.el10_3 (BaseOS) | yes | AlmaLinux Secure Boot Signing / AlmaLinux Secure Boot CA | yes | sbverify --cert with the shim vendor certificate: Signature verification OK |
+| AlmaLinux Kitten 10 | kernel-uki-virt 6.12.0-295.el10 (BaseOS) | yes | AlmaLinux Secure Boot Signing / AlmaLinux Secure Boot CA | yes | sbverify --cert with the shim vendor certificate: Signature verification OK |
+| CentOS Stream 10 | kernel-uki-virt 6.12.0-295.el10 (BaseOS) | yes | CentOS Secure Boot Signing 804 / CentOS Secure Boot CA 8 | yes | sbverify --cert with the shim vendor certificate: Signature verification OK |
+| RHEL 10 | none | unknown | none | unknown | not verified: the RHEL repositories are not public |
+| Fedora 44 | kernel-uki-virt 7.3.10-200.fc44 (updates) | yes | kernel-signer / fedoraca (Fedora Secure Boot CA 20200709) | yes | sbverify --cert with the shim vendor certificate: Signature verification OK |
+| Fedora Rawhide | kernel-uki-virt 7.4.0-0.rc7.261218g93204efc930b.57.fc46 | yes | kernel-signer / fedoraca (Fedora Secure Boot CA 20200709) | yes | sbverify --cert with the shim vendor certificate: Signature verification OK |
+| Fedora ELN | kernel-uki-virt 7.4.0-0.rc7.261218g93204efc930b.57.eln161 (BaseOS) | yes | kernel-signer / fedoraca (Fedora Secure Boot CA 20200709) | yes | sbverify --cert with the shim vendor certificate: Signature verification OK |
+| Hummingbird | none | no | none | no | the public-hummingbird index has systemd-ukify and no kernel-uki package; the image takes its kernel from Fedora 44 |
+| Ubuntu 26.04 | linux-image-7.0.0-1023-azure-fde 7.0.0-1023.23 (main); Azure only | yes | Canonical Ltd. Secure Boot Signing (2022 v1) / Canonical Ltd. Master Certificate Authority | yes | sbverify --cert with the shim vendor certificate: Signature verification OK |
+| Ubuntu 24.04 | linux-image-7.0.0-1023-azure-fde 7.0.0-1023.23~24.04.1 (main); Azure only | yes | Canonical Ltd. Secure Boot Signing (2022 v1) / Canonical Ltd. Master Certificate Authority | yes | sbverify --cert with the shim vendor certificate: Signature verification OK |
+| Ubuntu interim | linux-image-7.3.0-1005-azure-fde 7.3.0-1005.6 (26.10 main); Azure only | yes | Canonical Ltd. Secure Boot Signing (2022 v1) / Canonical Ltd. Master Certificate Authority | yes | sbverify --cert with the shim vendor certificate: Signature verification OK; 25.10 and 27.04 were not read |
+| Debian 13 | none | no | none | no | the package index has no UKI; systemd-ukify only builds one |
+| Debian sid | none | no | none | no | the package index has no UKI; systemd-ukify only builds one |
+| openSUSE Tumbleweed | uki-default 0.1.0_5_k7.3.9-5.32 (oss) | yes | openSUSE Secure Boot Signkey / openSUSE Secure Boot CA | yes | sbverify --cert with the shim vendor certificate: Signature verification OK; uki-vanilla gives the same result |
+| Arch Linux | none | no | none | no | the package search finds only systemd-ukify, which builds a UKI |
+| Gentoo | gentoo-kernel-bin 7.3.10 (USE=generic-uki) | yes | Gentoo Distribution Kernel Signing Key (self-signed) | no | sbverify --list names one self-signed certificate, and Gentoo has no Microsoft-signed shim that holds it; cmdline is the default of six profiles |
+| tromso (BuildStream) | none | no | none | no | the documentation of the image says that it has no UKI; the image was not pulled |
+| brussels (BuildStream) | none | no | none | no | the documentation of the image says that it has no UKI; the image was not pulled |
+| Wolfi | none | no | none | no | the package index has no UKI and no kernel image |
+
+**No cell can use a distro UKI as it is.** bootc needs the composefs digest of
+the image on the UKI command line. It refuses a UKI with no digest or with a
+different one
+([v1.16.10 `boot.rs`](https://github.com/bootc-dev/bootc/blob/v1.16.10/crates/lib/src/bootc_composefs/boot.rs#L980-L1013)).
+No UKI in the table has a `composefs=` argument. A distro cannot add it,
+because the digest belongs to the tunaOS image.
+
+- A UKI for a tunaOS image is thus a tunaOS build, and tunaOS must sign it.
+  That needs the tunaOS key and its enrolment on each base.
+- `distro-chain` cells keep Type #1 entries with the distro-signed kernel.
+- From v1.17.3, bootc also reads the digest from a UKI add-on
+  ([v1.17.7 `boot.rs`](https://github.com/bootc-dev/bootc/blob/v1.17.7/crates/lib/src/bootc_composefs/boot.rs#L2100-L2102)).
+  A distro UKI with a tunaOS add-on is then possible. tunaOS must sign that
+  add-on, so it needs the same key. Nobody tested this.
 
 ## The two modes
 
@@ -165,15 +230,53 @@ stops the build.
 
 ### `distro-chain`
 
-`secureboot.py check` verifies the medium and stages nothing.
+`secureboot.py check` verifies the medium. On a GRUB cell nothing is staged:
+the image installs the whole chain.
+
+A systemd-boot cell needs two files first, because `bootc install --bootloader
+systemd` installs only systemd-boot. `secureboot.py stage-distro` copies them:
+
+| ESP path | File |
+|---|---|
+| `EFI/BOOT/BOOTX64.EFI` | the distro's shim, signed by Microsoft |
+| `EFI/BOOT/grubx64.efi`, or `EFI/BOOT/grub.efi` on openSUSE | the distro-signed systemd-boot, under the name that shim starts |
+
+- The stage verifies before it copies. A Microsoft UEFI CA must sign shim, the
+  vendor certificate in shim must be the pin of the base in `bases.toml`, and
+  systemd-boot must verify against that certificate. A refused input leaves the
+  ESP as it was.
+- It enrols nothing: it writes no file under `loader/keys` and no `.cer` file.
+- shim comes from the package that `shim_package` in `bases.toml` names.
+  `live-distro-shim.sh` downloads it in the live layer, from the repositories of
+  the cell image, and does not install it. Every other build passes an empty
+  package name.
+- `distro-files.sh` takes both files out of the live image. The mounted root
+  of a composefs medium is the sysroot, so its `/usr` is not the image's.
+- Debian 13 and Debian sid on amd64 have a `shim_package`. On 2026-12-23 the
+  shim of both suites (`shim-signed` 1.51~1+deb13u1+16.1-2~deb13u1 and
+  1.51+16.1-2) and the signed systemd-boot of both (257.13-1~deb13u1 and
+  263-1) passed the checks of this stage. Nothing was booted.
+- openSUSE Tumbleweed (sailfin) on x86_64 has `shim_package = "shim"` and
+  `shim_loader = "grub.efi"`, the name that openSUSE's shim starts. The live
+  layer takes `shim-opensuse.efi`. openSUSE signs systemd-boot in place, so the
+  live layer also copies it to the `.signed` name. On 2026-12-30 the stage and
+  the check passed on the files of `shim` 16.1-4.3 and `systemd-boot` 262.2-2.2
+  (oss). No medium was built and nothing was booted, so the sailfin cells are
+  unproven with Secure Boot on. The kernel check is not run.
+
+The check, for each cell:
 
 - The trust root is the shim on the ESP. A Microsoft UEFI CA must sign it.
 - The loader and each kernel must verify against a certificate inside that
   shim. The check runs `sbverify --cert`; it never compares names.
-- `--pin-sha256` also pins the distro certificate from `bases.toml`.
+- `--pin-sha256` also pins the distro certificate from `bases.toml`. A
+  systemd-boot cell passes it; a GRUB cell does not yet.
 - A UKI that the distro did not sign stops the build. That includes a UKI
   with a tunaOS signature, because this mode has no tunaOS key.
-- A `loader/keys` directory or a `.cer` file on the ESP stops the build.
+- A file under `loader/keys` or a `.cer` file on the ESP stops the build. Empty
+  directories do not: `bootctl install` always creates an empty `loader/keys`
+  (`esp_subdirs` in `src/bootctl/bootctl-install.c`, v257.13, v262.2 and v263).
+  The build never deletes a key, because that would hide what the image ships.
 - `secureboot.py entry` writes a Type #1 entry, and only for a kernel that
   passes the check.
 
@@ -293,6 +396,85 @@ The committed certificate: `CN=TunaOS Secure Boot Signing 2026`, RSA 2048,
 valid to 2036-11-22. Its SHA-256 fingerprint is
 `D2:6E:13:44:87:FC:8F:99:43:0E:41:6B:3F:BD:8F:AE:EF:4B:CD:FC:A1:09:B1:39:7E:29:A7:B3:1B:3C:48:2C`.
 A test pins it and fails one year before the expiry date.
+
+## The e2e run with Secure Boot on
+
+`image-installer.yml` has the input `secure_boot`, off by default. A scheduled run,
+a push and a pull request never set it. **Two cells are proven with Secure Boot
+on: `flounder:kde` (systemd-boot) and `albacore:gnome` (GRUB). Each other cell
+is unproven.**
+
+| | `flounder:kde` | `albacore:gnome` |
+|---|---|---|
+| Run | 51487071813, 2026-12-24, `main` at `8d1b4d88c` | 51590463938, 2026-12-24, `main` (the records name no commit) |
+| Installer pin | `4d101ccc` | `4d101ccc` |
+| Chain | systemd-boot, composefs | GRUB, ostree |
+| Stage records | 7/7 `pass` on USB and CD | 7/7 `pass` on USB and CD |
+| `SecureBoot`, live and installed | 1 and 1 on USB, 1 and 1 on CD | 1 and 1 on USB, 1 and 1 on CD |
+| Stage 7 | Two digests | Two digests |
+| Pictures opened by an agent | 46 of 46 | 56 of 56 |
+| Pictures agree | Yes | Yes |
+| Result | proven | proven |
+
+- An agent read the records and opened the pictures, on contact sheets at
+  reduced size. No person has opened them.
+- `albacore:gnome`: `usb-7-switch-rollback.png` and
+  `cdrom-7-switch-rollback.png` show the login screen. `greeter-wait` records a
+  greeter on seat0 before each stage 7 picture. `known-failures` is empty on
+  both lanes.
+- `albacore:gnome`: `usb-5-first-boot-setup.png` and
+  `cdrom-5-first-boot-setup.png` show the wallpaper with no setup window. The
+  later stage 5 pictures on both lanes show the setup pages.
+- Run 51318804315 (`albacore:gnome`, 2026-12-23, `main` at `79288ce61`) is
+  history. Its records passed, but `usb-7-switch-rollback.png` showed only the
+  boot splash. The harness now waits for the greeter before that picture.
+- `flounder:kde`: `known-failures` lists three failed units on each lane
+  (`bootc-image-factory-build`, `speech-dispatcherd` and
+  `systemd-networkd-wait-online`, #5976).
+- Black pictures that belong to no stage verdict: `usb-0-boot-01.png`,
+  `cdrom-0-boot-01.png` and `cdrom-unlock-probe.png` of `flounder:kde`, and
+  those three and `usb-unlock-probe.png` of `albacore:gnome`. They were taken
+  while the machine started. The two `0-boot` pictures of `albacore:gnome` show
+  the firmware logo on black.
+- Boot chain in the serial logs: `albacore:gnome` starts `shimx64.efi` or
+  `shim.efi`, then GRUB 2.12. `flounder:kde` shows the systemd-boot menu. Its
+  log does not name shim, and no log prints the Secure Boot state. The
+  `SecureBoot` values come from the stage records only.
+- Both runs used QEMU with OVMF. Real hardware: not run.
+
+- Run 51235381040 (`albacore:gnome`) had this input on, but it stopped in
+  `Prepare host`, before the medium was built. So it says nothing about the
+  boot chain.
+
+With the input on:
+
+- The medium build gets `MEDIUM_SECURE_BOOT` from the cell, so
+  `stage-medium.sh` checks the chain. On a systemd-boot cell it stages shim and
+  the signed systemd-boot first.
+- `run_e2e.py --secure-boot` boots `OVMF_CODE_4M.secboot.fd` with a copy of
+  `OVMF_VARS_4M.ms.fd` (Microsoft keys enrolled) and SMM. The copy stays for
+  the restart into the installed system.
+- The harness reads the `SecureBoot` EFI variable in the guest, in the live
+  session and again in the installed system. Stage 1 or stage 5 fails when the
+  value is not 1 or cannot be read. `secure_boot` in `<boot>-stages.json` holds
+  both values, and `secure_boot` in `results.json` holds the mode.
+- The run never publishes.
+- The run has no virgl, because that path boots firmware with no Secure Boot
+  store. A cell whose compositor needs virgl (COSMIC, niri) can fail for that
+  reason alone.
+
+The input takes `distro-chain` cells only. The run stops before the build when
+a selected cell has another mode. So name one cell; `grid` always stops.
+
+Not done yet:
+
+- a CI step that signs a `tunaos-key` medium;
+- an `image-installer.yml` run of a sailfin cell with `secure_boot=true`
+  (#6131): not run;
+- shim on Debian arm64 media;
+- `systemd-sysinstall` in `fishermand`;
+- the bootloader switch of each variant, one PR each with a booted upgrade
+  and a rollback.
 
 ## What the user sees
 
@@ -442,14 +624,21 @@ How the installer avoids a lockout:
 - **No UKI for tromso and brussels.** See the first threat note.
 - **The installed ESP.** `bootctl install` and bootc copy only the signed
   systemd-boot. `fishermand` must copy shim, MokManager and the certificate
-  (tuna-os/fisherman#521). No unit refreshes them after an update.
+  (tuna-os/fisherman#521). No unit refreshes them after an update. This also
+  holds for a Debian `distro-chain` cell: the stage writes the ESP of the
+  medium only. But the installed `flounder:kde` of run 51487071813 booted from
+  its disk with `SecureBoot` 1. The artifact does not list the files of that
+  ESP, so what the firmware starts there is not verified.
 - **dbx updates and PCR 7.** A signed PCR policy or `systemd-pcrlock` solves
   that. This work does not add one.
 - **Key rotation and revocation** for the tunaOS key, and an SBAT entry for
   the files that tunaOS signs.
 - **Fedora Rawhide on systemd-boot**, until a shim with the 2025 CA ships.
-- **A boot test.** Stage 4 of the e2e track (#4910) must prove each mode
-  with Secure Boot on. No test here boots firmware.
+- **A boot test.** The e2e track (#4910) must prove each mode with Secure
+  Boot on. The harness can now do that for `distro-chain`
+  ([above](#the-e2e-run-with-secure-boot-on)). `flounder:kde` (systemd-boot)
+  and `albacore:gnome` (GRUB) are proven, in QEMU. Real hardware is not run.
+  No `tunaos-key` cell has run with Secure Boot on.
 
 ## Config fields for the resolver
 
@@ -474,6 +663,8 @@ Rules for the validator:
 
 | Symptom | Cause | Fix |
 |---|---|---|
+| The check refuses a systemd-boot medium with "no .vendor_cert section; not a shim", or with "shim missing" when `EFI/BOOT` is empty. | `bootctl install` writes systemd-boot itself as `EFI/BOOT/BOOTX64.EFI`. | `secureboot.py stage-distro` puts shim there and systemd-boot next to it. |
+| The check refuses a systemd-boot medium with "loader/keys present: distro-chain enrols no key", and `loader/keys` is empty. | `bootctl install` always creates that directory. An older check refused the directory itself. | The check now refuses only content, and names each file: "loader/keys/auto/db.auth: distro-chain enrols no key". Remove that file from the image. |
 | `openssl x509 -fingerprint -sha256 -ext ...` prints a digest that no other tool gives. | OpenSSL 4.1 hashes a copy with only the named extensions. The digest `A0:AE:D3:13...` for the tunaOS certificate came from that. | Take the digest with no `-ext`, or run `sha256sum` on the DER file. The test pins `d26e1344...`. |
 | A real shim has "no `.vendor_cert` section". | A PE header holds 8 name bytes. Longer names are `/N` offsets into the COFF string table. | `pe_sections` reads the string table. A test builds such a file. |
 | `tuna-secure-boot plan` printed a state for an unknown mode. | bash does not pass `set -e` into `$(...)`. | `shopt -s inherit_errexit`; a bats test covers the unknown mode. |

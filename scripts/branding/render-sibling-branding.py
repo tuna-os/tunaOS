@@ -23,12 +23,12 @@ DIR receives:
   os-release         the branding keys of /usr/lib/os-release (the repository
                      adds the technical ones: ID_LIKE, VERSION_ID, ...)
   rootfs/            files to install at the same paths in the image: the
-                     fastfetch config and lettermark, /etc/issue, the logo,
+                     fastfetch config and art, /etc/issue, the logo,
                      plymouthd.defaults, and the runtime branding check
 
 The output names no commit and no date, so a new pin renders the same bytes
 unless the configuration changed. Needs the pinned requirements-branding.txt
-(pyfiglet) for the lettermark.
+(pyfiglet) for the art of an emoji nobody has drawn.
 """
 
 from __future__ import annotations
@@ -89,32 +89,32 @@ def ascii_letters(name: str) -> str:
     return unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
 
 
-def lettermark(root: Path, name: str) -> str:
-    """The name as make-fastfetch-logos.py renders a variant's."""
+def fastfetch_logo(root: Path, emoji: str, name: str, accent: str, source: str) -> tuple[str, dict]:
+    """The art and the config's logo object, as make-fastfetch-logos.py makes a variant's."""
     logos = load_module("tunaos_fastfetch_logos", root / "scripts/branding/make-fastfetch-logos.py")
-    return "\n".join(logos.two_tone(line) for line in logos.render(ascii_letters(name))) + "\n"
+    lines, layout = logos.logo(emoji, ascii_letters(name), accent)
+    return "\n".join(lines) + "\n", logos.settings(source, layout)
 
 
-def fastfetch_config(pid: str, sid: str, project_name: str, base: str, rgb: str) -> str:
+def fastfetch_config(sid: str, project_name: str, base: str, rgb: str, logo: dict) -> str:
     accent = f"38;2;{rgb.replace(',', ';')}"
     config = {
         "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
-        "logo": {
-            "type": "file",
-            "source": f"/usr/share/{pid}/fastfetch/{sid}.txt",
-            "position": "top",
-            "color": {"1": accent, "2": "90"},
-            "padding": {"top": 1, "left": 2},
+        "logo": logo,
+        # A long line is cut: wrapped, it would run through the art.
+        "display": {
+            "separator": "  ",
+            "disableLinewrap": True,
+            "color": {"keys": accent, "title": accent},
         },
-        "display": {"separator": "  ", "color": {"keys": accent, "title": accent}},
         "modules": [
             "title",
-            "separator",
             {
                 "type": "os",
                 "key": "system  ",
-                "format": f"{{pretty-name}}  ·  part of {project_name}, built on {base}",
+                "format": f"{{pretty-name}}  ·  part of {project_name}",
             },
+            {"type": "custom", "key": "built on", "format": base},
             {"type": "kernel", "key": "kernel  ", "format": "{release}"},
             {"type": "uptime", "key": "uptime  "},
             "break",
@@ -131,7 +131,7 @@ def fastfetch_config(pid: str, sid: str, project_name: str, base: str, rgb: str)
             {"type": "disk", "key": "disk    ", "hideFS": "overlay"},
             {"type": "battery", "key": "battery "},
             "break",
-            {"type": "colors", "paddingLeft": 2},
+            {"type": "colors", "symbol": "circle"},
         ],
     }
     header = (
@@ -224,10 +224,12 @@ def render(root: Path, config_path: Path, sibling_id: str, out: Path) -> dict[st
     write(rootfs / f"usr/share/{pid}/sibling-branding.env", env_text)
     write(rootfs / f"usr/share/{pid}/sibling-os-release", osr_text)
 
-    write(rootfs / f"usr/share/{pid}/fastfetch/{sibling_id}.txt", lettermark(root, name))
+    art_path = f"usr/share/{pid}/fastfetch/{sibling_id}.txt"
+    art, art_config = fastfetch_logo(root, record["emoji"], name, branding["accent"], f"/{art_path}")
+    write(rootfs / art_path, art)
     write(
         rootfs / "etc/xdg/fastfetch/config.jsonc",
-        fastfetch_config(pid, sibling_id, project["name"], branding["base"], rgb),
+        fastfetch_config(sibling_id, project["name"], branding["base"], rgb, art_config),
     )
     write(
         rootfs / f"etc/profile.d/{pid}-fastfetch.sh",

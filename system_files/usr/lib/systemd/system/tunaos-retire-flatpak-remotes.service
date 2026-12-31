@@ -1,0 +1,11 @@
+[Unit]
+Description=Delete retired TunaOS Flatpak remotes
+ConditionPathExists=/usr/bin/flatpak
+# flatpak-preinstall removes the apps that the image no longer lists, and an
+# app keeps its remote. The branding contract compares the remotes.
+After=local-fs.target flatpak-preinstall.service
+Before=tunaos-branding-contract.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/tunaos/retire-flatpak-remotes

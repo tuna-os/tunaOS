@@ -1,0 +1,152 @@
+# Pipelines-as-Code: the `lockfile` and `zizmor` jobs of
+# .github/workflows/actions-security.yml for this repository's own pull
+# requests, on the tuna-os cluster (namespace pac-tuna-os, node bihar). They
+# need 10 seconds of work and waited up to 30 minutes for a GitHub-hosted
+# runner. It has no path filter, as the workflow.
+#
+# Same tools, versions and arguments as the workflow (keep them in step): the
+# gh-actions-lock v0.4.1 release binary, and zizmor 1.32.0 as
+# zizmor-action@v0.9.2 calls it, online audits included. Both check the merge
+# of the pull request into its base, as GitHub does.
+#
+# Never a fork's code: source_url == target_url holds only for a branch of
+# this repository. Forks, the merge queue and pushes stay on GitHub.
+#
+# git_auth_secret is this run's own token, scoped to this repository. Only the
+# two pinned tools get it, and no step runs code from the pull request.
+apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  name: tunaos-actions-security
+  labels:
+    # A few seconds of work: its own Kueue quota, not the repository's
+    # (tuna-os/cluster infrastructure/tekton-kueue).
+    tuna-os/light: "true"
+  annotations:
+    pipelinesascode.tekton.dev/on-cel-expression: >-
+      event == "pull_request" && target_branch == "main" && source_url == target_url
+    pipelinesascode.tekton.dev/cancel-in-progress: "true"
+    pipelinesascode.tekton.dev/max-keep-runs: "5"
+spec:
+  params:
+    - {name: repo_url, value: "{{ repo_url }}"}
+    - {name: source_url, value: "{{ source_url }}"}
+    - {name: revision, value: "{{ revision }}"}
+    - {name: pull, value: "{{ pull_request_number }}"}
+    - {name: base, value: "{{ target_branch }}"}
+  taskRunTemplate:
+    serviceAccountName: pac-runner
+    podTemplate:
+      nodeSelector: {kubernetes.io/hostname: bihar}
+      tolerations:
+        - {key: tuna-os/slow-link, operator: Exists, effect: NoSchedule}
+  timeouts:
+    pipeline: 15m
+  pipelineSpec:
+    params:
+      - {name: repo_url}
+      - {name: source_url}
+      - {name: revision}
+      - {name: pull}
+      - {name: base}
+    tasks:
+      - name: check
+        params:
+          - {name: repo_url, value: $(params.repo_url)}
+          - {name: source_url, value: $(params.source_url)}
+          - {name: revision, value: $(params.revision)}
+          - {name: pull, value: $(params.pull)}
+          - {name: base, value: $(params.base)}
+        taskSpec:
+          params:
+            - {name: repo_url}
+            - {name: source_url}
+            - {name: revision}
+            - {name: pull}
+            - {name: base}
+          volumes:
+            - name: src
+              emptyDir: {}
+            # The two tool archives (digests checked every time), git mirrors.
+            - name: tools
+              hostPath: {path: /var/lib/tuna-ci-cache/actions-security, type: DirectoryOrCreate}
+            - name: token
+              secret: {secretName: "{{ git_auth_secret }}"}
+          steps:
+            - name: check
+              image: mirror.gcr.io/library/buildpack-deps:noble
+              computeResources:
+                requests: {cpu: 100m, memory: 128Mi}
+                limits: {cpu: "2", memory: 1Gi}
+              env:
+                - {name: REPO, value: $(params.repo_url)}
+                - {name: SOURCE, value: $(params.source_url)}
+                - {name: REV, value: $(params.revision)}
+                - {name: PULL, value: $(params.pull)}
+                - {name: BASE, value: $(params.base)}
+              volumeMounts:
+                - {name: src, mountPath: /workspace/src}
+                - {name: tools, mountPath: /tools}
+                - {name: token, mountPath: /run/token, readOnly: true}
+              script: |
+                #!/usr/bin/env bash
+                set -euo pipefail
+                # "/test" in a comment skips the trigger condition; this does not.
+                if [ "$SOURCE" != "$REPO" ]; then
+                  echo "refusing $SOURCE: a fork's code never runs on the cluster"
+                  exit 1
+                fi
+                retry() { for a in 1 2 3 4; do "$@" && return 0; sleep $((a * 5)); done; return 1; }
+
+                # A bare mirror on the node, so a run fetches only what is new.
+                git config --global --add safe.directory '*'
+                git config --global advice.detachedHead false
+                m=/tools/git/${REPO##*/}.git
+                mkdir -p "$m"
+                (
+                  flock 9
+                  [ -f "$m/HEAD" ] || git init -q --bare "$m"
+                  git -C "$m" config gc.autoDetach false
+                  retry git -C "$m" fetch -q --no-tags "$REPO" "+refs/heads/$BASE:refs/heads/base" "+$REV:refs/pr/$PULL-head"
+                  # GitHub's merge commit when it belongs to this head, else the head.
+                  if git -C "$m" fetch -q --no-tags "$REPO" "+refs/pull/$PULL/merge:refs/pr/$PULL" &&
+                      [ "$(git -C "$m" rev-parse "refs/pr/$PULL^2")" = "$REV" ]; then
+                    echo "checking the merge of $REV into $BASE"
+                    git -C "$m" rev-parse "refs/pr/$PULL" > /tmp/commit
+                  else
+                    echo "no merge commit for $REV; checking the head"
+                    echo "$REV" > /tmp/commit
+                  fi
+                  git clone -q --no-checkout "$m" /workspace/src/repo
+                  git -C /workspace/src/repo fetch -q "$m" "$(cat /tmp/commit)"
+                ) 9>"$m.lock"
+                cd /workspace/src/repo
+                git remote set-url origin "$REPO"
+                git checkout -q "$(cat /tmp/commit)"
+                git log -1 --oneline
+
+                # tool FILE SHA256 URL
+                tool() {
+                  if ! echo "$2  /tools/$1" | sha256sum -c --status 2>/dev/null; then
+                    retry curl -fsSL --max-time 120 -o "/tools/$1.$$" "$3"
+                    echo "$2  /tools/$1.$$" | sha256sum -c --quiet
+                    mv "/tools/$1.$$" "/tools/$1"
+                  fi
+                }
+                tool gh-actions-lock-v0.4.1 39deb2fe714dbf74b073d8245fc7f3d50cd0eee18d5c0900e9e849ae933ae17e \
+                  https://github.com/github/gh-actions-lock/releases/download/v0.4.1/linux-amd64
+                tool zizmor-1.32.0.tar.gz bb110cc765eca9cd7efb2e284a956be5974c60027b0970f16397d86208a9957b \
+                  https://github.com/zizmorcore/zizmor/releases/download/v1.32.0/zizmor-x86_64-unknown-linux-gnu.tar.gz
+                install -D -m 0755 /tools/gh-actions-lock-v0.4.1 /opt/t/gh-actions-lock
+                tar -xzf /tools/zizmor-1.32.0.tar.gz -C /opt/t
+                export GH_TOKEN; GH_TOKEN=$(cat /run/token/git-provider-token)
+
+                # Both always run; the last lines name what failed.
+                failed=
+                echo "==> lockfile"
+                /opt/t/gh-actions-lock --verify || failed="$failed lockfile"
+                echo "==> zizmor"
+                /opt/t/zizmor --persona=regular --format=plain --collect=default --color=never -- . ||
+                  failed="$failed zizmor"
+                if [ -n "$failed" ]; then echo "FAILED:$failed"; exit 1; fi
+                echo "lockfile and zizmor passed"

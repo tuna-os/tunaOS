@@ -16,7 +16,25 @@
 # published overlay's org.tunaos.live-overlay.base-digest follows the base
 # instead of going stale until the weekly run. tacklebox refuses an overlay
 # bound to any other base (fail-closed since #425).
+#
+# A push to main that changes image-versions.yaml rebuilds only the overlays
+# whose installer differs from the one pinned there
+# (scripts/live_overlay_installer_pin.py). Most such pushes move another pin
+# and then build nothing. Without this, a fixed installer reached the browser
+# media only with the weekly run (#5971).
+#
+# Every six hours the same comparison runs on a schedule. It also rebuilds an
+# overlay whose base-digest the base tag no longer names, however the tag moved
+# or the dispatched rebuild was lost (#5888). A green drift check can have built
+# nothing, so scheduled-failure-alert.yml does not close an issue on it.
 name: Live Overlay Artifacts
+# Per-cell fan-out, not retries: every dispatch for a day's promotions runs on
+# the same main SHA. The cell and base digest tell the rerun audit them apart;
+# only a repeated title is a retry (#5894). Drift checks take their run number:
+# the alert reads that title, and each one compares anew.
+run-name: >-
+  ${{ github.event.schedule == '57 */6 * * *' && format('Live Overlay drift check {0}', github.run_number)
+  || format('Live Overlay {0}:{1} {2}', inputs.variant || 'all', inputs.flavors || 'all', inputs.base_index_digest) }}
 
 on:
   workflow_dispatch:
@@ -39,17 +57,36 @@ on:
         required: false
         default: ""
         type: string
+      only_stale:
+        description: "Build only overlays with another installer pin or a moved base"
+        required: false
+        default: false
+        type: boolean
+  push:
+    branches: [main]
+    paths: [image-versions.yaml]
   schedule:
     # Weekly, after image builds.
     - cron: "30 9 * * 3"
+    # Drift check: rebuilds only stale overlays.
+    - cron: "57 */6 * * *"
 
 # One run per cell: a newer Promote's run cancels the older one, whose base
 # is no longer the tag's. Runs over different selections can still overlap
 # (the weekly 'all' run beside a per-cell one), so publish-compatible-index
 # also refuses to bind a base the tag no longer names.
+#
+# Stale runs wait for each other instead: image-versions.yaml changes often for
+# other pins, and such a push (or the next drift check) must not cancel a rebuild
+# that is half done. The
+# waiting run compares again when it starts, so it builds what is still stale.
 concurrency:
-  group: live-overlay-${{ inputs.variant || 'all' }}-${{ inputs.flavors || 'all' }}
-  cancel-in-progress: true
+  group: >-
+    live-overlay-${{ (github.event_name == 'push' || github.event.schedule == '57 */6 * * *' || inputs.only_stale)
+    && 'stale' || format('{0}-{1}', inputs.variant || 'all', inputs.flavors || 'all') }}
+  cancel-in-progress: >-
+    ${{ !(github.event_name == 'push' || github.event.schedule == '57 */6 * * *' || inputs.only_stale)
+    && github.event_name != 'schedule' }}
 
 permissions:
   contents: read
@@ -80,6 +117,8 @@ jobs:
           WANT_VARIANT: ${{ inputs.variant || 'all' }}
           WANT_FLAVOR: ${{ inputs.flavors || 'all' }}
           BASE_INDEX_DIGEST: ${{ inputs.base_index_digest }}
+          ONLY_STALE: ${{ github.event_name == 'push' || github.event.schedule == '57 */6 * * *' || inputs.only_stale }}
+          PUBLISH_DEST: ${{ steps.dest.outputs.destination }}
         run: |
           # The selection (and why it is what it is) lives in the script, which
           # Promote's dispatch shares so the two cannot disagree on a cell.
@@ -94,7 +133,11 @@ jobs:
               exit 1
             fi
           fi
-          MATRIX="$(bash scripts/live-overlay-matrix.sh "$WANT_VARIANT" "$WANT_FLAVOR")"
+          STALE_ARGS=()
+          [[ "$ONLY_STALE" != "true" ]] || STALE_ARGS=(--stale "${PUBLISH_DEST:?}")
+          MATRIX="$(bash scripts/live-overlay-matrix.sh "$WANT_VARIANT" "$WANT_FLAVOR" |
+            python3 scripts/live_overlay_platform_filter.py "${PUBLISH_DEST:?}" |
+            python3 scripts/live_overlay_installer_pin.py "${STALE_ARGS[@]}")"
           COUNT=$(echo "$MATRIX" | jq '.include | length')
           echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
           echo "count=$COUNT" >> "$GITHUB_OUTPUT"
@@ -105,7 +148,8 @@ jobs:
   overlay:
     name: ${{ matrix.variant }}:${{ matrix.flavor }} [${{ matrix.platform }}]
     needs: generate-matrix
-    if: ${{ needs.generate-matrix.outputs.count != '0' }}
+    # Only the default branch writes these artifacts (#4838).
+    if: ${{ needs.generate-matrix.outputs.count != '0' && github.event.repository.default_branch == github.ref_name }}
     permissions:
       contents: read
       packages: write
@@ -113,6 +157,9 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
+      # A moved installer pin can make every cell stale at once (about 160
+      # jobs); image builds need the hosted runners too.
+      max-parallel: 8
       matrix: ${{ fromJson(needs.generate-matrix.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v7.0.1
@@ -150,6 +197,7 @@ jobs:
           IMAGE: ${{ matrix.image }}
           PLATFORM: ${{ matrix.platform }}
           SAFEPLATFORM: ${{ matrix.safeplatform }}
+          INSTALLER_PIN: ${{ matrix.installer_pin }}
           TACKLEBOX_BIN: ${{ steps.tbx.outputs.bin }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PUBLISH_DEST: ${{ needs.generate-matrix.outputs.destination }}
@@ -270,18 +318,40 @@ jobs:
           mkdir -p "$CUSTOMIZE_DIR"
           cp -a "$PWD/live-iso/common/src/." "$CUSTOMIZE_DIR/"
           cp "$PWD/image-versions.yaml" "$CUSTOMIZE_DIR/"
+          cp "$PWD/build_scripts/lib/tunaos-repo.sh" "$CUSTOMIZE_DIR/"
           CUSTOMIZE_SCRIPT="$CUSTOMIZE_DIR/.customize-live-${SAFEPLATFORM}.sh"
           PROVENANCE_CTR=""
           PROVENANCE_FILE=""
+          SHIM_PID=""
           cleanup() {
             rm -rf "$CUSTOMIZE_DIR"
+            [[ -z "$SHIM_PID" ]] || kill "$SHIM_PID" 2>/dev/null || true
             [[ -z "$PROVENANCE_FILE" ]] || sudo rm -f "$PROVENANCE_FILE"
             [[ -z "$PROVENANCE_CTR" ]] || sudo podman rm -f "$PROVENANCE_CTR" >/dev/null
           }
           trap cleanup EXIT
+          # repo.tunaos.org is gone; the image's repo files still name it.
+          # Serve its paths from GHCR on the runner (as build-image-inner.sh
+          # does for builds) and give the container the runner's address.
+          SHIM_PORT=8735
+          SHIM_ADDR="$(ip -4 route get 1.1.1.1 | awk '{for (i = 1; i < NF; i++) if ($i == "src") {print $(i + 1); exit}}')"
+          : "${SHIM_ADDR:?no address for the GHCR package shim}"
+          python3 scripts/ghcr-repo-shim.py --bind 0.0.0.0 --port "$SHIM_PORT" \
+            --pin-key experiences/tuna/tideforge-public.gpg >"$RUNNER_TEMP/ghcr-repo-shim-${SAFEPLATFORM}.log" 2>&1 &
+          SHIM_PID=$!
+          for _ in $(seq 1 20); do
+            curl -fsS --max-time 2 "http://127.0.0.1:${SHIM_PORT}/healthz" >/dev/null 2>&1 && break
+            sleep 0.5
+          done
+          curl -fsS --max-time 2 "http://127.0.0.1:${SHIM_PORT}/healthz" >/dev/null || {
+            cat "$RUNNER_TEMP/ghcr-repo-shim-${SAFEPLATFORM}.log" >&2
+            echo "::error::the GHCR package shim did not start"
+            exit 1
+          }
           {
             echo '#!/usr/bin/env bash'
             echo 'export TUNA_SESSION_ROOT=/'
+            printf 'export TUNA_REPO_SHIM_ADDR=%q\n' "$SHIM_ADDR"
             printf 'export TUNA_INSTALLER_ARCH=%q\n' "$INSTALLER_ARCH"
             printf 'export TUNA_INSTALLER_APP=%q\n' "$INSTALLER_APP"
             printf 'export TUNA_LIVE_BASE_IMAGE=%q\n' "$IMG"
@@ -310,8 +380,13 @@ jobs:
           sudo chown "$(id -u):$(id -g)" "$PROVENANCE_FILE"
           ACTUAL_INSTALLER_APP="$(jq -er '.installer_app_id | strings | select(length > 0)' "$PROVENANCE_FILE")"
           ACTUAL_INSTALLER_REV="$(jq -er '.installer_revision | select(test("^[0-9a-f]{64}$"))' "$PROVENANCE_FILE")"
+          if [[ "${INSTALLER_PIN%@*}" != "$ACTUAL_INSTALLER_APP" ]]; then
+            echo "::error::installed ${ACTUAL_INSTALLER_APP}, but the pin is ${INSTALLER_PIN}"
+            exit 1
+          fi
           sudo podman commit --quiet \
             --change "LABEL org.tunaos.live-overlay.installer=${ACTUAL_INSTALLER_APP}@${ACTUAL_INSTALLER_REV}" \
+            --change "LABEL org.tunaos.live-overlay.installer-pin=${INSTALLER_PIN}" \
             "$PROVENANCE_CTR" "$OUT" >/dev/null
           sudo podman rm -f "$PROVENANCE_CTR" >/dev/null
           PROVENANCE_CTR=""
@@ -322,12 +397,13 @@ jobs:
           # is not the same object. Push OCI explicitly, then replace this tag
           # with the same manifest plus the provenance annotation.
           sudo podman push --format oci "$OUT"
-          (
+          PLATFORM_DIGEST="$(
+            set -e # bash does not carry it into a command substitution
             manifest_dir="$(mktemp -d)"
             trap 'rm -rf "$manifest_dir"' EXIT
             raw="${manifest_dir}/manifest.json"
             annotated="${manifest_dir}/annotated.json"
-            skopeo inspect --raw "docker://${OUT}" >"$raw"
+            read_pushed_manifest "$OUT" >"$raw"
             jq --arg key "org.tunaos.live-overlay.base-digest" \
               --arg value "$BASE_DIGEST" '
                 if .mediaType != "application/vnd.oci.image.manifest.v1+json"
@@ -353,12 +429,13 @@ jobs:
                 --request PUT \
                 --header "Content-Type: application/vnd.oci.image.manifest.v1+json" \
                 --data-binary "@${annotated}" \
-                "https://${overlay_registry}/v2/${overlay_path}/manifests/${OUT##*:}"
-            skopeo inspect --raw "docker://${OUT}" |
-              jq -e --arg value "$BASE_DIGEST" \
-                '.annotations["org.tunaos.live-overlay.base-digest"] == $value' >/dev/null
-          )
-          PLATFORM_DIGEST="$(skopeo inspect --format '{{.Digest}}' "docker://${OUT}")"
+                "https://${overlay_registry}/v2/${overlay_path}/manifests/${OUT##*:}" >&2
+            # Read it back by digest. The tag was overwritten, and GHCR can
+            # still answer with the old manifest for a while (run 51192711616).
+            digest="sha256:$(sha256sum "$annotated" | cut -d' ' -f1)"
+            read_pushed_manifest "${overlay_repo}@${digest}" >/dev/null
+            echo "$digest"
+          )"
           jq -n \
             --arg variant "$VARIANT" \
             --arg flavor "$FLAVOR" \
@@ -391,7 +468,7 @@ jobs:
     needs: [generate-matrix, overlay]
     # !cancelled(), not always(): a run cancelled by a newer one for the same
     # cell (concurrency above) must leave the binding to that newer run.
-    if: ${{ !cancelled() && needs.generate-matrix.outputs.count != '0' }}
+    if: ${{ !cancelled() && needs.generate-matrix.outputs.count != '0' && github.event.repository.default_branch == github.ref_name }}
     runs-on: ubuntu-latest
     permissions:
       actions: read

@@ -43,8 +43,11 @@ test image** can trigger an automatic `boot.bin` rewrite. Iteration on such
 test images is the entire point of this tier. That rewrite turns a bad OS
 image into a bricked machine, with no path back.
 
-So: on both tiers, someone must mask `asahi-bootbin-sync.service` before any
-iteration begins, and it stays masked. `scripts/asahi-remote-switch.sh` does
+Aurora images write the same file from `aurora-stage2-commit.service`, which
+runs `update-aura` at each boot (ADR 0020, "boot.bin on bootc").
+
+So: on both tiers, someone must mask both units before any iteration begins,
+and they stay masked. `scripts/asahi-remote-switch.sh` does
 this itself on every run (idempotent, safe to repeat), instead of a one-time
 setup step that nobody re-checks. The script also hard-refuses to run any
 command that matches `update-m1n1`, `asahi-fwupdate`, `m1n1-installer`, or a
@@ -88,8 +91,8 @@ merge of the workflow now is safe, and it does nothing until then.
    Then set `ASAHI_HW_TIER2_HOST` (and `ASAHI_HW_TIER2_USER` if not `root`)
    as repository secrets/variables.
 3. `asahi-hw-nightly.yml` picks it up on the next scheduled run, or on
-   `workflow_dispatch`. The scheduled run is nightly at 05:40 UTC. That is
-   the same slot as the sweep of `verify-asahi.yml`. So a fresh promoted tag
+   `workflow_dispatch`. The scheduled run is nightly at 06:16 UTC. That is
+   36 minutes after the sweep of `verify-asahi.yml`. So a fresh promoted tag
    and a fresh hardware pass both land close together.
 4. The workflow runs `scripts/asahi-remote-switch.sh` against that host. The
    script switches the host to the promoted image under test. It then

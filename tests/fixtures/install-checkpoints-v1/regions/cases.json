@@ -1,5 +1,5 @@
 {
-  "description": "Region OCR and artwork-identity corpus for scripts/install-checkpoints.py (#4102). Run by tests/test_install_checkpoints_regions.py: each frame is composed from the fixture artwork (`wallpaper` scaled to the full frame, `logo` pasted into the logo region's box; `blur` softens the pasted logo the way capture scaling does; `same_as` copies another frame byte for byte). The stub tesseract returns `ocr` for the whole frame and `region_ocr[<region id>]` for the crop the script writes as <frame>.region-<id>.png. `expect.regions` is the exact [outcome, reason] of every region. Synthetic data: no transcript or pixel here was read off a real capture.",
+  "description": "Region OCR and artwork-identity corpus for scripts/install-checkpoints.py (#4102). Run by tests/test_install_checkpoints_regions.py: each frame is composed from the fixture artwork (`wallpaper` scaled to the full frame, `logo` pasted into the logo region's box; `blur` softens the pasted logo the way capture scaling does; `same_as` copies another frame byte for byte; `splash` puts the first frame of that shipped Plymouth theme on black in the splash region's box). The stub tesseract returns `ocr` for the whole frame and `region_ocr[<region id>]` for the crop the script writes as <frame>.region-<id>.png. `expect.regions` is the exact [outcome, reason] of every region. Synthetic data: no transcript or pixel here was read off a real capture.",
   "baseline": {
     "spec": "contract.yaml",
     "args": ["--flavor", "gnome", "--variant", "marlin"],
@@ -164,6 +164,8 @@
         "regions": {"about": {"name": ["not-run", "frame-blank"], "logo": ["not-run", "frame-blank"], "wallpaper": ["not-run", "frame-blank"]}},
         "tap": ["ok - [about] frame differs from live-desktop", "not ok - [about] screen renders content"]
       }
-    }
+    },
+    {"name": "splash-theme-holds", "spec": "contract-splash.yaml", "args": ["--flavor", "gnome", "--variant", "yellowfin"], "frames": {"splash": {"splash": "tropical-fish"}}, "expect": {"exit": 0, "checkpoints": {"splash": ["passed", "checks-held"]}, "regions": {"splash": {"artwork": ["passed", "checks-held"]}}}},
+    {"name": "wrong-splash-theme", "spec": "contract-splash.yaml", "args": ["--flavor", "gnome", "--variant", "yellowfin"], "frames": {"splash": {"splash": "sushi"}}, "expect": {"exit": 1, "checkpoints": {"splash": ["failed", "artwork-mismatch"]}, "regions": {"splash": {"artwork": ["failed", "artwork-mismatch"]}}}}
   ]
 }

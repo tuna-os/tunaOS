@@ -193,6 +193,16 @@ for entry in "${ALIASES[@]}"; do
 done
 rm -rf "${R}/boot"
 
+# ── 2b. move apk's SBOMs out of /var ─────────────────────────────────────────
+# Wolfi packages record their SBOM in /var/lib/db/sbom, which the wipe below
+# takes. apk's installed database is in /usr/lib/apk and needs no move
+# (tunaOS#5348). Keyed on the directory, so a no-op on every other base.
+APK_SBOM="${R}/var/lib/db/sbom"
+if [ -d "$APK_SBOM" ] && [ ! -L "$APK_SBOM" ]; then
+	mkdir -p "${R}/usr/lib/sysimage/apk-sbom"
+	cp -a "${APK_SBOM}/." "${R}/usr/lib/sysimage/apk-sbom/"
+fi
+
 # ── 3. wipe /var, but never a mount point ────────────────────────────────────
 # /var can hold mount points inherited from overlayfs layers (rpm and dnf state
 # on Fedora parents). rm -rf on one fails the layer, so skip anything mounted.
@@ -215,6 +225,11 @@ mkdir -p "${R}/var/tmp" "${R}/var/roothome" "${R}/var/home" \
 	"${R}/var/opt" "${R}/var/srv" "${R}/var/mnt" "${R}/var/usrlocal"
 chmod 1777 "${R}/var/tmp"
 chmod 0700 "${R}/var/roothome"
+# fishermand writes `C /home/<user> 0700 <user> <user> - /etc/skel` tmpfiles
+# entries for first-boot home creation. Minimal bases (Wolfi) omit /etc/skel,
+# which makes systemd-tmpfiles ignore `C` with ENOENT and breaks login
+# (wolffish:kde in run 48900317732: sddm-helper exited with 3).
+mkdir -p "${R}/etc/skel"
 
 # ── 5. the aliases ───────────────────────────────────────────────────────────
 ln -sfnT sysroot/ostree "${R}/ostree"
@@ -261,6 +276,17 @@ mkdir -p "${R}/usr/lib/tmpfiles.d"
 	echo "d /var/tmp 1777 root root -"
 	echo "d /run/media 0755 root root -"
 } >"${R}/usr/lib/tmpfiles.d/bootc-base-dirs.conf"
+
+# The SBOMs moved in step 2b, linked back for later layers and, through
+# tmpfiles.d, for a machine whose /var starts empty.
+if [ -d "${R}/usr/lib/sysimage/apk-sbom" ]; then
+	sbom_target="../../../usr/lib/sysimage/apk-sbom"
+	mkdir -p "${R}/var/lib/db"
+	rm -rf "$APK_SBOM"
+	ln -sfnT "$sbom_target" "$APK_SBOM"
+	printf 'd /var/lib 0755 root root -\nd /var/lib/db 0755 root root -\nL+ /var/lib/db/sbom - - - - %s\n' \
+		"$sbom_target" >"${R}/usr/lib/tmpfiles.d/apk-sbom.conf"
+fi
 
 # ── 7. prepare-root.conf ─────────────────────────────────────────────────────
 # The declaration that makes the root composefs. dracut-config.sh reads this

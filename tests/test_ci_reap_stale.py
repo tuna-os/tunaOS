@@ -54,6 +54,13 @@ with open(os.environ["GH_LOG"], "a") as log:
 if fixture.get("read_error"):
     sys.stderr.write(fixture["read_error"] + "\n")
     sys.exit(1)
+flaky = fixture.get("flaky")
+if flaky:
+    with open(os.environ["GH_LOG"]) as log:
+        seen = sum(1 for line in log if line.startswith("GET ") and flaky["path"] in line)
+    if flaky["path"] in path and seen <= flaky["times"]:
+        sys.stderr.write(flaky["message"] + "\n")
+        sys.exit(1)
 url = urlparse(path)
 query = parse_qs(url.query)
 parts = url.path.split("/")[3:]  # after repos/<owner>/<name>
@@ -115,14 +122,14 @@ def artifact(artifact_id, run_id, *, expired=True, age=timedelta(days=30)):
 
 
 class Gh:
-    def __init__(self, tmp_path: Path, runs, artifacts=(), fail=None, read_error=None, cap=None, protected=("main",), default_branch="main", branches_error=None):
+    def __init__(self, tmp_path: Path, runs, artifacts=(), fail=None, read_error=None, cap=None, protected=("main",), default_branch="main", branches_error=None, flaky=None):
         self.bin = tmp_path / "bin"
         self.bin.mkdir()
         (self.bin / "gh").write_text(GH_STUB)
         (self.bin / "gh").chmod(0o755)
         self.log = tmp_path / "gh.log"
         self.fixture = tmp_path / "fixture.json"
-        self.fixture.write_text(json.dumps({"workflow_runs": list(runs), "artifacts": list(artifacts), "fail": fail or {}, "read_error": read_error, "cap": cap, "protected": list(protected), "default_branch": default_branch, "branches_error": branches_error}))
+        self.fixture.write_text(json.dumps({"workflow_runs": list(runs), "artifacts": list(artifacts), "fail": fail or {}, "read_error": read_error, "cap": cap, "protected": list(protected), "default_branch": default_branch, "branches_error": branches_error, "flaky": flaky}))
 
     def run(self, **env_extra) -> subprocess.CompletedProcess:
         env_extra = {"REAP_DELETE": "1", **env_extra}
@@ -492,3 +499,24 @@ def test_a_persistent_short_read_still_fails_closed(monkeypatch):
     monkeypatch.setattr(reaper, "gh", lambda *args: json.dumps({"workflow_runs": [{"id": 1}], "total_count": 2}))
     with pytest.raises(reaper.ApiError, match="truncated"):
         reaper.paged("repos/o/r/actions/runs", "workflow_runs")
+
+
+@pytest.mark.parametrize("times, returncode", [(2, 0), (3, 1)])
+def test_a_server_error_on_a_read_is_retried_a_bounded_number_of_times(tmp_path, times, returncode):
+    runs = [
+        run_record(1, status="queued", conclusion=None, age=timedelta(hours=10)),
+        run_record(2, age=timedelta(hours=1)),
+    ]
+    flaky = {"path": "status=queued", "times": times, "message": "gh: Server Error (HTTP 502)"}
+    gh, result = reap(tmp_path, runs, flaky=flaky, env={"REAP_DELETE": "0"})
+
+    assert result.returncode == returncode, result.stdout + result.stderr
+    assert gh.writes() == (["POST repos/o/r/actions/runs/1/cancel"] if returncode == 0 else [])
+
+
+def test_a_refused_read_is_not_retried(tmp_path):
+    flaky = {"path": "status=queued", "times": 1, "message": "gh: Resource not accessible by integration (HTTP 403)"}
+    gh, result = reap(tmp_path, [], flaky=flaky)
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert gh.log.read_text().count("status=queued") == 1

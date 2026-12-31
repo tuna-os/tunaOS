@@ -606,3 +606,115 @@ def test_the_base_digest_falls_back_to_the_overlay_config_label():
 
     found = GEN.observe_overlay(fetch, "ghcr.io/tuna-os/live-overlay:skipjack-gnome-nvidia", "linux/amd64")
     assert found["baseDigest"] == NVIDIA_IMAGE
+
+
+# ── stale pins (tunaOS#5971) ─────────────────────────────────────────────────
+
+BEFORE_FIX, AFTER_FIX = "2026-11-08T03:11:11Z", "2026-11-14T09:52:49Z"
+OLD_INSTALLER, NEW_INSTALLER = digest("1"), digest("2")
+OLD_IMAGE, NEW_IMAGE = digest("3"), digest("4")
+
+
+def proven_by(installer: str, image: str, qualified_at: str) -> tuple[str, dict]:
+    receipt = json.loads(json.dumps(RECEIPT))
+    receipt["target"]["imageDigest"] = receipt["inputs"]["source"] = image
+    receipt["inputs"]["installer"] = installer
+    receipt["qualifiedAt"] = qualified_at
+    return GEN.sha256(json.dumps(receipt, sort_keys=True).encode()), receipt
+
+
+def stale_case(receipts: list, tag_image: str, *, drop: bool = False, age: int = 30,
+               at: str = "2026-12-22T00:00:00Z") -> tuple[dict, list[str]]:
+    """(fish:kde and its nvidia sibling by key, stale lines) of a snapshot on these receipts."""
+    def seen(image: str) -> dict:
+        return {"available": True, "indexDigest": digest("e"), "platformManifestDigest": image,
+                "configDigest": digest("f"), "layerCount": 1, "compressedSize": 1, "bootc": True}
+    proven = {("fish", "kde"): receipts}
+    pre_fix = GEN.pre_fix_installers(proven)
+    doc = GEN.build_snapshot(
+        NVIDIA_MATRIX, destination="ghcr.io/tuna-os",
+        observed={"fish:kde:linux/amd64": seen(tag_image), "fish:kde-nvidia:linux/amd64": seen(NVIDIA_IMAGE)},
+        receipts=proven, prior=None, probes={}, managers={"fish": "zypper"},
+        pins={f"ghcr.io/tuna-os/fish@{r['target']['imageDigest']}": pin_of(r["target"]["imageDigest"])
+              for _, r in receipts},
+        generated_at=at, producer_revision=REVISION,
+        inherits={("fish", "kde-nvidia", "linux/amd64"): "kde"},
+        overlays={"fish:kde-nvidia:linux/amd64": {"digest": OVERLAY, "baseDigest": NVIDIA_IMAGE}},
+        drop_installers=pre_fix if drop else None)
+    return ({entry["targetKey"].split(":")[1]: entry for entry in doc["targets"]},
+            GEN.stale_pins(doc, pre_fix, age))
+
+
+def test_an_installer_used_before_the_tpm_fix_is_stale_in_every_later_receipt():
+    # The second receipt is newer than the fix, but it names the same bytes.
+    receipts = [proven_by(OLD_INSTALLER, NEW_IMAGE, AFTER_FIX), proven_by(OLD_INSTALLER, OLD_IMAGE, BEFORE_FIX)]
+    by_flavor, stale = stale_case(receipts, NEW_IMAGE)
+    assert by_flavor["kde"]["qualification"]["status"] == "qualified"
+    # The nvidia target installs with its sibling's installer.
+    assert sorted(line.split(":")[1] for line in stale) == ["kde", "kde-nvidia"]
+    assert all(OLD_INSTALLER in line for line in stale)
+
+
+def test_dropping_pre_fix_installers_returns_the_target_to_the_tag_image():
+    receipts = [proven_by(OLD_INSTALLER, OLD_IMAGE, BEFORE_FIX)]
+    by_flavor, stale = stale_case(receipts, NEW_IMAGE, drop=True)
+    q, inputs = by_flavor["kde"]["qualification"], by_flavor["kde"]["resolvedInputs"]
+    assert (q["status"], q["reason"], q["receiptDigest"]) == ("unqualified", GEN.PRE_FIX_REASON, receipts[0][0])
+    assert (inputs["platformManifestDigest"], inputs["installerRevision"]) == (NEW_IMAGE, None)
+    assert by_flavor["kde-nvidia"]["qualification"]["status"] == "unqualified"
+    assert stale == []
+
+
+def test_a_receipt_with_a_newer_installer_replaces_the_dropped_one():
+    replacement = proven_by(NEW_INSTALLER, NEW_IMAGE, "2026-12-20T00:00:00Z")
+    by_flavor, stale = stale_case([replacement, proven_by(OLD_INSTALLER, OLD_IMAGE, BEFORE_FIX)],
+                                  digest("7"), drop=True)
+    assert by_flavor["kde"]["qualification"]["receiptDigest"] == replacement[0]
+    assert by_flavor["kde"]["resolvedInputs"]["platformManifestDigest"] == NEW_IMAGE
+    assert stale == []
+
+
+@pytest.mark.parametrize("tag_image,at,count", [
+    (NEW_IMAGE, "2026-12-14T09:52:49Z", 0),   # exactly 30 days
+    (NEW_IMAGE, "2026-12-14T09:52:50Z", 1),
+    (OLD_IMAGE, "2026-12-22T00:00:00Z", 0),   # the tag has nothing newer
+], ids=["at-limit", "past-limit", "tag-not-moved"])
+def test_a_pin_is_too_old_only_past_the_limit_and_after_the_tag_moved(tag_image, at, count):
+    _, stale = stale_case([proven_by(NEW_INSTALLER, OLD_IMAGE, AFTER_FIX)], tag_image, at=at)
+    assert len(stale) == count
+
+
+def pinned_prior(tmp_path: Path) -> tuple[Path, Path]:
+    """(prior snapshot, receipts) of yellowfin:kde pinned to a pre-fix receipt image."""
+    receipts = tmp_path / "receipts"
+    receipts.mkdir()
+    yellowfin_receipt(receipts, OLD_IMAGE, BEFORE_FIX)
+    prior = empty_prior()
+    prior["targets"] = [{
+        "targetKey": "yellowfin:kde:linux/amd64",
+        "publication": {"ref": f"{publish_destination()}/yellowfin:kde",
+                        "repository": f"{publish_destination()}/yellowfin"},
+        "availability": {"available": True}, "facts": {"digest": NEW_IMAGE},
+        "resolvedInputs": pin_of(OLD_IMAGE)}]
+    path = tmp_path / "prior.json"
+    path.write_text(json.dumps(prior))
+    return path, receipts
+
+
+@pytest.mark.parametrize("flags,code,status", [
+    ([], 0, "qualified"),
+    (["--fail-on-stale-pins"], 1, None),
+    (["--fail-on-stale-pins", "--drop-pre-fix-installers"], 0, "unqualified"),
+], ids=["report", "fail", "drop"])
+def test_a_stale_pin_is_reported_and_fails_only_when_asked(tmp_path, capsys, flags, code, status):
+    prior, receipts = pinned_prior(tmp_path)
+    out = tmp_path / "out.json"
+    assert GEN.main(["--offline", "--prior", str(prior), "--receipts-dir", str(receipts),
+                     "--generated-at", "2026-12-22T00:00:00Z", "--producer-revision", REVISION,
+                     "--output", str(out), *flags]) == code
+    err = capsys.readouterr().err
+    assert err.count("stale pin: yellowfin:kde:linux/amd64") == (0 if status == "unqualified" else 2)
+    assert out.exists() is (code == 0)
+    if status:
+        entries = {e["targetKey"]: e for e in json.loads(out.read_text())["targets"]}
+        assert entries["yellowfin:kde:linux/amd64"]["qualification"]["status"] == status

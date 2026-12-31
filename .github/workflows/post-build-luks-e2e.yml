@@ -43,7 +43,7 @@ on:
     # Weekly all-desktop sweep, Thursday morning — a day after
     # installer-smoke.yml's Wednesday run, so a frontend that only *starts*
     # is caught before this spends an hour proving it can also install.
-    - cron: "0 6 * * 4"
+    - cron: "36 6 * * 4"
   workflow_dispatch:
     inputs:
       variant:

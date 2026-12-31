@@ -1,0 +1,13 @@
+---
+symptom: "The arm64 boot probe reports `\"stage\": \"boot\", \"login\": false` for `marlin:cosmic`. The serial log has `Unable to handle kernel paging request at virtual address ffff80007b2ff000`, `Internal error: Oops: 0000000096000047 [#1]  SMP`, `pc : __memset+0x10/0x20`, `lr : move_module+0x78/0x230`, then `Kernel panic - not syncing: Attempted to kill init! exitcode=0x0000000b` ([run 51595425357](https://github.com/tuna-os/tunaOS/actions/runs/51595425357), [#5425](https://github.com/tuna-os/tunaOS/issues/5425))"
+area: "boot"
+legacy_row: 263
+---
+
+# The arm64 boot probe reports `"stage": "boot", "login": false` for `marlin:cosmic`. The …
+
+**Symptom:** The arm64 boot probe reports `"stage": "boot", "login": false` for `marlin:cosmic`. The serial log has `Unable to handle kernel paging request at virtual address ffff80007b2ff000`, `Internal error: Oops: 0000000096000047 [#1]  SMP`, `pc : __memset+0x10/0x20`, `lr : move_module+0x78/0x230`, then `Kernel panic - not syncing: Attempted to kill init! exitcode=0x0000000b` ([run 51595425357](https://github.com/tuna-os/tunaOS/actions/runs/51595425357), [#5425](https://github.com/tuna-os/tunaOS/issues/5425))
+
+**Measured cause:** **Unknown.** Read from the cosmic `serial.log` and `install.log`. The install completed on xfs, the initramfs mounted the composefs image and systemd switched root. About 4 s later, at 146 s, PID 1 (`Comm: systemd`, kernel `7.4.0-3-aarch64-ARCH`, `Not tainted`) was in `finit_module` (`load_module` > `layout_and_allocate` > `move_module` > `__memset`) and wrote to a page with no mapping (`level 3 translation fault`, `WnR = 1`). The log does not name the module. The other five flavors boot the same kernel version and passed. The run used TCG (`"accel": "tcg"`), and one run cannot tell a repeatable kernel fault from an emulation fault. The Oops did not appear in [run 51691671265](https://github.com/tuna-os/tunaOS/actions/runs/51691671265): cosmic reached a serial login prompt (`"login": true`, `"contract_marker": "ok"`, `"accel": "tcg"`, digest `sha256:2ba1e1edf7c2d63663bbdfc79c19c437bf7aadb197e41ed9c44794620c23b600`, kernel `7.4.0-3-aarch64-ARCH`). That is the same digest and kernel version as the failed run, so an image change does not explain the difference. One failure and one pass do not show that the fault is fixed, and the cause stays unknown.
+
+**Fix:** Probably row 287: the fault is in `__memset` at a page boundary, under the same QEMU 8.2.2, TCG and `-cpu max`. That was not proved for this run. The probe now boots `neoverse-n1`. If it fails again, compare its trace with this one. Do not add retries to the probe.

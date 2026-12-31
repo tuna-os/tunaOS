@@ -19,7 +19,7 @@ def _generate_wrapper(tmp_path, route, allow_btrfs=None):
     directory = tmp_path / "customize dir"
     directory.mkdir()
     real = directory / "customize-live-real.sh"
-    real.write_text('printf "%s\n" "$TUNA_SESSION_ROOT" "$TUNA_LIVE_BASE_IMAGE" "$TUNA_LIVE_BASE_DIGEST" "$TUNA_LIVE_PLATFORM" "${TUNA_LIVE_PAYLOAD_REF-unset}" "${TUNA_LIVE_DEFER_LOCAL_IMGREF-unset}" "$TUNAOS_INSTALLER_ALLOW_BTRFS" "$@"\nexit 17\n')
+    real.write_text('printf "%s\n" "$TUNA_SESSION_ROOT" "$TUNA_LIVE_BASE_IMAGE" "$TUNA_LIVE_BASE_DIGEST" "$TUNA_LIVE_PLATFORM" "${TUNA_LIVE_PAYLOAD_REF-unset}" "${TUNA_LIVE_DEFER_LOCAL_IMGREF-unset}" "${TUNAOS_INSTALLER_ALLOW_BTRFS-unset}" "$@"\nexit 17\n')
     real.chmod(0o644)
     env = os.environ | {
         "CUSTOMIZE_DIR": str(directory),
@@ -42,7 +42,7 @@ def _generate_wrapper(tmp_path, route, allow_btrfs=None):
 
 def test_wrapper_runs_nonexecutable_customizer_and_forwards_arguments(tmp_path):
     env, lines = _generate_wrapper(tmp_path, "generic")
-    assert lines == ["/", env["IMAGE_REF"], env["BASE_DIGEST"], env["SOURCE_PLATFORM"], env["PAYLOAD_REF"], "unset", "0", "argument with spaces"]
+    assert lines == ["/", env["IMAGE_REF"], env["BASE_DIGEST"], env["SOURCE_PLATFORM"], env["PAYLOAD_REF"], "unset", "unset", "argument with spaces"]
 
 
 def test_x13s_wrapper_binds_no_offline_payload(tmp_path):
@@ -52,7 +52,7 @@ def test_x13s_wrapper_binds_no_offline_payload(tmp_path):
     installer recipe points at a store the ISO does not carry.
     """
     env, lines = _generate_wrapper(tmp_path, "x13s")
-    assert lines == ["/", env["IMAGE_REF"], env["BASE_DIGEST"], env["SOURCE_PLATFORM"], "unset", "1", "0", "argument with spaces"]
+    assert lines == ["/", env["IMAGE_REF"], env["BASE_DIGEST"], env["SOURCE_PLATFORM"], "unset", "1", "unset", "argument with spaces"]
 
 
 def test_wrapper_forwards_btrfs_opt_in_into_customize_container(tmp_path):
