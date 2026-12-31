@@ -4827,6 +4827,8 @@ def run_stage_7(monkeypatch, tmp_path, seat, cell="example:none", guest_type=Swi
     monkeypatch.setattr(run_e2e, "type_disk_passphrase", lambda *_a: False)
     monkeypatch.setattr(run_e2e, "middle_stages_atspi", lambda *_a: 0)
     monkeypatch.setattr(run_e2e, "wait_installed_system", lambda *_a, **_k: (True, "installed"))
+    # Stage 7 is under test: stage 5 is the short one, whatever the cell.
+    monkeypatch.setattr(run_e2e, "installer_made_account", lambda *_a: True)
     monkeypatch.setattr(run_e2e, "installer_account_login",
                         lambda *_a: {"id": "first-boot-setup", "status": "pass"})
     monkeypatch.setattr(run_e2e, "apply_el10_cmdline_check", lambda _args, result: result)
