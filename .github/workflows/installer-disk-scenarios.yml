@@ -1,0 +1,107 @@
+# Installs from a real installer medium onto virtual disks that already hold
+# something: LVM, RAID, swap and LUKS in use, Windows, another Linux. It also
+# cancels, then boots each installed disk (scripts/installer-e2e/disk_scenarios.py).
+# image-installer.yml covers the empty disk. This publishes nothing.
+name: Installer disk scenarios
+
+on:
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: "One scenario (empty runs all)"
+        required: false
+        default: ""
+        type: choice
+        options: ["", erase-used, beside-windows, beside-linux]
+  pull_request:
+    paths:
+      - .github/workflows/installer-disk-scenarios.yml
+      - scripts/installer-e2e/disk_scenario*.py
+
+permissions: {}
+
+concurrency:
+  group: installer-disk-scenarios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scenarios:
+    name: disk scenarios (${{ matrix.cell }})
+    # A fork must not drive the runner.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    # Above the sum of the step budgets (10 + 5 + 25 + 60 + 200 + 5).
+    timeout-minutes: 330
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # EL10 (xfs) and Fedora (btrfs).
+        cell: ["albacore:gnome", "bonito:gnome"]
+    env:
+      CELL: ${{ matrix.cell }}
+      SCENARIO: ${{ inputs.scenario }}
+      WORK: /mnt/disk-scenarios
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        timeout-minutes: 10
+        with:
+          persist-credentials: false
+
+      - name: Setup yq
+        uses: $/.github/actions/setup-yq
+        timeout-minutes: 5
+
+      - name: Prepare host
+        timeout-minutes: 25
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo apt-get update
+          sudo apt-get install -y podman qemu-system-x86 qemu-utils ovmf openssh-client skopeo zstd \
+            tesseract-ocr btrfs-progs flatpak xorriso python3-pil python3-yaml librsvg2-bin imagemagick \
+            mdadm lvm2 cryptsetup-bin ntfs-3g dosfstools
+          sudo mkdir -p /mnt/containers /var/lib/containers "$WORK"
+          sudo mount --bind /mnt/containers /var/lib/containers
+          sudo chown "$USER" "$WORK"
+          test -c /dev/kvm
+          # flatpak install in the medium build runs bwrap (tunaOS#5210).
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          df -h / /mnt
+
+      - name: Build the medium
+        timeout-minutes: 60
+        env:
+          MEDIUM_LIVE_KARGS: "console=tty0 console=ttyS0,115200"
+        run: |
+          set -euo pipefail
+          ssh-keygen -q -t ed25519 -N '' -f "$WORK/id_ed25519"
+          sudo --preserve-env=MEDIUM_LIVE_KARGS installer-medium/build-medium.sh "$CELL" "$WORK/medium.iso"
+          # The build cache is not needed again, and the target disks are large.
+          sudo podman system prune --all --force >/dev/null
+          df -h / /mnt
+
+      - name: Disk scenarios
+        timeout-minutes: 200
+        run: |
+          set -euo pipefail
+          only=()
+          [[ -z "$SCENARIO" ]] || only=(--scenario "$SCENARIO")
+          sudo python3 scripts/installer-e2e/disk_scenarios.py --medium "$WORK/medium.iso" \
+            --work "$WORK/run" --ssh-key "$WORK/id_ed25519" "${only[@]}"
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: disk-scenarios-${{ strategy.job-index }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ env.WORK }}/run/results.json
+            ${{ env.WORK }}/run/*/*.png
+            ${{ env.WORK }}/run/*/serial-*.log
