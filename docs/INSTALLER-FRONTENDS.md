@@ -267,6 +267,10 @@ is about to touch a disk — no silent privilege drops.
   when `/proc/cmdline` carries `rd.live.image` (or `/run/ostree-live` exists).
   When live, the recipe may omit `image` (bootc installs the container that
   runs now).
+- The recipe has a `user` step on KDE, COSMIC, Niri and XFCE images, where the
+  installer makes the account. On GNOME, Tuna and Pantheon the first boot makes
+  it (`build_scripts/90-image-info.sh`). The Rune installers show the account
+  page only with that step (#6510).
 
 ### §5 Encryption / LUKS policy
 
