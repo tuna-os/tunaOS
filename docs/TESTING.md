@@ -154,7 +154,8 @@ just verify-disk yellowfin.qcow2      # boot-gate a disk image
 ```
 
 Automated screenshots: `weekly-desktop-screenshots.yml` publishes the
-desktop picture of each cell from the nightly `image-installer.yml` runs to the
+desktop picture of each cell from the scheduled `image-installer.yml` runs (all
+grid cells on Sunday, promoted cells also Monday to Saturday) to the
 [`screenshots` release](https://github.com/tuna-os/tunaOS/releases/tag/screenshots)
 ([SCREENSHOT-RELEASE.md](SCREENSHOT-RELEASE.md)). `installer-screenshots.yml` drives the GUI installer
 and opens a refresh PR with the flow captures for `docs/images/installer/`.

@@ -23,6 +23,10 @@
 # and then build nothing. Without this, a fixed installer reached the browser
 # media only with the weekly run (#5971).
 name: Live Overlay Artifacts
+# Per-cell fan-out, not retries: every dispatch for a day's promotions runs on
+# the same main SHA. The cell and base digest tell the rerun audit them apart;
+# only a repeated title is a retry (#5894).
+run-name: "Live Overlay ${{ inputs.variant || 'all' }}:${{ inputs.flavors || 'all' }} ${{ inputs.base_index_digest }}"
 
 on:
   workflow_dispatch:

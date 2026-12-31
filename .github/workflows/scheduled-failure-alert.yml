@@ -12,6 +12,8 @@
 # default-branch copy of this file with a write token, so it never checks out
 # or executes repository code; every value read from the event is passed
 # through `env:`, never interpolated into the script.
+# The workflow name comes from `github.event.workflow`: `workflow_run.name` is
+# the run title of a workflow that sets `run-name` (Live Overlay, #5894).
 #
 # daily-verify.yml is not listed: it has no schedule. Its checks run in the
 # Desktop Contract Sweep (#5856), which is listed.
@@ -82,7 +84,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: scheduled-failure-alert-${{ github.event.workflow_run.name }}
+  group: scheduled-failure-alert-${{ github.event.workflow.name }}
   cancel-in-progress: false
 
 jobs:
@@ -103,7 +105,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          WORKFLOW_NAME: ${{ github.event.workflow_run.name }}
+          WORKFLOW_NAME: ${{ github.event.workflow.name }}
           WORKFLOW_PATH: ${{ github.event.workflow_run.path }}
           CONCLUSION: ${{ github.event.workflow_run.conclusion }}
           RUN_ID: ${{ github.event.workflow_run.id }}

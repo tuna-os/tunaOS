@@ -43,7 +43,7 @@ print(repos[m[1]]["repos"][int(m[2])].get(m[3], ""))
 
 
 def run(tmp_path, family, repos, arch="x86_64", fedora="44", v2=False, zypper="true",
-        installed="satty valent"):
+        installed="satty valent", signed=False):
     (tmp_path / "m.json").write_text(json.dumps({"packages": {family: {"repos": repos}}}))
     yq = tmp_path / "yq"
     yq.write_text(FAKE_YQ)
@@ -55,6 +55,7 @@ def run(tmp_path, family, repos, arch="x86_64", fedora="44", v2=False, zypper="t
     script = f"""set -euo pipefail
 source "{ROOT}/build_scripts/lib/tunaos-repo.sh"
 source "{ROOT}/build_scripts/lib/packages.sh"
+getent() {{ return {0 if signed else 2}; }}
 YQ="{yq}" _TD_MANIFEST="{tmp_path}/m.json"
 uname() {{ echo {arch}; }}
 is_x86_64_v2() {{ {"true" if v2 else "false"}; }}
@@ -84,6 +85,13 @@ def test_only_the_listed_packages_come_from_the_index(tmp_path):
     assert "\ngpgcheck=1\nrepo_gpgcheck=0\n" in out
     assert "baseurl=http://tunaos-repo.internal:8735/xfce/44-x86_64/" in out
     assert "tier" not in out, "a repo without packages belongs to the desktop transaction"
+
+
+@pytest.mark.parametrize("signed", [True, False])
+def test_the_signed_index_qualification_checks_companion_metadata(tmp_path, signed):
+    url = "https://repo.tunaos.org/hummingbird/20251124-x86_64/"
+    out = run(tmp_path, "fedora", [REPO | {"baseurl": url}], signed=signed)
+    assert f"\nrepo_gpgcheck={int(signed)}\n" in out
 
 
 @pytest.mark.parametrize("keys, image, installs", [

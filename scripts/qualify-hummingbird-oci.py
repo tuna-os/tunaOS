@@ -8,6 +8,7 @@ docs/HUMMINGBIRD-OCI-QUALIFICATION.md. Nothing here publishes anything.
   fetch      download the checksum-pinned transport tool, ORAS and Cosign
   pull       verify and extract the repository; any failure exits non-zero
   isolation  prove from the shim logs that a build read only the override
+  deny       as root: drop DNS for the R2 routes, later fail if any was asked for
   status     record the outcome of one arm's steps, the boot among them
   compare    diff the two arms' package sets, name the kind of failure and
              report the boot outcomes beside it
@@ -20,6 +21,7 @@ import io
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import tarfile
@@ -36,6 +38,12 @@ ISSUER = "https://token.actions.githubusercontent.com"
 KEY = ROOT / "experiences/tuna/tideforge-public.gpg"
 MIRROR = "tunaos-repo/hummingbird-20251124-x86_64"
 OVERRIDE_HIT = re.compile(r"local override hummingbird/20251124-x86_64/: \S+ -> 200")
+ASC_HIT = re.compile(r"local override hummingbird/20251124-x86_64/: \S+/repomd\.xml\.asc -> 200")
+# The R2 package routes. Each name also covers its subdomains (r2.dev buckets).
+DENIED = ("repo.tunaos.org", "download.tunaos.org", "r2.dev", "r2.cloudflarestorage.com")
+IPTABLES = ("iptables", "ip6tables")
+# OUTPUT sees the runner's own questions, PREROUTING those of its containers.
+CHAINS = ("OUTPUT", "PREROUTING")
 FLAVORS = ("cosmic", "gnome", "tuna")
 # cosmic needs a DRM render node, which hosted runners lack, so it is not booted.
 BOOTED_FLAVORS = ("gnome", "tuna")
@@ -122,8 +130,75 @@ def check_isolation(logs: list[Path], built: bool = True) -> None:
     text = "".join(path.read_text(errors="replace") for path in logs)
     if built and not OVERRIDE_HIT.search(text):
         raise ValueError("the shim logs show no file served from the local override")
+    if built and not ASC_HIT.search(text):
+        raise ValueError("no build read repomd.xml.asc: repo_gpgcheck=1 was not in effect")
     if MIRROR in text:
         raise ValueError(f"the candidate build read {MIRROR}")
+
+
+def dns_wire(name: str) -> str:
+    """NAME as it appears in a DNS question, in iptables --hex-string form."""
+    return "".join(f"|{len(label):02x}|{label}" for label in name.split(".")) + "|00|"
+
+
+def deny_on(image: str) -> None:
+    """Drop DNS questions for DENIED from this host and its containers, then prove both."""
+    for tool in IPTABLES:
+        for name in DENIED:
+            for chain in CHAINS:
+                for protocol in ("udp", "tcp"):
+                    subprocess.run([tool, "-t", "mangle", "-I", chain, "-p", protocol, "--dport", "53",
+                                    "-m", "string", "--algo", "bm", "--icase", "--hex-string", dns_wire(name),
+                                    "-m", "comment", "--comment", f"r2-deny:{name}", "-j", "DROP"], check=True)
+    for name in DENIED:
+        control = f"control-{os.getpid()}.{name}"
+        try:
+            socket.getaddrinfo(control, 443)
+        except OSError:
+            pass
+        else:
+            raise ValueError(f"{name} still resolves on the runner: the deny rules are not in the DNS path")
+        # The default network and resolver of the image build (build-image-inner.sh).
+        lookup = subprocess.run(["podman", "run", "--rm", "--pull=never", "--dns=8.8.8.8", "--entrypoint=",
+                                 image, "getent", "hosts", control], check=False, timeout=300)
+        if lookup.returncode == 0:
+            raise ValueError(f"{name} still resolves in a container: the deny rules are not in its DNS path")
+    hits, listing = deny_counts()
+    print(listing)
+    # A chain with no counted packet may filter nothing: a container that did
+    # not start, or a lookup that took another path, must not pass.
+    if missed := [f"{chain} {name}" for chain in CHAINS for name in DENIED
+                  if not sum(hits.get((tool, chain, name), 0) for tool in IPTABLES)]:
+        raise ValueError(f"the control lookup was not counted for {missed}")
+    for tool in IPTABLES:
+        subprocess.run([tool, "-t", "mangle", "-Z"], check=True)
+
+
+def deny_counts() -> tuple[dict[tuple[str, str, str], int], str]:
+    """Packets dropped per (tool, chain, denied name), and the listing that shows them."""
+    hits: dict[tuple[str, str, str], int] = {}
+    listings = []
+    for tool in IPTABLES:
+        listings.append(subprocess.run([tool, "-t", "mangle", "-L", "-v", "-n", "-x"], check=True,
+                                       capture_output=True, text=True).stdout)
+        chain = ""
+        for line in listings[-1].splitlines():
+            if header := re.match(r"Chain (\S+)", line):
+                chain = header[1]
+            elif rule := re.match(r"\s*(\d+)\s.*/\* r2-deny:(\S+) \*/", line):
+                key = (tool, chain, rule[2])
+                hits[key] = hits.get(key, 0) + int(rule[1])
+    return hits, "".join(listings)
+
+
+def deny_check() -> None:
+    hits, listing = deny_counts()
+    print(listing)
+    if absent := [f"{tool} {chain} {name}" for tool in IPTABLES for chain in CHAINS for name in DENIED
+                  if (tool, chain, name) not in hits]:
+        raise ValueError(f"the deny rules are absent for {absent}")
+    if reached := {" ".join(key): count for key, count in hits.items() if count}:
+        raise ValueError(f"the build asked for a denied host: {reached}")
 
 
 def _arm(directory: Path) -> tuple[str, set[str]]:
@@ -199,6 +274,9 @@ def main() -> int:
     isolation = commands.add_parser("isolation")
     isolation.add_argument("--build", required=True)
     isolation.add_argument("logs", type=Path, nargs="*")
+    deny = commands.add_parser("deny")
+    deny.add_argument("action", choices=("on", "check"))
+    deny.add_argument("--image", default="", help="on: a local image for the container control lookup")
     status = commands.add_parser("status")
     status.add_argument("evidence", type=Path)
     for name in ("prepare", "build", "isolation"):
@@ -221,6 +299,13 @@ def main() -> int:
             pull(args.digest, args.tools, args.destination, args.evidence)
         elif args.command == "isolation":
             check_isolation(args.logs, built=args.build == "success")
+        elif args.command == "deny":
+            if args.action == "check":
+                deny_check()
+            elif args.image:
+                deny_on(args.image)
+            else:
+                raise ValueError("deny on needs --image")
         elif args.command == "status":
             args.evidence.mkdir(parents=True, exist_ok=True)
             record = {k: getattr(args, k) for k in ("prepare", "build", "isolation")}
@@ -230,7 +315,7 @@ def main() -> int:
             result = compare(args.control, args.candidate, args.flavor)
             print(json.dumps(result, indent=2))
             return 1 if result["overall"] == "fail" else 0
-    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+    except (ValueError, OSError, subprocess.SubprocessError) as error:
         print(f"qualify-hummingbird-oci: {error}", file=sys.stderr)
         return 1
     return 0

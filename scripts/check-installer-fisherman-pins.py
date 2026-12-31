@@ -58,9 +58,9 @@ import urllib.request
 # The repository fisherman actually lives in now.
 CANONICAL = "tuna-os/fisherman"
 
-# Audit the production installer sources, not the default development branch.
-# Task 9 promotes dev to this branch before overlays may be rebuilt.
-INSTALLER_REF = "prod"
+# tuna-os/installer has one branch. It releases a dev commit by tagging it, so
+# the audit reads dev.
+INSTALLER_REF = "dev"
 
 # Minimum declared fisherman source for all five production frontends.
 # Release v2026.10.31-23e47c51 declares this source revision. Raising this

@@ -30,14 +30,14 @@ The pictures and stage records are in the program evidence folder, outside this 
 
 Read this before you trust a row.
 
-- At the status date, `main` still built `fishermand` from `tuna-os/fisherman` at `4968eaae` (`fisherman_ref` in `tunaos.toml` names the pin of today). GitHub marks that repository `archived`. The newer daemon lives in `tuna-os/installer`.
+- At the status date, `main` still built `fishermand` from `tuna-os/fisherman` at `4968eaae` (`fisherman_ref` in `tunaos.toml` names the pin of today). Since 2026-12-30 the pin is a `tuna-os/fisherman` `dev` commit again, and no run on this page used it.
   The installer pull requests 495, 517 and 518 wait for the owner, and so does tunaOS#5135, the pin move. The owner must merge the installer pull requests as merge commits. A squash drops the pinned commit.
 - Every run after 2026-11-27 in the tables below ran on a temporary branch. The branch held `main`, plus the `fishermand` pin from `tuna-os/installer`, plus the open fixes that the row names.
   A row that names `main` is an exception, for example the Secure Boot runs 51318804315, 51487071813 and 51590463938.
   A dispatch from plain `main` did not reproduce the other results at the status date. Run 46053696855 is an example: `main` failed stage 3 for the sector-size bug that the pin fixes.
 - The test branches for KDE and COSMIC also carried a `frontend_ref` change. CI built those frontends from commits that `tuna-os/installer` has not merged. The owner must first unblock its Actions. So those test runs do not prove a published frontend. For KDE, one later run does, on one cell: run 52559969686 (`tromso:kde`, `main`, 2026-12-29) passed all seven stages on USB and CD with the pinned frontend `f8b89f12`. For COSMIC, no run proves a published frontend. (Earlier niri test runs 46185028574 and 46194175531 also used test frontend `5f57eae4`; run 51796566060 on `main` used the pinned frontend `f8b89f12`.)
 - Ten cells carry the status `promoted` in `tunaos.toml`. That means "in the nightly set". It does not mean "proven". The `e2e (bonito:gnome)` job of run 51093343123 (`main`) passed; that cell has no row below yet.
-- The nightly schedule of `image-installer.yml` is on since 2026-12-01. It tests the grid cells (`matrix.py --grid`) and never publishes. ADR 0018 asks for 14 green nightlies before it retires the old installer path. We have none yet.
+- The nightly schedule of `image-installer.yml` is on since 2026-12-01. Since #5855, Monday to Saturday it tests the promoted cells, and on Sunday all grid cells (`matrix.py --grid`). It never publishes. Promoted cells keep their nightly, so the ADR 0018 count of 14 green nightlies for them is unchanged. Cells that are not promoted get a result weekly instead of daily. ADR 0018 asks for those 14 before it retires the old installer path. We have none yet.
 
 ## Desktops
 
@@ -175,6 +175,41 @@ A rebuild publishes an image, so the owner approves it.
 
 `gdm-greeter.png` shows the clock `Wed 14:32`, network and power icons, the user `tuna-ci-login`, "Not listed?", the Wolffish logo and an accessibility button. `gdm-attempt-1.png` shows the password field for that user. `gdm-logged-in.png` shows the desktop overview. `gdm-unlocked.png` shows the wallpaper with an empty band at the top, with no clock or icons in it. An agent opened these pictures. No person has. They are in the run artifact `boot-gate-wolffish-tuna`, which GitHub keeps for 7 days.
 
+`wolffish:gnome` installer run 52801542607 (2026-12-30, `image-installer.yml` on `main`, job success, commit `4c05f95a886e8ab12342f4ff35921c5b5c4e060d`, which GitHub reports as the head of the run; the artifact records name none), amd64. The artifact is `image-installer-wolffish-gnome`.
+
+- **Stages, as the harness recorded them:**
+
+  | Stage | USB | CD |
+  |---|---|---|
+  | 1. Live boot | pass | pass |
+  | 2. Installer pages | pass | pass |
+  | 3. Install | pass | pass |
+  | 4. Recovery key and TPM unlock | pass; the key opens the disk | pass; the key opens the disk |
+  | 5. First-boot setup | pass | pass |
+  | 6. Desktop and `bootc status` | pass | pass |
+  | 7. `bootc switch`, then rollback | pass | pass |
+
+- **Run conditions:** offline install, `secure_boot: false`, TPM present (`tpm: true`, `tpm-unlock: pass`), `fisherman_ref` `4d101ccc`. Both lanes record `code: 0`, no warnings and no known failures. `a11y` is `not run`. The installed system records SELinux mode `Disabled`, and its LSM list has no `selinux`.
+- **The medium was built from `:gnome`, so this run most likely did not test the promoted image.** `installer-medium/build-live-image.sh` builds `FROM` the ref that `resolve-cell-image.sh` prints, `ghcr.io/tuna-os/wolffish:gnome`. The installed system names that ref for the medium's own build, `sha256:0bdb08da6dfb…`. The records do not name the digest of the tag at build time. Read from GHCR on 2026-12-31, `:gnome` is index `sha256:f83eaf9693c6…`, and its amd64 image is `sha256:2ed625daab25…`, created 2026-12-15. The promoted amd64 digest in `docs/matrix-provenance.json` is `sha256:237471cebe32…`, created 2026-12-29. Unless the tag moved back after the run, the medium was built from the 2026-12-15 image.
+- **Stage 7 switched to one image that has two index digests.** The baseline that the run was given (field `published`) is the `:gnome-testing` index, `sha256:980aff35758b…`. The candidate is the `:gnome-candidate` index, `sha256:72b3441861f7…`. GHCR shows the same amd64 image in both, `sha256:4c4a07f969b2…`, created 2026-12-30. Stage 7 switched from the medium's own build to that image and rolled back. It is not the promoted digest either.
+
+The artifact has 30 pictures for each lane, with the same names after the `usb-` or `cdrom-` prefix:
+
+| Pictures | What they show |
+|---|---|
+| `0-boot-01` | A black frame at the start of the boot. |
+| `1-live-boot` | The live desktop with the tuna wallpaper. |
+| `2-installer-pages`, `2-page-01` to `2-page-03` | Disk selection, Welcome (language), Keyboard Layout, and "Welcome Wolffish" with "Install Now". |
+| `3-step-01` to `3-step-04`, `3-progress`, `3-install` | Disk selection, the "Begin Installation?" dialog, the progress bar, and the recovery key page. |
+| `4-unlock`, `4-after-key`, `4-done` | The recovery key page before and after the check box, and "Installation Complete!". |
+| `5-first-boot-setup`, `5-setup-*`, `5-session` | The wallpaper, then first-boot setup (language, typing, privacy, time zone, user, password, "All done!"), then the GNOME overview with a dock. |
+| `6-desktop-status`, `6-desktop` | The GNOME overview, and the desktop with the wallpaper and top bar. |
+| `7-switch`, `7-switch-rollback`, `unlock-probe` | The GDM login screen with the user "Tester" and the Wolffish logo. No session. |
+
+No picture shows a broken session. An agent opened these pictures. No person has. Install is therefore **unproven** by a person, and this cell is not proven.
+
+The session pictures of this run are `usb-5-session.png`, `usb-6-desktop-status.png`, `usb-6-desktop.png`, `cdrom-5-session.png`, `cdrom-6-desktop-status.png` and `cdrom-6-desktop.png`, in the artifact `image-installer-wolffish-gnome`. GitHub keeps it for 7 days. A person who reads them can judge only the image that the medium was built from, most likely the 2026-12-15 one. That does not meet tunaOS#5842, which asks for a pass on the promoted digest. That needs a new run on a medium built from the promoted digest, and a person must read the same six files from that run. A plain re-run builds from `:gnome` again, so `:gnome` must point at the promoted digest first.
+
 Other Tuna bases with a published `tuna-desktop` that ships all four of `/usr/bin/tuna-greeter`, `/usr/bin/tuna-x11-frames`, `tuna-greeter.service` and `gnome-login.session.conf`. The package indexes and their file lists were read from GHCR on 2026-12-30. A published package is not a working login screen.
 
 | Base | Published package with the four files | Index on GHCR | Tuna login screen |
@@ -193,8 +228,9 @@ The table records image, CI boot-check, installer-test, and signature or promoti
 
 | Cell | Image build | CI boot check | Seven-stage installer test | Signing and promotion |
 |---|---|---|---|---|
-| `wolffish:tuna` (amd64) | Proven: Build Wolffish run 49616752054 (2026-12-15). The digest is in `docs/matrix-provenance.json`. | Proven by the harness (same run, digest matches). Unproven by a person: nobody has read the screenshot. | Not run. ISO and qcow2 stay off until #5350 closes. | Unproven. Waits for the owner (#5351). |
-| `wolffish:niri` (amd64) | Proven: Build Wolffish run 49616777518 (2026-12-15). Desktop contract proven: run 50080025114 (2026-12-17). The digest is in `docs/matrix-provenance.json`. | Not run. | Proven by the harness: image-installer run 50590588339 (2026-12-20). Session proven by a person, on USB and CD: a maintainer read `usb-5-login.png`, `usb-6-desktop-status.png` and `cdrom-6-desktop-status.png` (#5353). | Unproven. Waits for the owner (#5351). |
+| `wolffish:tuna` (amd64) | Proven: Build Wolffish run 49616752054 (2026-12-15). It tested `sha256:3823e9a842a7b1614427648e225e38a9cf590b2381f46272531b2039275aa4cf`. | Proven by the harness (same run, digest matches). Proven by a person: the operator read the boot screenshots from that run (#5351, issuecomment-7878834370). | Not run. ISO and qcow2 stay off until #5350 closes. | Proven: the stable tag `wolffish:tuna` is index `sha256:78def03c85536509706d7ae3acb0ab76f39676167a408818c363d8d8f2f2e7e5`, whose one amd64 child is the tested digest. The registry has a cosign signature for both digests. Promote Stable run 50812727994 (2026-12-21) passed with an empty plan, so it promoted nothing new. |
+| `wolffish:gnome` (amd64) | Proven: run 52484892588 (2026-12-29). The digest is in `docs/matrix-provenance.json`. | Proven by the harness (same run, digest matches). | Harness pass, 7/7 on USB and CD: run 52801542607 (2026-12-30), see above. The medium was built from the `:gnome` tag, which most likely was not the promoted image. Unproven by a person. | Unproven. |
+| `wolffish:niri` (amd64) | Proven: Build Wolffish run 49616777518 (2026-12-15). Desktop contract proven: run 50080025114 (2026-12-17). The digest is in `docs/matrix-provenance.json`. | Not run. | Proven by the harness: image-installer run 50590588339 (2026-12-20). Session proven by a person, on USB and CD: a maintainer read `usb-5-login.png`, `usb-6-desktop-status.png` and `cdrom-6-desktop-status.png` (#5353). | Unproven. Waits on #5353. |
 | `wolffish:kde` (amd64) | Proven: Build Wolffish run 49211835474 (2026-12-14). Desktop contract proven: run 50494747404 (2026-12-19). The digest is in `docs/matrix-provenance.json`. | Proven by the harness (run 49211835474, digest matches). Unproven by a person: nobody has read the screenshot. | Not run. No ISO or qcow2 (`build_iso = false`, `build_qcow2 = false` in tunaos.toml). | Unproven. Awaits owner approval. |
 
 ## The siblings

@@ -76,6 +76,7 @@ Stage 4:  gnome-nvidia-hwe                              (layer on gnome-hwe)
    - Thus the `org.tunaos.live-overlay.base-digest` annotation follows the image that tacklebox selects.
    - GitHub workflow state controls activation. There is no YAML enable switch. If `live-overlay.yml` is disabled, the dispatch step fails and prints `gh workflow enable live-overlay.yml`. The step continues on error, so the variant run stays green. Keep the workflow disabled until strict frontend proof is reviewed. Activation enables the weekly schedule and future eligible after-Promote dispatches; it does not qualify an image.
    - A push to `main` that changes `image-versions.yaml` rebuilds the overlays whose installer is not the one pinned there. `scripts/live_overlay_installer_pin.py` compares the label `org.tunaos.live-overlay.installer-pin` of each published overlay with the pin. An overlay without the label counts as old. At most 8 overlay jobs run at a time. `gh workflow run live-overlay.yml -f only_stale=true` starts the same comparison by hand.
+   - These dispatches are fan-out: one for each cell whose bare tag was written, by this job or by `Rebind overlays` in `promote-stable.yml`. Many run on the same `main` SHA. A rerun audit must not count them as retries. The run title is `Live Overlay <variant>:<flavor> <base index digest>`; only a second run with the same title repeats work.
 9. **Hardware overlays** — the same job rebuilds every enabled hardware-profile flavor (`hardware = "<id>"`, for example `bonito:gnome-x13s`) whose `parent` is the promoted cell.
    - `scripts/dispatch-hardware-overlays.sh` sends one `build-<variant>.yml` dispatch with `flavor=<id>` for each such flavor.
    - `build-variant.yml` builds a hardware flavor only when a dispatch names it. Schedules and `flavor=all` leave it out, so it never chains on an unpromoted `-candidate` parent.
@@ -89,7 +90,7 @@ Stage 4:  gnome-nvidia-hwe                              (layer on gnome-hwe)
 pin the GNOME/Pantheon legacy bundle imports only. KDE, COSMIC, Niri and Xfce
 install their apps from the configured `tuna-os` remote. In contrast,
 `scripts/check-installer-fisherman-pins.py` checks the declared fisherman
-sources for all five frontends on `bootc-installer@prod`. Its source floor is
+sources for all five frontends on `tuna-os/installer@dev`. Its source floor is
 `230f6ec856bf70f40faf76dc1c9e7327cf1a7a2f`. All five frontends build from the
 committed `fisherman` gitlink, not the current tip of the branch in `.gitmodules`.
 The source check does not prove the deployed binary's identity.
@@ -114,6 +115,16 @@ prove a VM desktop boot or an end-to-end installation. Record those results
 as separate evidence.
 
 ---
+
+## Re-running a failed build
+
+`rerun-infra-failures.yml` is the only workflow that re-runs a failed job. It re-runs only when every failed job of the run is attributed to infra. A log that cannot be read is not attributed, except for the 404 of a dead runner.
+
+To re-run a failed `Build *` run by hand, do not use **Re-run jobs** or `gh run rerun`. Both also re-run deterministic failures on the same SHA. Use the classifier:
+
+```bash
+gh workflow run rerun-infra-failures.yml -f run_id=<run id>
+```
 
 ## Stable promotion dry run
 

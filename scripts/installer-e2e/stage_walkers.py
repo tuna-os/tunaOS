@@ -371,7 +371,7 @@ def walk_install(driver, app, shot, act, keys, max_steps=20, timeout=PAGE_TIMEOU
         page = driver.poll(app)
         if page is Page.FAILURE:
             raise DriverError(f"installer failed before the install: {driver.last_nodes!r}")
-        if page in (Page.PROGRESS, Page.RECOVERY_KEY, Page.COMPLETE):
+        if page in (Page.PROGRESS, Page.PASSPHRASE, Page.RECOVERY_KEY, Page.COMPLETE):
             photograph_progress(page, shot)
             return steps
         if steps >= max_steps:
@@ -403,6 +403,43 @@ def walk_install(driver, app, shot, act, keys, max_steps=20, timeout=PAGE_TIMEOU
     raise DriverError(
         f"the install did not start after {steps} steps; last page: "
         f"{[n.get('name') for n in driver.last_nodes if n.get('name')][:40]!r}"
+    )
+
+
+def enter_disk_passphrase(driver, app, act, keys, timeout=90):
+    """Type the e2e passphrase in both entries of the passphrase page and go on.
+
+    An install that seals nothing to the TPM asks for it between the copy and
+    the recovery key page. The boot prompt types the same words.
+    """
+    from atspi_match import Page, is_sensitive, is_showing
+
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if driver.poll(app) is not Page.PASSPHRASE:
+            return
+        entries = [
+            n
+            for n in driver.last_nodes
+            if n.get("role") in ENTRY_ROLES and is_showing(n) and is_sensitive(n)
+        ]
+        if len(entries) < 2:
+            time.sleep(driver.poll_interval)
+            continue
+        for entry in entries:
+            if not act(app, "settext", entry, E2E_PASSWORD):
+                act(app, "focus", entry)
+                keys(*E2E_PASSWORD)
+        time.sleep(1)
+        try:
+            driver.click_primary(app, names=("Next", "Continue"))
+        except DriverError:
+            act(app, "focus", entries[-1])
+            keys("ret")
+        time.sleep(5)
+    raise DriverError(
+        "the disk passphrase page did not go away: "
+        f"{[(n.get('role'), n.get('name')) for n in driver.last_nodes if n.get('name')][:40]!r}"
     )
 
 

@@ -33,7 +33,7 @@ config_variants() {
 }
 
 # image-versions.yaml is mostly Renovate digest bumps. utah-packages, brew and
-# gnome50-el10-packages are consumed only as `FROM` stages of Containerfile.el10
+# gnome50-el10-packages{,-aarch64} are consumed only as `FROM` stages of Containerfile.el10
 # (build-image-inner.sh passes the refs to every build; the other Containerfiles
 # declare none of them), so a bump of only those digests can change only the
 # variants resolve-flavor.sh sends to that recipe. tests/test_pr_canary_cells.py
@@ -54,7 +54,8 @@ import re
 import subprocess
 import sys
 
-EL10_ONLY = {"utah-packages", "brew", "gnome50-el10-packages"}
+EL10_ONLY = {"utah-packages", "brew", "gnome50-el10-packages",
+             "gnome50-el10-packages-aarch64"}
 # Pins no pull-request image cell reads: luks-e2e.yml (fisherman, its Go builder),
 # live-iso/common/src/fetch-installer-bundle.sh (bootc_installer) and
 # Containerfile.overlay (nvidia-driver-selinux-el10, nvidia-driver-selinux-fc44).
