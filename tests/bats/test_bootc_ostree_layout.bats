@@ -341,3 +341,28 @@ run_layout() {
   [ "$status" -eq 0 ]
   [ "$(cat "$FIXTURE/etc/skel/.bashrc")" = custom ]
 }
+
+@test "ostree-layout.sh: apk's per-package SBOMs survive the /var wipe (tunaOS#5348)" {
+  mkdir -p "$FIXTURE/var/lib/db/sbom"
+  echo spdx >"$FIXTURE/var/lib/db/sbom/bash.spdx.json"
+  run_layout
+  [ "$status" -eq 0 ]
+  [ "$(cat "$FIXTURE/usr/lib/sysimage/apk-sbom/bash.spdx.json")" = spdx ]
+  # Later layers (apk add in the desktop stage) and tools use the /var path.
+  [ "$(readlink "$FIXTURE/var/lib/db/sbom")" = "../../../usr/lib/sysimage/apk-sbom" ]
+  [ "$(cat "$FIXTURE/var/lib/db/sbom/bash.spdx.json")" = spdx ]
+  # And a booted machine, whose /var starts empty, gets the link from tmpfiles.
+  grep -qx 'L+ /var/lib/db/sbom - - - - ../../../usr/lib/sysimage/apk-sbom' \
+    "$FIXTURE/usr/lib/tmpfiles.d/apk-sbom.conf"
+
+  run_layout
+  [ "$status" -eq 0 ]
+  [ "$(cat "$FIXTURE/var/lib/db/sbom/bash.spdx.json")" = spdx ]
+}
+
+@test "ostree-layout.sh: a base without apk SBOMs gets no SBOM link" {
+  run_layout
+  [ "$status" -eq 0 ]
+  [ ! -e "$FIXTURE/var/lib/db" ]
+  [ ! -e "$FIXTURE/usr/lib/tmpfiles.d/apk-sbom.conf" ]
+}
