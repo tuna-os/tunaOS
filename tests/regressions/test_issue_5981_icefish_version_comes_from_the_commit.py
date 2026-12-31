@@ -30,7 +30,7 @@ def test_the_module_has_no_fixed_version():
 
 def test_the_published_image_carries_the_commit():
     flake = code("flake.nix")
-    build = flake[flake.index("build ="):flake.index("ice = lib.fileset")]
+    build = flake[flake.index("build ="):flake.index("iceSource = lib.fileset")]
     assert "self.lastModifiedDate" in build and "self.shortRev" in build
     for needed in (
         "icefish.version = build.version;",
