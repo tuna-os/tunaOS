@@ -79,6 +79,10 @@ An installed image downloads these on the first boot with a network, through
 medium bakes the whole set into its `/var/lib/flatpak`, and
 `MEDIUM_FLATPAK_RESERVE_MB` in `installer-medium/build-to-disk.sh` sizes the disk for it.
 
+A cell with `flatpak_set = "image"` in `[[installer_medium.cells]]` (`ohio:tuna`)
+does not use this table. Its medium bakes what the image itself declares in
+`/usr/share/flatpak/preinstall.d` and `/etc/flatpak/preinstall.d`.
+
 ### Check that the remote publishes what the image declares
 
 `flatpak preinstall` skips a ref that no configured remote carries. Thus an

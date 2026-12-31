@@ -152,7 +152,8 @@ Steps in order:
    `verify-cell-layout.sh` then runs the probe inside that image.
 2. `build-to-disk.sh`: `bootc install to-disk` writes the live layer image
    to a blank disk with the cell backend and bootloader. The script sizes the
-   disk from the image (x1.25, plus `MEDIUM_FLATPAK_RESERVE_MB`, 6144 by default,
+   disk from the image (x1.25, plus `MEDIUM_FLATPAK_RESERVE_MB`, 6144 by default
+   or 10240 for a cell with `flatpak_set = "image"`,
    and `MEDIUM_BOOT_RESERVE_MB`); `MEDIUM_RAW_SIZE` overrides.
 3. `add-live-entry.sh`: writes the live boot entry. GRUB cells get a BLS
    entry, and copies of the kernel and initrd on the ESP. Systemd-boot cells get a
@@ -169,6 +170,10 @@ Steps in order:
    `[flatpak_preinstall]` into `/var/lib/flatpak`, then
    `scripts/check-flatpak-medium.py --store` reads the deployed store
    (`flatpak list`) and proves it equals the generated policy.
+   A cell with `flatpak_set = "image"` (`ohio:tuna`) bakes what its own image
+   declares in `preinstall.d` instead (`flatpak/image-set.py`), runtimes
+   included, and the check compares the store with that set. A declared ref
+   that neither Flathub nor FlatPark carries stops an x86_64 build.
    With `MEDIUM_BTRFS_SEED=1` only, `seed-medium.sh` runs next.
 7. `publish/chunk-publish.py`: chunks, compresses, and writes the OCI
    layout that `tacklebox write-medium` reads.
