@@ -7575,11 +7575,13 @@ gpg_fingerprint = "A2A6AE245C8B2FC3A5CCCC5487283E7A6DFC22BC"
 # btrfs fs-verity fix). installer-medium/docs/cells.md is the generated table.
 # fisherman_ref is the tuna-os/fisherman `dev` commit the medium builds
 # `fishermand` from (a static Go binary; docs/FISHERMAND.md there). Resolved
-# 2026-12-30 with `gh api repos/tuna-os/fisherman/commits/dev`. It has the
+# 2026-12-31 with `gh api repos/tuna-os/fisherman/commits/dev`. It has the
 # Cancel that holds during the disk check (#597; before it, the disk could
 # still be erased) and the fixes that only tuna-os/installer branches had
 # (#595). It also moves the running system to the disk on a btrfs seed
-# medium (#594, #602). Until 2026-12-30 the medium built an installer commit
+# medium (#594, #602), releases a disk before an erase and keeps the
+# partitions on a free-space install (#604), and reports copy progress (#601).
+# Until 2026-12-30 the medium built an installer commit
 # (4d101ccc).
 # One fix is not on `dev` yet, tuna-os/fisherman#561 (the LUKS root is mapped
 # as "root", tunaOS#5780): installer-medium/daemon/patches/ carries it.
@@ -7599,7 +7601,7 @@ schema_version = 2
 systemd_repo = "https://github.com/systemd/systemd.git"
 systemd_ref = "5371d8fe424c2183db505f570c9465691b9da489"
 fisherman_repo = "https://github.com/tuna-os/fisherman.git"
-fisherman_ref = "4c8177efe3db8f57104278fa55c3e281c9edff26"
+fisherman_ref = "5665bdb6536e7f979c0119d67c8f7c8045c10c75"
 chunk_bytes = 134217728
 headless = ["base"]
 
