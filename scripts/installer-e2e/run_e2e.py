@@ -91,6 +91,8 @@ from guest_checks import (  # noqa: F401  (names re-exported for callers and tes
     REBOOT_PROBE_LIMIT,
     REBOOT_PROBE_PAUSE,
     RECOVERY_KEY_CHECK,
+    disk_has_tpm_token,
+    nothing_sealed_verdict,
     RUNTIME_DIR,
     SCREEN_H,
     SCREEN_W,
@@ -203,6 +205,7 @@ from stage_walkers import (  # noqa: F401  (names re-exported for callers and te
     cosmic_language_page,
     disk_radio_by_label,
     dump_failure,
+    enter_disk_passphrase,
     entry_value,
     initial_setup_command,
     installer_made_account,
@@ -1065,7 +1068,7 @@ def run_boot(args, boot, shots, evidence):
     arch = getattr(args, "arch", "amd64")
     seed_records = []
     try:
-        if args.tpm:
+        if getattr(args, "vtpm", args.tpm):
             swtpm_proc, tpm_sock = start_swtpm(work, boot)
         vars_copy = work / f"ovmf-vars-{boot}.fd"
         shutil.copyfile(args.ovmf_vars, vars_copy)
@@ -1118,7 +1121,7 @@ def run_boot(args, boot, shots, evidence):
             nonlocal vm, swtpm_proc, tpm_sock
             stop(vm, graceful=180)
             stop_recording(boot)
-            if args.tpm:
+            if getattr(args, "vtpm", args.tpm):
                 stop(swtpm_proc)
                 swtpm_proc, tpm_sock = start_swtpm(work, boot)
             vm = start("disk", f"serial-{boot}-installed.log")
@@ -1566,6 +1569,8 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
     png, dark = settled_shot(shot, "6-desktop-status")
     key_opens = recovery_key_opens_the_disk(args)
     unlock_verdict(stage_results, key_opens, getattr(args, "recovery_key_source", None))
+    if getattr(args, "vtpm", False) and not args.tpm:
+        nothing_sealed_verdict(stage_results, disk_has_tpm_token(args))
     # The desktop of a user is up when a session of class `user` is on a seat.
     # A greeter alone is the first-boot setup or a login that nobody drove.
     # The user's session stays listed when a greeter takes the display (#6047).
@@ -2902,8 +2907,15 @@ def middle_stages_atspi(args, shot, qmp, stage_results, app, a11y=None):
     try:
         if not native:
             walk_install(driver, app, shot, act, qmp.send_keys)
-        # The copy runs; the next page is the recovery key or the done page.
-        driver.wait_for(app, {Page.RECOVERY_KEY, Page.COMPLETE}, timeout=900)
+        # The copy runs; the next page is the recovery key or the done page,
+        # with the disk passphrase page first where the TPM gets no key.
+        after_copy = driver.wait_for(
+            app, {Page.PASSPHRASE, Page.RECOVERY_KEY, Page.COMPLETE}, timeout=900
+        )
+        if after_copy is Page.PASSPHRASE:
+            shot("3-passphrase")
+            enter_disk_passphrase(driver, app, act, qmp.send_keys)
+            driver.wait_for(app, {Page.RECOVERY_KEY, Page.COMPLETE}, timeout=120)
     except DriverError as exc:
         log_snapshot(driver)
         error = str(exc)
@@ -3676,6 +3688,19 @@ def finish(evidence, boot, stage_results, code, a11y=None):
     return code
 
 
+# The desktops whose installer frontend is gnome-setup.
+GNOME_SETUP_DESKTOPS = ("gnome", "tuna", "pantheon")
+
+
+def asks_passphrase_with_tpm(cell, secure_boot):
+    """Whether this install asks for a disk passphrase although there is a TPM.
+
+    gnome-setup does with Secure Boot off (patch 0013), and the installer
+    service seals nothing then (tuna-os/ohio#590)."""
+    desktop = cell.partition(":")[2].split("-")[0]
+    return not secure_boot and desktop in GNOME_SETUP_DESKTOPS
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cell", default="tromso:kde")
@@ -3770,6 +3795,11 @@ def main(argv=None):
         if args.filesystem != "btrfs":
             parser.error(f"--btrfs-migrate needs a btrfs cell, not --filesystem {args.filesystem}")
         args.btrfs_seed = True
+    # --tpm gives the VM a TPM. Whether the install seals the disk to it is
+    # another matter, and args.tpm below means that.
+    args.vtpm = args.tpm
+    if args.tpm and not args.btrfs_migrate and asks_passphrase_with_tpm(args.cell, args.secure_boot):
+        args.tpm = False
     code, variables = AAVMF_FILES if arm64 else OVMF_FILES[args.secure_boot]
     args.ovmf_code = args.ovmf_code or code
     args.ovmf_vars = args.ovmf_vars or variables

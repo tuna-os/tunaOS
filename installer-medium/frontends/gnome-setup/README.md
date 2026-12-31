@@ -22,6 +22,7 @@ runs the same script for the medium.
 | 0010 | Failed-install page: one plain sentence and a Try again button | Yes: the page showed the raw `io.systemd.System (EIO)` text and no way forward (tunaOS#5116) | Yes, needs review: wording and the log pointer are distro specific |
 | 0011 | Disk row subtitle shows bus and device path, icon follows the bus | Yes: the disk page standard line (A3) wants bus and path so disks can be told apart (tunaOS#5115) | Yes: display-only change |
 | 0012 | `user` page: name, username and password, sent to `io.tunaos.Fisherman.ConfigureTarget` | Yes: `../gnome/pages-snapper.conf` names the page, and without it the install makes no account (tunaOS#5661) | Page: yes. Backend: needs review, because upstream has no service that takes the account |
+| 0013 | Disk passphrase page also when Secure Boot is off | Yes: the installer service seals no TPM key then (tuna-os/ohio#590) | Yes, with 0005 |
 
 Patches 0001-0005 match the commits on the `utah` branch of the
 hanthor/gnome-setup mirror, rebased onto the pin with README-only

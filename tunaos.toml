@@ -7583,6 +7583,9 @@ gpg_fingerprint = "A2A6AE245C8B2FC3A5CCCC5487283E7A6DFC22BC"
 # (4d101ccc).
 # One fix is not on `dev` yet, tuna-os/fisherman#561 (the LUKS root is mapped
 # as "root", tunaOS#5780): installer-medium/daemon/patches/ carries it.
+# The same directory carries 0002: SysInstall Run seals no TPM key with
+# Secure Boot off (tuna-os/ohio#590). gnome-setup patch 0013 asks for the
+# passphrase there, so the two move together.
 # Move the pin with a reviewed bump, never to a branch name.
 # systemd_ref is a pinned systemd main commit: the Varlink sysinstall API
 # needs post-262, and encrypted-root support reached main in systemd#44337
