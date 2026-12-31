@@ -36,6 +36,13 @@ Gates for the selected generation (docs/rfc/rfc018-testing-stable-rings.md):
                    scanned for ``Soak-After: <N>d``; the candidate waits for
                    the largest N
 
+When the newest soaked generation passes every gate but Soak-After, the
+candidate is instead the newest older generation that is newer than stable and
+has served the Soak-After of its own range. Without this, a daily build replaces
+the held candidate before it is old enough, and stable never moves. The other
+gates then judge that generation. While another gate holds the newest soaked
+generation, the reason names the older one instead of choosing it.
+
 A promotion writes, from the candidate's dated tags:
   <tag>-YYYYMMDD         -> <tag>
   <tag>-<arch>-YYYYMMDD  -> <tag>-<arch>, for each platform
@@ -235,10 +242,13 @@ def soaked(generation: Generation, days: int, now: datetime) -> bool:
     return now >= eligible_at(generation.oldest, days)
 
 
-def settled(gens: list[Generation], days: int, now: datetime) -> bool:
-    """True once more probing cannot change select(): a soaked generation has
-    an older one after it, so its entry day and the shadow baseline are known."""
-    return any(soaked(g, days, now) for g in gens[:-1])
+def settled(gens: list[Generation], days: int, now: datetime,
+            stable: str | None = None) -> bool:
+    """True once more probing cannot change the verdict: a soaked generation has
+    an older one after it, so its entry day and the shadow baseline are known,
+    and stable's generation is seen, so every Soak-After fallback is too."""
+    return (any(soaked(g, days, now) for g in gens[:-1])
+            and (stable is None or any(g.digest == stable for g in gens)))
 
 
 def select(gens: list[Generation], stable: str | None, days: int, now: datetime) -> Selection:
@@ -544,7 +554,7 @@ def commit_trailers(base: str, head: str) -> tuple[int, tuple[tuple[str, int], .
 
 # ── Evaluation ───────────────────────────────────────────────────────────────
 
-def probe(cell: Cell, now: datetime) -> tuple[list[Generation], dict]:
+def probe(cell: Cell, now: datetime, stable: str | None = None) -> tuple[list[Generation], dict]:
     found, raws = [], {}
     lookback = max(LOOKBACK_DAYS, cell.soak_days + 7)
     for back in range(lookback + 1):
@@ -553,10 +563,44 @@ def probe(cell: Cell, now: datetime) -> tuple[list[Generation], dict]:
         if got:
             found.append((day, got[0]))
             raws[got[0]] = got[1]
-            if settled(generations(cell, found), cell.soak_days, now):
+            if settled(generations(cell, found), cell.soak_days, now, stable):
                 break
     return generations(cell, found), raws
 
+
+
+def check_soak_after(cell: Cell, candidate: Generation, baseline: str, raws: dict,
+                     now: datetime) -> tuple[bool, str]:
+    head = revision(cell.image, candidate.digest, raws[candidate.digest])
+    tail = revision(cell.image, baseline, raws[baseline])
+    scanned, trailers = commit_trailers(tail, head)
+    return soak_after_gate(list(trailers), candidate, cell.soak_days, now, scanned)
+
+
+def soak_after_fallback(cell: Cell, gens: list[Generation], waiting: Generation, stable: str,
+                        raws: dict, now: datetime) -> tuple[Generation, tuple[bool, str]] | None:
+    """The newest generation older than ``waiting`` that moves stable forward
+    and has served the Soak-After of its own range, with that gate's result.
+
+    Forward means a later dated tag than stable's. When stable has no dated tag
+    in the lookback, its revision must be an ancestor of the candidate's. A
+    generation that cannot be read or compared raises FactError and ends the
+    search: it can be the fixed image, and an older one the bad image."""
+    end = next((i for i, g in enumerate(gens) if g.digest == stable), None)
+    for older in gens[gens.index(waiting) + 1:end]:
+        try:
+            result = check_soak_after(cell, older, stable, raws, now)
+            if not result[0]:
+                continue
+            if end is None:
+                head = revision(cell.image, older.digest, raws[older.digest])
+                tail = revision(cell.image, stable, raws[stable])
+                if commit_trailers(head, tail)[0] or not commit_trailers(tail, head)[0]:
+                    continue
+        except FactError as exc:
+            raise FactError(f"{older.tag}: {exc}") from exc
+        return older, result
+    return None
 
 
 @dataclass(frozen=True)
@@ -573,7 +617,7 @@ def evaluate(cell: Cell, now: datetime, facts: Facts) -> Verdict:
     try:
         stable_got = manifest(cell.ref(cell.tag))
         stable = stable_got[0] if stable_got else None
-        gens, raws = probe(cell, now)
+        gens, raws = probe(cell, now, stable)
         if stable_got:
             raws.setdefault(stable, stable_got[1])
         selection = select(gens, stable, cell.soak_days, now)
@@ -595,26 +639,46 @@ def evaluate(cell: Cell, now: datetime, facts: Facts) -> Verdict:
             blockers = ["lookup failed"]
         else:
             blockers = matching_blockers(cell, facts.issues)
-        sweep_result = (False, f"desktop contract: {facts.sweep_error}") if facts.sweep_error \
-            else sweep_gate(cell, facts.sweep, candidate)
-        added = frozenset()
-        if stable_got and (old := architectures(stable_got[1])):
-            added = architectures(raws[candidate.digest]) - old
-        lifecycle_result = (False, f"lifecycle: {facts.lifecycle_error}") \
-            if facts.lifecycle_error else lifecycle_gate(cell, facts.lifecycle, added)
+
+        def other_gates(chosen: Generation) -> tuple[tuple[bool, str], tuple[bool, str]]:
+            sweep = (False, f"desktop contract: {facts.sweep_error}") if facts.sweep_error \
+                else sweep_gate(cell, facts.sweep, chosen)
+            added = frozenset()
+            if stable_got and (old := architectures(stable_got[1])):
+                added = architectures(raws[chosen.digest]) - old
+            lifecycle = (False, f"lifecycle: {facts.lifecycle_error}") \
+                if facts.lifecycle_error else lifecycle_gate(cell, facts.lifecycle, added)
+            return sweep, lifecycle
+
+        sweep_result, lifecycle_result = other_gates(candidate)
+        checked = False
         try:
             if selection.baseline is None:
                 soak_after = (False, "Soak-After not checked: no stable baseline revision")
             else:
-                head = revision(cell.image, candidate.digest, raws[candidate.digest])
-                tail = revision(cell.image, selection.baseline, raws[selection.baseline])
-                scanned, trailers = commit_trailers(tail, head)
-                soak_after = soak_after_gate(list(trailers), candidate, cell.soak_days, now,
-                                             scanned)
+                soak_after = check_soak_after(cell, candidate, selection.baseline, raws, now)
+                checked = True
         except FactError as exc:
             soak_after = (False, f"Soak-After not checked: {exc}")
+        waiting = ""
+        # Searched also when another gate holds, so that a dry run shows what
+        # clearing that hold (closing a release-blocker) would promote.
+        if checked and not soak_after[0] and not selection.ahead and stable:
+            try:
+                found = soak_after_fallback(cell, gens, candidate, stable, raws, now)
+            except FactError as exc:
+                found, waiting = None, f"; older :testing images not checked: {exc}"
+            if found and not blockers and sweep_result[0] and lifecycle_result[0]:
+                waiting = f"; newer {candidate.tag} waits: {soak_after[1]}"
+                candidate, soak_after = found
+                base["candidate"] = f"{candidate.tag} ({short(candidate.digest)})"
+                sweep_result, lifecycle_result = other_gates(candidate)
+            elif found:
+                waiting = (f"; when no other gate holds {candidate.tag}, the older "
+                           f"{found[0].tag} is promoted instead if it passes them")
         decision, reason = decide(cell, candidate, blockers, sweep_result, lifecycle_result,
                                   soak_after)
+        reason += waiting
         if selection.ahead:
             return Verdict(decision="NOOP", reason=ahead, verdict=f"{decision} {reason}", **base)
         return Verdict(decision=decision, reason=reason, source=candidate, **base)

@@ -462,6 +462,11 @@ the URL of a `.flatpakrepo` file, and the image registers the remote as
 are on FlatPark. The live ISO builds its installer apps in from pinned images
 (`image-versions.yaml`), not from a remote.
 
+The remote must be signed. Its `.flatpakrepo` file must have a `GPGKey`. A
+file with `Url=oci+...` must also have a `SignatureLookaside`. The image build
+fails without them
+([troubleshooting](ci-troubleshooting/failures/5266-build-stops-on-unsigned-flatpak-remote.md)).
+
 `[flatpak_remotes.flatpark]` adds the FlatPark remote beside Flathub. `url` is
 its `.flatpakrepo` file and `gpg_fingerprint` is the key that file must embed.
 The build fails when the file has another key. Remove the table to ship no
