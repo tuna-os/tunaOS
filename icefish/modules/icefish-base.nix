@@ -21,10 +21,8 @@ let
   uupd = pkgs.callPackage ../pkgs/uupd.nix { };
 
   # The .flatpakrepo files of the remotes the image registers.
-  flathubRepo = pkgs.fetchurl {
-    url = "https://dl.flathub.org/repo/flathub.flatpakrepo";
-    sha256 = "3371dd250e61d9e1633630073fefda153cd4426f72f4afa0c3373ae2e8fea03a";
-  };
+  # Flathub's is committed, so a Flathub outage does not fail the build (#5496).
+  flathubRepo = ../../build_scripts/lib/flathub.flatpakrepo;
   # The build fails unless the FlatPark descriptor embeds the pinned key, and
   # drops any other key from it, as on the other bases. Read it only when
   # cfg.flatparkRemote is set.
