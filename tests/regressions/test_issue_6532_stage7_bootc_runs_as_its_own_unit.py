@@ -6,6 +6,9 @@ The harness ran it as `/bin/sh -c 'bootc switch ...'` in a transient unit, so
 bootc stayed in unconfined_service_t. The policy moves a process into
 install_t (which has mac_admin) only when unconfined_t or init_t executes
 /usr/bin/bootc itself. systemd has to start bootc for that.
+
+Falsification: on the unfixed run_e2e.py the script of the unit is
+`if bootc switch ...`, with no systemd-run before bootc, so the test fails.
 """
 
 import importlib.util
