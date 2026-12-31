@@ -480,7 +480,8 @@ waits for no other install step. Each hook in
   interface `io.tunaos.Install.Migrate` in the live session.
 - `hooks/post.d/30-medium-composefs-verity` makes fs-verity strict on a
   composefs root. `medium-migrate-finish` runs it. Tested only with a stub
-  `fsverity` on a fake tree.
+  `fsverity` on a fake tree. Its test in a VM, with a real `fsverity`, is
+  `not run`.
 
 ## Varlink interface
 
