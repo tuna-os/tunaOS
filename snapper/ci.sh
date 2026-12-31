@@ -294,6 +294,20 @@ lxd_setup() {
 	lxd_ready=1
 }
 
+# snapcraft prints only "failed to run apt update"; apt's own lines are in
+# its log file under the user's home, which the runner discards. Keep the
+# log as evidence and print its end in the job log.
+snapcraft_log_tail() {
+	local log
+	# shellcheck disable=SC2012 # snapcraft's own timestamped names
+	log=$(ls -t "$HOME"/.local/state/snapcraft/log/*.log 2>/dev/null | head -1) || true
+	[ -n "$log" ] || return 0
+	cp "$log" "$EV/snapcraft-$1-try$2-full.log" || true
+	echo "::group::snapcraft log, last 80 lines ($1 try $2)"
+	tail -n 80 "$log" || true
+	echo "::endgroup::"
+}
+
 build_upstream() {
 	local name="$1" src="$W/upstream-$1" REPO COMMIT ASSET BUILD OUTPUT
 	# shellcheck source=/dev/null
@@ -318,6 +332,7 @@ build_upstream() {
 			break
 		fi
 		echo "upstream snap ${name}: try ${try} failed" | tee -a "$EV/facts.txt"
+		snapcraft_log_tail "${name}" "${try}"
 		sleep 60
 	done
 	if [ -z "$ok" ]; then
