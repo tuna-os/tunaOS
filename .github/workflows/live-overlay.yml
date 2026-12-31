@@ -22,11 +22,19 @@
 # (scripts/live_overlay_installer_pin.py). Most such pushes move another pin
 # and then build nothing. Without this, a fixed installer reached the browser
 # media only with the weekly run (#5971).
+#
+# Every six hours the same comparison runs on a schedule. It also rebuilds an
+# overlay whose base-digest the base tag no longer names, however the tag moved
+# or the dispatched rebuild was lost (#5888). A green drift check can have built
+# nothing, so scheduled-failure-alert.yml does not close an issue on it.
 name: Live Overlay Artifacts
 # Per-cell fan-out, not retries: every dispatch for a day's promotions runs on
 # the same main SHA. The cell and base digest tell the rerun audit them apart;
-# only a repeated title is a retry (#5894).
-run-name: "Live Overlay ${{ inputs.variant || 'all' }}:${{ inputs.flavors || 'all' }} ${{ inputs.base_index_digest }}"
+# only a repeated title is a retry (#5894). Drift checks take their run number:
+# the alert reads that title, and each one compares anew.
+run-name: >-
+  ${{ github.event.schedule == '57 */6 * * *' && format('Live Overlay drift check {0}', github.run_number)
+  || format('Live Overlay {0}:{1} {2}', inputs.variant || 'all', inputs.flavors || 'all', inputs.base_index_digest) }}
 
 on:
   workflow_dispatch:
@@ -50,7 +58,7 @@ on:
         default: ""
         type: string
       only_stale:
-        description: "Build only overlays whose installer is not the one pinned on main"
+        description: "Build only overlays with another installer pin or a moved base"
         required: false
         default: false
         type: boolean
@@ -60,6 +68,8 @@ on:
   schedule:
     # Weekly, after image builds.
     - cron: "30 9 * * 3"
+    # Drift check: rebuilds only stale overlays.
+    - cron: "57 */6 * * *"
 
 # One run per cell: a newer Promote's run cancels the older one, whose base
 # is no longer the tag's. Runs over different selections can still overlap
@@ -67,11 +77,16 @@ on:
 # also refuses to bind a base the tag no longer names.
 #
 # Stale runs wait for each other instead: image-versions.yaml changes often for
-# other pins, and such a push must not cancel a rebuild that is half done. The
+# other pins, and such a push (or the next drift check) must not cancel a rebuild
+# that is half done. The
 # waiting run compares again when it starts, so it builds what is still stale.
 concurrency:
-  group: live-overlay-${{ (github.event_name == 'push' || inputs.only_stale) && 'stale' || format('{0}-{1}', inputs.variant || 'all', inputs.flavors || 'all') }}
-  cancel-in-progress: ${{ !(github.event_name == 'push' || inputs.only_stale) && github.event_name != 'schedule' }}
+  group: >-
+    live-overlay-${{ (github.event_name == 'push' || github.event.schedule == '57 */6 * * *' || inputs.only_stale)
+    && 'stale' || format('{0}-{1}', inputs.variant || 'all', inputs.flavors || 'all') }}
+  cancel-in-progress: >-
+    ${{ !(github.event_name == 'push' || github.event.schedule == '57 */6 * * *' || inputs.only_stale)
+    && github.event_name != 'schedule' }}
 
 permissions:
   contents: read
@@ -102,7 +117,7 @@ jobs:
           WANT_VARIANT: ${{ inputs.variant || 'all' }}
           WANT_FLAVOR: ${{ inputs.flavors || 'all' }}
           BASE_INDEX_DIGEST: ${{ inputs.base_index_digest }}
-          ONLY_STALE: ${{ github.event_name == 'push' || inputs.only_stale }}
+          ONLY_STALE: ${{ github.event_name == 'push' || github.event.schedule == '57 */6 * * *' || inputs.only_stale }}
           PUBLISH_DEST: ${{ steps.dest.outputs.destination }}
         run: |
           # The selection (and why it is what it is) lives in the script, which
