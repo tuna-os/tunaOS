@@ -44,6 +44,8 @@ RESOLVED = {
     "${BREW_IMAGE_REF}": ["brew"],
     "${UTAH_PACKAGES_IMAGE_REF}": ["utah-packages"],
     "${GNOME50_EL10_PACKAGES_IMAGE_REF}": ["gnome50-el10-packages"],
+    "${GNOME50_EL10_PACKAGES_AARCH64_IMAGE_REF}": ["gnome50-el10-packages-aarch64"],
+    "gnome50-el10-packages-${TARGETARCH}": [],
     "${WOLFI_PACKAGES_IMAGE_REF}": ["wolfi-packages"],
     "${AKMODS_NVIDIA_IMAGE_REF}": AKMODS_ROLES,
     "${NVIDIA_DRIVER_SELINUX_IMAGE_REF}": ["nvidia-driver-selinux-el10", "nvidia-driver-selinux-fc44"],
