@@ -203,6 +203,5 @@ KDE, COSMIC, Niri and XFCE keep native frontends.
   coordinated that work. The maintainer has not ruled on Pantheon media.
 - **Tuna Desktop** is not part of this amendment.
 
-The medium builds gnome-setup until the switch lands. The record in
-tuna-os/installer is
-[`docs/decisions/rune-frontends.md`](https://github.com/tuna-os/installer/blob/dev/docs/decisions/rune-frontends.md).
+The medium builds gnome-setup until the switch lands. tuna-os/installer has
+[its own record of this decision](https://github.com/tuna-os/installer/blob/dev/docs/decisions/rune-frontends.md).
