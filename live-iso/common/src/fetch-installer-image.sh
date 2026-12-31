@@ -9,8 +9,7 @@
 #
 # Only curl, sha256sum and python3 are needed: the customize container of a
 # live image has no skopeo. The images are the ones
-# tuna-os/installer's publish-oci.yml pushes to ghcr.io/tuna-os/bootc-installer;
-# installer-medium/frontends/*/pin.env pins the same artifact.
+# tuna-os/installer's publish-oci.yml pushes to ghcr.io/tuna-os/bootc-installer.
 set -euo pipefail
 
 usage="usage: fetch-installer-image.sh VERSIONS_FILE INSTALLER_APP OUTPUT_DIR [ARCH]"
@@ -91,7 +90,7 @@ for d in [m["config"], *m["layers"]]:
 ' "$manifest")
 
 # The layout flatpak build-import-bundle --oci reads: one manifest, named by
-# the Flatpak ref as skopeo names it (installer-medium frontend-common.sh).
+# the Flatpak ref as skopeo names it.
 python3 -I -c '
 import json, os, sys
 out, digest, ref = sys.argv[1:4]

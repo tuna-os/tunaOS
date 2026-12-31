@@ -256,12 +256,6 @@ def test_driver_timeout_reports_the_stuck_page():
 
 
 def test_matrix_lists_promoted_cells_with_input_paths():
-    matrix_mod = load("matrix")
-    assert matrix_mod.input_for("cosmic") == "ocr-fallback"
-    assert matrix_mod.input_for("niri") == "ocr-fallback"
-    assert matrix_mod.input_for("gnome") == "atspi"
-    assert matrix_mod.input_for("kde") == "atspi"
-    assert matrix_mod.input_for("xfce") == "atspi"
     proc = subprocess.run(
         [sys.executable, str(E2E / "matrix.py")],
         capture_output=True,
@@ -273,6 +267,8 @@ def test_matrix_lists_promoted_cells_with_input_paths():
     include = json.loads(proc.stdout)["include"]
     by_cell = {row["cell"]: row for row in include}
     assert by_cell["albacore:gnome"]["filesystem"] == "xfs"
+    # Every installer has an accessibility tree, also on COSMIC and Niri.
+    assert {row["input"] for row in include} == {"atspi"}
     assert by_cell["albacore:gnome"]["input"] == "atspi"
     assert by_cell["tromso:kde"]["filesystem"] == "ext4"
     assert by_cell["tromso:kde"]["secure_boot"] == "tunaos-key"
@@ -5320,7 +5316,8 @@ def test_gnome_initial_setup_makes_the_account_after_our_rune_installer():
 
     rune = stage_walkers.RUNE_APP_PREFIX + ".Rune"
     assert not stage_walkers.installer_made_account(rune, "bonito:gnome")
-    assert stage_walkers.installer_made_account(rune, "yellowfin:xfce")
+    assert not stage_walkers.installer_made_account("org.tunaos.InstallerPantheon", "marlin:pantheon")
+    assert stage_walkers.installer_made_account("org.tunaos.InstallerXfce", "yellowfin:xfce")
     assert stage_walkers.installer_made_account(rune, "snapper:gnome")
 
 

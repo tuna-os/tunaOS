@@ -84,10 +84,10 @@ MEDIUM="${REPO_ROOT}/installer-medium"
   # The image's own flatpak applies its remotes.d to the baked store
   # (tromso:kde FlatPark, run 48707206633).
   [[ "$output" == *"podman run medium-live-tromso-kde flatpak remotes --system"* ]]
-  # A native frontend's Flatpak is left out of the check (run 45902212282).
+  # No installer is a Flatpak of the medium: the check excuses none.
   run "${MEDIUM}/flatpak/bake-flatpaks.sh" bonito:xfce /tmp/root --dry-run
   [ "$status" -eq 0 ]
-  [[ "$output" == *"--installer org.tunaos.InstallerXfce --store"* ]]
+  [[ "$output" != *org.tunaos.Installer* ]]
 }
 
 @test "live layer ships a drop-in for every skipped unit" {
@@ -258,7 +258,7 @@ check_medium_cells() {
 	[ -n "${cell}" ] || skip "no supported cosmic hardware cell in the evidence"
 	run python3 "${REPO_ROOT}/scripts/installer-e2e/matrix.py" --cell "${cell}"
 	[ "$status" -eq 0 ]
-	[[ "${output}" == *'"input": "ocr-fallback"'* ]]
+	[[ "${output}" == *'"input": "atspi"'* ]]
 	[[ "${output}" == *'"gpu": true'* ]]
 	[[ "${output}" == *'"frontend": "cosmic"'* ]]
 }

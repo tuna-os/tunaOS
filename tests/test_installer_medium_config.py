@@ -116,9 +116,9 @@ def test_every_matrix_flavor_has_exactly_one_row():
 def test_desktop_to_frontend_map():
     rows = by_cell(medium.resolve(config.load()))
     for cell, frontend, installer in (
-        ("yellowfin:gnome", "gnome", "gnome-setup"),
+        ("yellowfin:gnome", "gnome", "org.bootcinstaller.Installer"),
         ("yellowfin:tuna", "tuna", "gnome-setup"),
-        ("marlin:pantheon", "pantheon", "gnome-setup"),
+        ("marlin:pantheon", "pantheon", "org.tunaos.InstallerPantheon"),
         ("bonito:kde", "kde", "org.tunaos.InstallerKde"),
         ("bonito:cosmic", "cosmic", "org.tunaos.InstallerCosmic"),
         ("bonito:niri", "niri", "org.tunaos.InstallerNiri"),
