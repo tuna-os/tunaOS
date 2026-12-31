@@ -194,20 +194,13 @@ daemon knows the live entry `medium-live` and the `tunaos.live` kernel
 argument. On the installed copy it removes the medium-only sysext and
 `EFI/tunaos-live`. It supports encrypted installs only.
 
-`fisherman_repo` and `fisherman_ref` in `tunaos.toml` pin the source.
-`main` still pins `tuna-os/fisherman` at `4968eaae`. GitHub marks that
-repository `archived` (2026-11-26), and the code moves with its history to
-`tuna-os/installer` (installer#495). The newer fixes live there. They cover
-the LUKS sector size of a copied XFS and `--copy-*` over the files of the
-image. They also cover the account that the daemon writes in process, and the
-carry of the live session choice.
+`fisherman_repo` and `fisherman_ref` in `tunaos.toml` pin the source: a
+commit on `dev` of `tuna-os/fisherman`. `tuna-os/installer` takes that
+repository as a submodule. A fix that is not on `dev` yet is a patch in
+`daemon/patches/`. The build stops if a patch no longer applies.
 
-The move is not on `main` yet. The pin change is the draft tunaOS#5135.
-The owner must merge the installer pull requests as merge commits. A squash
-removes the pinned commit.
-
-The Go module is at `fisherman/` in the old repository and at
-`fisherman/fisherman/` in the new one. `daemon/fisherman-module-dir.sh` finds
+The Go module is at `fisherman/` in `tuna-os/fisherman` and at
+`fisherman/fisherman/` in `tuna-os/installer`. `daemon/fisherman-module-dir.sh` finds
 it in both, so the pin move is a `tunaos.toml` change only.
 
 ## Secure Boot

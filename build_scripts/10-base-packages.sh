@@ -295,6 +295,7 @@ gpgkey=https://repo.tunaos.org/public.gpg
 repo_gpgcheck=0
 priority=5
 REPO
+	# shellcheck disable=SC2016 # dnf expands $basearch, not the shell
 	sed -i "s/^repo_gpgcheck=.*/repo_gpgcheck=$(tunaos_repo_metadata_gpgcheck 'https://repo.tunaos.org/hummingbird/20251124-$basearch/')/" \
 		/etc/yum.repos.d/tunaos-hummingbird.repo
 	# --skip-broken as well as --skip-unavailable: the two are different

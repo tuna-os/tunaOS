@@ -44,7 +44,7 @@ guess gives a black screen. The result of each cell on a real boot is in
 | Old part | Replacement | Still missing |
 |---|---|---|
 | `installer-recipe-backend.sh` called at ISO build time to fill `recipe.json` (`bootloader`, `composeFsBackend`, `filesystem`) | The same script, run by `evidence/scan-images.py` on the published image and by `verify-cell-layout.sh` at build time. `scripts/lib/installer_medium.py` resolves each cell from the result. | Keep the script when `live-iso/` goes: move it to `installer-medium/`. |
-| `recipe_payload.py` and the fisherman `recipe.json` | `fishermand` behind four Varlink sockets, started by `fishermand.service`. Its source moves from `tuna-os/fisherman` to `tuna-os/installer` (installer#495; the pin change is the draft tunaOS#5135). | EL10 soft reboot (#4908, #4909). Unencrypted installs: the daemon supports encrypted installs only. The move: the owner must merge the installer pull requests as merge commits. |
+| `recipe_payload.py` and the fisherman `recipe.json` | `fishermand` behind four Varlink sockets, started by `fishermand.service`. Its source is `tuna-os/fisherman`. | EL10 soft reboot (#4908, #4909). Unencrypted installs: the daemon supports encrypted installs only. |
 | `fetch-installer-bundle.sh` (Flatpak bundle from a release) | `frontends/*/pin.env` (OCI digest) | Nothing. |
 | `/usr/local/bin/fisherman` and its polkit rule in the live root | `daemon/build-fishermand.sh` and `live/usr/share/polkit-1/` | Nothing. |
 
