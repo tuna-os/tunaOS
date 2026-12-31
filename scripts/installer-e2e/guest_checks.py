@@ -789,6 +789,49 @@ FLATPAK_STATE = (
 )
 
 
+# --installer-account: start the installer again with a recipe that asks for
+# the account. The recipe of a tunaOS image lists no `user` step, and our
+# installer on Rune then leaves the account to the first boot. The file is in
+# the runtime directory of the live user, so nothing of it reaches the disk.
+# gnome-session puts an autostart program in a scope, which cannot start again
+# (run 53021880822). So the command of the autostart entry runs in a unit of its
+# own, with the environment of the process that it replaces. The stamp goes
+# before that: the new process writes its own.
+ASK_FOR_ACCOUNT = r"""
+import json, os, shlex, signal, subprocess, sys, time
+from pathlib import Path
+
+run = Path(f"/run/user/{os.getuid()}")
+env = dict(os.environ, XDG_RUNTIME_DIR=str(run), DBUS_SESSION_BUS_ADDRESS=f"unix:path={run}/bus")
+recipe = json.loads(Path("/etc/bootc-installer/recipe.json").read_text())
+if any(step.get("template") == "user" for step in recipe["steps"].values()):
+    sys.exit("the recipe of the image asks for the account already")
+recipe["steps"]["user"] = {"template": "user"}
+asks = run / "installer-e2e-recipe.json"
+asks.write_text(json.dumps(recipe))
+entry = Path("/etc/xdg/autostart/org.tunaos.installer-live.desktop").read_text()
+command = shlex.split(next(line for line in entry.splitlines() if line.startswith("Exec="))[5:])
+pids = subprocess.run(["pgrep", "-u", str(os.getuid()), "-f", "^/usr/bin/bootc-installer-"], capture_output=True, text=True).stdout.split()
+if not pids:
+    sys.exit("no installer on Rune runs")
+old = [v for v in Path(f"/proc/{pids[0]}/environ").read_text().split("\0") if v.partition("=")[0].isidentifier()]
+for pid in pids:
+    os.kill(int(pid), signal.SIGTERM)
+for _ in range(20):
+    if not any(Path(f"/proc/{pid}").exists() for pid in pids):
+        break
+    time.sleep(0.5)
+else:
+    sys.exit("the first installer did not end")
+(run / "tuna-installer-ready").unlink(missing_ok=True)
+subprocess.run(
+    ["systemd-run", "--user", "--collect", "--unit=installer-e2e", *(f"--setenv={v}" for v in old),
+     f"--setenv=BOOTC_CUSTOM_RECIPE={asks}", "--", *command],
+    env=env, check=True)
+print("started again:", shlex.join(command))
+"""
+
+
 # The stamp of a sandboxed frontend is not in $XDG_RUNTIME_DIR of the host:
 # flatpak binds $XDG_RUNTIME_DIR of the sandbox to .flatpak/APP/xdg-run, and an
 # older one to app/APP (installer-smoke.yml and e2e-installer-gui-checks.sh
