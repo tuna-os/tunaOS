@@ -163,6 +163,32 @@ def test_a_dir_source_without_a_submodule_fails_closed(monkeypatch) -> None:
     assert all("not a submodule" in problem for problem in problems)
 
 
+def test_fisherman_inside_the_installer_repository_passes(monkeypatch) -> None:
+    head = "a" * 40
+    files = {k: v for k, v in PROD_FILES.items() if k != ".gitmodules"}
+    files["fisherman/fisherman/go.mod"] = "module github.com/tuna-os/fisherman\n"
+
+    def fake_fetch(_repo, path, _ref):
+        if path not in files:
+            raise urllib.error.HTTPError(path, 404, "Not Found", None, None)
+        return files[path]
+
+    def fake_api(url):
+        assert url.startswith("https://api.github.com/repos/tuna-os/installer/")
+        return {"status": "ahead"} if "/compare/" in url else {"sha": head}
+
+    monkeypatch.setattr(mod, "fetch", fake_fetch)
+    monkeypatch.setattr(mod, "api_json", fake_api)
+    sources = mod.collect()
+    assert {s["resolved"] for s in sources.values()} == {head}
+    assert mod.audit(sources) == []
+
+
+def test_only_the_in_tree_folder_may_name_the_installer_repository() -> None:
+    url = "https://github.com/tuna-os/installer"
+    assert mod.audit({"kde": {"url": url, "commit": "a" * 40}})
+
+
 def test_a_dir_source_outside_the_repository_fails_closed() -> None:
     files = {"m.json": json.dumps(
         {"modules": [{"name": "fisherman", "sources": [{"type": "dir", "path": "../x"}]}]}
