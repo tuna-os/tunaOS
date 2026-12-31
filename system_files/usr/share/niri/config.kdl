@@ -12,9 +12,11 @@
 
 input {
     keyboard {
+        // Keep this block empty. niri takes the layout from systemd-localed
+        // (what the installer and localectl set) only when every xkb setting
+        // is unset; rules or model alone turn that off (niri 26.04,
+        // src/niri.rs, `xkb == Xkb::default()`).
         xkb {
-            rules "evdev"
-            model "pc105"
         }
     }
     touchpad {
