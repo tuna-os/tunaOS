@@ -1,4 +1,7 @@
-"""Image installer e2e: PRs run one canary cell, main and nightly run the full matrix (#5893).
+"""Image installer e2e: what each event runs (#5893, #5855).
+
+A pull request runs one canary cell. A push to main and the Monday to Saturday
+schedule run the promoted cells. The Sunday schedule runs the whole grid.
 
 The workflow expressions are evaluated for each event, so the test checks
 what a push, a pull request and a schedule run, not the text of the expression.
@@ -10,6 +13,10 @@ from types import SimpleNamespace as NS
 import yaml
 
 WF = Path(__file__).resolve().parents[1] / ".github/workflows/image-installer.yml"
+
+
+WEEKDAYS = "23 6 * * 1-6"
+SUNDAY = "23 6 * * 0"
 
 
 def _doc():
@@ -30,6 +37,7 @@ def _eval(
     action="synchronize",
     label="",
     arm64=False,
+    schedule="",
 ):
     """Evaluate the GitHub expression subset the workflow uses."""
     expr = expr.strip()
@@ -45,6 +53,7 @@ def _eval(
     ns = {
         "format": lambda template, *args: template.format(*args),
         "github_event_name": event,
+        "github_event_schedule": schedule,
         "github_repository": "o/r",
         "github_event_pr_head_repo_full_name": "o/r" if same_repo else "x/y",
         "github_event_pull_request_head_repo_full_name": "o/r" if same_repo else "x/y",
@@ -93,8 +102,20 @@ def test_pull_request_resolves_one_canary_cell():
     assert re.fullmatch(r"[\w-]+:[\w-]+", cell)
 
 
-def test_schedule_resolves_the_grid():
-    assert _filter("schedule") == "grid"
+def test_the_sunday_schedule_resolves_the_grid():
+    assert _filter("schedule", schedule=SUNDAY) == "grid"
+
+
+def test_the_weekday_schedule_resolves_the_promoted_cells():
+    assert _filter("schedule", schedule=WEEKDAYS) == ""
+
+
+def test_the_schedule_crons_are_the_ones_the_filter_reads():
+    """Falsification: a cron edited in `on.schedule` but not in CELL_FILTER."""
+    assert [entry["cron"] for entry in _doc()["on"]["schedule"]] == [WEEKDAYS, SUNDAY]
+    steps = _doc()["jobs"]["resolve"]["steps"]
+    expr = next(s for s in steps if s.get("id") == "matrix")["env"]["CELL_FILTER"]
+    assert re.findall(r"event\.schedule == '([^']*)'", expr) == [SUNDAY]
 
 
 def test_dispatch_cell_overrides_the_event_default():

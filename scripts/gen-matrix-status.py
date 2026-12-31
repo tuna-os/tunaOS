@@ -1654,8 +1654,9 @@ def image_installer_results_by_cell() -> dict[str, dict]:
     """Newest scheduled image-installer.yml result per cell (tunaOS#5966).
 
     A run still in progress counts: a cell uploads its artifact once, when it
-    is done. Five runs span the artifacts' 7 days well enough, and a cell that
-    one cancelled run did not reach keeps the result of the run before.
+    is done. Only the Sunday run tests the cells that are not promoted (#5855),
+    so ten runs keep the last one in the window all week. A cell that one
+    cancelled run did not reach keeps the result of the run before.
     """
     workflow = image_installer_results.WORKFLOW
     config = tunaos_config.load()
@@ -1673,7 +1674,7 @@ def image_installer_results_by_cell() -> dict[str, dict]:
 
     runs = gh_json_required(
         "run", "list", "--repo", REPO, "--workflow", workflow,
-        "--branch", "main", "--event", "schedule", "--limit", "5",
+        "--branch", "main", "--event", "schedule", "--limit", "10",
         "--json", "databaseId,createdAt")
     # A sibling image (tromso:kde) is not a cell of this board.
     cells = {f"image-installer-{cell.replace(':', '-')}": cell
@@ -1705,7 +1706,7 @@ def image_installer_record(result: dict | None, promoted: dict[str, str] | None)
 
 
 def image_installer_section(cells, desktop_matrix, stage, results):
-    """(headline, section, records): the nightly installer run per cell.
+    """(headline, section, records): the scheduled installer run per cell.
 
     A reported axis, outside the composite, like branding. A cell is proven
     installable only while the image its result describes is the promoted one.
@@ -2325,7 +2326,7 @@ VOLATILE_LINE = re.compile(
     # Present only while a Gate reports a branding failure; which cells and
     # check ids it names move with every build run.
     r"|Branding failures: "
-    # The same, for the nightly installer run.
+    # The same, for the scheduled installer run.
     r"|Image installer failures: "
     r")"
 )
