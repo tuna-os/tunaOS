@@ -1654,8 +1654,9 @@ def image_installer_results_by_cell() -> dict[str, dict]:
     """Newest scheduled image-installer.yml result per cell (tunaOS#5966).
 
     A run still in progress counts: a cell uploads its artifact once, when it
-    is done. Five runs span the artifacts' 7 days well enough, and a cell that
-    one cancelled run did not reach keeps the result of the run before.
+    is done. Only the Sunday run tests the cells that are not promoted (#5855),
+    so ten runs keep the last one in the window all week. A cell that one
+    cancelled run did not reach keeps the result of the run before.
     """
     workflow = image_installer_results.WORKFLOW
     config = tunaos_config.load()
@@ -1673,7 +1674,7 @@ def image_installer_results_by_cell() -> dict[str, dict]:
 
     runs = gh_json_required(
         "run", "list", "--repo", REPO, "--workflow", workflow,
-        "--branch", "main", "--event", "schedule", "--limit", "5",
+        "--branch", "main", "--event", "schedule", "--limit", "10",
         "--json", "databaseId,createdAt")
     # A sibling image (tromso:kde) is not a cell of this board.
     cells = {f"image-installer-{cell.replace(':', '-')}": cell
@@ -1705,7 +1706,7 @@ def image_installer_record(result: dict | None, promoted: dict[str, str] | None)
 
 
 def image_installer_section(cells, desktop_matrix, stage, results):
-    """(headline, section, records): the nightly installer run per cell.
+    """(headline, section, records): the scheduled installer run per cell.
 
     A reported axis, outside the composite, like branding. A cell is proven
     installable only while the image its result describes is the promoted one.
@@ -1754,9 +1755,10 @@ def image_installer_section(cells, desktop_matrix, stage, results):
         "switched and rolled back.",
         "",
         (
-            "`image-installer.yml` builds an installer medium for each cell every "
-            "night and drives it in a VM, booted once as a CD and once as a USB "
-            "disk. ✅ means both lanes passed live boot, the installer pages, "
+            "`image-installer.yml` builds an installer medium and drives it in a "
+            "VM, booted once as a CD and once as a USB disk. Promoted cells run "
+            "Monday to Saturday, and all grid cells run on Sunday. ✅ means "
+            "both lanes passed live boot, the installer pages, "
             "install, unlock, first-boot setup and the desktop check, on the image "
             f"that is published now. {FAIL} means a stage failed, on that image or "
             "before the run could name its image. "
@@ -2203,7 +2205,7 @@ def build_pair(inputs: dict | None = None) -> tuple[str, dict]:
         "",
         "This is the ISO of the older installer path, tested by hand-started "
         "runs of `installer-smoke.yml`. *Image installer* above tests the "
-        "installer medium every night. "
+        "installer medium on a schedule. "
         f"For {total - tested} combinations, nobody has confirmed that this "
         "ISO's installer appears on screen.",
         "",

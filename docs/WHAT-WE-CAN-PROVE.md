@@ -37,7 +37,7 @@ Read this before you trust a row.
   A dispatch from plain `main` did not reproduce the other results at the status date. Run 46053696855 is an example: `main` failed stage 3 for the sector-size bug that the pin fixes.
 - The test branches for KDE and COSMIC also carried a `frontend_ref` change. CI built those frontends from commits that `tuna-os/installer` has not merged. The owner must first unblock its Actions. So those test runs do not prove a published frontend. For KDE, one later run does, on one cell: run 52559969686 (`tromso:kde`, `main`, 2026-12-29) passed all seven stages on USB and CD with the pinned frontend `f8b89f12`. For COSMIC, no run proves a published frontend. (Earlier niri test runs 46185028574 and 46194175531 also used test frontend `5f57eae4`; run 51796566060 on `main` used the pinned frontend `f8b89f12`.)
 - Ten cells carry the status `promoted` in `tunaos.toml`. That means "in the nightly set". It does not mean "proven". The `e2e (bonito:gnome)` job of run 51093343123 (`main`) passed; that cell has no row below yet.
-- The nightly schedule of `image-installer.yml` is on since 2026-12-01. It tests the grid cells (`matrix.py --grid`) and never publishes. ADR 0018 asks for 14 green nightlies before it retires the old installer path. We have none yet.
+- The nightly schedule of `image-installer.yml` is on since 2026-12-01. Since #5855, Monday to Saturday it tests the promoted cells, and on Sunday all grid cells (`matrix.py --grid`). It never publishes. Promoted cells keep their nightly, so the ADR 0018 count of 14 green nightlies for them is unchanged. Cells that are not promoted get a result weekly instead of daily. ADR 0018 asks for those 14 before it retires the old installer path. We have none yet.
 
 ## Desktops
 

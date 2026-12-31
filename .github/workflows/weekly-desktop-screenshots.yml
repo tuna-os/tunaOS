@@ -5,8 +5,9 @@ name: Weekly Desktop Screenshots
 # docs/SCREENSHOT-RELEASE.md gives the URLs for the docs site.
 #
 # It builds and boots nothing. image-installer.yml installs every one of those
-# cells in a VM each night and photographs the desktop after the login; this
-# picks the newest usable pictures (scripts/desktop_screenshots.py). A cell
+# cells in a VM on Sunday (the promoted cells also Monday to Saturday) and
+# photographs the desktop after the login; this picks the newest usable
+# pictures (scripts/desktop_screenshots.py). A cell
 # without one keeps its published picture. A run with no new picture fails.
 #
 # The release is the only store: nothing reads a copy in git.
@@ -14,7 +15,7 @@ name: Weekly Desktop Screenshots
 on:
   schedule:
     # Mondays 02:00 UTC, after Sunday's image-installer.yml run. That run keeps
-    # its artifacts for 7 days.
+    # its artifacts for 9 days.
     - cron: "0 2 * * 1"
   workflow_dispatch:
 

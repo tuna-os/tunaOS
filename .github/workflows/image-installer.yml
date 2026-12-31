@@ -199,12 +199,16 @@ on:
     paths:
       - installer-medium/**
       - .github/workflows/image-installer.yml
-  # Nightly test of every cell of the tunaos.org grid (matrix.py --grid), after
-  # the testing build and Post-Testing E2E settle. The owner asked for it on
-  # 2026-12-01 (#4910). It only tests: a scheduled run never publishes.
-  # tunaos.org reads the records of these runs to colour the grid.
+  # Scheduled test after the testing build and Post-Testing E2E settle. The
+  # owner asked for it on 2026-12-01 (#4910). It only tests: a scheduled run
+  # never publishes. tunaos.org reads the records of these runs to colour the
+  # grid. Monday to Saturday runs the promoted cells, which keeps the nightly
+  # that ADR 0018 counts. Sunday runs every cell of the grid (matrix.py
+  # --grid), so a cell that is not promoted gets one result a week (#5855).
+  # CELL_FILTER of the resolve job reads the Sunday cron string.
   schedule:
-    - cron: "23 6 * * *"
+    - cron: "23 6 * * 1-6"
+    - cron: "23 6 * * 0"
 
 permissions: {}
 
@@ -262,12 +266,13 @@ jobs:
           SECURE_BOOT: ${{ inputs.secure_boot || false }}
           # A labelled pull request runs one canary cell, not every promoted
           # cell: ten six-hour jobs per push is not a review aid.
-          CELL_FILTER: ${{ inputs.cell || (github.event_name == 'pull_request' && 'albacore:gnome') || (github.event_name == 'schedule' && 'grid') || '' }}
+          CELL_FILTER: ${{ inputs.cell || (github.event_name == 'pull_request' && 'albacore:gnome') || (github.event_name == 'schedule' && github.event.schedule == '23 6 * * 0' && 'grid') || '' }}
         run: |
           set -euo pipefail
-          # Empty input: the promoted cells. A named cell: any supported cell
-          # of the resolver, promoted or not; matrix.py prints why an
-          # unverified or headless cell cannot run.
+          # Empty filter (push, weekday schedule, dispatch with no cell): the
+          # promoted cells. `grid` is the Sunday schedule. A named cell: any
+          # supported cell of the resolver, promoted or not; matrix.py prints
+          # why an unverified or headless cell cannot run.
           if [[ "$CELL_FILTER" == "grid" ]]; then
             matrix=$(python3 scripts/installer-e2e/matrix.py --grid)
           elif [[ -n "$CELL_FILTER" ]]; then
@@ -643,7 +648,7 @@ jobs:
             # baseline is the image that the medium is built from. The
             # candidate is the caller's digest, or else a nightly tag newer
             # than the baseline, or else the baseline itself: a dispatch and
-            # the nightly grid send none, and stage 7 stayed `todo`
+            # a scheduled run send none, and stage 7 stayed `todo`
             # (brussels:xfce, run 47052226564, tunaOS#5378). Never an older
             # nightly (a flavor-dated image such as snapper:gnome is installed as
             # published, so it takes the previous build, #5662): that is a bootc downgrade, and the reboot into it
@@ -834,7 +839,9 @@ jobs:
         uses: actions/upload-artifact@v7.0.2
         with:
           name: image-installer-${{ matrix.tag }}
-          retention-days: 7
+          # Above the 7 days between two full-grid runs (#5855), so a result
+          # does not expire before the next one exists.
+          retention-days: 9
           if-no-files-found: warn
           path: |
             ${{ env.WORK }}/e2e/screenshots/
