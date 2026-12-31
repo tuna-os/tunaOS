@@ -40,7 +40,8 @@ When the newest soaked generation passes every gate but Soak-After, the
 candidate is instead the newest older generation that is newer than stable and
 has served the Soak-After of its own range. Without this, a daily build replaces
 the held candidate before it is old enough, and stable never moves. The other
-gates then judge that generation.
+gates then judge that generation. While another gate holds the newest soaked
+generation, the reason names the older one instead of choosing it.
 
 A promotion writes, from the candidate's dated tags:
   <tag>-YYYYMMDD         -> <tag>
@@ -659,15 +660,18 @@ def evaluate(cell: Cell, now: datetime, facts: Facts) -> Verdict:
         except FactError as exc:
             soak_after = (False, f"Soak-After not checked: {exc}")
         waiting = ""
-        only_soak_after = (checked and not soak_after[0] and not blockers
-                           and sweep_result[0] and lifecycle_result[0])
-        if only_soak_after and not selection.ahead and stable:
+        # Searched also when another gate holds, so that a dry run shows what
+        # clearing that hold (closing a release-blocker) would promote.
+        if checked and not soak_after[0] and not selection.ahead and stable:
             found = soak_after_fallback(cell, gens, candidate, stable, raws, now)
-            if found:
+            if found and not blockers and sweep_result[0] and lifecycle_result[0]:
                 waiting = f"; newer {candidate.tag} waits: {soak_after[1]}"
                 candidate, soak_after = found
                 base["candidate"] = f"{candidate.tag} ({short(candidate.digest)})"
                 sweep_result, lifecycle_result = other_gates(candidate)
+            elif found:
+                waiting = (f"; when no other gate holds {candidate.tag}, the older "
+                           f"{found[0].tag} is promoted instead if it passes them")
         decision, reason = decide(cell, candidate, blockers, sweep_result, lifecycle_result,
                                   soak_after)
         reason += waiting

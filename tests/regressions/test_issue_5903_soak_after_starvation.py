@@ -67,10 +67,10 @@ class World:
         commits = range(1 if base == "side" else int(base) + 1, int(head) + 1)
         return len(commits), tuple((f"{n:040x}", DAYS) for n in commits if n == TRAILER)
 
-    def evaluate(self, today, blockers=()):
+    def evaluate(self, today, blockers=(), lifecycle_result="success"):
         self.today = today
         now = datetime.combine(day(today), datetime.min.time(), tzinfo=UTC) + timedelta(hours=6)
-        lifecycle = ps.Lifecycle("1", day(today), {CELL.name: {"amd64": "success"}})
+        lifecycle = ps.Lifecycle("1", day(today), {CELL.name: {"amd64": lifecycle_result}})
         facts = ps.Facts(list(blockers), ps.Sweep({}), "", lifecycle, "")
         return ps.evaluate(CELL, now, facts), now
 
@@ -106,10 +106,48 @@ def test_no_older_generation_qualifies_keeps_the_hold(monkeypatch):
     assert verdict.reason.startswith("Soak-After: ") and "waits" not in verdict.reason
 
 
+BLOCKER = {"number": 9, "title": "marlin:tuna is broken", "labels": []}
+HOLDS = [{"blockers": [BLOCKER]}, {"lifecycle_result": "failure"}]
+
+
+def rolled_back(monkeypatch):
+    """Stable is rolled back to build 2; builds 3-9 are bad, build 10 has the fix."""
+    world = World(monkeypatch)
+    world.stable = TRAILER - 1
+    return world
+
+
+@pytest.mark.parametrize("hold", HOLDS, ids=["release-blocker", "lifecycle"])
+def test_a_hold_names_the_older_image_that_clearing_it_would_promote(monkeypatch, hold):
+    """The rollback runbook: build 10 has soaked, but not for the 7 days."""
+    world = rolled_back(monkeypatch)
+    held, _ = world.evaluate(14, **hold)
+    assert held.decision == "HOLD"
+    assert held.candidate.startswith("tuna-20261211")
+    assert "the older tuna-20261207 is promoted instead" in held.reason
+    cleared, _ = world.evaluate(14)
+    assert (cleared.decision, cleared.source.tag) == ("PROMOTE", "tuna-20261207")
+
+
+def test_once_the_fixed_image_qualifies_the_dry_run_names_it(monkeypatch):
+    """The runbook's condition for closing the release-blocker: on day 18
+    build 10 has served the 7 days."""
+    world = rolled_back(monkeypatch)
+    held, _ = world.evaluate(18, blockers=[BLOCKER])
+    assert "the older tuna-20261211 is promoted instead" in held.reason
+    cleared, _ = world.evaluate(18)
+    assert (cleared.decision, cleared.source.tag) == ("PROMOTE", "tuna-20261211")
+
+
+def test_soak_after_with_no_older_image_yet_names_none(monkeypatch):
+    """Keep the blocker open: an older image can still qualify later."""
+    held, _ = rolled_back(monkeypatch).evaluate(9, blockers=[BLOCKER])
+    assert "Soak-After: " in held.reason and "instead" not in held.reason
+
+
 def test_fallback_does_not_get_around_the_other_gates(monkeypatch):
     world = World(monkeypatch)
-    blocker = {"number": 9, "title": "marlin:tuna is broken", "labels": []}
-    verdict, _ = world.evaluate(11, blockers=[blocker])
+    verdict, _ = world.evaluate(11, blockers=[BLOCKER])
     assert verdict.decision == "HOLD"
     assert "release-blocker: #9" in verdict.reason
 

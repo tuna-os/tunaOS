@@ -109,7 +109,19 @@ Find the root cause before the next promotion. If
 extend that check first. Then merge the fix. The fixed image goes to
 `:testing` when it passes the gates.
 
-Close the `release-blocker` issue only after the fixed image has soaked. The
-promotion selects the newest soaked `:testing` image. If you close the issue
-before the fixed image soaks, the bad image can be that image. The summary of
-a `dry-run` of `promote-stable.yml` for the cell shows the candidate tag.
+Keep the `release-blocker` issue open until the fixed image has soaked and has
+also served the largest `Soak-After: <N>d` of the commits between the stable
+revision and its own. The promotion normally selects the newest soaked
+`:testing` image. When `Soak-After` holds that image, the promotion takes an
+older one that has served its own trailers, and that can be a bad image.
+
+Before you close the issue, run `promote-stable.yml` with `mode` `dry-run` for
+the cell, and read the candidate tag and the reason:
+
+| The reason says | Image that closing the issue promotes | Close the issue |
+|---|---|---|
+| no `Soak-After:` hold | the candidate | if the candidate has the fix |
+| `the older <tag> is promoted instead` | `<tag>` | if `<tag>` has the fix |
+| a `Soak-After:` hold, and no older tag | none now; an older image can qualify later | no |
+
+A dated tag has the fix if it is the first fixed build or a later one.
