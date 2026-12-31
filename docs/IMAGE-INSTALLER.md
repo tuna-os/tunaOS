@@ -173,7 +173,9 @@ passphrase prompt on `usb-seed-switch-rollback`, `usb-seed-upgrade-follow`,
 `SecureBoot` = 1 on the migrated (installed) disk is `unproven` because
 `usb-stages.json` has `secure_boot.live` only and no `secure_boot.installed`
 (`scripts/installer-e2e/run_e2e.py` calls `secure_boot_fault(..., "installed")`
-only in the regular installer flow, not in the `btrfs_migrate` path); the
+only in the regular installer flow, not in the `btrfs_migrate` path, in the
+code of that run). The harness now reads the variable on the migrated disk in
+`seed-reboot`, but no run with that code exists (#6594); the
 `--no-tpm` typed-passphrase path with `secure_boot=true` is `not run`. See
 [btrfs-seed-migrate-hook.md](../installer-medium/docs/btrfs-seed-migrate-hook.md).
 

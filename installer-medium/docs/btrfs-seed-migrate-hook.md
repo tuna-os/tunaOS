@@ -329,7 +329,9 @@ Status, for `bonito:gnome` from USB:
   `secure_boot.installed`, because `scripts/installer-e2e/run_e2e.py` calls
   `secure_boot_fault(..., "installed")` only in the regular installer flow, not
   in the `btrfs_migrate` path; `serial-usb-installed.log` shows the shim boot
-  entry and kernel lockdown, not the `SecureBoot` EFI variable).
+  entry and kernel lockdown, not the `SecureBoot` EFI variable). The harness now
+  reads the variable on the migrated disk in `seed-reboot`, but no run with that
+  code exists.
 - The `--no-tpm` typed-passphrase path with `secure_boot=true`: `not run`.
 
 ## Boot files on the target
@@ -504,11 +506,12 @@ The socket is `/run/tunaos/io.tunaos.Install.Migrate`. A link to it is in
 
 These items remain:
 
-- Reading the `SecureBoot` EFI variable on the migrated (installed) disk in the
-  `btrfs_migrate` lane (`secure_boot.installed` is `unproven` in run
-  [52042711819](https://github.com/tuna-os/tunaOS/actions/runs/52042711819),
-  because `scripts/installer-e2e/run_e2e.py` calls `secure_boot_fault(..., "installed")`
-  only in the regular installer flow).
+- A VM run that records `SecureBoot` = 1 on the migrated (installed) disk. The
+  `btrfs_migrate` lane now reads the variable there: `seed-reboot` fails when it
+  is off or unreadable, and `<boot>-stages.json` gets `secure_boot.installed`.
+  No run with this code exists, so the value is `unproven`. Run
+  [52042711819](https://github.com/tuna-os/tunaOS/actions/runs/52042711819)
+  did not read it (#6594).
 - Secure Boot (`secure_boot=true`) on the `--no-tpm` typed-passphrase path, CD
   lane, and cells other than `bonito:gnome`: `not run`.
 - A seed in the default medium. Only a `btrfs_seed` or `btrfs_migrate` dispatch
