@@ -1,10 +1,16 @@
 # Hummingbird OCI package repo qualification
 
-**Status: did NOT pass.** [Run 51924833259](https://github.com/tuna-os/tunaos/actions/runs/51924833259):
-`tuna` failed to build from the OCI repository, and `cosmic` and `gnome` built
-with a different package set. Boot evidence is **not run** for that run. The
-harness now collects it for `gnome` and `tuna`; no run has used that yet. See
-[Result](#result-run-51924833259).
+**Status:** two verdicts, from
+[run 52887037765](https://github.com/tuna-os/tunaos/actions/runs/52887037765):
+
+- [#5928](https://github.com/tuna-os/tunaos/issues/5928) (one run keeps the
+  digest, Cosign output, deny proof, package diff and boot result): **proven**
+  for `gnome`.
+- [#5926](https://github.com/tuna-os/tunaos/issues/5926) (the qualification):
+  **did NOT pass**. `tuna` failed to build from the OCI repository, and `cosmic`
+  and `gnome` built with a different package set.
+
+See [Result](#result-run-52887037765).
 
 [#5926](https://github.com/tuna-os/tunaos/issues/5926) asks whether a fresh
 consumer can build the Hummingbird x86_64 desktops from the signed repository
@@ -65,7 +71,8 @@ container's in `PREROUTING` (`deny-control.txt`), then the counters are reset.
 After the build, any counted packet fails the arm; `deny-proof.txt` holds the
 counters.
 The deny is by name, so it does not see a connection to a literal IP address.
-No run has used the deny or `repo_gpgcheck=1` yet.
+[Run 52887037765](#result-run-52887037765) is the first recorded run with the
+deny and `repo_gpgcheck=1`.
 
 The transport pin is newer than the one in `rpm_rehearsal.json`. The live tag
 has two layers (repodata, then the whole tree), and the older tool accepts one.
@@ -77,6 +84,9 @@ images are booted on the same runner with `scripts/corral-boot-gate.sh` (ext4;
 `tuna` also gets the GDM login check). The candidate artifact holds `boot/`:
 `serial.log`, screenshots, `timelapse.webm`, `corral/result.json` and
 `corral/diagnostics/`, also when the boot fails. Control images are not booted.
+
+In run 52887037765 the `gnome` boot is **proven** and the `tuna` boot is **not
+run**, because its build failed.
 
 `cosmic` is **not booted**, because hosted runners have no DRM render node. Its
 boot result is `not-run`, never a pass.
@@ -107,6 +117,74 @@ so a difference in a package that TunaOS does not build can be upstream drift.
 Artifacts (30 days): the digest, Cosign output, deny files, shim logs, build log,
 `rpm-qa.tsv` and `status.json` of each arm, `boot/` of the booted candidates,
 and `comparison.json` per flavor.
+
+## Result: run 52887037765
+
+Package repository, the same digest in all six arms (`digest.txt`):
+`ghcr.io/tuna-os/tunaos-packages@sha256:2b17863ab1fbbe6eb9b6556d146afe09a320642fd065f6211d73e79621a49a76`.
+The control arms read the mirror `tunaos-repo/hummingbird-20251124-x86_64` at
+`sha256:18b47d24b13445394171df279f3d33cd9e982947f87b9ab52da43e19a16ff6ce`. The control arm stands in for
+the R2-backed build, because the R2 bucket was deleted.
+
+In all three candidate arms:
+
+- **Cosign:** `cosign verify` **proven**, for the certificate identity
+  `https://github.com/tuna-os/tunaos-packages/.github/workflows/publish-build-chain-rpms.yml@refs/heads/main`
+  (issuer `https://token.actions.githubusercontent.com`). `cosign-verify.txt`
+  lists the checks; the identity is the one the harness passes to Cosign.
+- **Signatures:** `repomd.xml.asc` and every RPM signature verified
+  (`verify.log`). The key is the committed
+  `experiences/tuna/tideforge-public.gpg`, because the artifact holds none.
+- **R2 deny:** **proven**. `deny-control.txt` counts every control lookup, for
+  each of the four names: 2 packets in `OUTPUT` and 4 in `PREROUTING`, IPv4 and
+  IPv6 together. `deny-proof.txt` shows 0 packets on all 32 rules after the
+  build.
+- **Shim isolation:** passed. No shim log shows a read of the mirror.
+
+| Flavor | Control | Candidate | Verdict | Control only / candidate only | Candidate boot |
+|---|---|---|---|---|---|
+| `cosmic` | built | built | `package-set-differs` | 255 / 187 | not run |
+| `gnome` | built | built | `package-set-differs` | 7 / 7 | **proven** |
+| `tuna` | built | **failed** | `candidate-only-failure` | not compared | not run |
+
+`comparison.json` has `overall: fail` for all three flavors.
+
+### gnome boot
+
+The candidate image
+(`sha256:1dd2a1bf02e2ffbc6194c0698724d578830c95a1d9292aadc946455526ac5be6`) booted
+under QEMU through `corral-boot-gate.sh`. `boot/corral/result.json` says
+`passed`. The serial log has `TUNAOS_DESKTOP_CONTRACT_OK desktop=gnome` and
+`TUNAOS_INSTALL_CHECKS_RESULT pass=16 fail=0`. `boot/10-ready.png` shows the
+GNOME Initial Setup welcome screen. SSH did not answer within 1 minute, so
+readiness comes from the console marker. No user logged in.
+
+### Package differences
+
+Each of the 7 `gnome` rows is one package at two versions. The candidate has
+the newer version or the `.bfin1` build:
+
+| Package | Control | Candidate |
+|---|---|---|
+| `desktop-backgrounds-gnome` | `0:45.0.0-1.fc43` | `0:45.0.0-1.bfin1` |
+| `f45-backgrounds-base` | `0:45.0.3-1.fc43` | `0:45.0.4-1.bfin1` |
+| `f45-backgrounds-gnome` | `0:45.0.3-1.fc43` | `0:45.0.4-1.bfin1` |
+| `f45-backgrounds-gnome-time-of-day` | `0:45.0.3-1.fc43` | `0:45.0.4-1.bfin1` |
+| `fzf` | `0:0.74.3-1.bfin1` | `0:0.76.0-1.bfin1` |
+| `just` | `0:1.57.0-1.fc43` | `0:1.60.0-1.bfin1` |
+| `xfsprogs` | `0:7.1.1-1.1.fc43` | `0:7.3.0-1.1.bfin1` |
+
+`cosmic` has 187 packages at another version and 68 that only the control has.
+The package names and versions, for `cosmic` and `gnome`, are the same as in
+[run 51924833259](#result-run-51924833259). That run's lists and classes follow.
+The repository indexes of the two new digests were not read.
+
+### tuna
+
+The candidate build could not resolve its desktop package:
+`No match for argument: tuna-desktop-1.0.0~beta.3-1.bfin1`. There is no `tuna`
+package list to compare and no `tuna` boot. The control arm built, with that
+version installed.
 
 ## Result: run 51924833259
 
@@ -444,16 +522,19 @@ H  qt6-qttranslations                    0:6.12.0-1.hum1.bfin (U)               
 
 ## Still required by #5926
 
+The #5926 qualification does not pass while any flavor differs or fails.
+
 - Fix the package repository in tuna-os/tunaos-packages: publish
   `tuna-desktop-1.0.0~beta.3-1.bfin1` (or move the pin in a separate change), and
   settle classes A, D, E and G.
-- Explain class F (34 packages) and class H (13 packages), both `cosmic` only and
-  **undetermined**. They may follow from the class G gaps. If a new run still
-  shows them, their dependency chains need an investigation in this repository.
+- Investigate class F (34 packages) and class H (13 packages), both `cosmic`
+  only and **undetermined**. Run 52887037765 still shows them. They may follow
+  from the class G gaps.
 - Decide class B (the OCI repo has newer TunaOS builds): align the OCI repo to
   the mirror, or accept the newer builds. **Not decided.**
 - Then a **new run**, recorded here. Only `same-package-set` passes the harness.
   A run that keeps the class B builds reports `package-set-differs`, and a
   maintainer has to accept that explained difference.
-- Boot evidence: **not run**. The next run collects it for `gnome` and `tuna`.
-  `cosmic` boot evidence still needs a runner with a DRM render node.
+- Boot evidence: `gnome` is **proven** for the run 52887037765 image. `tuna` is
+  **not run** until it builds. `cosmic` is **not run** and needs a runner with a
+  DRM render node.
