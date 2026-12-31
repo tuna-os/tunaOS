@@ -134,6 +134,14 @@ The issue also names gurnard. Gurnard was retired on 2026-12-04 (tunaOS#4731), s
 
 All other cells are unproven for btrfs.
 
+### Seed medium install through fishermand
+
+This is the `btrfs_migrate` lane of `image-installer.yml` (tunaOS#6494), not the seven-stage installer test.
+
+| Cell | Result | Run ids | What it ran on | Not proven |
+|---|---|---|---|---|
+| `bonito:gnome` (amd64) | Proven: `fishermand` moved the running system to an encrypted disk with no restart (same `boot_id`). After a restart without the medium, with a TPM unlock and no prompt: `tester` is in `wheel` and `unix_chkpwd` takes its password; host name `tunae2e`, `LANG=en_GB.UTF-8` and time zone `Europe/Berlin` are the chosen ones; the file saved in the live session belongs to `tester`; the checks found no `liveuser`. `bootc switch`, `bootc upgrade` and both rollbacks passed. | 53026017407 (2026-12-31; artifact `image-installer-bonito-gnome`, all nine pictures opened by an agent, not by a person) | `main`, `fisherman_ref` `34e1104b`, `-f fishermand_install=true`, USB in QEMU, Secure Boot off. Installed image digest `sha256:c9d42605e2f4`. | A typed passphrase, Secure Boot and CD: not run. An installer frontend on screen: not run (the harness made its calls). A login on the desktop: not run (the pictures after the restarts show the login screen with "Tester"). A promoted image: unproven. |
+
 ## The Tuna flavor on each variant
 
 Tuna is the TunaOS-branded GNOME. The status per variant, from the runs of 2026-11-28 and 2026-11-29:
