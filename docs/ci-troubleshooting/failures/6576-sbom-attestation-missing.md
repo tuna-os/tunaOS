@@ -1,3 +1,8 @@
+---
+symptom: "Published images have no SBOM attestation"
+area: build
+---
+
 # Published images have no SBOM attestation
 
 **Symptom.** `scripts/check-sbom-coverage.py` lists images under "No
