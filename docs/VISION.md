@@ -69,6 +69,8 @@ The current build scripts (`gnome.sh`, `kde.sh`, `cosmic.sh`, etc.) are stepping
 - We are NOT forking the desktops or kernels — we consume upstream.
 - We are NOT competing with Fedora/Ubuntu/Arch — we compose their work into a matrix they don't ship.
 
+Icefish, the NixOS-based image ([`icefish/`](../icefish/README.md)), is a sealed bootc appliance image, not a Nix-user distribution: it has no `nixos-rebuild`, and updates come from `bootc upgrade`.
+
 ## Inspiration
 
 - [Universal Blue](https://universal-blue.org/) — proved bootc-based desktop images work at scale
