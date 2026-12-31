@@ -74,7 +74,7 @@ _cosign_transient() {
 # its signing step for ~55 minutes on 14 runs (39063218231, 39059314507, ...,
 # #3373) although SIGN_DEADLINE_MINUTES was 10.
 cosign_retry() {
-	local attempt=1 backoff=15 rc=0 now remaining out deadline lag_spent=0
+	local attempt=1 backoff=15 rc=0 now remaining out deadline lag_spent=0 last
 	out="$(mktemp)"
 	deadline=$(($(date +%s) + SIGN_DEADLINE_MINUTES * 60))
 
@@ -131,7 +131,12 @@ cosign_retry() {
 		fi
 
 		if ! _cosign_transient "$out"; then
-			echo "::error::${2:-$1} failed with a non-transient error (exit ${rc}); not retrying." >&2
+			# The annotation is often all that gets read, so it carries
+			# cosign's last non-blank line (#6595). `%` and CR are escaped
+			# as workflow commands require.
+			last="$(tr -d '\r' <"$out" | grep -v '^[[:space:]]*$' | tail -n 1)" || last=""
+			last="${last//'%'/%25}"
+			echo "::error::${2:-$1} failed with a non-transient error (exit ${rc}); not retrying. Last output: ${last:-(none)}" >&2
 			rm -f "$out"
 			return "$rc"
 		fi
