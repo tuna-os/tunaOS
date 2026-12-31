@@ -688,7 +688,8 @@ def flatpak_remote(tmp_path, identity_text, flatpark_file=None):
     curl.write_text('#!/bin/sh\nwhile [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift;; http*) url="$1";; esac; shift; done\n'
                     f'echo "$url" >> "{tmp_path}/curl.log"\n'
                     f'case "$url" in *dl.flatpark.org*) cat "{flatpark_file}" > "$out"; exit 0;; esac\n'
-                    'printf "[Flatpak Repo]\\nUrl=oci+https://flatpak.example\\n" > "$out"\n')
+                    'printf "[Flatpak Repo]\\nUrl=oci+https://flatpak.example\\nGPGKey=AAAA\\n'
+                    'SignatureLookaside=https://flatpak.example/sigstore\\n" > "$out"\n')
     curl.chmod(0o755)
     result = subprocess.run(["bash", "-c", 'source "$1"', "_", str(tree / "build_scripts/desktop/tuna-flatpak-remote.sh")],
                             text=True, capture_output=True,

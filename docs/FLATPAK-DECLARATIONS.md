@@ -21,6 +21,10 @@ remote.
 An app on `flatpark` needs the `[flatpak_remotes.flatpark]` table. An app
 on `tuna-os` needs a `remote_url` that is not empty.
 
+Each remote must be signed. Its `.flatpakrepo` file needs a `GPGKey`, and a
+file with `Url=oci+...` also needs a `SignatureLookaside`. The image build fails
+without them (`build_scripts/checks/verify-flatpak-remotes.sh`).
+
 TunaOS uses no `tuna-os` remote. FlatPark publishes its own apps. On installed
 systems, interactive `flatpak install` and `update` run through `rpak`;
 `flatpak-preinstall.service`, GUI stores and offline medium builds call
