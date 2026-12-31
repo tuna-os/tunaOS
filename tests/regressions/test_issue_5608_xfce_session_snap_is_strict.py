@@ -25,6 +25,7 @@ import os
 import re
 import subprocess
 from pathlib import Path
+from xml.etree import ElementTree
 
 import pytest
 
@@ -630,3 +631,127 @@ def test_the_xfce_session_does_not_see_the_hosts_xdg_config():
     # there, with the autostart entries of its packages.
     layout = recipe(SESSION)["layout"]
     assert layout["/etc/xdg"] == {"bind": "$SNAP/etc/xdg"}
+
+
+# The sources of the lines strict would deny (run 52963358121), removed inside
+# the snap.
+
+
+def test_the_session_keeps_systemctl_and_ice_files_out_of_reach(tmp_path):
+    # labwc's own activation update also runs `systemctl --user`, and ICE
+    # writes ~/.ICEauthority, a dot file the `home` plug leaves out.
+    snap = tmp_path / "snap"
+    data = snap / "usr" / "share" / "xfce4" / "labwc"
+    data.mkdir(parents=True)
+    (data / "labwc-rc.xml").write_text("<labwc_config/>\n", encoding="utf-8")
+    (data / "labwc-environment").write_text("\n", encoding="utf-8")
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    for name, body in {
+        "dbus-send": "exit 0",
+        "xdg-user-dirs-update": "exit 0",
+        "dbus-run-session": (
+            'echo "ICEAUTHORITY=$ICEAUTHORITY"\n'
+            'echo "LABWC_UPDATE_ACTIVATION_ENV=$LABWC_UPDATE_ACTIVATION_ENV"\n'
+            "printf 'arg=%s\\n' \"$@\""
+        ),
+    }.items():
+        (stubs / name).write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
+        (stubs / name).chmod(0o755)
+    runtime = tmp_path / "runtime"
+    env = {
+        "PATH": f"{stubs}:/usr/bin:/bin",
+        "SNAP": str(snap),
+        "XDG_RUNTIME_DIR": str(runtime),
+    }
+    for var in ("CONFIG", "CACHE", "DATA", "STATE"):
+        env[f"XDG_{var}_HOME"] = str(tmp_path / var.lower())
+    script = SNAPS / SESSION / "scripts" / "run-session.sh"
+    out = subprocess.run(["sh", str(script)], env=env, capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    lines = out.stdout.splitlines()
+    assert f"ICEAUTHORITY={runtime}/ICEauthority" in lines
+    assert "LABWC_UPDATE_ACTIVATION_ENV=0" in lines
+    # The services of the private bus still need the display.
+    args = [line.removeprefix("arg=") for line in lines if line.startswith("arg=")]
+    startup = args[args.index("--startup") + 1].split()
+    assert startup[0] == "dbus-update-activation-environment"
+    assert {"DISPLAY", "WAYLAND_DISPLAY", "XDG_CURRENT_DESKTOP"} <= set(startup[1:])
+    assert "--systemd" not in startup
+
+
+NOTIFYD = "/usr/lib/x86_64-linux-gnu/xfce4/notifyd/xfce4-notifyd"
+
+
+def prime(tmp_path) -> Path:
+    """Run the xfce part's override-prime on the two files of the packages
+    (xfce4-notifyd 0.9.7, xfce4-session 4.20.4) that it changes."""
+    autostart = tmp_path / "etc" / "xdg" / "autostart"
+    autostart.mkdir(parents=True)
+    (autostart / "xfce4-notifyd.desktop").write_text(
+        "[Desktop Entry]\nType=Application\n"
+        'Exec=sh -c "systemctl --user start xfce4-notifyd.service 2>/dev/null '
+        f'|| exec {NOTIFYD}"\n',
+        encoding="utf-8",
+    )
+    xfconf = tmp_path / "etc/xdg/xfce4/xfconf/xfce-perchannel-xml"
+    xfconf.mkdir(parents=True)
+    (xfconf / "xfce4-session.xml").write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<channel name="xfce4-session" version="1.0">\n'
+        '  <property name="general" type="empty"/>\n'
+        "</channel>\n",
+        encoding="utf-8",
+    )
+    script = recipe(SESSION)["parts"]["xfce"]["override-prime"]
+    stubs = "".join(
+        f"{name}() {{ :; }}\n"
+        for name in ("craftctl", "glib-compile-schemas", "update-mime-database")
+    )
+    # snapcraft runs override scripts with bash. The stubs need it too: dash
+    # rejects a function name with a hyphen.
+    out = subprocess.run(
+        ["bash", "-euc", stubs + script], cwd=tmp_path, capture_output=True, text=True
+    )
+    assert out.returncode == 0, out.stderr
+    return tmp_path / "etc" / "xdg"
+
+
+def test_notifyd_starts_without_systemctl(tmp_path):
+    entry = prime(tmp_path) / "autostart" / "xfce4-notifyd.desktop"
+    execs = [
+        line
+        for line in entry.read_text(encoding="utf-8").splitlines()
+        if line.startswith("Exec=")
+    ]
+    assert execs == [f"Exec={NOTIFYD}"]
+
+
+def test_xfce4_session_starts_no_ssh_agent(tmp_path):
+    channel = ElementTree.parse(
+        prime(tmp_path) / "xfce4/xfconf/xfce-perchannel-xml/xfce4-session.xml"
+    ).getroot()
+    enabled = channel.find(
+        "property[@name='startup']/property[@name='ssh-agent']"
+        "/property[@name='enabled']"
+    )
+    assert enabled is not None
+    assert (enabled.get("type"), enabled.get("value")) == ("bool", "false")
+    # The package's own defaults stay.
+    assert channel.find("property[@name='general']") is not None
+
+
+def test_the_snapd_rules_for_the_remaining_reads_are_read_only():
+    patch = ROOT / "snapper" / "snapd" / "0006-session-snap-xfce-reads.patch"
+    rules = []
+    target = ""
+    for line in patch.read_text(encoding="utf-8").splitlines():
+        if line.startswith("+++ "):
+            target = line.removeprefix("+++ b/")
+        elif target.endswith("wayland.go") and line.startswith("+/"):
+            rules.append(line.removeprefix("+"))
+    assert "/etc/writable/vconsole.conf r," in rules
+    assert any(rule.endswith("/cpu.max r,") for rule in rules)
+    for rule in rules:
+        assert rule.endswith(" r,"), rule
+        assert "**" not in rule, rule

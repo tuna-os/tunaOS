@@ -205,3 +205,60 @@ files) should be gone from the next record if the host entry is their source.
 | seccomp 424 by `snap` | Comes with `snap run`; see above. |
 
 Strict Xfce is unproven.
+
+## Record of run 52963358121 (whole list)
+
+Artifact `snapper-xfce-evidence` of `gate (xfce)`, head c2671ca22, `devmode`
+session. It is the first record with the `/etc/xdg` layout and the 400-line file
+cap. `session-allowed.txt` has 162 lines and no `snapper-cut:` line.
+`session-denials.txt` is empty, which says nothing about `strict`.
+
+- The `snap run` lines are gone: no `/snap/bin`, `/run/snapd.socket`,
+  `snap-seccomp`, `StartTransientUnit` or seccomp 424.
+- The host `/etc/xdg` reads are gone: no line names `/etc/xdg`.
+- No D-Bus line, and no `/dev/shm/wlroots-*` or AppArmor `.access` line.
+
+**How the lines were judged.** The gate loads snapd with patches 0001-0005 and
+the connections of `connections.txt`. In complain mode, AppArmor logs `ALLOWED`
+for an access that no loaded rule grants, so each line of the session profile
+needs an answer. A line of a `//null-` profile comes from a program that ran
+after such an `exec`. It goes away with the `exec` and is not judged alone. A
+`deny` rule is silent in the log, and the kernel can drop lines.
+
+### Lines and answers
+
+The callers were read in the sources of `xfce4-session` 4.20.4 and `labwc`
+0.9.3, and in the Ubuntu packages that the snap stages.
+
+| Recorded lines | Source | Answer |
+| --- | --- | --- |
+| `ssh-agent` run by `xfce4-session`, `~/.ssh/agent/`, its `//null-` lines | `xfsm_startup_init`: xfconf key `/startup/ssh-agent/enabled`, true by default | The recipe sets the key to false. The Xfce session has no SSH agent of its own. |
+| `systemctl` run by `labwc` | The activation-environment update of `labwc` | `LABWC_UPDATE_ACTIVATION_ENV=0`. `--startup` runs `dbus-update-activation-environment` for the private bus. |
+| `systemctl` run by `sh`, its `//null-` lines, inherited `/dev/udmabuf` | `Exec=` of `/etc/xdg/autostart/xfce4-notifyd.desktop` | The recipe starts `xfce4-notifyd` directly. |
+| `/home/gate/.ICEauthority` (`mknod`, `open`) | ICE in `xfce4-session` | `ICEAUTHORITY` in the runtime directory of the snap. |
+| `/etc/writable/vconsole.conf` by `sed` | `run-session.sh` reads `/etc/default/keyboard` | Read-only rule, `snapper/snapd/0006-session-snap-xfce-reads.patch`. |
+| `cpu.max` under `/sys/fs/cgroup/user.slice/` by `blocking-2` | A thread pool sizing itself (inferred from the thread name) | Read-only rule in the same patch. |
+
+### Still open
+
+| Recorded lines | Why it stays open | Effect under `strict` |
+| --- | --- | --- |
+| `open` (wr) of `/dev/udmabuf` by `labwc` | It is a write grant, and no interface of this snapd has it. | Not measured. |
+| seccomp 141 (`setpriority`) and 203 (`sched_setaffinity`) by `labwc` | An AppArmor rule does not answer seccomp. | Not measured. The boot gate does not read seccomp lines. |
+| seccomp 459 (`lsm_get_self_attr`) by `dbus-daemon` | As above. | Not measured. |
+
+Not measured: no run has these changes, and no `strict` session has run with
+them. The next record must confirm that the answered lines are gone, and shows
+any line that the removed programs hid. Strict Xfce is unproven.
+
+## A recipe test passes locally and fails in Unit Tests
+
+**Symptom:** `AssertionError: sh: 2: Syntax error: Bad function name` from
+`test_notifyd_starts_without_systemctl` and
+`test_xfce4_session_starts_no_ssh_agent`.
+
+**Cause:** the tests stubbed `glib-compile-schemas` as a shell function and ran
+it with `sh`. On the Ubuntu runner `sh` is dash, which rejects a hyphen in a
+function name. Where `sh` is bash, the same tests pass.
+
+**Fix:** run the recipe's `override-prime` with `bash`, as snapcraft does.
