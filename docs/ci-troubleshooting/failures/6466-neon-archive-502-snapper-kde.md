@@ -1,3 +1,8 @@
+---
+symptom: "gate (kde): upstream snap plasma-desktop-session failed to build, KDE neon archive answers 502 (2026-12-31)"
+area: "ci"
+---
+
 # `gate (kde)`: "upstream snap plasma-desktop-session failed to build"
 
 ## Symptom
