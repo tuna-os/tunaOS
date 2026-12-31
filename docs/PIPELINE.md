@@ -277,8 +277,10 @@ How to read it:
 
 - Total job-minutes per day fell from 1481.6 to 1305.0. The drop is 176.6 (12%), well short of the 500-1,150 estimate in the issue.
 - The three builds and the sweep stayed daily. The cadence change removed only the scheduled `daily-verify.yml` runs, which used 5.0 job-minutes per day before.
-- The cadence change did not alter their schedules. Do not credit it with their differences in job-minutes, failure rates or wall times.
-- Two totals went up: peak concurrent slots from 25 to 32, and jobs per run from 48.5 to 53.6. The second total also reflects that the small `daily-verify.yml` runs left the average.
+- The total median wall time fell from 137.7 to 68.0 minutes, and the maximum from 954.4 to 214.0 minutes.
+- The total failure rate fell from 25/39 (64.1%) to 7/28 (25.0%).
+- The cadence change did not alter their schedules. Do not credit it with their differences in job-minutes, failure rates or wall times. Other changes landed in the same period, and each window is only 7 days.
+- Two totals went up: peak concurrent slots (in the listed workflows only) from 25 to 32, and jobs per run from 48.5 to 53.6. The second total also reflects that the small `daily-verify.yml` runs left the average.
 
 ---
 
