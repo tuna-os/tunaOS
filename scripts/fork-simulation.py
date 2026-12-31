@@ -45,6 +45,7 @@ EXCLUDED = {
     "guppy-pantheon-overlay-probe.yml": "multi-hour Portage build in the Gentoo stage3; read-only token, no secret, never publishes",
     "hybrid-third-party.yml": "multi-hour medium build and QEMU boots; same-repository head only, read-only token, never publishes",
     "image-installer.yml": "label-gated multi-hour QEMU run under KVM; same-repository head only, never publishes",
+    "installer-disk-scenarios.yml": "multi-hour medium build and QEMU boots; same-repository head only, read-only token, never publishes",
     "installer-fisherman-pins.yml": "read-only cross-repository check; no secret or write path",
     "iso-e2e.yml": "builds or boots a live ISO under privileged KVM",
     "publish-proof.yml": "read-only proof against a registry inside the job; needs Docker, no secret or write path",
