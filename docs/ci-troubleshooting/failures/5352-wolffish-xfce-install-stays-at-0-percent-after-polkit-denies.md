@@ -20,3 +20,18 @@ Image installer run 52962383785 (amd64) failed the `install` stage on USB and CD
 Also unexplained, in both lanes: after the first Install press of the walk, SSH refused 20 polls in a row, and then the installer was on its first page again. The walk then ran a second time. The fishermand journal has no line from the first walk.
 
 **Fix:** The install is not fixed. `scripts/installer-e2e/guest_checks.py` now keeps the evidence that was missing: it drops the cursor line from the journal and frontend sections, reads the whole boot's journal, and adds a `session` section (the logind sessions, the active session and the cgroup of the frontend). The next run must show which of the rule's conditions failed. That the frontend hides a denied call needs a change in `tuna-os/installer`.
+
+## Run 52987549899 (main at d844f0ea5)
+
+**Symptom:** the same on USB and CD. `install` failed stuck on progress, `vda` had no partition, and fishermand logged `polkit denied` for `ConfigureTarget` (uid 1000) at the Install press of the second walk (USB 15:44:41, CD 15:23:26).
+
+**Measured:**
+
+- The `session` section: liveuser's desktop session `c1` was `Seat=seat0 Active=yes Remote=no Class=greeter`. The harness's SSH session was `Class=user Remote=yes` with no seat. The installer ran under `user@1000.service`, not in a session scope.
+- After the first Install press (USB screen clock 15:40), SSH was refused for about 40 s, and by 15:43 the installer was on its first page. The guest's uptime shows no kernel reboot after 15:40. The user manager's audit session id was 43, so about 42 logins came before it.
+
+**Cause of the denial (from the records and the sources of greetd 0.10.3 and systemd, not logged by polkit):** greetd started again in the same boot, found `/run/greetd.run`, skipped `initial_session` and ran `default_session`, which is of class `greeter`. logind prefers a `user` session as a user's display session, so the SSH login took that place. polkit uses it for a process outside a session scope, so `subject.local` was false. The other conditions of the rule (user, active, `tunaos.live`) do not depend on this.
+
+**Fix:** `ml_greetd_user_class` in `installer-medium/frontends/live-greeter.sh` sets `XDG_SESSION_CLASS=user` with `pam_env` in `greetd-greeter`. The polkit rule is the same. Test: `tests/regressions/test_issue_5352_live_greetd_relogin_is_a_user_session.py`.
+
+**Not fixed, cause unknown:** what restarted userspace after the first Install press. That press left the disk empty, and it can happen again. The `journal` tail did not reach back to it. `guest_checks.py` now records a `restarts` section (soft-reboot count, the time of `/run/greetd.run`, the stop lines of the whole boot). The install is unproven until a later run passes.

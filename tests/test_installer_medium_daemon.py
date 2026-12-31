@@ -316,13 +316,44 @@ def fake_gnome_payload(tmp_path):
     return tmp_path / "payload"
 
 
+# The gnome desktop takes gnome-setup only where a medium asks for it (Snapper).
+# Tuna and Pantheon ignore the variable and always take it.
+GNOME_SETUP = {"MEDIUM_GNOME_FRONTEND": "gnome-setup"}
+
+
+def test_the_gnome_medium_starts_our_installer(tmp_path):
+    built = tmp_path / "payload/gnome-rune/usr/bin/bootc-installer-gnome"
+    built.parent.mkdir(parents=True)
+    built.write_text("")
+    built.chmod(0o755)
+    root = tmp_path / "root"
+    root.mkdir()
+    env = {k: v for k, v in os.environ.items() if k != "MEDIUM_GNOME_FRONTEND"}
+    env["MEDIUM_PAYLOAD"] = str(tmp_path / "payload")
+    subprocess.run([str(DISPATCH), "gnome", str(root)], env=env, check=True, capture_output=True)
+    entry = (root / "etc/xdg/autostart/org.tunaos.installer-live.desktop").read_text()
+    assert "\nExec=/usr/libexec/medium-live-installer  -- /usr/libexec/medium-live-installer-gnome\n" in entry
+    assert (root / "usr/share/medium-live/stamp.d/gnome").read_text().strip() == "native"
+    launcher = (root / "usr/libexec/medium-live-installer-gnome").read_text()
+    assert launcher.rstrip().endswith('exec /usr/libexec/medium-live-gnome-rune "$@"')
+    wrapper = (root / "usr/libexec/medium-live-gnome-rune").read_text()
+    assert "MEDIUM_GNOME_SETUP=/usr/bin/bootc-installer-gnome" in wrapper
+    app = (root / "usr/share/applications/org.bootcinstaller.Installer.Rune.desktop").read_text()
+    assert "\nStartupWMClass=org.bootcinstaller.Installer.Rune\n" in app
+    assert (root / "usr/share/icons/hicolor/scalable/apps/org.bootcinstaller.Installer.Rune.svg").is_file()
+    assert not (root / "usr/bin/gnome-setup").exists()
+    listed = (root / "usr/share/medium-live/payload.d/gnome.list").read_text().split()
+    for path in ("/usr/bin/bootc-installer-gnome", "/usr/libexec/medium-live-gnome-rune"):
+        assert path in listed
+
+
 @pytest.mark.parametrize("desktop", ["gnome", "tuna", "pantheon"])
 def test_dispatcher_installs_gnome_setup_and_autostart(tmp_path, desktop):
     root = tmp_path / "root"
     root.mkdir()
     subprocess.run(
         [str(DISPATCH), desktop, str(root)],
-        env={**os.environ, "MEDIUM_PAYLOAD": str(fake_gnome_payload(tmp_path))},
+        env={**os.environ, "MEDIUM_PAYLOAD": str(fake_gnome_payload(tmp_path)), **GNOME_SETUP},
         check=True,
         capture_output=True,
     )
@@ -476,7 +507,7 @@ def test_the_live_installer_icon_is_the_fish_emoji(tmp_path, desktop):
     root.mkdir()
     subprocess.run(
         [str(DISPATCH), desktop, str(root)],
-        env={**os.environ, "MEDIUM_PAYLOAD": str(fake_gnome_payload(tmp_path))},
+        env={**os.environ, "MEDIUM_PAYLOAD": str(fake_gnome_payload(tmp_path)), **GNOME_SETUP},
         check=True,
         capture_output=True,
     )

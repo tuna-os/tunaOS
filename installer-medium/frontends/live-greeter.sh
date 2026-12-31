@@ -117,6 +117,27 @@ PAMEOF
 	done
 }
 
+# ml_greetd_user_class: make default_session a session of class `user`. greetd
+# skips initial_session when /run/greetd.run exists, so after a restart the
+# live session is default_session, of class `greeter`. logind then prefers any
+# other login of the live user (the e2e SSH) as that user's display session,
+# and polkit denies the installer as remote (tunaOS#5352, run 52987549899).
+# greetd sets the class in the PAM environment, so only pam_env, ahead of
+# pam_systemd in greetd-greeter (its default PAM service), can change it.
+ml_greetd_user_class() {
+	local env=/etc/security/medium-live-session.env
+	local pam="${ml_root}/etc/pam.d/greetd-greeter" src body
+	src="${pam}"
+	[[ -e ${src} ]] || src="${ml_root}/usr/lib/pam.d/greetd-greeter"
+	[[ -e ${src} ]] || ml_die "no greetd-greeter PAM service"
+	install -d "$(dirname "${ml_root}${env}")" "$(dirname "${pam}")"
+	echo 'XDG_SESSION_CLASS=user' >"${ml_root}${env}"
+	body="$(<"${src}")"
+	[[ ${body} != *"envfile=${env}"* ]] || return 0
+	printf 'session  required  pam_env.so conffile=/dev/null envfile=%s\n%s\n' \
+		"${env}" "${body}" >"${pam}"
+}
+
 # ml_greetd_autologin USER COMMAND...: make greetd start COMMAND as USER.
 # The whole file is replaced. The image's file can already hold [general]
 # (cosmic-greeter.toml and the dms-greeter config do), and a second table of
@@ -153,6 +174,7 @@ command = "${command}"
 GREETDEOF
 	chmod 0644 "${ml_root}${cfg}"
 	ml_greetd_pam
+	ml_greetd_user_class
 	ml_say "greetd autologin: ${unit} reads ${cfg}; ${user} runs '$*'"
 }
 

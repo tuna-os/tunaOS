@@ -192,6 +192,7 @@ from stage_walkers import (  # noqa: F401  (names re-exported for callers and te
     LIVE_MARKER,
     MIN_LANGUAGE_ROWS,
     NATIVE_APP_PREFIX,
+    RUNE_APP_PREFIX,
     NATIVE_NAMES,
     POINTER_REST,
     RECOVERY_ACK_NAMES,
@@ -2839,12 +2840,14 @@ def report_hostname(classify, cell):
 
 def middle_stages_atspi(args, shot, qmp, stage_results, app, a11y=None):
     """Stages 2-4 through AT-SPI matchers. Returns 0, else 1 with fail staged."""
-    from atspi_match import Page, classify_native, classify_page, lists_target
+    from atspi_match import Page, classify_native, classify_page, classify_rune, lists_target
 
     guest = GuestAtspi(args)
     dump, press, act = guest.dump, guest.press, guest.act
 
-    native = app.startswith(NATIVE_APP_PREFIX)
+    rune = app.startswith(RUNE_APP_PREFIX)
+    native = rune or app.startswith(NATIVE_APP_PREFIX)
+    classify = classify_rune if rune else classify_native if native else classify_page
     rc, _ = ssh_run(args.ssh_port, args.ssh_key, ENABLE_A11Y)
     if rc != 0:
         print("atspi: could not set org.a11y.Status IsEnabled", file=sys.stderr)
@@ -2862,7 +2865,7 @@ def middle_stages_atspi(args, shot, qmp, stage_results, app, a11y=None):
         width=SCREEN_W,
         height=SCREEN_H,
         press=press,
-        classify=report_hostname(classify_native if native else classify_page, args.cell),
+        classify=report_hostname(classify, args.cell),
     )
     # The stamp names the application id (org.gnome.Setup); the AT-SPI name
     # of the same process can be its program name. Take the first candidate

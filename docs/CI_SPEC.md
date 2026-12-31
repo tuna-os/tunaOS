@@ -69,6 +69,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `image-installer.yml` | PR-deterministic + post-merge + scheduled | Image installer | each PR, push, `23 6 * * 1-6`, `23 6 * * 0`, manual, caller cadence | — |
 | `installer-disk-scenarios.yml` | PR-deterministic + post-merge | Installer disk scenarios | each PR, manual | — |
 | `installer-fisherman-pins.yml` | PR-deterministic + post-merge + scheduled | Installer fisherman pins | each PR, `0 5 * * *`, manual | — |
+| `installer-rune-xfce.yml` | post-merge | Installer Rune XFCE | manual | — |
 | `installer-screenshots.yml` | post-merge + scheduled | Installer Walkthrough Screenshots | `20 5 * * 1`, manual | — |
 | `installer-smoke.yml` | post-merge | Installer Smoke | manual | — |
 | `iso-e2e.yml` | PR-deterministic + post-merge + scheduled | `iso` | each PR, `26 6 * * 1`, manual | `iso`: 8d |

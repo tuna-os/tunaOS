@@ -90,7 +90,7 @@ Upstream moves. To move the pin: read the new upstream HEAD, check the
 
 ## Coordination
 
-The medium build is `../gnome/build.sh`, which runs `apply-and-build`
+The medium build is `build.sh`, which runs `apply-and-build`
 with `-Dlive-marker-path=/run/tunaos/live -Dpost-wizard-command=`. The
 `medium-live-setup` service creates that marker on each live boot. The
 post-wizard step stays empty; `pages.conf` in `../gnome` names the
