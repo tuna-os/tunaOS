@@ -24,6 +24,9 @@
 #
 # The SBOM backfill (attest-sbom.yml) scans a published digest instead: it sets
 # IMAGE_REF and SBOM_OUT, and the four image variables above are not read.
+# Icefish (icefish/ci/publish.sh) does the same for its local OCI layout.
+#
+# SYFT_TIMEOUT (18m) and SYFT_KILL_AFTER (30s) override the wall-clock bound.
 set -euo pipefail
 if [[ -n "${IMAGE_REF:-}" ]]; then
 	IMAGE="$IMAGE_REF"
@@ -51,7 +54,7 @@ fi
 # a real exit code, with logs, while the agent is still healthy.
 # The wall-clock bound stays for the orthogonal case of a scan that
 # is slow rather than hungry.
-syft_cmd=(timeout --kill-after=30s 18m
+syft_cmd=(timeout --kill-after="${SYFT_KILL_AFTER:-30s}" "${SYFT_TIMEOUT:-18m}"
 	"$SYFT_CMD" "$IMAGE" --scope squashed -o spdx-json="$OUT")
 
 # Size the cap off the box we actually landed on, and say so, so a
