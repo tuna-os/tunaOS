@@ -185,15 +185,20 @@ fi
 # The akmods image (kernel and NVIDIA modules), by the digest in
 # registry-map.yaml. Only Containerfile.overlay reads it.
 if [[ "${CONTAINERFILE}" == "Containerfile.overlay" ]]; then
-	if [[ "${ENABLE_HWE}" == "1" ]] || [[ "${VARIANT}" == bonito* ]]; then
+	if [[ "${VARIANT}" == bonito* ]]; then
 		# Keep this default equal to the Justfile's (Justfile:4). Nothing in
 		# .github/workflows sets COREOS_STABLE_VERSION, and every real build goes
 		# through `just`, which exports it — so this fallback only fires when the
 		# script is invoked directly, which is exactly why it sat two Fedora
 		# releases behind (41) without anyone noticing. tests/bats/
 		# test_fedora_base_currency.bats now compares the two (tunaOS#1171).
-		COREOS_STABLE="${COREOS_STABLE_VERSION:-44}"
+		COREOS_STABLE="${COREOS_STABLE_VERSION:-45}"
 		akmods_nvidia_ref="$(resolve_image_ref "akmods-nvidia-open-coreos-stable-${COREOS_STABLE}")"
+	elif [[ "${ENABLE_HWE}" == "1" ]]; then
+		# EL10 HWE takes the same Fedora kernel bundle, on its own stream: a
+		# Bonito base change must not move the EL10 kernel with it. Bumping
+		# this needs its own HWE boot evidence.
+		akmods_nvidia_ref="$(resolve_image_ref "akmods-nvidia-open-coreos-stable-${HWE_COREOS_STABLE_VERSION:-44}")"
 	else
 		akmods_nvidia_ref="$(resolve_image_ref akmods-nvidia-open-centos-10)"
 	fi

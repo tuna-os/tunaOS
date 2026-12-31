@@ -25,7 +25,7 @@ tunaOS is a collection of bootc-based Atomic desktop operating system images. It
 
 ## From Fedora Silverblue / Kinoite / Sericea
 
-Fedora Atomic desktops use rpm-ostree natively. Migration to a tunaOS variant is a rebase operation. Yellowfin and Albacore are AlmaLinux-based; Skipjack is CentOS Stream 10; Bonito is Fedora 44 (see [ROADMAP.md](ROADMAP.md) for variant details).
+Fedora Atomic desktops use rpm-ostree natively. Migration to a tunaOS variant is a rebase operation. Yellowfin and Albacore are AlmaLinux-based; Skipjack is CentOS Stream 10; Bonito is Fedora 45 (see [ROADMAP.md](ROADMAP.md) for variant details).
 
 ### Step 1: Identify your target variant
 

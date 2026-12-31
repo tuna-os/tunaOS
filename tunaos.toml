@@ -1672,7 +1672,7 @@ weekly_flavors = [
 ]
 codename = "Sarda sarda"
 branding = { accent = "#51A2DA", gnome_accent = "blue", base = "Fedora", homage = "Fedora's light blue", plymouth = "fishing-pole" }
-description = "Based on Fedora 44"
+description = "Based on Fedora 45"
 # Unpinned 2026-09-17. The note this replaces named the condition itself:
 # "If quay GCs this one inside a day as well, that is the second strike and
 # bonito should follow them to a bare tag." It did, and this is that.
@@ -1701,7 +1701,7 @@ description = "Based on Fedora 44"
 #
 # Re-pin when quay retains replaced fedora-bootc manifests, or when the
 # build resolves the tag once and threads that digest through every stage.
-base_image = "quay.io/fedora/fedora-bootc:44"
+base_image = "quay.io/fedora/fedora-bootc:45"
 # Friendly alias: same digest also published as ghcr.io/tuna-os/<alias>:<flavor>
 aliases = ["fedora"]
 akmods = "ublue-os"
@@ -7317,7 +7317,7 @@ label = "Base"
 
 [[iso_builder.selection.facets.values]]
 id = "bonito"
-label = "Fedora 44"
+label = "Fedora 45"
 description = "Code name: Bonito"
 
 [[iso_builder.selection.facets.values]]
@@ -7863,7 +7863,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "12541009366566a51e389514ffc8fc955a68bd1e8562c046ae321ad37edbc375"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "a69015b78043dd401475d5664353ec41239166b4db165e84496640731d200a89"
+target_observation_sha256 = "3fba5e1cb4f00b19d35bbe61a9d4c2c0aa7b05fa8dc7949321cd29186fc59cc4"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"
