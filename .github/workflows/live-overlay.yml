@@ -25,12 +25,16 @@
 #
 # Every six hours the same comparison runs on a schedule. It also rebuilds an
 # overlay whose base-digest the base tag no longer names, however the tag moved
-# or the dispatched rebuild was lost (#5888).
+# or the dispatched rebuild was lost (#5888). A green drift check can have built
+# nothing, so scheduled-failure-alert.yml does not close an issue on it.
 name: Live Overlay Artifacts
 # Per-cell fan-out, not retries: every dispatch for a day's promotions runs on
 # the same main SHA. The cell and base digest tell the rerun audit them apart;
-# only a repeated title is a retry (#5894).
-run-name: "Live Overlay ${{ inputs.variant || 'all' }}:${{ inputs.flavors || 'all' }} ${{ inputs.base_index_digest }}"
+# only a repeated title is a retry (#5894). Drift checks take their run number:
+# the alert reads that title, and each one compares anew.
+run-name: >-
+  ${{ github.event.schedule == '57 */6 * * *' && format('Live Overlay drift check {0}', github.run_number)
+  || format('Live Overlay {0}:{1} {2}', inputs.variant || 'all', inputs.flavors || 'all', inputs.base_index_digest) }}
 
 on:
   workflow_dispatch:
