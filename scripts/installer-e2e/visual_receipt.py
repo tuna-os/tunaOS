@@ -4,8 +4,10 @@ One cell, yellowfin:gnome amd64. The screen contract and the region checks are
 those of scripts/install-checkpoints.py and tests/install-pipeline-screens.yaml.
 The receipt is `passed` only when every assertion passed. It records no stage
 verdict. For the greeter it restarts the installed system after the session
-surfaces, and types no login. The splash frames are taken during that restart,
-after the guest reset and before any secret is typed.
+surfaces. The splash frames are taken during that restart, after the guest reset
+and before any secret is typed. After the greeter frame it logs the test account
+in at that greeter, and takes no frame between the password and the proven
+session.
 The medium is built in the same run, so its class is `modified-canary`.
 """
 
@@ -27,7 +29,7 @@ from qmp_client import QmpEvents
 
 CELL = "yellowfin:gnome"
 # Every assertion that a qualification run needs `passed`.
-REQUIRED = ("wallpaper", "about", "cleanup", "image-binding", "greeter", "splash")
+REQUIRED = ("wallpaper", "about", "cleanup", "image-binding", "greeter", "splash", "login")
 REPO = Path(__file__).resolve().parents[2]
 SPEC = REPO / "tests" / "install-pipeline-screens.yaml"
 WALLPAPER_URI = "file:///usr/share/backgrounds/tunaos/tunaos-default.jpg"
@@ -35,6 +37,15 @@ UNIT = "tunaos-visual-about"
 # Seconds to wait for one surface to paint, and between two captures of it.
 PAINT_DEADLINE = 120
 PAINT_POLL = 10
+# Seconds to wait for the session after the password, and between two looks.
+LOGIN_DEADLINE = 120
+LOGIN_POLL = 5
+# Every logind session with the properties that the login assertion reads.
+SESSIONS = (
+    "ids=$(loginctl list-sessions --no-legend) || exit 1; "
+    "echo \"$ids\" | while read -r id _; do echo '--- session'; "
+    'loginctl show-session "$id" -p Name -p Seat -p Class -p Type -p Active -p Desktop; done'
+)
 # Seconds to wait for the installed system to come back from the restart.
 REBOOT_DEADLINE = 600
 # Plymouth is up for seconds only: between two frames of a restarting guest, the
@@ -82,6 +93,19 @@ class BootWatch:
     def close(self):
         if self.events is not None:
             self.events.close()
+
+
+def graphical_session(listing):
+    """The active graphical user session on seat0 in SESSIONS text, or None.
+
+    A greeter has the class `greeter`, and the SSH login of the harness has no seat.
+    """
+    for block in listing.split("--- session")[1:]:
+        props = dict(line.split("=", 1) for line in block.splitlines() if "=" in line)
+        if (props.get("Seat") == "seat0" and props.get("Class") == "user"
+                and props.get("Type") in ("wayland", "x11") and props.get("Active") == "yes"):
+            return props
+    return None
 
 
 def checkpoints():
@@ -157,12 +181,17 @@ def _judge(ic, checkpoint, frame, asset, words):
 
 
 def collect(cell, boot, root, shot, *, medium, booted, baseline, evidence,
-            unlock=None, greeter_wait=None, watch=None, sleep=time.sleep, clock=time.monotonic):
-    """Capture wallpaper, About and greeter, then write <boot>-visual-receipt.json.
+            unlock=None, greeter_wait=None, login=None, watch=None,
+            sleep=time.sleep, clock=time.monotonic):
+    """Capture wallpaper, About and greeter, log in, write <boot>-visual-receipt.json.
 
     The greeter needs `unlock` (answer a disk prompt; true when a TPM lane
     asked) and `greeter_wait` (the answer of wait_for_greeter). Without both it
     is not-run. The splash also needs `watch` (a BootWatch).
+
+    `login(shot)` types the test account's password at the greeter, and may
+    return a callable to run once the session is proven. It takes no frame after
+    the first credential key.
     """
     ic = checkpoints()
     assets = ic.journey_assets(cell.split(":")[0])
@@ -406,6 +435,61 @@ def collect(cell, boot, root, shot, *, medium, booted, baseline, evidence,
             return "failed", f"digest mismatch: stage 6 saw {booted}, the greeter ran on {digest}"
         return outcome, detail
 
+    def session_login():
+        """Log in at the greeter that just passed, on the same boot."""
+        greeted = next(row for row in rows if row["id"] == "greeter")
+        if greeted["outcome"] != "passed":
+            return "not-run", "the greeter did not pass: no secret was typed"
+        if login is None:
+            return "not-run", "this run cannot type a login"
+        fresh = greeted["boot_id"]
+        record = tries.setdefault("login", {})
+        record["boot_id"] = fresh
+        try:
+            proven = login(shot)
+        except Exception as exc:  # noqa: BLE001 - the text of an error may name a typed key
+            return "blocked", f"the login was not typed in full: {type(exc).__name__}"
+        deadline = clock() + LOGIN_DEADLINE
+        record["attempts"] = 0
+        session, why = None, "no active graphical session on seat0"
+        while True:
+            record["attempts"] += 1
+            try:
+                if boot_id() != fresh:
+                    return "failed", "the guest restarted after the password was typed"
+                session = graphical_session(_guest(root, SESSIONS))
+                why = "no active graphical session on seat0"
+            except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+                session, why = None, f"the session probe is unavailable: {type(exc).__name__}"
+            if session is not None:
+                if session.get("Name") != E2E_USER:
+                    return "failed", "the session on seat0 belongs to another account"
+                desktop = session.get("Desktop", "")
+                if "gnome" in desktop.lower():
+                    break
+                if desktop:
+                    return "failed", f"the session is another desktop: {desktop}"
+                why = "logind names no desktop for the session"
+            if clock() >= deadline:
+                return "blocked", f"{why} after {LOGIN_DEADLINE} s"
+            sleep(LOGIN_POLL)
+        record["session"] = {"account": session["Name"], "desktop": session["Desktop"],
+                             "type": session["Type"]}
+        digest = booted_now()
+        record["booted_digest"] = digest
+        if digest != booted:
+            return "failed", f"digest mismatch: stage 6 saw {booted}, the login ran on {digest}"
+        if boot_id() != fresh:
+            return "failed", "the guest restarted after the password was typed"
+        if proven is not None:
+            proven()
+        # Evidence for a person; no check judges this frame.
+        sleep(PAINT_POLL)
+        png = shot("6-visual-login-session")
+        if png is not None:
+            frames["login"] = Path(png)
+        return "passed", ""
+
     def boot_id():
         value = _guest(root, BOOT_ID)
         if not value:
@@ -445,6 +529,8 @@ def collect(cell, boot, root, shot, *, medium, booted, baseline, evidence,
     assertion("splash", splash)
     if watch is not None:
         watch.close()
+    # After the splash, so that no login fault can reach its verdict.
+    assertion("login", session_login)
     outcomes = {row["outcome"] for row in rows}
     receipt = {
         "schema_version": 1,
