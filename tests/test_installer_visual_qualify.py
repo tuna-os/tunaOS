@@ -5,7 +5,6 @@ Fixture receipts only: never runtime evidence for any image.
 
 import json
 import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -101,7 +100,7 @@ def test_the_input_never_publishes_and_gates_after_the_upload():
     assert step["if"] == "always() && env.VISUAL_QUALIFY == 'true'"
     triggers = doc[True]
     assert triggers["workflow_dispatch"]["inputs"]["visual_qualify"]["default"] is False
-    assert "visual_qualify" not in triggers["workflow_call"]["inputs"]
+    assert triggers["workflow_call"]["inputs"]["visual_qualify"]["default"] is False
 
 
 @pytest.mark.parametrize("cell,code", [("yellowfin:gnome", 0), ("yellowfin:kde", 1), ("", 1), ("grid", 1)])
@@ -112,7 +111,6 @@ def test_another_cell_stops_in_resolve(tmp_path, cell, code):
     assert subprocess.run(["bash", "-c", check], check=False, env=env, capture_output=True).returncode == code
 
 
-@pytest.mark.skipif(shutil.which("yq") is None, reason="resolve-cell-image.sh needs yq")
 @pytest.mark.parametrize("cell,source,code", [
     ("yellowfin:gnome", PINNED, 0),
     ("yellowfin:gnome", REF, 1),

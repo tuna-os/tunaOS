@@ -108,9 +108,9 @@ SOURCE_IMAGE="$("${HERE}/resolve-cell-image.sh" "${CELL}")"
 if [[ -n "${MEDIUM_SOURCE_IMAGE:-}" ]]; then
 	[[ "${CELL}" = "yellowfin:gnome" && "${MEDIUM_SOURCE_IMAGE}" =~ @sha256:[0-9a-f]{64}$ &&
 		"${MEDIUM_SOURCE_IMAGE%@*}" = "${SOURCE_IMAGE%:*}" ]] || {
-			echo "live: ${CELL}: MEDIUM_SOURCE_IMAGE must be a digest of ${SOURCE_IMAGE%:*} for yellowfin:gnome, not '${MEDIUM_SOURCE_IMAGE}'" >&2
-			exit 1
-		}
+		echo "live: ${CELL}: MEDIUM_SOURCE_IMAGE must be a digest of ${SOURCE_IMAGE%:*} for yellowfin:gnome, not '${MEDIUM_SOURCE_IMAGE}'" >&2
+		exit 1
+	}
 	SOURCE_IMAGE="${MEDIUM_SOURCE_IMAGE}"
 fi
 echo "podman build Containerfile.live (FROM ${SOURCE_IMAGE}) -> ${TAG}"
