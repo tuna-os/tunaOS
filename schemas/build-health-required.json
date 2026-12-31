@@ -1,5 +1,5 @@
 {
-  "coverageDigest": "sha256:d9a7d38b67430c0e820b8914441a4f9c877dd73206b94f1a2275f72c149b31b9",
+  "coverageDigest": "sha256:24790afd5a7b45ec74dbfe6e8ce29224b0e8dc6a117b93328485e49bec666236",
   "kind": "required-targets",
   "schemaVersion": 1,
   "targets": [
@@ -1832,6 +1832,34 @@
       "target": {
         "cpuBaseline": "armv8-a",
         "flavor": "kde",
+        "hardwareScope": "generic",
+        "platform": "linux/arm64",
+        "variant": "grouper"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/grouper",
+        "tag": "pantheon"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "x86-64",
+        "flavor": "pantheon",
+        "hardwareScope": "generic",
+        "platform": "linux/amd64",
+        "variant": "grouper"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/grouper",
+        "tag": "pantheon"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "armv8-a",
+        "flavor": "pantheon",
         "hardwareScope": "generic",
         "platform": "linux/arm64",
         "variant": "grouper"

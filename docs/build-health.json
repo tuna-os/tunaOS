@@ -3,7 +3,7 @@
  "kind": "build-health",
  "generatedAt": "2026-12-30T18:04:05Z",
  "sourceRevision": "c453ee21d6e97f9a8be950826aa54d82e6d2069c",
- "coverageDigest": "sha256:d9a7d38b67430c0e820b8914441a4f9c877dd73206b94f1a2275f72c149b31b9",
+ "coverageDigest": "sha256:24790afd5a7b45ec74dbfe6e8ce29224b0e8dc6a117b93328485e49bec666236",
  "collection": {
   "status": "degraded",
   "sources": [
@@ -5053,6 +5053,54 @@
     "The image was promoted; no package receipt confirms its supply"
    ],
    "measuredAt": "2026-12-29T18:08:32Z"
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "pantheon",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "grouper"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "No recent run built this image"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "pantheon",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "grouper"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
   },
   {
    "target": {

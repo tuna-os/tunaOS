@@ -78,10 +78,7 @@ fi
 # grouper (Ubuntu resolute), stingray (Ubuntu's current interim release) and
 # gurnard (Ubuntu noble) all build from Containerfile.ubuntu. gurnard was never
 # added here, so it fell through to the Containerfile.el10 default and every
-# build died — "Unknown variant: gurnard" (#1014). It is a separate variant
-# rather than a grouper flavour because Pantheon's PPA publishes for noble and
-# jammy only, nothing for resolute (see the header of
-# manifests/desktops/pantheon.yaml).
+# build died — "Unknown variant: gurnard" (#1014).
 if [[ "${VARIANT}" == "grouper" || "${VARIANT}" == "stingray" || "${VARIANT}" == "gurnard" ]]; then
 	CONTAINERFILE="Containerfile.ubuntu"
 fi

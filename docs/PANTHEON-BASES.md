@@ -27,7 +27,7 @@ session settings, default settings, icon theme, terminal and settings daemon.
 | bonito-rawhide | Fedora Rawhide / 45 | None. `gala` and `wingpanel` are orphaned in dist-git (`dead.package`: "Orphaned for 6+ weeks"); F45 and rawhide repos carry only granite, plank, slingshot, icon theme | **Unsupported** until Fedora re-adopts them. F44 loses them at its own EOL for the same reason |
 | albacore, yellowfin, skipjack | AlmaLinux 10 / Kitten / CentOS Stream 10 | None. EPEL 10 matched zero Pantheon names (not even `plank`); BaseOS/AppStream have none | **Unsupported for now.** Packaging the whole stack in `tunaos-packages` (as for `xfce-wayland`) is the only route; it is large (granite, gala against EL10's mutter, switchboard plugs, greeter). Needs a maintainer decision |
 | flounder, flounder-sid | Debian 13 / sid | Archive has `plank` and `elementary-icon-theme` only (trixie 8.1.0, sid 8.2.0). No gala, wingpanel, switchboard, greeter | **Unsupported** unless built in-house (Tideforge). `PACKAGE-SOURCING.md` forbids using the Ubuntu PPA |
-| grouper | Ubuntu 26.04 resolute | Archive: `plank`, icon theme only. PPA publishes `gala` for resolute but not wingpanel, greeter, initial-setup, polkit agent, settings-daemon | **Unsupported** (already recorded in `tunaos.toml`). Revisit when the PPA publishes the rest for 26.04 |
+| grouper | Ubuntu 26.04 resolute | Archive: `plank`, icon theme only. Tideforge builds the stack (see [grouper](#grouper-the-apt-stack-from-tideforge)) | **Declared, held from promotion.** Running it is unproven |
 | stingray | Ubuntu rolling (26.10 stonking) | Archive: `plank`, icon theme only. PPA publishes nothing for stonking | **Unsupported** |
 | sailfin | openSUSE Tumbleweed | Partial: `pantheon-*` apps, `switchboard` 8.0.3, `pantheon-agent-polkit`, `pantheon-settings-daemon`, `pantheon-dock`, lightdm. No `gala`, `wingpanel`, greeter, initial-setup. `X11:Pantheon` OBS repo returns 404 | **Unsupported** without in-house `gala`/`wingpanel`/greeter packages |
 | guppy | Gentoo | Not in `::gentoo`. Third-party overlay `pimvullers/elementary` (listed in the Gentoo overlay index, last push 2026-11-24) has gala 8.6.2, wingpanel, pantheon-greeter 8.1.2, pantheon-meta | **In progress.** The ebuilds live in the in-repo `gentoo-overlay/` (owner decision 2026-12-04, #5436). The pantheon profile has an `emerge` section. The overlay set, plugs included, resolves and builds (proven). The `guppy:pantheon` image builds and passes its desktop checks (proven, run 52568048210). The flavor is declared and held from promotion. Running the desktop is unproven (see below) |
@@ -84,6 +84,33 @@ Super+T and enables the session user units, because only
 `Containerfile.ubuntu` runs `configure-desktop-runtime.sh`. The installer
 medium sets the X11 login default only when the image has an X11 Pantheon
 session (`installer-medium/live-pantheon-session.sh`).
+
+## grouper: the apt stack from Tideforge
+
+`grouper:pantheon` installs `[desktops.pantheon.packages.apt]`, which takes the
+Pantheon packages from the Tideforge `ubuntu` index
+([tunaos-packages](https://github.com/tuna-os/tunaos-packages), #5433). The
+table above is the 2026-11-25 measurement, and this section is newer.
+
+Measured on 2026-12-31, amd64: the dependency closure of the list resolves
+against resolute `main` and `universe` plus the served Tideforge index (622
+packages). The session is Wayland only: `io.elementary.session-settings` 9.1.0
+ships `pantheon-wayland.desktop` and no X11 session, and the greeter runs
+`gala --wayland`.
+
+Not installed, because neither source has it:
+
+- the Switchboard plugs, so Settings has no panels of its own from elementary
+- `io.elementary.mail`, so its dock launcher stays empty
+- the elementary wallpapers (the TunaOS wallpaper is the default)
+- `touchegg`, so there are no multi-touch gestures
+
+The flavor is declared as an image-only cell with `promotion_hold`. The image
+build, the desktop checks, the running desktop, the GPU-runner strict test, the
+signed publish and the installer cell are **not run** (unproven).
+
+stingray, flounder and flounder-sid have no Pantheon packages in their
+Tideforge indexes (2026-12-31).
 
 ## Version limits for the guppy overlay
 
@@ -171,7 +198,7 @@ desktop is unproven.
    worth it for a flavor that will retire.
 3. Mark these bases unsupported for Pantheon, for the reasons above.
    They are bonito-rawhide, EL10 (albacore, yellowfin, skipjack), flounder,
-   flounder-sid, grouper, stingray, sailfin, wahoo and hummingbird. Record
+   flounder-sid, stingray, sailfin, wahoo and hummingbird. Record
    them in the coverage page that #4730 tracks. Revisit a base when its
    package route changes. For example, the PPA publishes for 26.04, Fedora
    adopts gala again, or a maintainer approves in-house builds.
