@@ -786,9 +786,18 @@ LOCALE_STATE = (
     "/etc/gnome-initial-setup/vendor.conf /usr/share/gnome-initial-setup/vendor.conf; do "
     'echo "--- $f"; cat "$f" 2>&1; done; '
     "echo '--- initramfs keymap (tunaOS#5090: the disk unlock prompt reads it there)'; "
+    # The keymaps that the installed system and its command line name: the
+    # listing holds hundreds, so only these files are looked up.
+    "keymaps=$( { sed -n 's/^KEYMAP=//p' /etc/vconsole.conf; "
+    "tr ' ' '\\n' </proc/cmdline | sed -nE 's/^(rd\\.)?vconsole\\.keymap=//p'; } 2>/dev/null "
+    "| tr -d '\"' | sort -u); "
     "for i in /usr/lib/modules/*/initramfs.img /boot/initramfs-* /boot/initrd.img-*; do "
-    "[ -f \"$i\" ] || continue; echo \"$i\"; "
-    "(lsinitrd \"$i\" 2>/dev/null || lsinitramfs \"$i\" 2>/dev/null) | grep -i -E 'vconsole|keymaps|/kbd' | head -20; done; "
+    "[ -f \"$i\" ] || continue; echo \"@@ initramfs $i\"; "
+    "files=$(lsinitrd \"$i\" 2>/dev/null || lsinitramfs \"$i\" 2>/dev/null); "
+    "printf '%s\\n' \"$files\" | grep -i -E 'vconsole|keymaps|/kbd' | head -20; "
+    "echo '@@ vconsole.conf'; lsinitrd -f etc/vconsole.conf \"$i\" 2>/dev/null; "
+    "echo '@@ keymap files'; for k in $keymaps; do "
+    "printf '%s\\n' \"$files\" | grep -oE \"/$k\\.map(\\.[a-z0-9]+)?( |\\$)\" | tr -d '/ '; done; done; "
     "echo '--- localectl'; localectl status 2>&1; "
     "echo '--- app environment'; "
     "for p in $(pgrep -f '^(/[^ ]*/)?(gnome-setup|gnome-initial-setup|io\\.elementary\\.initial-setup)( |$)'); do "

@@ -113,6 +113,79 @@ def lost_keyboard(live, installed, chosen=None):
     )
 
 
+def live_locale(live):
+    """The record of the live session that holds an answer of localectl."""
+    # The record at the end has no answer when a page took the session's
+    # shell down (the niri cells of run 50838111534).
+    at_end = live.get("locale-at-end")
+    return at_end if locale_values(at_end) else live.get("locale-at-start")
+
+
+def _settings(text):
+    """{name: value} of the `name=value` lines of TEXT, without quotes."""
+    return {
+        name: value.strip().strip("\"'")
+        for name, _, value in (line.partition("=") for line in text.splitlines() if "=" in line)
+    }
+
+
+def _section(text, title):
+    """The lines below `--- TITLE` in a LOCALE_STATE record."""
+    match = re.search(rf"^--- {re.escape(title)}.*\n((?:(?!--- ).*\n?)*)", text or "", re.MULTILINE)
+    return match.group(1) if match else ""
+
+
+def unlock_keymap_fault(live, installed, chosen=None):
+    """Why the disk unlock prompt does not get the chosen layout, or None.
+
+    LIVE and INSTALLED are LOCALE_STATE records. CHOSEN is a keyboard the test
+    picked; else the layout of the live session is the one the install carries.
+    None too when there is nothing to carry: no layout, or "us", which the
+    prompt has with no setting (tunaOS#5090).
+    """
+    values = locale_values(live) or {}
+    keymap = values.get("VC Keymap", "none")
+    # An XKB layout can have another name on the console (gb is uk there).
+    by_layout = bool(chosen) or keymap in NO_VALUE
+    want = chosen or (values.get("X11 Layout", "none").split(",")[0] if by_layout else keymap)
+    if want in (*NO_VALUE, "us"):
+        return None
+    conf = _settings(_section(installed, "/etc/vconsole.conf"))
+    got = conf.get("KEYMAP")
+    if not got or (got != want and not (by_layout and conf.get("XKBLAYOUT", "").split(",")[0] == want)):
+        return (
+            f"the installer chose the keyboard {want}, the installed vconsole.conf "
+            f"has KEYMAP={got or 'none'}"
+        )
+    cmdline = _settings(_section(installed, "cmdline"))
+    argument = cmdline.get("rd.vconsole.keymap") or cmdline.get("vconsole.keymap")
+    for image in _section(installed, "initramfs keymap").split("@@ initramfs ")[1:]:
+        own, _, files = image.partition("@@ vconsole.conf\n")[2].partition("@@ keymap files\n")
+        # The kernel argument wins over the file in the initramfs.
+        selected = argument or _settings(own).get("KEYMAP")
+        if selected == got and any(name.startswith(f"{got}.map") for name in files.split()):
+            return None
+    return (
+        f"the disk unlock prompt does not get the keyboard {got}: no initramfs holds "
+        "its keymap file and selects it (kernel argument or vconsole.conf)"
+    )
+
+
+def apply_unlock_keymap(result, live, tpm):
+    """Fail RESULT, the desktop-status record, on an unlock_keymap_fault().
+
+    LIVE is the live-boot record. With a TPM the disk opens with no prompt.
+    """
+    if tpm:
+        return
+    fault = unlock_keymap_fault(
+        live_locale(live), result.get("installed-system"), live.get("keyboard-chosen")
+    )
+    if fault:
+        result["status"] = "fail"
+        result["error"] = "; ".join(filter(None, [result.get("error"), fault]))
+
+
 def covering_windows(windows, app):
     """The windows of `niri msg --json windows` that are not the installer's.
 
@@ -172,10 +245,7 @@ def judge(cell, stages, known=None):
         warnings.append("desktop-status: failed units with no issue: " + ", ".join(new))
     tracked += [f"desktop-status: failed unit {unit} (#{issue})" for unit, issue in issues.items()]
 
-    # The record at the end has no answer when a page took the session's
-    # shell down (the niri cells of run 50838111534).
-    at_end = live.get("locale-at-end")
-    seen = at_end if locale_values(at_end) else live.get("locale-at-start")
+    seen = live_locale(live)
     lost = lost_locale(seen, installed.get("installed-system"), live.get("locale-chosen"))
     if lost:
         warnings.append(f"desktop-status: {lost}")
