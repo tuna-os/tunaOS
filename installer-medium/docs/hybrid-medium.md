@@ -32,8 +32,8 @@ Source: scheduled run 50487720334 of `image-installer.yml` on `main` at
 `d12a9bc6b393793ade6caffdf4616086c916cf78`, with `BOOT=both`.
 
 The later run 52637888595 (`main`, 2026-12-29) failed stage 1 for
-`brussels:xfce` on both lanes (#6449). The pass above for that cell is not its
-current state.
+`brussels:xfce` on both lanes (#6449). Run 53091830167 (`main`, 2027-01-01)
+passed stage 1 on both lanes again.
 
 Run 52662493287 (`image-installer.yml` on `main`) shows that the medium padded to
 2048 bytes boots as a CD. It covers only one GRUB cell, `yellowfin:gnome`, on the

@@ -106,7 +106,7 @@ Every desktop has the same bar. It is the seven-stage installer test, from a USB
 What we have not proven:
 
 - A cell that the grid does not mark proven is not a supported install. This includes every `-nvidia` and `-hwe` image.
-- Tromsø passes all seven stages with a TPM (run 51093343123). Brussels passed them in an earlier run (50446897017), but the later run 52637888595 failed live boot on USB and CD (#6449). Tromsø does not meet the security module gate: stage 6 recorded SELinux `Disabled` in run 52193493155 (#5126). The Tromsø screen reader gate is unproven: the KDE installer has no screen reader control (run 52559969686, #5127). Athens has a signed, boot-tested image on its `testing` tag (tuna-os/athens run 53024994130), and no installer run yet.
+- Tromsø passes all seven stages with a TPM (run 51093343123). Brussels passed them in an earlier run (50446897017), and again on USB in run 53091830167, where CD failed stage 6: the login screen also offers Weston (tuna-os/brussels#481). Tromsø does not meet the security module gate: stage 6 recorded SELinux `Disabled` in run 52193493155 (#5126). The Tromsø screen reader gate is unproven: the KDE installer has no screen reader control (run 52559969686, #5127). Athens has a signed, boot-tested image on its `testing` tag (tuna-os/athens run 53024994130), and no installer run yet.
 - The Ubuntu Core Desktop disk image is retired since 2026-12-22 and gets no more updates. [Snapper](docs/UBUNTU-CORE-DESKTOP.md) replaces it, as a new installation. The Ubuntu images are Snapper, Grouper (26.04 LTS) and Stingray (the current interim release).
 - The scheduled installer run tests the promoted cells Monday to Saturday, and every cell of the website grid (`matrix.py --grid`) on Sunday. It never publishes.
 
