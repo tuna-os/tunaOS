@@ -4,6 +4,8 @@ At 2f57899 the runner's mksquashfs 4.6.1 aborted with `malloc(): corrupted top
 size` on the selinux-pseudo file, so live roots were unlabelled and booted
 Permissive (runs 52000369419, 52343180343; tunaOS#6107). Older pins named
 here predate the fix.
+Falsification: structural — set the `tacklebox` pin in image-versions.yaml back
+to 2f57899 (or any older pin listed here); the pin test goes red.
 """
 
 from pathlib import Path
