@@ -195,6 +195,7 @@ default selection fails and names every other target.
 
 Not covered: `yellowfin:gnome` and every other dnf, pacman, zypper and Portage
 cell, every other Grouper flavor, and every arm64 cell.
+How dnf sources will be trusted: [ADR 0023](adr/0023-dnf-package-catalog-trust.md).
 `verify-transaction` has no `grouper:gnome` run yet: its portable `add` in a
 real image is **not run**.
 

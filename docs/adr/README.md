@@ -39,3 +39,4 @@ When the project adopts an architectural change, significant refactor, or policy
 | [0020](0020-apple-silicon-kernel-and-mesa-stack.md) | Apple Silicon kernel and Mesa stack: replace Asahi with Aurora Silicon | Accepted | 2026-12-24 | [#6090](https://github.com/tuna-os/tunaos/issues/6090) |
 | [0021](0021-dispat-evaluation.md) | Do not adopt dispat for CI time savings | Accepted (rejected) | 2027-01-01 | [#6379](https://github.com/tuna-os/tunaOS/issues/6379) |
 | [0022](0022-publish-the-no-restart-install.md) | Publish the install without a restart one image at a time | Accepted | 2027-01-01 | [#6498](https://github.com/tuna-os/tunaOS/issues/6498) |
+| [0023](0023-dnf-package-catalog-trust.md) | Trust for dnf package catalogs | Accepted | 2027-01-01 | [#6676](https://github.com/tuna-os/tunaos/issues/6676) |
