@@ -33,7 +33,7 @@ when a validator, a generated adapter and a consumer exist for it.
 | Marks, lettermarks and fastfetch letters | Implemented (F3c #3701) | derived from `emoji`, project name and `branding.accent` | Committed outputs of `scripts/branding/*.py`, checked in CI |
 | Installer name | Implemented (F3e #3708) | `[project]` `name`; the logo is the variant mark | `90-image-info.sh` recipe and slide text |
 | Image-wide package additions over inherited base lists | Implemented (F4 #3739) | `[defaults.packages]`, `variants.<id>.packages` (`add`, `optional`, `repositories`) | Generated `image-packages.tsv`; `build_scripts/lib/image-packages.sh` |
-| Image-wide package removals | Rejected by the validator until the implementation lands. The design is accepted (RFC 017, [ADR 0017](adr/0017-protected-package-removal.md)); the implementation is [#4352](https://github.com/tuna-os/tunaOS/issues/4352) | none | Not implemented |
+| Image-wide package removals | Implemented for dnf and apt (#4352), but no variant accepts `remove`: the validator rejects it until the variant has its [evidence](removal-evidence/README.md) (RFC 017, [ADR 0017](adr/0017-protected-package-removal.md)) | `variants.<id>.packages.remove` | Generated `image-packages.tsv`; `build_scripts/lib/package-removal.sh` |
 
 ### Still owned outside `tunaos.toml`
 
