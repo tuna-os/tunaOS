@@ -954,9 +954,22 @@ def root_shell(args):
     return root
 
 
+# Test branch only: show every boot entry and the crypttab, and send the next
+# boot to the serial console, which the log of a failed lane prints.
+DIAG_ENTRIES = (
+    "esp=$(lsblk -prno NAME,PARTTYPE | awk 'tolower($2)==\"c12a7328-f81f-11d2-ba4b-00a0c93ec93b\"{print $1; exit}'); "
+    "mkdir -p /run/diag; mount $esp /run/diag 2>&1; cat /proc/cmdline; cat /etc/crypttab; "
+    "lsblk -o NAME,TYPE,FSTYPE,UUID,PARTTYPE,MOUNTPOINTS; "
+    "for f in $(find /run/diag -name '*.conf' -path '*entries*'); do "
+    "sed -i '/^options /s/ quiet\\b//; /^options /s/$/ plymouth.enable=0 console=tty0 console=ttyS0,115200 "
+    "systemd.journald.forward_to_console=1/' $f; echo \"== $f\"; cat $f; done; sync; umount /run/diag 2>&1; true"
+)
+
+
 def reboot_to(root, unlock, record, want):
     """Restart the guest, wait for the new boot and check that it started WANT; raises DriverError."""
     _, before = root("cat /proc/sys/kernel/random/boot_id")
+    print("DIAG entries before the reboot:\n" + root(DIAG_ENTRIES, timeout=60)[1], flush=True)
     root("systemctl reboot", timeout=30)
     deadline = time.monotonic() + 600
     while time.monotonic() < deadline:
