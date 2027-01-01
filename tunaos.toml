@@ -3488,6 +3488,14 @@ required = [
   "pipewire-pulse",
   # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
   "orca",
+  # What `gi.repository.Atspi` loads, for Orca and the e2e AT-SPI driver (the
+  # xfce list has the same three). Without glib-gir the installer was on screen
+  # and no page could be read: "Typelib file for namespace 'GObject', version
+  # '2.0' not found" (image-installer run 53109601687). at-spi2-core has Atspi's
+  # typelib; gobject-introspection-dev pulls DBus-1.0.typelib.
+  "at-spi2-core",
+  "gobject-introspection-dev",
+  "glib-gir",
   "cosmic-session",
   "cosmic-comp",
   # The display manager. Its cosmic-greeter.service runs greetd with /etc/greetd/cosmic-greeter.toml.
@@ -7711,6 +7719,21 @@ secure_boot = "tunaos-key"
 # terminal, among them), so the medium bakes that set (#6621).
 flatpak_set = "image"
 secure_boot_reason = "BuildStream image built without secure_boot_signing: gnome-build-meta's systemd-boot carries a public test key, so tunaOS CI signs (tunaOS#4955)"
+
+# Icefish builds the live payload into its image with Nix
+# (icefish/modules/medium-live.nix), so the row says live_payload = "image"
+# and declares the whole layout. Not promoted until a dispatch of the 7-stage
+# e2e passes.
+[[installer_medium.cells]]
+cell = "icefish:gnome"
+filesystem = "ext4"
+bootloader = "systemd-boot"
+backend = "composefs"
+live_payload = "image"
+sealed_uki = true
+reason = "Nix sibling image built in icefish/: a sealed composefs UKI with systemd-boot; nixos-bootc sets the install filesystem to ext4, the only root file system in its initrd"
+secure_boot = "tunaos-key"
+secure_boot_reason = "Nix image: nixos-bootc Secure Boot signing is off in Icefish, so systemd-boot and the UKI are unsigned and tunaOS CI signs (tunaOS#4955)"
 
 # Snapper: the Ubuntu Core Desktop snaps as a bootc image, built in this
 # repository (snapper/). The image carries the live payload itself

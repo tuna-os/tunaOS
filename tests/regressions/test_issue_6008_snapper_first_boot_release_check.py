@@ -90,7 +90,7 @@ shot() {{ :; }}
 sendkeys() {{ echo "keys $*"; }}
 python3() {{ :; }}
 install_disk() {{ echo "installed $DISK"; }}
-qemu_setup() {{ accel=() fw=(); }}
+qemu_setup() {{ QEMU_CMD=qemu-system-x86_64 QEMU_ARGS=(); }}
 disk_has_account() {{ return {account}; }}
 qemu-system-x86_64() {{ cp "$W/guest.txt" "$EV/serial.log"; }}
 kill() {{ :; }}
