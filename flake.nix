@@ -512,6 +512,7 @@
                 # gate in install-boot.nix runs (tunaOS#5487).
                 payload = self.packages.${system}."medium-payload-${name}" or null;
                 mediumSource = tunaos;
+                atspiDump = ./scripts/installer-e2e/atspi_dump_guest.py;
               }
             )
           )

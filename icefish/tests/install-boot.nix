@@ -29,6 +29,9 @@
   # frontend is not packaged. gnome must have one (checked below).
   payload ? null,
   mediumSource ? null,
+  # scripts/installer-e2e/atspi_dump_guest.py: what the installer e2e reads the
+  # accessibility tree with. Used where there is a payload.
+  atspiDump ? null,
 }:
 { nodes, lib, ... }:
 let
@@ -455,7 +458,7 @@ in
         # python that guest-python.env names (image-installer run 53168591361
         # had none). Same command as scripts/installer-e2e/tree_dump.py.
         import base64
-        with open("${../../scripts/installer-e2e/atspi_dump_guest.py}", "rb") as dump_file:
+        with open("${atspiDump}", "rb") as dump_file:
             dump_script = base64.b64encode(dump_file.read()).decode()
         tree_rc, tree_out = evidence("accessibility tree of the installer",
           f"echo {dump_script} | base64 -d >/tmp/atspi_dump.py; uid=$(id -u liveuser);"
