@@ -113,6 +113,7 @@ RUN VERSIONS_FILE=/tmp/bootc/image-versions.yaml /tmp/bootc/build-libostree.sh
 FROM scratch AS context
 COPY system_files /files
 COPY system_files_overrides /overrides
+COPY icefish/keys/tuna-os.pub /icefish/keys/tuna-os.pub
 COPY build_scripts /build_scripts
 COPY manifests /manifests
 COPY tunaos.toml /tunaos.toml
@@ -495,6 +496,12 @@ RUN --mount=type=tmpfs,dst=/opt --mount=type=tmpfs,dst=/tmp \
 RUN --mount=type=tmpfs,dst=/tmp \
   --mount=type=bind,from=context,source=/,target=/run/context \
    /run/context/build_scripts/bootc/containers-policy.sh
+
+# Release-key signature policy (#4695). A no-op unless the build turns it on.
+# Keep it after every writer of policy.json.
+ARG TUNAOS_ENFORCE_SIGPOLICY=0
+RUN --mount=type=bind,from=context,source=/,target=/run/context \
+    /run/context/build_scripts/bootc/sigpolicy.sh
 
 # https://bootc-dev.github.io/bootc/bootc-images.html#standard-metadata-for-bootc-compatible-images
 LABEL containers.bootc=1
