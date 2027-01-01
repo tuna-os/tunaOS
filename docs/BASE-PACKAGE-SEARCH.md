@@ -18,6 +18,7 @@ That set is the four suites of the pinned Ubuntu resolute base (`resolute`,
 
 Not covered: `yellowfin:gnome` and every other dnf cell, every other Grouper
 flavor (`base` too), Stingray, Gurnard, every other variant, and arm64.
+How dnf sources will be trusted: [ADR 0023](adr/0023-dnf-package-catalog-trust.md).
 
 ```sh
 python3 scripts/search-base-packages.py htop \
