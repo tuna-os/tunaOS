@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from test_pr_boot_cells import DETECTOR, PR_IMAGES, ROOT, admitted_variants, booted_variants, recipe
 
-REPRESENTATIVES = ["marlin", "yellowfin", "grouper", "flounder", "sailfin", "wolffish"]
+REPRESENTATIVES = ["marlin", "skipjack", "grouper", "flounder", "sailfin", "wolffish"]
 SHARED = "build_scripts/lib.sh"
 
 

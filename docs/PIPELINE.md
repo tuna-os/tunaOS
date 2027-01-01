@@ -467,7 +467,7 @@ Every other path under `scripts/`, `.github/actions/` and `.github/scripts/` sti
 
 #### Cell tiers on a later push (#5857)
 
-On a later push to a ready pull request (`synchronize`), a shared input selects one Tuna cell per recipe family: yellowfin (EL10), marlin (Arch), flounder (Debian), grouper (Ubuntu), sailfin (openSUSE) and wolffish (Wolfi). The reduced set also keeps each variant that the pull request selects in one of these ways:
+On a later push to a ready pull request (`synchronize`), a shared input selects one Tuna cell per recipe family: skipjack (EL10), marlin (Arch), flounder (Debian), grouper (Ubuntu), sailfin (openSUSE) and wolffish (Wolfi). The reduced set also keeps each variant that the pull request selects in one of these ways:
 
 - A variant-local path.
 - Its own table or `tuna_rollout` record in `tunaos.toml`, also when the edit changes the table structure or comes with a shared edit.
