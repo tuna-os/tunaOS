@@ -158,7 +158,7 @@ harness drove the migration and made no account (tunaOS#6496).
 | `bonito:niri` (amd64) | As for `bonito:kde`. | 53091299302 (2027-01-01; an agent opened the pictures) | USB in QEMU, Secure Boot off. Installed image digest `sha256:9e62d590accf`. | A login, Secure Boot and CD: not run. Both rollback pictures are plain grey. |
 
 Pantheon is `not run`: there is no btrfs GRUB Pantheon cell. The Pantheon check
-stays open in #6496. #6497 needs only one composefs cell of any desktop, so it
+is tracked in #6674. #6497 needs only one composefs cell of any desktop, so it
 does not cover Pantheon.
 
 ## The Tuna flavor on each variant
