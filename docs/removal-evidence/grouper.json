@@ -1,39 +1,5 @@
 {
   "variant": "grouper",
   "family": "apt",
-  "identity": {
-    "flavor": null,
-    "platform": null,
-    "source_commit": null,
-    "config_sha256": null,
-    "base_image_digest": null,
-    "repository_snapshot": null,
-    "tool_versions": null
-  },
-  "levels": {
-    "source-tests": {
-      "result": "not-run",
-      "run_id": null
-    },
-    "native-transaction": {
-      "result": "not-run",
-      "run_id": null
-    },
-    "image-build": {
-      "result": "not-run",
-      "run_id": null
-    },
-    "boot-login": {
-      "result": "not-run",
-      "run_id": null
-    },
-    "install-detached-boot": {
-      "result": "not-run",
-      "run_id": null
-    },
-    "update-rollback": {
-      "result": "not-run",
-      "run_id": null
-    }
-  }
+  "cells": []
 }

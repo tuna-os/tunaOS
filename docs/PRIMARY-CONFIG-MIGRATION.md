@@ -289,7 +289,7 @@ the other cells of Tuna Desktop keep their existing display manager.
 ## Migrating a legacy fork config
 
 The YAML preview (`resolve-fork-config.py`, `prepare-fork-config.py`, the
-`examples/fork` templates, `manifests/fork-config.json` and the
+examples/fork templates, manifests/fork-config.json and the
 `fork-branding.sh` / `fork-packages.sh` consumers) no longer exists. Nothing
 reads its files. A legacy file (`schema_version: 1`, `catalog.sha256`, `image`,
 `targets`, `global`, `overrides`) converts with one command:
