@@ -1,7 +1,7 @@
 import { test, before, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { Miniflare } from 'miniflare';
+import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { build } from 'esbuild';
 import { handleFetch, scheduled, publish, weekStart } from '../src/worker.js';
 import allowlist from '../src/allowlist.json' with { type: 'json' };
@@ -16,7 +16,7 @@ before(async () => {
   // Keep expected rejection log lines out of the test report; logging tests mock console again.
   quiet = ['warn', 'error'].map((level) => mock.method(console, level, () => {}));
   const bundle = await build({ entryPoints: ['src/worker.js'], bundle: true, format: 'esm', write: false });
-  mf = new Miniflare({ modules: true, script: bundle.outputFiles[0].text, compatibilityDate: '2026-07-30', d1Databases: ['DB'], bindings: { COLLECTION_ENABLED: 'false', WEEKLY_REPORT_CAP: '100000' } });
+  mf = new Miniflare(convertV4MiniflareOptions({ modules: true, script: bundle.outputFiles[0].text, compatibilityDate: '2026-07-30', d1Databases: ['DB'], bindings: { COLLECTION_ENABLED: 'false', WEEKLY_REPORT_CAP: '100000' } }));
   db = await mf.getD1Database('DB');
   const sql = await readFile(new URL('../migrations/0001_aggregates.sql', import.meta.url), 'utf8');
   await db.batch(sql.split(';').map((s) => s.trim()).filter(Boolean).map((s) => db.prepare(s)));
@@ -102,7 +102,7 @@ test('real Worker boundary is disabled by default and has safe health', async ()
 });
 test('HTTP runtime accepts reports and exports no open-week data', async () => {
   const bundle = await build({ entryPoints: ['src/worker.js'], bundle: true, format: 'esm', write: false });
-  const runtime = new Miniflare({ modules: true, script: bundle.outputFiles[0].text, compatibilityDate: '2026-07-30', d1Databases: ['DB'], bindings: { COLLECTION_ENABLED: 'true', WEEKLY_REPORT_CAP: '100000' } });
+  const runtime = new Miniflare(convertV4MiniflareOptions({ modules: true, script: bundle.outputFiles[0].text, compatibilityDate: '2026-07-30', d1Databases: ['DB'], bindings: { COLLECTION_ENABLED: 'true', WEEKLY_REPORT_CAP: '100000' } }));
   try {
     const storage = await runtime.getD1Database('DB');
     const sql = await readFile(new URL('../migrations/0001_aggregates.sql', import.meta.url), 'utf8');

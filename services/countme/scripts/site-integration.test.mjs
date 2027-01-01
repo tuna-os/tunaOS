@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
-import { Miniflare } from 'miniflare';
+import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { build } from 'esbuild';
 import { handleFetch, scheduled, publish, weekStart } from '../src/worker.js';
 import allowlist from '../src/allowlist.json' with { type: 'json' };
@@ -14,7 +14,7 @@ const { default: site } = await import(pathToFileURL(resolve(docsSource, 'worker
 
 test('D1 reports reach the website proxy with frozen disclosure rules', { timeout: 90000 }, async () => {
   const bundle = await build({ entryPoints: [resolve(collector, 'src/worker.js')], bundle: true, format: 'esm', write: false });
-  const runtime = new Miniflare({ modules: true, script: bundle.outputFiles[0].text, compatibilityDate: '2026-07-30', d1Databases: ['DB'], bindings: { COLLECTION_ENABLED: 'false', WEEKLY_REPORT_CAP: '100000' } });
+  const runtime = new Miniflare(convertV4MiniflareOptions({ modules: true, script: bundle.outputFiles[0].text, compatibilityDate: '2026-07-30', d1Databases: ['DB'], bindings: { COLLECTION_ENABLED: 'false', WEEKLY_REPORT_CAP: '100000' } }));
   const originalFetch = globalThis.fetch;
   try {
     const DB = await runtime.getD1Database('DB');
@@ -46,10 +46,10 @@ test('D1 reports reach the website proxy with frozen disclosure rules', { timeou
     assert.equal((await site.fetch(new Request('https://tunaos.org/api/adoption', { method: 'HEAD' }), {})).status, 200);
     // Exercise native workerd Fetcher options, which differ from Node fetch.
     const siteBundle = await build({ entryPoints: [resolve(docsSource, 'worker/index.js')], bundle: true, format: 'esm', write: false });
-    const native = new Miniflare({workers: [
+    const native = new Miniflare(convertV4MiniflareOptions({workers: [
       {name: 'site', modules: true, script: siteBundle.outputFiles[0].text, compatibilityDate: '2025-09-14', serviceBindings: {COUNTME: 'feed'}},
       {name: 'feed', modules: true, compatibilityDate: '2026-07-30', script: `export default {fetch() {return new Response(${JSON.stringify(feed)}, {headers: {'Content-Type': 'application/json'}})}};`},
-    ]});
+    ]}));
     try {
       const bound = await native.dispatchFetch('https://tunaos.org/api/adoption');
       assert.equal(bound.status, 200);
