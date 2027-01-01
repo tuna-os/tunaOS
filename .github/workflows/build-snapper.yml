@@ -11,12 +11,13 @@ name: Build Snapper
 # upstream builds are packed from snapper/snaps/ by `ci.sh snaps` and seeded
 # as local snaps; nothing goes to the Snap Store.
 #
-# Every run builds a throwaway gate image (autologin test account), installs
-# it with `bootc install to-disk --composefs-backend`, boots it under QEMU and
-# fails unless the desktop session starts. A pull request stops there and
-# never pushes. On main (push or dispatch) the `publish` job then builds the
-# release image (no account; first boot runs the setup wizard), pushes it and
-# signs the digest keyless with cosign, then verifies the signature.
+# The `gate` job builds a throwaway gate image (autologin test account),
+# installs it with `bootc install to-disk --composefs-backend`, boots it under
+# QEMU and fails unless the desktop session starts. It never pushes; the job's
+# comment says which runs have it. On main (push or dispatch) the `publish` job
+# runs the same gate, then builds the release image (no account; first boot
+# runs the setup wizard), pushes it and signs the digest keyless with cosign,
+# then verifies the signature.
 #
 # The image carries the live payload (`live_payload = "image"` in
 # tunaos.toml), and image-installer.yml only pulls the published image. A
@@ -115,12 +116,14 @@ jobs:
   # advisory: the queue does not wait for it. Renovate's UCD_REF branch also
   # runs it on the pull request, because its auto-merge is armed by that run
   # (renovate-gated-automerge.yml), and so does a fork's pull request, which
-  # the queue does not build.
+  # the queue does not build. A dispatch on a non-main branch runs it too, to
+  # measure a head before merge; it never pushes.
   gate:
     name: gate (${{ matrix.desktop }})
     needs: resolve
     if: >-
-      github.event_name == 'merge_group' || (github.event_name == 'pull_request'
+      github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch'
+      && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request'
       && (github.head_ref == 'renovate/canonical-ubuntu-core-desktop-digest'
       || github.event.pull_request.head.repo.full_name != github.repository))
     runs-on: ubuntu-26.04

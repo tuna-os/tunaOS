@@ -352,3 +352,19 @@ image knows the name of the call.
 
 Strict Xfce is unproven until `gate (xfce)` passes with `strict`. The session
 can meet a further refusal now that the bus can start.
+
+## Strict run 53082766604 passed
+
+`gate (xfce)` (job 164379681911, head 1af2cf1e7, merged as #6663) passed with
+`confinement: strict`. Measured in `snapper-xfce-evidence` of that run:
+
+- `facts.txt` has `session denials: none`, and `session-denials.txt` is empty.
+- `lifecycle.log` ends with `lifecycle passed: N -> switch -> N+1 -> rollback
+  -> N`, and `live.log` with `live passed`.
+- `session.png`, `final.png` and `live-session.png` show the panel, the desktop
+  icons and the dock, with no wallpaper.
+- `labwc` was refused seccomp 141 and 203 and ran on.
+
+Proven: strict Xfce starts in QEMU and passes the three checks above. This
+replaces every "unproven" line about strict Xfce above. Not proven: real
+hardware, and the wallpaper, which the pictures do not show.

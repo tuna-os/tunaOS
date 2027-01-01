@@ -1,0 +1,5 @@
+#!/bin/sh
+# The Tuna session has no systemd user manager: its session bus is private.
+# tuna-compositor runs `systemctl --user` from PATH, which failed already in
+# devmode and which strict confinement denies (#5608).
+exit 1
