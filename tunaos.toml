@@ -7643,7 +7643,7 @@ reason = "BuildStream sibling image built in tuna-os/brussels; composefs with ke
 secure_boot = "tunaos-key"
 secure_boot_reason = "BuildStream image: gnome-build-meta signs systemd-boot with a public test key, so tunaOS CI signs (tunaOS#4955)"
 
-# Not promoted: no seven-stage run yet (tunaOS#5129).
+# Not promoted: stages 5 to 7 do not pass yet (tunaOS#5129).
 [[installer_medium.cells]]
 cell = "athens:pantheon"
 filesystem = "ext4"
