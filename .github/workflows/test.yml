@@ -122,7 +122,8 @@ jobs:
         run: |
           gpg --version
           python -m pytest -q tests/test_primary_config.py tests/test_config_parser.py tests/test_package_authoring.py \
-            tests/test_package_catalogs.py tests/test_signed_apt.py tests/test_search_base_packages.py
+            tests/test_package_catalogs.py tests/test_package_catalog_grouper.py \
+            tests/test_signed_apt.py tests/test_search_base_packages.py
       - uses: actions/setup-python@v7.1.0
         if: ${{ !cancelled() }}
         with:
@@ -137,7 +138,8 @@ jobs:
         run: |
           gpg --version
           python -m pytest -q tests/test_primary_config.py tests/test_config_parser.py tests/test_package_authoring.py \
-            tests/test_package_catalogs.py tests/test_signed_apt.py tests/test_search_base_packages.py
+            tests/test_package_catalogs.py tests/test_package_catalog_grouper.py \
+            tests/test_signed_apt.py tests/test_search_base_packages.py
 
   # BATS and pytest side by side, each on its own runner. In one job they ran
   # one after the other: over 60 merge-queue runs (2026-12-20..22) BATS took a

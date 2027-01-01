@@ -34,35 +34,46 @@ def _committed_observation():
 
 
 def _layer(files):
+    """bytes: regular file; str: symlink to that target; None: directory."""
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode='w:gz') as archive:
         for name, content in files.items():
             info = tarfile.TarInfo(name)
-            info.size = len(content)
-            archive.addfile(info, io.BytesIO(content))
+            if isinstance(content, bytes):
+                info.size = len(content)
+                archive.addfile(info, io.BytesIO(content))
+                continue
+            info.type = tarfile.DIRTYPE if content is None else tarfile.SYMTYPE
+            info.linkname = content or ''
+            archive.addfile(info)
     return buffer.getvalue()
 
 
-def _registry(monkeypatch, tool, *, files=None, layers=1, revision='a' * 40):
-    """Serve one index/manifest/layer set; return the exact base image reference."""
+def _registry(monkeypatch, tool, *, files=None, layers=1, later=(), revision='a' * 40,
+              image='debian:trixie'):
+    """Serve one index/manifest/layer set; return the exact base image reference.
+
+    `layers` repeats the rootfs layer; `later` adds distinct layers after it.
+    """
     committed = _committed_observation()
     files = files if files is not None else {
         'etc/apt/sources.list.d/debian.sources': committed['source_text'].encode(),
         'usr/lib/os-release': committed['os_release_text'].encode(),
         'usr/share/keyrings/debian-archive-keyring.pgp': (ROOT / 'config/package-keys/debian-trixie.pgp').read_bytes(),
     }
-    blob = _layer(files)
-    layer = {'mediaType': 'application/vnd.oci.image.layer.v1.tar+gzip',
-             'digest': 'sha256:' + hashlib.sha256(blob).hexdigest(), 'size': len(blob)}
-    manifest = json.dumps({'schemaVersion': 2, 'layers': [layer] * layers}).encode()
+    blobs = [_layer(files)] * layers + [_layer(extra) for extra in later]
+    descriptors = [{'mediaType': 'application/vnd.oci.image.layer.v1.tar+gzip',
+                    'digest': 'sha256:' + hashlib.sha256(blob).hexdigest(), 'size': len(blob)}
+                   for blob in blobs]
+    manifest = json.dumps({'schemaVersion': 2, 'layers': descriptors}).encode()
     manifest_digest = 'sha256:' + hashlib.sha256(manifest).hexdigest()
     index = json.dumps({'manifests': [{
         'annotations': {'org.opencontainers.image.revision': revision},
         'digest': manifest_digest, 'mediaType': 'application/vnd.oci.image.manifest.v1+json',
         'platform': {'architecture': 'amd64', 'os': 'linux'}, 'size': len(manifest)}]}).encode()
     index_digest = 'sha256:' + hashlib.sha256(index).hexdigest()
-    objects = {f'manifests/{index_digest}': index, f'manifests/{manifest_digest}': manifest,
-               f'blobs/{layer["digest"]}': blob}
+    objects = {f'manifests/{index_digest}': index, f'manifests/{manifest_digest}': manifest}
+    objects.update({f'blobs/{item["digest"]}': blob for item, blob in zip(descriptors, blobs)})
 
     class Token(io.BytesIO):
         def __enter__(self):
@@ -75,23 +86,23 @@ def _registry(monkeypatch, tool, *, files=None, layers=1, revision='a' * 40):
     # A registry (or mirror) that answers any index request with these bytes.
     monkeypatch.setattr(tool, '_registry_get', lambda repository, path, token, accept=None, limit=0: objects.get(
         path, index if path.startswith('manifests/') else None))
-    return f'docker.io/library/debian:trixie@{index_digest}'
+    return f'docker.io/library/{image}@{index_digest}'
 
 
-def _catalog():
+def _catalog(name='debian-trixie'):
     document = tunaos_config.validate(tunaos_config.parse(
         (ROOT / 'tunaos.toml').read_bytes(), path=str(ROOT / 'tunaos.toml')))
-    return document['package_catalogs']['debian-trixie']
+    return document['package_catalogs'][name]
 
 
-def _tree(tmp_path, base_image):
-    """A config tree whose flounder base_image is the synthetic digest."""
+def _tree(tmp_path, base_image, variant='flounder'):
+    """A config tree whose `variant` base_image is the synthetic digest."""
     for relative in ('config/package-keys', 'config/package-observations'):
         shutil.copytree(ROOT / relative, tmp_path / relative)
     source = (ROOT / 'tunaos.toml').read_text()
     current = tunaos_config.validate(tunaos_config.parse(source.encode(), path='tunaos.toml'))
-    flounder = current['variants']['flounder']['base_image']
-    line = f'\nbase_image = "{flounder}"\n'
+    previous = current['variants'][variant]['base_image']
+    line = f'\nbase_image = "{previous}"\n'
     assert source.count(line) == 1
     (tmp_path / 'tunaos.toml').write_text(source.replace(line, f'\nbase_image = "{base_image}"\n'))
     return tmp_path / 'tunaos.toml'
@@ -231,3 +242,79 @@ def test_write_moves_only_the_two_base_pins(monkeypatch, tmp_path, capsys):
     assert f'source_observation_sha256 = "{hashlib.sha256(observation).hexdigest()}"' in after
     assert tool.main(['--config', str(config), '--catalog', 'debian-trixie']) == 0
     assert 'nothing to do' in capsys.readouterr().out
+
+
+UBUNTU_OBSERVATION = 'config/package-observations/grouper-amd64.json'
+ROCK = {'.rock': None, '.rock/metadata.yaml': b'name: ubuntu\n'}
+
+
+def _ubuntu_registry(monkeypatch, tool, **kwargs):
+    """The two-layer shape of docker.io/library/ubuntu: rootfs, then rockcraft metadata."""
+    committed = json.loads((ROOT / UBUNTU_OBSERVATION).read_text())
+    files = {
+        'etc/apt/sources.list': committed['sources_list_text'].encode(),
+        'etc/apt/sources.list.d/ubuntu.sources': committed['source_text'].encode(),
+        'usr/lib/os-release': committed['os_release_text'].encode(),
+        'usr/share/keyrings/ubuntu-archive-keyring.gpg':
+            (ROOT / 'config/package-keys/ubuntu-resolute.gpg').read_bytes(),
+    }
+    kwargs.setdefault('later', [ROCK])
+    return _registry(monkeypatch, tool, files=files, image='ubuntu:resolute', **kwargs)
+
+
+def test_two_layer_ubuntu_observation_binds(monkeypatch, tmp_path):
+    tool = _tool()
+    base_image = _ubuntu_registry(monkeypatch, tool)
+    catalog = _catalog('ubuntu-resolute')
+    pin = next(s for s in catalog['sources'] if s['id'] == 'resolute')['freshness']['inrelease_sha256']
+    raw = tool.observe(base_image, pin, NOW)
+    observation = json.loads(raw)
+    committed = json.loads((ROOT / UBUNTU_OBSERVATION).read_text())
+    assert list(observation) == list(committed)
+    assert len(observation['layers']) == 2
+    assert observation['sources_list_text'] == committed['sources_list_text']
+    assert [m['path'] for m in observation['apt_source_members']] == [
+        'etc/apt/sources.list', 'etc/apt/sources.list.d/ubuntu.sources']
+    shutil.copytree(ROOT / 'config', tmp_path / 'config')
+    (tmp_path / catalog['source_observation']).write_bytes(raw)
+    candidate = dict(catalog, observed_base_image=base_image,
+                     source_observation_sha256=hashlib.sha256(raw).hexdigest())
+    package_catalogs.bind_observation(candidate, tmp_path)
+
+
+def test_ubuntu_refresh_writes_the_resolute_pins(monkeypatch, tmp_path):
+    tool = _tool()
+    base_image = _ubuntu_registry(monkeypatch, tool)
+    config = _tree(tmp_path, base_image, variant='grouper')
+    assert tool.main(['--config', str(config), '--catalog', 'ubuntu-resolute', '--write']) == 0
+    assert f'observed_base_image = "{base_image}"' in config.read_text()
+
+
+@pytest.mark.parametrize('layer', [
+    {'etc/apt/sources.list.d/extra.sources': b'Types: deb\n'},
+    {'usr/lib/os-release': b'ID=other\n'},
+    {'usr/share/keyrings/ubuntu-archive-keyring.gpg': b'other'},
+    {'etc/apt/.wh.sources.list': b''},
+    {'.wh..wh..opq': b''},
+    {'.rock': 'etc'},
+    {'.rock/apt': '../etc/apt'},
+])
+def test_a_later_layer_may_only_add_rock_metadata(monkeypatch, layer):
+    tool = _tool()
+    base_image = _ubuntu_registry(monkeypatch, tool, later=[layer])
+    with pytest.raises(CatalogError, match='later layer'):
+        tool.observe(base_image, 'd' * 64, NOW)
+
+
+def test_ubuntu_base_with_three_layers_is_refused(monkeypatch):
+    tool = _tool()
+    base_image = _ubuntu_registry(monkeypatch, tool, later=[ROCK, ROCK])
+    with pytest.raises(CatalogError, match='too many layers'):
+        tool.observe(base_image, 'd' * 64, NOW)
+
+
+def test_an_unreviewed_base_image_is_refused_before_any_request(monkeypatch):
+    tool = _tool()
+    monkeypatch.setattr(tool.urllib.request, 'urlopen', lambda *a, **k: pytest.fail('network used'))
+    with pytest.raises(CatalogError, match='no reviewed target'):
+        tool.observe('docker.io/library/ubuntu:noble@sha256:' + 'a' * 64, 'd' * 64, NOW)
