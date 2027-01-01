@@ -74,6 +74,21 @@ device cannot match the keyless identity. The private half is the
 An installed variant system still accepts an unsigned `ghcr.io/tuna-os` image,
 also with `--enforce-container-sigpolicy`.
 
+A device policy for variant images exists
+([`build_scripts/bootc/sigpolicy.sh`](build_scripts/bootc/sigpolicy.sh)), but it
+is **off by default** and no publish turns it on. A local build can, with
+`TUNAOS_ENFORCE_SIGPOLICY=1`, to test it. It requires the release-key signature
+for each variant image repository, not for all of `ghcr.io/tuna-os`. Before a
+publish turns it on:
+
+1. Promotion must not move a tag before the key signature exists. Today it
+   signs after the tags move.
+2. A VM test must show that `bootc upgrade` and
+   `bootc switch --enforce-container-sigpolicy` accept a signed image and reject
+   an unsigned one.
+3. Users must be told that older tags without a key signature, and `-candidate`
+   tags, are refused once enforcement is on.
+
 ## Supply Chain Security
 
 - Base images pinned by digest in `image-versions.yaml`

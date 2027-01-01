@@ -57,6 +57,7 @@ COPY system_files /files
 COPY --from=brew /system_files /files
 COPY --from=common /system_files/shared /files
 COPY system_files_overrides /overrides
+COPY icefish/keys/tuna-os.pub /icefish/keys/tuna-os.pub
 COPY build_scripts /build_scripts
 COPY manifests /manifests
 COPY tunaos.toml /tunaos.toml
@@ -202,6 +203,12 @@ RUN --mount=type=tmpfs,dst=/opt --mount=type=tmpfs,dst=/tmp \
 # (tuna-os/wootc#28: composefs images skip bootupctl/GRUB entirely, so a
 # boot without the composefs karg drops to an emergency shell).
 RUN printf '[composefs]\nenabled = no\n\n[sysroot]\nreadonly = true\n' > /usr/lib/ostree/prepare-root.conf
+
+# Release-key signature policy (#4695). A no-op unless the build turns it on.
+# Keep it after every writer of policy.json.
+ARG TUNAOS_ENFORCE_SIGPOLICY=0
+RUN --mount=type=bind,from=context,source=/,target=/run/context \
+    /run/context/build_scripts/bootc/sigpolicy.sh
 
 # ==============================================================================
 # Desktop Variant Stages

@@ -27,6 +27,8 @@
 #   CHUNKAH_BUILD_FROM_SOURCE — 1 to build chunkah from upstream source when the
 #                        pinned image cannot be pulled (local builds only)
 #   BUILDAH_CACHE_FLAGS — extra flags for buildah layer cache
+#   TUNAOS_ENFORCE_SIGPOLICY — 1 to ship the release-key signature policy
+#                        (#4695); default 0
 #   SIMULATE_NEGATIVO17_OUTAGE — 1 to make negativo17.org refuse connections in
 #                        the build (tunaOS#6060 proof); default 0
 #   TUNAOS_REPO_SHIM_LOCAL — PREFIX=DIR local override for the package shim
@@ -169,6 +171,12 @@ BOOTUPD_VERSION=$($YQ -r '.downloads.bootupd' image-versions.yaml)
 BUILD_ARGS+=("--build-arg" "BOOTC_VERSION=${BOOTC_VERSION}")
 BUILD_ARGS+=("--build-arg" "BOOTUPD_VERSION=${BOOTUPD_VERSION}")
 
+# The on-device release-key policy (#4695), for a VM test. Off by default; no CI
+# publish workflow sets it. build_scripts/bootc/sigpolicy.sh reads it.
+if [[ -n "${TUNAOS_ENFORCE_SIGPOLICY:-}" ]]; then
+	BUILD_ARGS+=("--build-arg" "TUNAOS_ENFORCE_SIGPOLICY=${TUNAOS_ENFORCE_SIGPOLICY}")
+fi
+
 # Overlay type for Containerfile.overlay
 if [[ -n "${OVERLAY_TYPE:-}" ]]; then
 	BUILD_ARGS+=("--build-arg" "OVERLAY_TYPE=${OVERLAY_TYPE}")
@@ -234,7 +242,7 @@ fi
 # Build scripts hash for cache invalidation. Include generated adapters too:
 # Regenerating an adapter changes no *.sh file; without its bytes a cached
 # layer could retain the previous identity or skip new image-wide packages.
-build_scripts_hash=$(cd "${BUILD_CONTEXT}" && find build_scripts -type f \( -name '*.sh' -o -path build_scripts/lib/identity.env -o -path build_scripts/lib/image-packages.tsv -o -path build_scripts/ci-dnf-bin/dnf \) -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16)
+build_scripts_hash=$(cd "${BUILD_CONTEXT}" && find build_scripts -type f \( -name '*.sh' -o -path build_scripts/lib/identity.env -o -path build_scripts/lib/image-packages.tsv -o -path build_scripts/lib/published-repositories.tsv -o -path build_scripts/ci-dnf-bin/dnf \) -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16)
 if [[ -f "${BUILD_CONTEXT}/desktop-context-receipt.json" ]]; then
 	build_scripts_hash="${build_scripts_hash}-$($YQ -r '.sha256' "${BUILD_CONTEXT}/desktop-context-receipt.json")"
 fi
