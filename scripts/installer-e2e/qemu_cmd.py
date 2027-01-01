@@ -65,6 +65,9 @@ AAVMF_FILES = ("/usr/share/AAVMF/AAVMF_CODE.fd", "/usr/share/AAVMF/AAVMF_VARS.fd
 
 ARM64_HAS_NO_SECURE_BOOT_OR_VIRGL = "--arch arm64 does not support --secure-boot or --virgl"
 
+# MiB of memory of each VM.
+DEFAULT_MEMORY = 8192
+
 SECURE_BOOT_NEEDS_NO_VIRGL = (
     "--secure-boot does not work with --virgl: a virgl lane boots "
     f"-bios {OVMF_RAM_VARS}, which has no Secure Boot variable store"
@@ -107,6 +110,7 @@ def build_qemu_cmd(
     disk_cache=None,
     secure_boot=False,
     arch="amd64",
+    memory=DEFAULT_MEMORY,
 ):
     """QEMU command booting the medium bytes as CD-ROM or as a USB disk."""
     if secure_boot and virgl:
@@ -137,7 +141,7 @@ def build_qemu_cmd(
         # cosmic-comp is killed for memory in 4 GiB (installer-smoke.yml, run
         # 31216208138); the live root is a tmpfs overlay on top of that.
         "-m",
-        "8192",
+        str(memory),
         "-smp",
         "4",
         *kvm_args(kvm, arch),

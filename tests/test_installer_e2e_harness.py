@@ -3159,6 +3159,37 @@ def test_the_seed_probe_fails_with_the_reason(monkeypatch, changes, message):
     assert record["status"] == "fail" and message in record["error"]
 
 
+@pytest.mark.parametrize(
+    "check, check_exit, status",
+    [
+        ("ERROR: this machine has 5900 MiB of memory, and the move needs 7168 MiB", "2", "pass"),
+        ("ERROR: not live media", "2", "fail"),
+        ("", "0", "fail"),
+    ],
+)
+def test_below_the_memory_floor_the_medium_must_refuse_the_move(monkeypatch, check, check_exit, status):
+    monkeypatch.setattr(run_e2e, "ssh_run", lambda *_a, **_k: (0, _probe_output(check=check, check_exit=check_exit)))
+    assert run_e2e.seed_sprout_record(_seed_args(memory=6144))["status"] == status
+
+
+def test_the_harness_knows_the_memory_floor_of_the_medium():
+    hook = (ROOT / "installer-medium/hooks/medium-migrate-btrfs").read_text()
+    floor = re.search(r"^min_mem_kb=\$\(\((\d+) \* 1024 \* 1024\)\)$", hook, re.M)
+    assert int(floor[1]) * 1024 == run_e2e.MIGRATE_MIN_MEMORY < run_e2e.DEFAULT_MEMORY
+
+
+def test_the_memory_of_the_vm_reaches_qemu(tmp_path):
+    for extra, memory in (({}, "8192"), ({"memory": 4096}, "4096")):
+        cmd = run_e2e.build_qemu_cmd("m.iso", "t.qcow2", tmp_path, 2222, "usb", "/code.fd", **extra)
+        assert cmd[cmd.index("-m") + 1] == memory
+
+
+def test_a_low_memory_or_ventoy_run_never_publishes():
+    _, job = _workflow()
+    assert "(inputs.memory || '8192') == '8192'" in job["env"]["PUBLISH"]
+    assert "(inputs.boot || 'both') == 'both'" in job["env"]["PUBLISH"]
+
+
 def test_the_seed_probe_asks_root_when_the_live_user_does_not_answer(monkeypatch):
     def ssh_run(*_a, user="liveuser", **_k):
         if user == "liveuser":

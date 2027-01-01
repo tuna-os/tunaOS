@@ -7,6 +7,7 @@ fails. It also fails when a lane stops calling the check: the GPT check after a
 write, the Ventoy files on the disk, the USB boot, or the OCR verdict.
 """
 
+import contextlib
 import importlib.util
 import json
 import sys
@@ -284,7 +285,6 @@ def test_ventoy_without_a_file_system_is_installed_again_and_never_mounted(tmp_p
 
 @pytest.mark.parametrize("lane", third_party.LANES)
 def test_each_lane_makes_its_disk_then_boots_it(tmp_path, monkeypatch, lane):
-    import contextlib
 
     done = []
     monkeypatch.setattr(third_party, "loop_device", lambda disk: contextlib.nullcontext("/dev/loop7"))
@@ -300,6 +300,22 @@ def test_each_lane_makes_its_disk_then_boots_it(tmp_path, monkeypatch, lane):
     how = "ventoy" if lane.startswith("ventoy-") else "write"
     assert done == [(how, lane), ("boot", lane, ["dead-beef"], 4096 + third_party.DISK_SPARE)]
     assert not (tmp_path / f"disk-{lane}.raw").exists()
+
+
+def test_make_disk_keeps_the_disk_and_boots_nothing(tmp_path, monkeypatch):
+    medium, disk = tmp_path / "medium.iso", tmp_path / "ventoy.raw"
+    medium.write_bytes(bytes(4096))
+    made = []
+    monkeypatch.setattr(third_party, "medium_table", lambda _m: "{}")
+    monkeypatch.setattr(third_party, "table_problem", lambda _t: None)
+    monkeypatch.setattr(third_party, "loop_device", lambda _d: contextlib.nullcontext("/dev/loop7"))
+    monkeypatch.setattr(third_party, "make_ventoy_disk", lambda _o, lane, device: made.append((lane, device)))
+    monkeypatch.setattr(third_party, "run_lane", lambda *a: pytest.fail("a lane ran"))
+    command = ["--medium", str(medium), "--work", str(tmp_path / "w"), "--make-disk", str(disk)]
+    assert third_party.main([*command, "--lane", "ventoy-iso"]) == 0
+    assert made == [("ventoy-iso", "/dev/loop7")] and disk.stat().st_size == 4096 + third_party.DISK_SPARE
+    with pytest.raises(SystemExit):
+        third_party.main(command)
 
 
 def test_the_boot_is_usb_and_judged_by_the_installer_page(tmp_path, monkeypatch):

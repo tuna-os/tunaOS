@@ -19,6 +19,7 @@ pass. A pass of such a lane fails the run, so the entry does not outlive it.
 
 Usage:
     third_party.py --medium OUT.ISO --work DIR [--lane NAME] [--dry-run]
+    third_party.py --medium OUT.ISO --work DIR --lane NAME --make-disk FILE
 
 Run as a normal user with passwordless sudo: losetup, mount and the writers
 need root, QEMU does not. --dry-run prints the lanes and touches nothing.
@@ -321,14 +322,19 @@ def boot_disk(opts, lane, disk, uuids):
         target.unlink(missing_ok=True)
 
 
+def make_disk(opts, lane, disk):
+    """Make the virtual disk of LANE in the file DISK."""
+    with Path(disk).open("wb") as out:
+        out.truncate(Path(opts.medium).stat().st_size + DISK_SPARE)
+    with loop_device(disk) as device:
+        make = make_ventoy_disk if lane.startswith("ventoy-") else make_written_disk
+        make(opts, lane, device)
+
+
 def run_lane(opts, lane, uuids):
     disk = Path(opts.work) / f"disk-{lane}.raw"
-    with disk.open("wb") as out:
-        out.truncate(Path(opts.medium).stat().st_size + DISK_SPARE)
     try:
-        with loop_device(disk) as device:
-            make = make_ventoy_disk if lane.startswith("ventoy-") else make_written_disk
-            make(opts, lane, device)
+        make_disk(opts, lane, disk)
         return boot_disk(opts, lane, disk, uuids)
     finally:
         # One disk at a time: each is as large as the medium.
@@ -345,8 +351,14 @@ def main(argv=None):
     parser.add_argument("--stamp-timeout", type=int, default=run_e2e.STAMP_TIMEOUT)
     parser.add_argument("--no-kvm", dest="kvm", action="store_false", help="force TCG emulation")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument(
+        "--make-disk", metavar="FILE",
+        help="only make the disk of the one --lane in FILE and boot nothing (run_e2e.py --medium FILE --boot usb)",
+    )
     opts = parser.parse_args(argv)
     lanes = opts.lane or list(LANES)
+    if opts.make_disk and len(lanes) != 1:
+        parser.error("--make-disk needs exactly one --lane")
     if opts.dry_run:
         for lane in lanes:
             print(f"lane {lane}: {opts.medium} -> virtual USB disk; check installer page and PARTUUIDs")
@@ -356,6 +368,10 @@ def main(argv=None):
     if problem:
         print(f"the medium itself: {problem}", file=sys.stderr)
         return 1
+    if opts.make_disk:
+        Path(opts.work).mkdir(parents=True, exist_ok=True)
+        make_disk(opts, lanes[0], opts.make_disk)
+        return 0
     evidence = Path(opts.work) / "evidence"
     evidence.mkdir(parents=True, exist_ok=True)
     results = {"ventoy": VENTOY_VERSION, "caligula": CALIGULA_VERSION, "lanes": {}}

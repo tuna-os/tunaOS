@@ -77,6 +77,7 @@ from guest_checks import (  # noqa: F401  (names re-exported for callers and tes
     MAC_PROBE,
     MIGRATE_DIAGNOSTICS,
     MIGRATE_LIMIT,
+    MIGRATE_MIN_MEMORY,
     MIGRATE_PROBE,
     MIGRATE_SSH_LIMIT,
     MIN_DOCK_LAUNCHERS,
@@ -160,6 +161,7 @@ from guest_checks import (  # noqa: F401  (names re-exported for callers and tes
 from qemu_cmd import (  # noqa: F401  (names re-exported for callers and tests)
     AAVMF_FILES,
     ARM64_HAS_NO_SECURE_BOOT_OR_VIRGL,
+    DEFAULT_MEMORY,
     EVENTS_QMP,
     OVMF_FILES,
     OVMF_RAM_VARS,
@@ -1158,6 +1160,7 @@ def run_boot(args, boot, shots, evidence):
                 record=bool(record_fps),
                 events=visual_receipt.wanted(getattr(args, "cell", None)),
                 secure_boot=getattr(args, "secure_boot", False),
+                memory=getattr(args, "memory", DEFAULT_MEMORY),
             )
             # QEMU's own messages (its GL display among them) go on to the
             # job log as before and into a file per boot, which the stages
@@ -1826,7 +1829,17 @@ def seed_sprout_record(args):
     problems = [
         f"/run/medium-{name} is missing or empty" for name in ("seed-dev", "seed-zram") if not facts.get(name)
     ]
-    if facts.get("check-exit") != "0":
+    # A machine below the memory floor must refuse the move (exit 2, ADR 0022).
+    # fishermand then copies the medium, and the later stages test that install.
+    low = getattr(args, "memory", DEFAULT_MEMORY) < MIGRATE_MIN_MEMORY
+    if low:
+        record["expected"] = "the move is refused for low memory"
+        if facts.get("check-exit") != "2" or "of memory" not in facts.get("check", ""):
+            problems.append(
+                f"the VM has {args.memory} MiB, and medium-migrate-btrfs --check did not refuse the move for it: "
+                f"exit {facts.get('check-exit') or 'with no status'}, {facts.get('check') or 'no message'}"
+            )
+    elif facts.get("check-exit") != "0":
         problems.append(
             f"medium-migrate-btrfs --check exited {facts.get('check-exit') or 'with no status'}: "
             f"{facts.get('check') or 'no message'}"
@@ -3861,6 +3874,13 @@ def main(argv=None):
         help="boot OVMF with the Microsoft keys enrolled, and fail unless the guest reads SecureBoot=1",
     )
     parser.add_argument("--target-size", default="64G", help="size of the install target disk")
+    parser.add_argument(
+        "--memory",
+        type=int,
+        default=DEFAULT_MEMORY,
+        help="MiB of memory of each VM; with --btrfs-seed and less than "
+        f"{MIGRATE_MIN_MEMORY}, the medium must refuse to move the live system",
+    )
     parser.add_argument("--candidate", default="", help="digest for the bootc switch stage and the seed-upgrade-rollback record")
     parser.add_argument("--baseline", default="", help="expected booted digest before the switch")
     parser.add_argument("--tpm", dest="tpm", action="store_true", default=True)
@@ -3938,6 +3958,8 @@ def main(argv=None):
     if args.btrfs_migrate:
         if args.filesystem != "btrfs":
             parser.error(f"--btrfs-migrate needs a btrfs cell, not --filesystem {args.filesystem}")
+        if args.memory < MIGRATE_MIN_MEMORY:
+            parser.error(f"--btrfs-migrate needs --memory {MIGRATE_MIN_MEMORY} or more: use --btrfs-seed for the copy")
         args.btrfs_seed = True
     # --tpm gives the VM a TPM. Whether the install seals the disk to it is
     # another matter, and args.tpm below means that.

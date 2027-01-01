@@ -326,6 +326,8 @@ MIGRATE_PROBE = Path(__file__).with_name("migrate_probe.sh").read_text()
 
 
 MIGRATE_LIMIT = 1800
+# MiB: the memory floor of medium-migrate-btrfs (min_mem_kb).
+MIGRATE_MIN_MEMORY = 7168
 
 
 MIGRATE_SSH_LIMIT = MIGRATE_LIMIT + 300

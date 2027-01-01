@@ -106,6 +106,11 @@ on:
         required: false
         default: hosted
         type: string
+      memory:
+        description: "MiB of memory of each VM; with btrfs_seed and less than 7168 the medium must refuse the move, so the install copies and restarts (only the default is published)"
+        required: false
+        default: "8192"
+        type: string
       secure_boot:
         description: "Boot the VMs with Secure Boot on (distro-chain cells only; such a run is never published)"
         required: false
@@ -140,11 +145,11 @@ on:
         default: false
         type: boolean
       boot:
-        description: "Boot the medium as a CD-ROM, as a USB disk, or both"
+        description: "Boot the medium as a CD-ROM, as a USB disk, both, or from a Ventoy disk that holds the ISO (never published)"
         required: false
         default: both
         type: choice
-        options: [both, usb, cdrom]
+        options: [both, usb, cdrom, ventoy]
       live_kargs:
         description: "Extra kernel arguments of the live entry (diagnosis only; empty for the product medium)"
         required: false
@@ -187,6 +192,11 @@ on:
         default: hosted
         type: choice
         options: [hosted, runs-on]
+      memory:
+        description: "MiB of memory of each VM; with btrfs_seed and less than 7168 the medium must refuse the move, so the install copies and restarts (only the default is published)"
+        required: false
+        default: "8192"
+        type: string
       secure_boot:
         description: "Boot the VMs with Secure Boot on (distro-chain cells only; such a run is never published)"
         required: false
@@ -528,11 +538,12 @@ jobs:
       # A visual qualification medium is built from :testing: never published.
       # A medium with diagnosis kernel arguments is not the product medium:
       # it is never published. Nor is a btrfs seed medium (tunaOS#4908).
-      PUBLISH: ${{ github.event_name != 'pull_request' && github.event.repository.default_branch == github.ref_name && !inputs.live_kargs && !inputs.btrfs_seed && !inputs.btrfs_migrate && !inputs.fishermand_install && !inputs.installer_account && !inputs.visual_qualify && (inputs.boot || 'both') == 'both' && (inputs.disk_cache || 'default') == 'default' && (inputs.runner || 'hosted') == 'hosted' && inputs.publish }}
+      PUBLISH: ${{ github.event_name != 'pull_request' && github.event.repository.default_branch == github.ref_name && !inputs.live_kargs && !inputs.btrfs_seed && !inputs.btrfs_migrate && !inputs.fishermand_install && !inputs.installer_account && !inputs.visual_qualify && (inputs.boot || 'both') == 'both' && (inputs.disk_cache || 'default') == 'default' && (inputs.memory || '8192') == '8192' && (inputs.runner || 'hosted') == 'hosted' && inputs.publish }}
       TPM: ${{ (github.event_name != 'workflow_dispatch' && !inputs.tunaos_ref) || inputs.tpm }}
       SIBLING_IMAGE: ${{ matrix.sibling && matrix.image || '' }}
       BOOT: ${{ inputs.boot || 'both' }}
       DISK_CACHE: ${{ inputs.disk_cache || 'default' }}
+      VM_MEMORY: ${{ inputs.memory || '8192' }}
       FORCE_INPUT: ${{ inputs.input }}
       # Opt-in screen recording (docs/install-guide/video in tuna-os/docs).
       RECORD: ${{ inputs.record || false }}
@@ -798,6 +809,22 @@ jobs:
           sudo --preserve-env=MEDIUM_LIVE_KARGS,MEDIUM_BTRFS_SEED,MEDIUM_SOURCE_IMAGE \
             installer-medium/build-medium.sh "$CELL" "$WORK/medium.iso"
 
+      # The stages then boot the medium as they boot a USB disk, so a run with
+      # btrfs_migrate moves the live system from a Ventoy stick (ADR 0022).
+      - name: Put the medium on a Ventoy disk
+        if: env.BOOT == 'ventoy'
+        timeout-minutes: 30
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y parted
+          # The data partition of a Ventoy disk is exFAT.
+          sudo modprobe exfat || { sudo apt-get install -y "linux-modules-extra-$(uname -r)"; sudo modprobe exfat; }
+          # The images of the build fill the disk, and no later step reads them.
+          sudo podman system prune --all --force >/dev/null
+          python3 scripts/installer-e2e/third_party.py --medium "$WORK/medium.iso" \
+            --work "$WORK/ventoy" --lane ventoy-iso --make-disk "$WORK/ventoy.raw"
+          df -h /mnt
+
       - name: End-to-end with screenshots
         # 122 passes: max 23 min. 125 failures: max 97 min, each failing on its
         # own terms, so 120 keeps that evidence.
@@ -845,13 +872,15 @@ jobs:
           [[ "$BTRFS_SEED" != "true" ]] || seed=(--btrfs-seed)
           [[ "$BTRFS_MIGRATE" != "true" ]] || seed+=(--btrfs-migrate)
           [[ "$FISHERMAND_INSTALL" != "true" ]] || seed+=(--fishermand-install)
+          boot="$BOOT" medium="$WORK/medium.iso"
+          [[ "$BOOT" != ventoy ]] || { boot=usb; medium="$WORK/ventoy.raw"; }
           account=()
           [[ "$INSTALLER_ACCOUNT" != "true" ]] || account=(--installer-account)
           # The fishermand commit of this medium, named in the stages record.
           E2E_FISHERMAN_REF=$(python3 -c 'import tomllib; print(tomllib.load(open("tunaos.toml","rb"))["installer_medium"]["fisherman_ref"])')
           export E2E_FISHERMAN_REF
-          python3 scripts/installer-e2e/run_e2e.py --cell "$CELL" --medium "$WORK/medium.iso" \
-            --work "$WORK/e2e" --filesystem "$FILESYSTEM" --boot "$BOOT" "${sb[@]}" \
+          python3 scripts/installer-e2e/run_e2e.py --cell "$CELL" --medium "$medium" \
+            --work "$WORK/e2e" --filesystem "$FILESYSTEM" --boot "$boot" --memory "$VM_MEMORY" "${sb[@]}" \
             --ssh-port 2222 --ssh-key "$WORK/id_ed25519" --stamp-timeout "$CELL_READY_TIMEOUT" \
             "${kvm[@]}" "${tpm[@]}" "${no_atspi[@]}" \
             "${virgl[@]}" "${cand[@]}" "${base[@]}" "${rec[@]}" "${dc[@]}" "${seed[@]}" "${account[@]}" 2>&1 | tee "$WORK/e2e.log"
