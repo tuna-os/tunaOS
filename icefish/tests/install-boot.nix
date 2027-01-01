@@ -436,8 +436,14 @@ in
           " journalctl -b -u medium-live-setup.service --no-pager; test \"$s\" = active")
         stamp_rc, stamp_out = evidence("frontend readiness stamp",
           "for i in $(seq 180); do"
-          " find /run/user/*/ -maxdepth 2 -name tuna-installer-ready 2>/dev/null | grep . && exit 0;"
+          " for f in /run/user/*/tuna-installer-ready; do [ ! -e \"$f\" ] || { cat \"$f\"; exit 0; }; done;"
           " sleep 1; done; journalctl -b --no-pager | grep -iE 'installer|gnome-setup' | tail -40; exit 1")
+        # Not is-active: the frontend may already have started fishermand, which
+        # fails here without the medium's pinned tools.
+        sockets_rc, sockets_out = evidence("fishermand sockets not skipped at boot",
+          "rc=0; for s in sysinstall cryptenroll shutdown fisherman; do"
+          " r=$(systemctl show -p ConditionResult --value fishermand-$s.socket); echo \"$s $r\";"
+          " [ \"$r\" = yes ] || rc=1; done; exit $rc")
         # The pinned tools are Fedora binaries: their loader and what they
         # dlopen() must be in the image (modules/medium-live.nix).
         libs_rc, libs_out = evidence("libraries of the pinned systemd tools",
@@ -559,6 +565,7 @@ in
         t.assertNotEqual(machine.succeed("cat /sys/kernel/security/apparmor/profiles").strip(), "", "no AppArmor profile loaded")
         t.assertEqual(setup_rc, 0, f"medium-live-setup failed:\n{setup_state}")
         t.assertEqual(stamp_rc, 0, f"the live session never started the installer:\n{stamp_out}")
+        t.assertEqual(sockets_rc, 0, f"systemd skipped a fishermand socket at boot:\n{sockets_out}")
         t.assertEqual(libs_rc, 0, f"libraries of the pinned systemd tools:\n{libs_out}")
         t.assertEqual(fm_active.strip(), "active", f"fishermand.service is not active; its journal:\n{fm_journal}")
         t.assertIn("fishermand (enforce)", fm_attr, f"fishermand not attached in enforce mode: {fm_attr!r}")

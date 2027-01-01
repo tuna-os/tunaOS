@@ -270,6 +270,10 @@ in
         ]
         (_: {
           wantedBy = [ "sockets.target" ];
+          # Their ConditionPathExists=/usr/libexec/fishermand holds only once
+          # the tmpfiles rule below has made the link. Without the order systemd
+          # skipped the socket (Build Icefish run 53100803334).
+          after = [ "systemd-tmpfiles-setup.service" ];
         });
 
     # The payload names FHS paths. The root is a transient overlay of the
