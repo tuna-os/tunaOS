@@ -620,7 +620,7 @@ def test_only_live_payload_image_cells_skip_the_probe():
             continue
         if row["live_payload"] == "image":
             assert row["source"] == "declared"
-        elif name not in ("tromso:kde", "brussels:xfce", "ohio:tuna"):
+        elif name not in ("tromso:kde", "brussels:xfce", "ohio:tuna", "athens:pantheon"):
             assert row["source"] == "probe", f"{name} unexpectedly skipped the probe"
 
 

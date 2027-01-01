@@ -60,8 +60,18 @@ def test_only_the_named_siblings_are_selected():
     assert [line.split()[0] for line in result.stdout.splitlines()] == ["tromso", "brussels"]
 
 
-def test_unpublished_sibling_is_skipped_and_unknown_id_fails():
-    skipped = run("--list", "athens")
+def test_unpublished_sibling_is_skipped_and_unknown_id_fails(tmp_path: Path):
+    # The script reads tunaos.toml beside itself. No live record is
+    # unpublished, so this one is made here.
+    (tmp_path / "scripts").mkdir()
+    copy = tmp_path / "scripts" / SCRIPT.name
+    copy.write_text(SCRIPT.read_text())
+    (tmp_path / "tunaos.toml").write_text(
+        '[[sibling_images]]\nid = "local"\ntarget = "oci/local.bst"\ndesktops = ["GNOME"]\n'
+    )
+    skipped = subprocess.run(
+        ["bash", str(copy), "--list", "local"], capture_output=True, text=True, check=False,
+    )
     assert skipped.returncode == 1
     assert "unpublished" in skipped.stderr
     unknown = run("--list", "no-such-sibling")
@@ -134,5 +144,5 @@ def test_workflow_is_readonly_scheduled_and_sha_pinned():
     assert re.search(r"install-cosign\.sh v\d+\.\d+\.\d+\b", cosign_step["run"]), cosign_step["run"]
 
     verify_step = next(s for s in job["steps"] if "run" in s and "verify-sibling-signature.sh" in s["run"])
-    for target in ("tromso", "brussels"):
+    for target in ("tromso", "brussels", "athens"):
         assert target in verify_step["run"]
