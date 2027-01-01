@@ -3951,13 +3951,15 @@ class UpgradeGuest(MigratedGuest):
 
     def __init__(
         self, *, same=False, upgrade_rc=0, copy_rc=0, skopeo_rc=0, fill_rc=0, rollback_rc=0, local_switch_rc=0, bare=False,
+        composefs=False, mark_rc=0,
         **kw,
     ):
         super().__init__(**kw)
         self.ref, self.same, self.upgrade_rc, self.copy_rc = None, same, upgrade_rc, copy_rc
         self.skopeo_rc, self.fill_rc, self.rollback_rc, self.local_switch_rc = skopeo_rc, fill_rc, rollback_rc, local_switch_rc
         self.bare = bare  # skopeo prints no digest
-        self.stored = False
+        self.stored = self.marked = False
+        self.composefs, self.mark_rc = composefs, mark_rc
 
     def ssh_run(self, port, key, command, user="liveuser", timeout=120):
         # The baseline is the booted deployment, exported to local storage and
@@ -3975,6 +3977,15 @@ class UpgradeGuest(MigratedGuest):
                 return self.skopeo_rc, "FATA[0001] writing blob: no space left on device"
             self.ref = self.REF_OLD
             return 0, ("Writing manifest to image destination\n" if self.bare else self.ref + "\n")
+        if "podman commit" in command:
+            assert self.composefs and self.stored and self.ref is None, command
+            self.marked = True
+            return self.mark_rc, "Error: no space left" if self.mark_rc else ""
+        if command == "bootc status --format=json" and self.composefs:
+            rc, out = super().ssh_run(port, key, command, user, timeout)
+            status = json.loads(out)
+            status["status"]["booted"]["composefs"] = {"verity": "ab"}
+            return rc, json.dumps(status)
         if command.startswith("podman rmi " + run_e2e.UPGRADE_BASELINE_IMAGE):
             self.stored = False
             return 0, "Untagged: " + run_e2e.UPGRADE_BASELINE_IMAGE
@@ -3996,6 +4007,8 @@ class UpgradeGuest(MigratedGuest):
         assert (target, transport) == (run_e2e.UPGRADE_REF, "oci")
         self.next = self.ref
         rc = self.local_switch_rc
+        if self.composefs and not self.marked:
+            return {"rc": 1, "output": "Target image has the same fs-verity digest", "samples": []}
         return {"rc": rc, "output": "no such layout" if rc else "", "samples": []}
 
 
@@ -4012,9 +4025,10 @@ def _upgrade(monkeypatch, tmp_path, guest, *, asked=(), tpm=True, candidate=NEW_
     return record, shots
 
 
+@pytest.mark.parametrize("composefs", [False, True])
 @pytest.mark.parametrize("tpm", [True, False])
-def test_the_migrated_disk_follows_a_changed_reference_and_rolls_back(monkeypatch, tmp_path, tpm):
-    guest = UpgradeGuest()
+def test_the_migrated_disk_follows_a_changed_reference_and_rolls_back(monkeypatch, tmp_path, tpm, composefs):
+    guest = UpgradeGuest(composefs=composefs)
     guest.digest = guest.REF_OLD  # The baseline is booted from the reference after `bootc switch`.
     record, shots = _upgrade(monkeypatch, tmp_path, guest, tpm=tpm)
     assert record["status"] == "pass", record
@@ -4036,6 +4050,7 @@ def test_the_migrated_disk_follows_a_changed_reference_and_rolls_back(monkeypatc
         ({"markers": [MIGRATED["sha-before"], "bb22"]}, "sha256"),
         ({"markers": [MIGRATED["sha-before"], MIGRATED["sha-before"], "bb22"]}, "sha256"),
         ({"skopeo_rc": 1}, "skopeo copy of the baseline to the local reference failed: FATA[0001] writing blob"),
+        ({"composefs": True, "mark_rc": 1}, "another content: Error: no space left"),
         ({"bare": True}, "the layout holds no digest after the baseline fill"),
         ({"fill_rc": 1}, "could not be filled with the candidate: FATA[0002] manifest unknown"),
         ({"local_switch_rc": 1}, "bootc switch to the local reference failed: no such layout"),

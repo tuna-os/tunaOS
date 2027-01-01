@@ -131,7 +131,8 @@ from the booted deployment, not from GHCR: the migrated system boots the
 medium's own unpublished build, which the registry does not hold. The guest
 runs `bootc image copy-to-storage --target localhost/e2e-upgrade-baseline`,
 copies that image with `skopeo` into an OCI layout under `/var/tmp`, removes the
-storage image, runs `bootc switch --transport oci` to the layout and restarts.
+storage image (on the composefs backend after it adds one file, because bootc
+refuses an image with the content of the booted one), runs `bootc switch --transport oci` to the layout and restarts.
 It then fills the same layout with the `--candidate` image from GHCR (the
 image `seed-switch-rollback` already pulled), runs `bootc upgrade`, restarts,
 runs `bootc rollback` and restarts. It passes only when the three restarts boot
