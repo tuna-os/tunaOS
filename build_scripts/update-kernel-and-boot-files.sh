@@ -60,6 +60,14 @@ done
 mapfile -t boot_packages < <(rpm -qa --queryformat '%{NAME}\n' | grep -E '^(shim|grub2-efi)-(x64|aa64)$')
 ((${#boot_packages[@]} == 2)) || die "expected a shim and a GRUB package, found: ${boot_packages[*]}"
 
+# What the payload must hold. Read before the comparison: a failed query in a
+# process substitution gives an empty list, and an empty list matches anything.
+efi_files="$(rpm -q --dump "${boot_packages[@]}" | awk '$1 ~ "^/boot/efi/EFI/" && $4 !~ /^0*$/ { print $1, $4 }')"
+boot_versions="$(rpm -q --queryformat '%{NAME}-%|EPOCH?{%{EPOCH}:}|%{VERSION}-%{RELEASE}\n' "${boot_packages[@]}")"
+for loader in shim grub; do
+	grep -qE "/${loader}(x64|aa64)\.efi " <<<"${efi_files}" || die "no digest of a ${loader} EFI file in ${boot_packages[*]}"
+done
+
 # Print each payload file that is not the file of the installed package. The
 # packages are signed, so equal digests also keep the Secure Boot signatures.
 stale_boot_files() {
@@ -67,10 +75,10 @@ stale_boot_files() {
 	while read -r path digest; do
 		[[ "$(sha256sum "${UPDATES}/${path#/boot/efi/}" 2>/dev/null | cut -d' ' -f1)" == "${digest}" ]] ||
 			echo "${path#/boot/efi/}"
-	done < <(rpm -q --dump "${boot_packages[@]}" | awk '$1 ~ "^/boot/efi/EFI/" && $4 !~ /^0*$/ { print $1, $4 }')
+	done <<<"${efi_files}"
 	while read -r nevra; do
 		grep -qF "${nevra}" "${UPDATES}/EFI.json" || echo "EFI.json: no ${nevra}"
-	done < <(rpm -q --queryformat '%{NAME}-%|EPOCH?{%{EPOCH}:}|%{VERSION}-%{RELEASE}\n' "${boot_packages[@]}")
+	done <<<"${boot_versions}"
 }
 
 if [[ -n "$(stale_boot_files)" ]]; then

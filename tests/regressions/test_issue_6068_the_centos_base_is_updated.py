@@ -53,8 +53,9 @@ elif name == "bootupctl":
         (target / "EFI.json").write_text(json.dumps({"version": ",".join(
             p + "-" + ("1:" if p.startswith("grub") else "") + s[p] + ".x86_64" for p in ("grub2-efi-x64", "shim-x64"))}))
 elif "--dump" in args:
+    if s.get("dump_fails"): sys.exit(1)
     for p in FILES:
-        if p in args: print(FILES[p], 1, 1, digest(p), "0100700 root root 0 0 0 X")
+        if p in args and p != s.get("no_efi_file_of"): print(FILES[p], 1, 1, digest(p), "0100700 root root 0 0 0 X")
 elif "-qa" in args:
     if args[-1] == "%%{NAME}\\n": print("bash", *FILES, sep="\n")
     else: print(*("kernel-core.x86_64 " + v for v in s["kernel"]), sep="\n")
@@ -126,6 +127,8 @@ def test_a_current_payload_is_not_rebuilt(tmp_path):
     {"modules": [OLD]},
     {"bootupctl_is_broken": True},
     {"lock_fails": True},
+    {"dump_fails": True, "grub2-efi-x64": "2.12-61.el10"},
+    {"no_efi_file_of": "grub2-efi-x64", "grub2-efi-x64": "2.12-61.el10"},
 ], ids=lambda fault: next(iter(fault)))
 def test_each_fault_stops_the_build(tmp_path, fault):
     result, _, _, _ = run(tmp_path, **fault)
