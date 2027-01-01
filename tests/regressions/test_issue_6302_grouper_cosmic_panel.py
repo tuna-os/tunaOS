@@ -4,6 +4,10 @@ Image installer run 53136027241, usb and cdrom: the panel is on the screen, but
 the bright wallpaper shows through it. Of each of its rows 16% was within 6 of
 the median colour, 58-63% within 18 and 86-88% within 40. It ends in an edge
 across every column. The greeter of that run has that edge on 2%.
+
+Falsification: behavioural. The real `cosmic_panel` runs on a synthetic screen
+with those shares, and on the unfixed guest_checks.py it returns False for the
+panel case.
 """
 
 import sys
@@ -52,6 +56,7 @@ def _screen(top, below):
         # A busy wallpaper with an edge at that height, but no common colour.
         (_screen(_wallpaper_row(edge_percent=50), bytes((10, 200, 10)) * run_e2e.SCREEN_W), False),
     ],
+    ids=["panel", "no-edge", "partial-edge", "no-common-colour"],
 )
 def test_a_panel_that_shows_a_bright_wallpaper_is_seen(monkeypatch, pixels, want):
     monkeypatch.setattr(ocr_fallback, "raw_rgb", lambda _png: pixels)
