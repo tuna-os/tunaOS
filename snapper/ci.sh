@@ -424,6 +424,8 @@ snaps() {
 			"$(unsquashfs -cat "$LOCAL/${name}.snap" meta/snap.yaml | sed -n 's/^version: //p' | head -1)" \
 			"$(sha256sum "$LOCAL/${name}.snap" | cut -c1-16)" | tee -a "$EV/facts.txt"
 		unsquashfs -cat "$LOCAL/${name}.snap" meta/snap.yaml >"$EV/snap-${name}.yaml"
+		log "libraries of ${name}"
+		python3 -I "$HERE/snap_libs.py" "$src/prime"
 	done
 	for name in "${UPSTREAM_SNAPS[@]}"; do
 		build_upstream "$name"
@@ -589,6 +591,8 @@ BRAND="$W/branding"
 brand_generate() {
 	[ -f "$BRAND/snap-files.tsv" ] && return 0
 	python3 -I "$HERE/branding.py" --root "$ROOT" --out "$BRAND"
+	# For the sessions that cannot draw the SVG (the rows in branding.py).
+	[ ! -f "$BRAND/logo.svg" ] || rsvg-convert --height 128 --output "$BRAND/logo.png" "$BRAND/logo.svg"
 }
 
 brand_snap() {

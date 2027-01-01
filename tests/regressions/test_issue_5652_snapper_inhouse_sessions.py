@@ -31,6 +31,10 @@ SPEC = importlib.util.spec_from_file_location("snapper_session_gate", ROOT / "sn
 gate = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(gate)
 
+LIBS_SPEC = importlib.util.spec_from_file_location("snapper_snap_libs", ROOT / "snapper/snap_libs.py")
+libs = importlib.util.module_from_spec(LIBS_SPEC)
+LIBS_SPEC.loader.exec_module(libs)
+
 
 @pytest.fixture
 def wallpaper(tmp_path):
@@ -130,3 +134,37 @@ def test_pantheon_can_load_its_indicators_and_pictures():
     assert "glycin-loaders" in part["stage-packages"]
     for path in ("/usr/libexec/glycin-loaders", "/usr/share/backgrounds", "/etc/gtk-4.0"):
         assert path in recipe["layout"]
+
+
+@pytest.mark.parametrize(("search", "runpath", "ok"), [
+    ("$SNAP/usr/lib", "", False),
+    ("$SNAP/usr/lib", "/usr/lib/private", False),
+    ("$SNAP/usr/lib:$SNAP/usr/lib/private", "", True),
+    ("$SNAP/usr/lib", "$ORIGIN/../lib/private", True),
+    ("$SNAP/usr/lib", "/opt/bound", True),
+])
+def test_a_private_library_must_be_on_the_search_path(tmp_path, monkeypatch, search, runpath, ok):
+    """waybar needs libpulsecommon, which libpulse0 keeps in its own directory."""
+    for name in ("usr/bin/bar", "usr/lib/private/libprivate.so"):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_bytes(b"\x7fELF")
+    (tmp_path / "meta").mkdir()
+    (tmp_path / "meta/snap.yaml").write_text(yaml.safe_dump({
+        "environment": {"LD_LIBRARY_PATH": search},
+        "layout": {"/opt/bound": {"bind": "$SNAP/usr/lib/private"}},
+    }))
+    # libc.so.6 is not in the snap, so it is the base's.
+    monkeypatch.setattr(libs, "dynamic", lambda path: (
+        ["libprivate.so", "libc.so.6"], [runpath] if runpath else []) if path.name == "bar" else ([], []))
+    assert (libs.check(tmp_path) == []) is ok
+
+
+def test_the_snaps_stage_checks_the_libraries():
+    stage = CI[CI.index("snaps() {"):CI.index("patch_snaps() {")]
+    assert "snap_libs.py" in stage
+
+
+@pytest.mark.parametrize("recipe", sorted(SNAPS.glob("*/snap/snapcraft.yaml")), ids=lambda p: p.parts[-3])
+def test_every_session_finds_the_private_libraries_of_libpulse(recipe):
+    path = yaml.safe_load(recipe.read_text(encoding="utf-8"))["environment"]["LD_LIBRARY_PATH"].split(":")
+    assert "$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/pulseaudio" in path

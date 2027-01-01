@@ -21,6 +21,7 @@ DIR receives:
   os-release.env                      VENDOR_NAME, LOGO and URLs for os-release
   snap-files.tsv                      <snap name> <path in the snap> <file in DIR>
   wallpaper.<ext>, logo.<ext>         copies of the located assets
+  (logo.png                           drawn from the logo by ci.sh brand_generate)
   session branding configs            Xfce, COSMIC, Niri, Pantheon, Tuna files
 """
 from __future__ import annotations
@@ -435,7 +436,7 @@ def generate(root: Path, config_path: Path, image_id: str, out: Path) -> dict:
         "}\n"
     )
     (out / "niri-waybar-config.jsonc").write_text(_niri_waybar_config(project["name"]))
-    (out / "niri-waybar-style.css").write_text(_niri_waybar_style(accent_hex, f"/usr/share/niri/{logo_name}"))
+    (out / "niri-waybar-style.css").write_text(_niri_waybar_style(accent_hex, f"/usr/share/niri/{stem}.png"))
     (out / "niri-fuzzel.ini").write_text(
         "[colors]\n"
         f"selection={accent_nodash}ff\n"
@@ -467,6 +468,10 @@ def generate(root: Path, config_path: Path, image_id: str, out: Path) -> dict:
     # dock's show-apps button draws the icon theme's
     # view-app-grid-ubuntu-symbolic, so the project logo takes that name; a
     # symbolic icon is drawn as a mask.
+    #
+    # Xfce and Niri take the logo as a PNG: GTK 3 in a snap draws no SVG. Its
+    # loader, glycin-svg, needs librsvg, which the base does not have, and it
+    # does not get the snap's LD_LIBRARY_PATH (#5652).
     rows = [
         # GNOME
         ("gnome-desktop-runtime", f"usr/share/backgrounds/{wallpaper_name}", wall_src),
@@ -484,8 +489,7 @@ def generate(root: Path, config_path: Path, image_id: str, out: Path) -> dict:
         # Xfce
         ("xfce-desktop-session", f"usr/share/xfce4/backdrops/{wallpaper_name}", wall_src),
         ("xfce-desktop-session", "usr/share/xfce4/backdrops/xubuntu-wallpaper.png", wall_src),
-        ("xfce-desktop-session", f"usr/share/pixmaps/{logo_name}", logo_src),
-        ("xfce-desktop-session", hicolor_dest, logo_src),
+        ("xfce-desktop-session", f"usr/share/pixmaps/{stem}.png", "logo.png"),
         ("xfce-desktop-session", "etc/xdg/xfce4/panel/default.xml", "xfce-panel-default.xml"),
         ("xfce-desktop-session", "etc/xdg/gtk-3.0/gtk.css", "gtk3-branding.css"),
         # COSMIC
@@ -497,7 +501,7 @@ def generate(root: Path, config_path: Path, image_id: str, out: Path) -> dict:
         ("cosmic-desktop-session", "usr/share/cosmic/com.system76.CosmicBackground.Light/v1/all", "cosmic-bg.ron"),
         # Niri
         ("niri-desktop-session", f"usr/share/niri/{wallpaper_name}", wall_src),
-        ("niri-desktop-session", f"usr/share/niri/{logo_name}", logo_src),
+        ("niri-desktop-session", f"usr/share/niri/{stem}.png", "logo.png"),
         ("niri-desktop-session", f"usr/share/pixmaps/{logo_name}", logo_src),
         ("niri-desktop-session", hicolor_dest, logo_src),
         ("niri-desktop-session", "usr/share/niri/branding.kdl", "niri-branding.kdl"),

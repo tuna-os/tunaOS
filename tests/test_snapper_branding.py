@@ -109,7 +109,11 @@ def test_every_snap_file_comes_from_the_generated_directory(tmp_path):
     files = generate(ROOT / "tunaos.toml", out)
     rows = [line.split("\t") for line in files["snap-files.tsv"].splitlines()]
     assert rows, "the generator says where its files go"
+    ci = (ROOT / "snapper/ci.sh").read_text(encoding="utf-8")
+    assert '--output "$BRAND/logo.png"' in ci, "brand_generate draws the PNG of the logo"
     for snap, dest, src in rows:
+        if src == "logo.png":
+            continue
         assert (out / src).is_file(), f"{snap}: {dest} names {src}, which the generator did not write"
         assert not dest.startswith("/"), dest
 
