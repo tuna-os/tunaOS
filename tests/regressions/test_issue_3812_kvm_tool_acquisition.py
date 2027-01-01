@@ -182,7 +182,7 @@ def test_only_pr_tool_command_changes():
     # `inputs.pr-boot-verify` (default true) lets tuna-pr-images.yml skip the KVM
     # setup for the cells it builds but does not boot. The SELF_HOSTED guard
     # keeps the apt-based tool acquisition off self-hosted runners.
-    assert step['if'] == ("env.SELF_HOSTED != 'true' && github.event_name == 'pull_request' && "
+    assert step['if'] == ("env.SELF_HOSTED != 'true' && contains(fromJSON('[\"pull_request\",\"merge_group\"]'), github.event_name) && "
                           "contains(matrix.platform, 'amd64') && inputs.pr-boot-verify")
     assert 'sudo python3 scripts/setup-kvm-tools.py' in step['run']
     assert 'MODE="0666"' in step['run']
