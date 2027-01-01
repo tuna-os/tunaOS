@@ -186,8 +186,55 @@ in
         getent
         coreutils
         systemd
+        # live-setup.d/40-gnome-live-settings: dconf, gsettings and runuser.
+        dconf
+        glib
+        util-linux
       ];
     };
+    # The payload's unit sets PATH to /usr/bin and the like, which a NixOS root
+    # does not have. medium-fishermand runs mkdir and mount before the daemon,
+    # and the daemon runs the disk tools, pkcheck and efibootmgr.
+    systemd.services.fishermand.path = with pkgs; [
+      bash
+      btrfs-progs
+      coreutils
+      cryptsetup
+      dosfstools
+      e2fsprogs
+      efibootmgr
+      gawk
+      gnugrep
+      gnused
+      gnutar
+      kmod
+      lvm2
+      mdadm
+      parted
+      config.security.polkit.package
+      psmisc
+      shadow
+      config.systemd.package
+      udisks
+      util-linux
+      xfsprogs
+      "/run/current-system/sw"
+    ];
+    systemd.services."medium-install-post@".path = with pkgs; [
+      coreutils
+      gnugrep
+      util-linux
+    ];
+    # The medium's pinned systemd-repart and systemd-cryptenroll
+    # (installer-medium/sysext) are built on Fedora: nix-ld is their loader, and
+    # they dlopen() everything but libc. These are the libraries nix-ld does
+    # not already offer.
+    programs.nix-ld.libraries = with pkgs; [
+      cryptsetup
+      libcap
+      libseccomp
+      tpm2-tss
+    ];
     systemd.services.medium-live-session-focus.wantedBy = [ "graphical.target" ];
     systemd.services.medium-e2e-ssh = {
       wantedBy = [ "multi-user.target" ];

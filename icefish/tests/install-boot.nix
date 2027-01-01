@@ -426,6 +426,26 @@ in
             return 1, ""
 
         evidence("cmdline", "cat /proc/cmdline")
+        # The live session as the medium starts it: medium-live-setup makes the
+        # account and runs each hook, and the autostarted frontend writes the
+        # stamp that the installer e2e waits for (image-installer run
+        # 53092916417 failed on both).
+        setup_rc, setup_state = evidence("medium-live-setup",
+          "for i in $(seq 60); do s=$(systemctl show -p ActiveState --value medium-live-setup.service);"
+          " [ \"$s\" = activating ] || break; sleep 1; done;"
+          " journalctl -b -u medium-live-setup.service --no-pager; test \"$s\" = active")
+        stamp_rc, stamp_out = evidence("frontend readiness stamp",
+          "for i in $(seq 180); do"
+          " find /run/user/*/ -maxdepth 2 -name tuna-installer-ready 2>/dev/null | grep . && exit 0;"
+          " sleep 1; done; journalctl -b --no-pager | grep -iE 'installer|gnome-setup' | tail -40; exit 1")
+        # The pinned tools are Fedora binaries: their loader and what they
+        # dlopen() must be in the image (modules/medium-live.nix).
+        libs_rc, libs_out = evidence("libraries of the pinned systemd tools",
+          "test -e /lib64/ld-linux-x86-64.so.2 || exit 1;"
+          " cd /run/current-system/sw/share/nix-ld/lib || exit 1; rc=0;"
+          " for l in ld.so libcryptsetup.so.12 libfdisk.so.1 libblkid.so.1 libmount.so.1 libcrypto.so.3"
+          " libtss2-esys.so.0 libtss2-mu.so.0 libtss2-rc.so.0 libtss2-tcti-device.so.0; do"
+          " test -e $l || { echo missing $l; rc=1; }; done; exit $rc")
         evidence("live marker", "mkdir -p /run/tunaos && touch /run/tunaos/live && ls -l /run/tunaos/live")
         evidence("apparmor profiles (second boot)", "cat /sys/kernel/security/apparmor/profiles")
         # medium-fishermand refuses to start without the medium's pinned systemd
@@ -537,6 +557,9 @@ in
         # What stage 6 (run_e2e.py mac_state) reads for AppArmor.
         t.assertEqual(machine.succeed("cat /sys/module/apparmor/parameters/enabled").strip(), "Y", "apparmor not enabled")
         t.assertNotEqual(machine.succeed("cat /sys/kernel/security/apparmor/profiles").strip(), "", "no AppArmor profile loaded")
+        t.assertEqual(setup_rc, 0, f"medium-live-setup failed:\n{setup_state}")
+        t.assertEqual(stamp_rc, 0, f"the live session never started the installer:\n{stamp_out}")
+        t.assertEqual(libs_rc, 0, f"libraries of the pinned systemd tools:\n{libs_out}")
         t.assertEqual(fm_active.strip(), "active", f"fishermand.service is not active; its journal:\n{fm_journal}")
         t.assertIn("fishermand (enforce)", fm_attr, f"fishermand not attached in enforce mode: {fm_attr!r}")
         _, gs_log = machine.execute("cat /tmp/gs.log")
