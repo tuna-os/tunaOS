@@ -1,0 +1,86 @@
+name: Publish credential proof (hosted registry)
+
+# Proves the non-owner publish path of RFC 016 (#6678) against the hosted
+# registry named by TUNAOS_PUBLISH_SCOPE, with the `publish` environment
+# secrets that docs/ROLL_YOUR_OWN.md names. It pushes one image to
+# <scope>/publish-proof, pulls it by digest and verifies its keyless signature.
+# No production image moves. Manual only; an owner creates the token first.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-proof-remote
+  cancel-in-progress: false
+
+jobs:
+  proof:
+    name: Publish proof (hosted registry)
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: publish
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install cosign
+        run: .github/scripts/install-cosign.sh v3.1.6
+
+      # RFC 016: the resolver sees presence flags, never a secret value.
+      - name: Resolve publish credential
+        id: publish_credential
+        env:
+          TUNAOS_PUBLISH_DESTINATION: ${{ vars.TUNAOS_PUBLISH_SCOPE }}
+          TUNAOS_PUBLISH_SCOPE: ${{ vars.TUNAOS_PUBLISH_SCOPE }}
+          TUNAOS_PUBLISH_EVENT: ${{ github.event_name }}
+          TUNAOS_HAS_PUBLISH_USERNAME: ${{ secrets.TUNAOS_PUBLISH_USERNAME != '' }}
+          TUNAOS_HAS_PUBLISH_PASSWORD: ${{ secrets.TUNAOS_PUBLISH_PASSWORD != '' }}
+        run: |
+          set -euo pipefail
+          export TUNAOS_PUBLISH=true
+          python3 scripts/publish-credential.py >> "$GITHUB_OUTPUT"
+
+      # One auth store per tool under RUNNER_TEMP, so the logins below reach
+      # the proof step and nothing else on the runner.
+      - name: Prepare auth stores
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/proof-auth/docker"
+          echo '{}' >"${RUNNER_TEMP}/proof-auth/podman.json"
+          echo '{}' >"${RUNNER_TEMP}/proof-auth/docker/config.json"
+          {
+            echo "REGISTRY_AUTH_FILE=${RUNNER_TEMP}/proof-auth/podman.json"
+            echo "DOCKER_CONFIG=${RUNNER_TEMP}/proof-auth/docker"
+          } >>"$GITHUB_ENV"
+
+      - name: Login podman to the publish registry
+        if: steps.publish_credential.outputs.mode == 'registry-secret'
+        env:
+          TUNAOS_PUBLISH_MODE: ${{ steps.publish_credential.outputs.mode }}
+          TUNAOS_PUBLISH_USERNAME: ${{ secrets.TUNAOS_PUBLISH_USERNAME }}
+          TUNAOS_PUBLISH_PASSWORD: ${{ secrets.TUNAOS_PUBLISH_PASSWORD }}
+          PUBLISH_SCOPE: ${{ steps.publish_credential.outputs.scope }}
+        run: scripts/publish-registry-login.sh podman "$PUBLISH_SCOPE"
+
+      - name: Login cosign to the publish registry
+        if: steps.publish_credential.outputs.mode == 'registry-secret'
+        env:
+          TUNAOS_PUBLISH_MODE: ${{ steps.publish_credential.outputs.mode }}
+          TUNAOS_PUBLISH_USERNAME: ${{ secrets.TUNAOS_PUBLISH_USERNAME }}
+          TUNAOS_PUBLISH_PASSWORD: ${{ secrets.TUNAOS_PUBLISH_PASSWORD }}
+          PUBLISH_SCOPE: ${{ steps.publish_credential.outputs.scope }}
+        run: scripts/publish-registry-login.sh cosign "$PUBLISH_SCOPE"
+
+      - name: Run the proof
+        env:
+          TUNAOS_PUBLISH_MODE: ${{ steps.publish_credential.outputs.mode }}
+          TUNAOS_PUBLISH_SCOPE: ${{ steps.publish_credential.outputs.scope }}
+        run: scripts/publish-proof-remote.sh

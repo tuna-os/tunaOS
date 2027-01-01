@@ -408,6 +408,7 @@ CREDENTIAL_JOBS = [
     ("attest-sbom.yml", "attest", "${{ vars.TUNAOS_PUBLISH_SCOPE != '' && 'publish' || '' }}"),
     ("promote-stable.yml", "apply", "${{ vars.TUNAOS_PUBLISH_SCOPE != '' && 'publish' || '' }}"),
     ("build-variant.yml", "generate_matrix", ENVIRONMENT % """!contains(fromJSON('["pull_request","merge_group"]'), github.event_name)"""),
+    ("publish-proof-remote.yml", "proof", "publish"),  # manual hosted-registry proof (#6678)
 ]
 
 
