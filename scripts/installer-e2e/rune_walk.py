@@ -42,6 +42,18 @@ NOT_NEXT = {
 }
 # A button of a page that the install cannot go on from.
 DEAD_ENDS = ("try again", "continue anyway", "power off")
+# The frontend's Flatpak has a home of its own; `install.log` has what fisherman said.
+APP_HOME = f'"$HOME"/.var/app/{APP_ID}'
+INSTALLER_LOG = f"cat /tmp/rune-installer.log; cat {APP_HOME}/.local/state/tuna-installer/install.log"
+# What else says why an install failed: file name in OUTDIR, command in the guest.
+FAILURE_LOGS = {
+    "guest-recipe": "sudo -n cat /etc/bootc-installer/recipe.json",
+    "guest-live-source": "cat /etc/tunaos/live-source.json",
+    "guest-media-input": "sudo -n ls -la /etc/bootc-installer /run/fisherman; sudo -n cat /etc/bootc-installer/media-input.json",
+    "guest-store": "findmnt /var/lib/superiso-store; sudo -n ls -la /var/lib/superiso-store /var/lib/superiso-store/overlay-images",
+    "guest-podman-images": "sudo -n podman images --all --digests",
+    "guest-journal": "sudo -n journalctl -b --no-pager | grep -i fisherman | tail -n 500",
+}
 
 
 def next_action(nodes, memo):
@@ -85,6 +97,34 @@ def next_action(nodes, memo):
     if forward and is_sensitive(forward[-1]):
         return ("press", forward[-1])
     return ("wait",)
+
+
+def drop_bare_live_marker(guest, etc="/etc/bootc-installer"):
+    """Remove `live-iso-mode` from a live session that has no media receipt.
+
+    With the marker, fisherman requires `media-input.json` and else refuses
+    with `local_source_unavailable`. customize-live.sh writes the marker on
+    every live ISO, and `tacklebox build` writes no receipt. iso-e2e.sh does
+    the same for its install.
+    """
+    marker, receipt = shlex.quote(f"{etc}/live-iso-mode"), shlex.quote(f"{etc}/media-input.json")
+    script = f"if [ -e {marker} ] && [ ! -s {receipt} ]; then rm -f {marker} && echo dropped; fi"
+    if guest.run("sudo -n sh -c " + shlex.quote(script), check=True).stdout.strip():
+        print(f"no media-input.json: removed {etc}/live-iso-mode for this install", flush=True)
+
+
+def collect_logs(guest, outdir, failed):
+    """Copy the guest's logs to `outdir`. One that cannot be read loses no other."""
+    wanted = {"rune-installer": INSTALLER_LOG}
+    if failed:
+        wanted.update(FAILURE_LOGS)
+    for name, command in wanted.items():
+        try:
+            result = guest.run(command)
+            text = result.stdout + result.stderr
+        except (OSError, subprocess.SubprocessError) as error:
+            text = f"{type(error).__name__}: {error}\n"
+        (outdir / f"{name}.log").write_text(text)
 
 
 def keys_for(text):
@@ -221,10 +261,13 @@ def main(argv=None):
     args = parser.parse_args(argv)
     args.outdir.mkdir(parents=True, exist_ok=True)
     guest = Guest(args.monitor, args.ssh_port, args.outdir)
-    guest.start()
-    why = walk(guest, args.timeout)
-    log = guest.run("cat /tmp/rune-installer.log; cat ~/.var/app/" + APP_ID + "/cache/bootc-installer/*.log")
-    (args.outdir / "rune-installer.log").write_text(log.stdout)
+    why = "the walk did not finish"
+    try:
+        drop_bare_live_marker(guest)
+        guest.start()
+        why = walk(guest, args.timeout)
+    finally:
+        collect_logs(guest, args.outdir, failed=why is not None)
     if why:
         print(f"::error::{why}")
         return 1
