@@ -472,8 +472,9 @@ LIVE_MARKER = "/var/tmp/installer-e2e-live-marker"
 NATIVE_APP_PREFIX = "org.tunaos.Installer"
 
 
-# Our installer on Rune: walked like a native frontend. Its last button before
-# the copy is "Erase everything" or "Install", in a dialog.
+# Our installer on Rune for GNOME; the ones for the other desktops have
+# NATIVE_APP_PREFIX. The last button before the copy is "Erase everything" or
+# "Install", in a dialog.
 RUNE_APP_PREFIX = "org.bootcinstaller.Installer"
 
 
@@ -486,16 +487,18 @@ ENTRY_ROLES = ("text", "entry", "password text")
 def installer_made_account(app, cell):
     """True when the install made the account, so stage 5 logs in as it.
 
-    Native frontends (org.tunaos.Installer*) always do. Our installer on Rune
-    asks for an account only where the image has no first-boot setup, so on a
-    GNOME cell gnome-initial-setup makes it (run 52936010060). Snapper GNOME
-    carries the user page (pages-snapper.conf, tunaOS#5661), even though its
-    app id is org.gnome.Setup: without this the harness would drive a
-    first-boot wizard that never runs and record unverified.
+    Our installers on Rune (org.tunaos.Installer* and, on GNOME,
+    org.bootcinstaller.Installer) ask for an account only where the image has
+    no first-boot setup. On a GNOME or Pantheon cell the first boot makes it
+    (run 52936010060). Snapper GNOME carries the user page
+    (pages-snapper.conf, tunaOS#5661), even though its app id is
+    org.gnome.Setup: without this the harness would drive a first-boot wizard
+    that never runs and record unverified.
     """
-    if cell.startswith("snapper:") or app.startswith(NATIVE_APP_PREFIX):
+    if cell.startswith("snapper:"):
         return True
-    return app.startswith(RUNE_APP_PREFIX) and not cell.partition(":")[2].startswith("gnome")
+    ours = app.startswith((RUNE_APP_PREFIX, NATIVE_APP_PREFIX))
+    return ours and not cell.partition(":")[2].startswith(("gnome", "pantheon"))
 
 
 def entry_value(node):
@@ -784,7 +787,12 @@ def walk_native(driver, app, shot, act, keys, record, max_steps=60, timeout=PAGE
         ]
         if page is Page.DISK and not radios:
             radios = disk_radio_by_label(nodes)
-        chosen = any("checked" in n.get("states", []) for n in radios)
+        # Our installer on Rune: the row it marks has no "checked" state on every
+        # desktop, but "Next" is off until a disk is chosen
+        # (marlin:pantheon pressed the row 60 times, run 53037585594).
+        chosen = (is_rune(driver.last_nodes) and ready) or any(
+            {"checked", "selected"} & set(n.get("states", [])) for n in radios
+        )
         # Our installer on Rune: a disk is a button, its size and path are the
         # description, and pressing it goes on.
         row = None

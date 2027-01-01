@@ -59,6 +59,16 @@ RUN --mount=type=bind,source=build_scripts/checks/sshd-default.sh,target=/run/tu
 RUN --mount=type=bind,source=build_scripts/lib/tunaos-repo.sh,target=/run/tunaos-repo.sh \
     bash /run/tunaos-repo.sh restore /
 
+# Release-key signature policy (#4695). A no-op unless the build turns it on.
+# Keep it after every writer of policy.json.
+ARG TUNAOS_ENFORCE_SIGPOLICY=0
+RUN --mount=type=bind,source=build_scripts/bootc/sigpolicy.sh,target=/run/tunaos-sigpolicy.sh \
+    --mount=type=bind,source=build_scripts/lib/published-repositories.tsv,target=/run/tunaos-repositories.tsv \
+    --mount=type=bind,source=icefish/keys/tuna-os.pub,target=/run/tunaos-release.pub \
+    --mount=type=tmpfs,target=/tmp \
+    TUNAOS_SIGPOLICY_REPOS=/run/tunaos-repositories.tsv TUNAOS_SIGPOLICY_KEY=/run/tunaos-release.pub \
+    /run/tunaos-sigpolicy.sh
+
 # Retain build provenance in the final non-empty layer. A LABEL-only stage
 # produces an empty tar that bootc cannot import (tuna-os/tunaOS#3378).
 RUN mkdir -p /usr/share/tunaos && \

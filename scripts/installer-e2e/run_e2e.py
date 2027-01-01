@@ -1487,7 +1487,11 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
         shot("2-asks-for-account")
     # Stages 2-4: installer pages, install, unlock. AT-SPI matchers by
     # default; QEMU keys plus OCR where the toolkit has no AT-SPI.
-    if args.no_atspi:
+    if args.no_atspi and app.startswith((RUNE_APP_PREFIX, NATIVE_APP_PREFIX)):
+        error = f"--no-atspi cannot drive {app}: its step counter has no page name to read; use --atspi"
+        stage_results.append({"id": "installer-pages", "status": "fail", "error": error})
+        code = 1
+    elif args.no_atspi:
         code = middle_stages_ocr(args, shot, qmp, stage_results, app, a11y)
     else:
         code = middle_stages_atspi(args, shot, qmp, stage_results, app, a11y)
@@ -2867,7 +2871,7 @@ def report_hostname(classify, cell):
 
 def ask_for_account(args, app, timeout=120):
     """Start our installer on Rune again with the account page. Returns the error, or ""."""
-    if not app.startswith(RUNE_APP_PREFIX):
+    if not app.startswith((RUNE_APP_PREFIX, NATIVE_APP_PREFIX)):
         return f"--installer-account is for our installer on Rune, not {app}"
     done = ssh_result(args.ssh_port, args.ssh_key, "python3 -", stdin=ASK_FOR_ACCOUNT)
     if done.returncode != 0:
@@ -2885,14 +2889,13 @@ def ask_for_account(args, app, timeout=120):
 
 def middle_stages_atspi(args, shot, qmp, stage_results, app, a11y=None):
     """Stages 2-4 through AT-SPI matchers. Returns 0, else 1 with fail staged."""
-    from atspi_match import Page, classify_native, classify_page, classify_rune, lists_target
+    from atspi_match import Page, classify_page, classify_rune, lists_target
 
     guest = GuestAtspi(args)
     dump, press, act = guest.dump, guest.press, guest.act
 
-    rune = app.startswith(RUNE_APP_PREFIX)
-    native = rune or app.startswith(NATIVE_APP_PREFIX)
-    classify = classify_rune if rune else classify_native if native else classify_page
+    native = app.startswith((RUNE_APP_PREFIX, NATIVE_APP_PREFIX))
+    classify = classify_rune if native else classify_page
     rc, _ = ssh_run(args.ssh_port, args.ssh_key, ENABLE_A11Y)
     if rc != 0:
         print("atspi: could not set org.a11y.Status IsEnabled", file=sys.stderr)
@@ -3012,6 +3015,11 @@ def middle_stages_atspi(args, shot, qmp, stage_results, app, a11y=None):
     # Stage 4: TPM unlock or recovery key by shape (never logged).
     shot("4-unlock")
     key = driver.recovery_key_value(app)
+    source = "atspi" if key else None
+    args.recovery_key_candidates = []
+    if key is None:
+        source, args.recovery_key_candidates = hidden_recovery_key(args, driver, app, shot)
+        key = next(iter(args.recovery_key_candidates), None)
     # Leave the recovery key page as a user does (the check box, then Done),
     # and wait for the done page: a reboot before it could cut the
     # post-install step short. A failure here is in the stage record.
@@ -3050,7 +3058,7 @@ def middle_stages_atspi(args, shot, qmp, stage_results, app, a11y=None):
     # The page shows the key in a label, maybe with more words around it.
     match = RECOVERY_KEY_RE.search(key or "")
     args.recovery_key = match.group(0) if match else None
-    args.recovery_key_source = "atspi" if args.recovery_key else None
+    args.recovery_key_source = source if args.recovery_key else None
     return 0
 
 
@@ -3739,6 +3747,36 @@ def clipboard_key(args):
 
 
 
+def hidden_recovery_key(args, driver, app, shot):
+    """(source, readings) of a key that is on the screen but not in the AT-SPI tree.
+
+    Our KDE installer keeps it from screen readers, and each albacore:kde run
+    failed on that (run 53051181691). Its Copy button gives the exact key;
+    the picture is second."""
+    try:
+        driver.click_primary(app, names=("Copy to clipboard",))
+        time.sleep(2)
+        key = clipboard_key(args)
+        if key is None:
+            # Why not, without the key: does the page say "Copied", is there a
+            # wl-paste, and which types does the clipboard offer?
+            copied = any(n.get("name") == "Copied" for n in driver.dump(app))
+            wl_paste = guest_wl_paste(args)
+            types = wl_paste and ssh_run(
+                args.ssh_port, args.ssh_key,
+                clipboard_read(wl_paste).replace("--no-newline 2>/dev/null", "--list-types 2>&1"), timeout=30,
+            )
+            print(f"unlock: no key in the clipboard: copied={copied} wl-paste={wl_paste} types={types!r}", flush=True)
+    except (DriverError, subprocess.TimeoutExpired, OSError) as exc:
+        print(f"unlock: the Copy button gave nothing: {str(exc)[:300]}", file=sys.stderr)
+        key = None
+    if key:
+        return "clipboard", [key]
+    png = shot("4-unlock-key")
+    keys = ocr_fallback.recovery_key_candidates(png) if png else []
+    return ("ocr", keys) if keys else (None, [])
+
+
 def finish(evidence, boot, stage_results, code, a11y=None):
     """Write per-boot evidence JSON (chunked path mirrors iso-builder CI).
 
@@ -3781,17 +3819,13 @@ def finish(evidence, boot, stage_results, code, a11y=None):
     return code
 
 
-# The desktops whose installer frontend is gnome-setup.
-GNOME_SETUP_DESKTOPS = ("gnome", "tuna", "pantheon")
-
-
-def asks_passphrase_with_tpm(cell, secure_boot):
+def asks_passphrase_with_tpm(secure_boot):
     """Whether this install asks for a disk passphrase although there is a TPM.
 
-    gnome-setup does with Secure Boot off (patch 0013), and the installer
-    service seals nothing then (tuna-os/ohio#590)."""
-    desktop = cell.partition(":")[2].split("-")[0]
-    return not secure_boot and desktop in GNOME_SETUP_DESKTOPS
+    With Secure Boot off the installer service seals nothing
+    (tuna-os/ohio#590), so gnome-setup (patch 0013) and our installers on
+    Rune (tuna-os/installer#852) both ask."""
+    return not secure_boot
 
 
 def main(argv=None):
@@ -3899,7 +3933,7 @@ def main(argv=None):
     # --tpm gives the VM a TPM. Whether the install seals the disk to it is
     # another matter, and args.tpm below means that.
     args.vtpm = args.tpm
-    if args.tpm and not args.btrfs_migrate and asks_passphrase_with_tpm(args.cell, args.secure_boot):
+    if args.tpm and not args.btrfs_migrate and asks_passphrase_with_tpm(args.secure_boot):
         args.tpm = False
     code, variables = AAVMF_FILES if arm64 else OVMF_FILES[args.secure_boot]
     args.ovmf_code = args.ovmf_code or code
