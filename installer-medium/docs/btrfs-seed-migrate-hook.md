@@ -93,6 +93,15 @@ an annotation show. It names each copy of the marker file below
 `/sysroot/ostree/deploy`, the live mounts and the mounts now. The record also
 holds the output of `btrfs filesystem show`, which is not judged.
 
+With `-f fishermand_install=true` (`--fishermand-install`) the lane also builds
+a seed medium, and `fishermand` does the install in place of the probe. It makes
+the partitions, enrols the TPM, calls `Run` and `medium-migrate-finish`, and
+makes an account. In `seed-migrate`, the checks of the install events, the
+target configuration and the handoff replace those of the last reply and of the
+`medium-migrate-finish` exit code. `seed-reboot` also checks the account, its
+password, the `wheel` group, the host name, the language, the time zone and the
+owner of a file saved in the live session.
+
 A disk that does not start leaves the last serial lines and the output of the
 emergency shell in the evidence.
 
@@ -344,8 +353,10 @@ Status, for `bonito:gnome` from USB:
 - The restart from the migrated disk with a typed passphrase, with the live file
   intact: `proven` (run 51563357760).
 - The removal of the live session at the first start from the disk: `proven` on
-  `bonito:gnome` (run 52712199307). Not run in a VM: the other desktops, and an
-  install that makes an account, with files saved in the live session.
+  `bonito:gnome` (run 52712199307). Not run in a VM: the other desktops.
+- An install through `fishermand` that makes an account, with a file saved in
+  the live session, a TPM unlock and no Secure Boot: `proven` (run
+  [53026017407](https://github.com/tuna-os/tunaOS/actions/runs/53026017407)).
 - The TPM unlock with no prompt, without Secure Boot: `proven` (run
   51607852357).
 - `bootc switch` and rollback on the migrated disk, without Secure Boot:
@@ -448,6 +459,9 @@ What the last step does:
 - It puts back each file of `/etc` that nobody changed after the live setup. A
   file that the install changed stays, for example one with the automatic login
   of the new account. If it still names `liveuser`, it goes back.
+- It removes `/etc/cups/subscriptions.conf` and `subscriptions.conf.O` when they
+  name `liveuser`. cupsd writes them during the live session, after `record`, so
+  the record does not list them. Clients make their subscriptions again.
 - The language, the time zone, the keyboard and the names of the computer stay.
 - It moves files that the person saved in the live session to `Live session` in
   the home of the new account. Hidden files and settings are not kept. With no
@@ -459,6 +473,10 @@ If the account or the sudo rule is still there after that, the service fails.
 `systemd-user-sessions.service` requires it, so only root can log in, and the
 next start tries again. The `seed-reboot` record of the `btrfs_migrate` lane
 fails when anything of the live session is left.
+
+`bonito:kde` run 53031087783 failed on the two cups files. The fix is `unproven`
+until a new run passes. Pantheon is `not run`: there is no btrfs GRUB Pantheon
+cell. The systemd-boot/composefs path is left to #6497.
 
 ## Initrd slot
 
@@ -536,11 +554,11 @@ These items remain:
 
 - Secure Boot (`secure_boot=true`) on the `--no-tpm` typed-passphrase path, CD
   lane, and cells other than `bonito:gnome`: `not run`.
-- A seed in the default medium. Only a `btrfs_seed` or `btrfs_migrate` dispatch
-  sets the flag, so `Check` reports `supported: false` on every other medium.
-- A caller. The pinned `fishermand` does not call `Run` or
-  `medium-migrate-finish` yet. Only the probe does.
-- TPM enrolment outside the probe.
+- A seed in the default medium. Only a `btrfs_seed`, `btrfs_migrate` or
+  `fishermand_install` dispatch sets the flag, so `Check` reports
+  `supported: false` on every other medium.
+- With `fishermand`: a typed passphrase, Secure Boot, CD, an installer frontend
+  on the screen and a login on the desktop are `not run`.
 - A VM test of `30-medium-composefs-verity` with a real `fsverity`, `fsverity`
   in the live image of composefs cells, and systemd-boot cells.
 - New UUIDs for `/boot` and the ESP.
