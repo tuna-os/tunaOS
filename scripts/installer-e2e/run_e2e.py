@@ -981,7 +981,7 @@ def diag_look(qmp, ppm, keys):
         try:
             if mark == 420 and keys:
                 print("DIAG typing the key without a visible prompt", flush=True)
-                qmp.type_line(keys[0])
+                qmp.send_keys(*keys[0], "ret")
                 return
             qmp.screendump(ppm)
             png = to_png(ppm, ppm.with_suffix(".png"))
@@ -1446,6 +1446,7 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
                 if stage_results and stage_results[-1].get("id") == "switch-rollback":
                     stage_results[-1]["disk-passphrase-asked"] = True
             return
+        diag_look(qmp, shots / f"{boot}-diag.ppm", [E2E_PASSWORD])
         type_passphrase()
 
     # The greeter restart of the visual receipt has its own fallback: a key
