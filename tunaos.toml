@@ -2243,17 +2243,20 @@ promotion_hold = true
 #   niri    — no ebuild in the Gentoo main tree at all. A search returns
 #             only dev-ruby/niceogiri. Declaring it would publish an
 #             installable image with no compositor, exactly as
-#             flounder:niri did (tunaOS#915). GURU's gui-wm/niri is now an
-#             admitted Tier-3 source for this one package, pinned to
-#             34f5a76451f7cf535ac19e98835dc2a896b7c0e0 in
-#             PACKAGE-SOURCING.md. The flavor stays withheld until the
-#             signed gpkg built in tunaos-packages is published; the
-#             emerge path fails loudly on an empty list rather than
-#             shipping a desktop-less image (tunaOS#5417).
+#             flounder:niri did (tunaOS#915). GURU's gui-wm/niri was
+#             admitted on 2026-12-12 as a Tier-3 source for this one package,
+#             pinned to 34f5a76451f7cf535ac19e98835dc2a896b7c0e0. That
+#             admission NEEDS MAINTAINER CONFIRMATION: the 2026-12-30 list
+#             records GURU as rejected (see PACKAGE-SOURCING.md). No niri
+#             gpkg for Gentoo is built yet. Do not add the flavor until the
+#             admission is confirmed and a signed gpkg from tunaos-packages
+#             is published (tunaOS#5417).
 #   cosmic  — no cosmic-comp or cosmic-session ebuild in ::gentoo or GURU,
-#             and cosmic.yaml has no emerge section. Packaging is a
-#             separate tunaos-packages issue; aarch64 is out of scope
-#             until an arm64 stage3 base is chosen (tunaOS#5417).
+#             and cosmic.yaml has no emerge section. Publishing it from
+#             tunaos-packages is tracked in tunaos-packages#1253; aarch64 is
+#             out of scope until an arm64 stage3 base is chosen (tunaOS#5417).
+# Do not add either until the packages exist; the emerge path fails loudly
+# on an empty list rather than shipping a desktop-less image.
 # Both measured and tracked in tunaOS#923; admission decision in tunaOS#5417.
 # ── Rawhide ────────────────────────────────────────────────────────────────
 # Fedora Rawhide (rolling development branch). Uses the same Containerfile
