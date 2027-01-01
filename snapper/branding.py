@@ -229,6 +229,10 @@ def _gtk_accent_css(accent: str) -> str:
 
 
 def _niri_waybar_config(project_name: str) -> str:
+    # No pulseaudio module. waybar 0.15 connects again at once when PulseAudio
+    # refuses it, holds its lock meanwhile, and never draws the bar. pipewire-pulse
+    # refuses every client while PipeWire is down, as it is here (#6044; run
+    # 53110503218). Add the module when PipeWire runs.
     return f"""// -*- mode: jsonc -*-
 {{
     "layer": "top",
@@ -243,7 +247,6 @@ def _niri_waybar_config(project_name: str) -> str:
         "niri/window"
     ],
     "modules-right": [
-        "pulseaudio",
         "network",
         "clock",
         "tray"
@@ -266,10 +269,6 @@ def _niri_waybar_config(project_name: str) -> str:
         "format-ethernet": "eth",
         "format-wifi": "{{essid}}",
         "format-disconnected": "offline"
-    }},
-    "pulseaudio": {{
-        "format": "vol {{volume}}%",
-        "format-muted": "muted"
     }},
     "tray": {{
         "spacing": 8
@@ -313,7 +312,6 @@ window#waybar {{
 
 #clock,
 #network,
-#pulseaudio,
 #tray {{
     padding: 0 10px;
 }}

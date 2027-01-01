@@ -102,6 +102,7 @@ def test_a_rebranded_config_rebrands_the_generated_files(tmp_path):
     assert {src for dest, src in hints.items() if ".Builder/" not in dest} == {"cosmic-theme-hint.ron"}
     assert "accent-color='teal'" in files["95_tuna_branding.gschema.override"]
     assert "Examplefish OS" in files["niri-waybar-config.jsonc"]
+    assert '"pulseaudio"' not in files["niri-waybar-config.jsonc"], "the bar stays empty while PipeWire is down (#6044)"
 
 
 def test_every_snap_file_comes_from_the_generated_directory(tmp_path):

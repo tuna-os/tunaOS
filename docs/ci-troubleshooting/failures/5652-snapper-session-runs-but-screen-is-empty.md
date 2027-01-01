@@ -27,6 +27,13 @@ The gate looked at processes only.
   `/usr/lib/<triplet>/pulseaudio` and names the absolute path in its RUNPATH,
   which does not exist in a snap. niri drops the output of the programs it
   starts, so no log said so, and the library linter of snapcraft did not either.
+- Niri, with the library: `waybar` ran and the bar was still not there (run
+  53110503218), with "[waybar]: ERROR command:9 (SET_CLIENT_NAME) ... (Host is
+  down)" again and again. PipeWire is down because AppArmor denies its lock
+  file `/run/user/<uid>/pipewire-0.lock`: the `pipewire` interface of snapd
+  allows `pipewire-0` only (#6044). `pipewire-pulse` then refuses each client,
+  and the `pulseaudio` module of waybar 0.15 connects again without a pause
+  and blocks the bar. The bar has no such module now.
 
 ## Fix
 
