@@ -2250,12 +2250,10 @@ promotion_hold = true
 #             installable image with no compositor, exactly as
 #             flounder:niri did (tunaOS#915). GURU's gui-wm/niri was
 #             admitted on 2026-12-12 as a Tier-3 source for this one package,
-#             pinned to 34f5a76451f7cf535ac19e98835dc2a896b7c0e0. That
-#             admission NEEDS MAINTAINER CONFIRMATION: the 2026-12-30 list
-#             records GURU as rejected (see PACKAGE-SOURCING.md). No niri
-#             gpkg for Gentoo is built yet. Do not add the flavor until the
-#             admission is confirmed and a signed gpkg from tunaos-packages
-#             is published (tunaOS#5417).
+#             pinned to 34f5a76451f7cf535ac19e98835dc2a896b7c0e0, and
+#             confirmed on 2027-01-01 (see PACKAGE-SOURCING.md). No niri
+#             gpkg for Gentoo is built yet. Do not add the flavor until a
+#             signed gpkg from tunaos-packages is published (tunaOS#5417).
 #   cosmic  — no cosmic-comp or cosmic-session ebuild in ::gentoo or GURU,
 #             and cosmic.yaml has no emerge section. Publishing it from
 #             tunaos-packages is tracked in tunaos-packages#1253; aarch64 is
