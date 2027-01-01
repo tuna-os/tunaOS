@@ -22,7 +22,7 @@ def fake_nix(monkeypatch, trees):
     """trees: {tree name: {output name: derivation path}}; None breaks a tree."""
     def run(command, **_):
         assert command[:5] == ["nix", "eval", "--json", "--impure", "--expr"]
-        tree = re.search(r'getFlake "path:[^"]*/(\w+)"', command[5]).group(1)
+        tree = re.search(r'getFlake "path:[^"?]*/(\w+)[?"]', command[5]).group(1)
         if trees[tree] is None:
             raise subprocess.CalledProcessError(1, command)
         names = re.findall(r'n = "([\w-]+)"', command[5])
@@ -30,9 +30,41 @@ def fake_nix(monkeypatch, trees):
     monkeypatch.setattr(script.subprocess, "run", run)
 
 
+def test_both_trees_are_evaluated_with_the_same_date(monkeypatch, capsys):
+    # Nix dates a path: flake by its newest mtime, and flake.nix stamps that
+    # date into the images: trees checked out in different seconds differed.
+    expressions = []
+
+    def run(command, **_):
+        expressions.append(command[5])
+        return subprocess.CompletedProcess(command, 0, json.dumps(["a", "b", "c"]))
+
+    monkeypatch.setattr(script.subprocess, "run", run)
+    assert ask(capsys, ["base"]) == []
+    urls = [re.search(r'getFlake "path:([^"]*)"', e).group(1) for e in expressions]
+    assert len(urls) == 2
+    assert {url.partition("?")[2] for url in urls} == {"lastModified=1"}
+
+
+def test_the_gpu_test_of_niri_counts(monkeypatch, capsys):
+    gl = re.search(r"checks\.x86_64-linux\.(niri-[\w-]+)\.driver",
+                   (ROOT / "icefish/ci/niri-gpu.sh").read_text()).group(1)
+    same = tree(base=1, niri=1)
+    fake_nix(monkeypatch, {"base": same | {gl: "/nix/store/gl-1.drv"},
+                           "head": same | {gl: "/nix/store/gl-2.drv"}})
+    assert ask(capsys, ["base", "niri"]) == ["niri"]
+
+
+def test_the_publishers_include_every_script_that_publishing_runs():
+    for path in sorted((ROOT / "icefish/ci").glob("*.sh")):
+        for used in re.findall(r"(?:\.\./)+([\w./-]+\.sh)", path.read_text()):
+            assert any(used == p or used.startswith(f"{p}/") for p in script.PUBLISHERS), used
+
+
 def tree(**flavors):
     return {f"{f}-{kind}": f"/nix/store/{kind}-{h}.drv" for f, h in flavors.items()
-            for kind in ("image", "published-boot", "install-boot")}
+            for kind in ("image", "published-boot", "install-boot")} | {
+        f"{f}-install-boot-gl": f"/nix/store/gl-{h}.drv" for f, h in flavors.items() if f == "niri"}
 
 
 def ask(capsys, flavors):
@@ -129,7 +161,7 @@ def ask_published(monkeypatch, capsys, repo, published, builds):
                 raise subprocess.CalledProcessError(1, command)
             labels = {"org.opencontainers.image.revision": published[flavor]}
             return subprocess.CompletedProcess(command, 0, json.dumps({"Labels": labels}))
-        name = re.search(r'getFlake "path:[^"]*/(\w+)"', command[5]).group(1)
+        name = re.search(r'getFlake "path:[^"?]*/(\w+)[?"]', command[5]).group(1)
         names = re.findall(r'n = "([\w-]+)"', command[5])
         return subprocess.CompletedProcess(command, 0, json.dumps([builds[name].get(n) for n in names]))
 

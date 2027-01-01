@@ -10,8 +10,12 @@ A pull request compares with a tree of its base branch (--base). A push to main
 compares each flavor with the commit of its published image (--published), not
 with the previous commit: a failed, cancelled or superseded run published
 nothing, and its change must still go out. A skipped flavor keeps its older
-revision label. Both trees are path: flakes, which carry no commit, so the
-revision and date that flake.nix stamps into an image do not count.
+revision label.
+
+flake.nix stamps the commit and its date into each image, and neither may count.
+Both trees are path: flakes, which carry no commit. Nix dates such a flake by
+the newest mtime in it, which is the time of the checkout, so both flake URLs
+set the same lastModified.
 
 Every flavor is printed when the comparison itself fails, so that a broken
 comparison costs time and never a test.
@@ -33,11 +37,21 @@ from pathlib import Path
 
 # Outputs of the flake that the build job of a flavor builds.
 OUTPUTS = (("packages", "image"), ("checks", "published-boot"), ("checks", "install-boot"))
+# The niri-gpu job also runs this test of niri, and no other flavor has one.
+GPU_OUTPUTS = {"niri": (("checks", "install-boot-gl"),)}
 # One process evaluates one flavor of one tree, and frees its memory when it
 # ends. All flavors in one process passed the 16 GB of a GitHub runner.
 JOBS = 3
 # What tests and publishes an image without being part of its derivations.
-PUBLISHERS = (".github/workflows/build-icefish.yml", "scripts/icefish-changed-flavors.py", "icefish/ci")
+PUBLISHERS = (
+    ".github/workflows/build-icefish.yml",
+    "scripts/icefish-changed-flavors.py",
+    "icefish/ci",
+    # What icefish/ci/publish.sh and sign-key.sh run from outside icefish/ci.
+    ".github/scripts/cosign-retry.sh",
+    ".github/scripts/sbom-for-rekor.sh",
+    "scripts/generate-sbom.sh",
+)
 
 
 def derivations(tree: Path, flavor: str) -> list[str | None]:
@@ -45,9 +59,9 @@ def derivations(tree: Path, flavor: str) -> list[str | None]:
     # An output that the tree lacks reads as null: a new flavor is a change.
     paths = " ".join(
         f'(let o = f.{output}.x86_64-linux; n = {json.dumps(f"{flavor}-{suffix}")}; in if o ? ${{n}} then o.${{n}}.drvPath else null)'
-        for output, suffix in OUTPUTS
+        for output, suffix in OUTPUTS + GPU_OUTPUTS.get(flavor, ())
     )
-    expression = f'let f = builtins.getFlake "path:{tree.resolve()}"; in [ {paths} ]'
+    expression = f'let f = builtins.getFlake "path:{tree.resolve()}?lastModified=1"; in [ {paths} ]'
     result = subprocess.run(
         ["nix", "eval", "--json", "--impure", "--expr", expression],
         check=True, stdout=subprocess.PIPE, text=True,
@@ -80,7 +94,7 @@ def published_trees(image: str, head: Path, flavors: list[str], scratch: Path) -
             # The checkout is shallow.
             present = subprocess.run(
                 ["git", "-C", str(head), "cat-file", "-e", f"{revision}^{{commit}}"],
-                stderr=subprocess.DEVNULL,
+                check=False, stderr=subprocess.DEVNULL,
             )
             if present.returncode:
                 git("fetch", "--quiet", "--depth=1", "origin", revision)
