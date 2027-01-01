@@ -1,0 +1,247 @@
+# A branded fork, from one edited config to an updated installed system (#3474).
+#
+# scripts/branded-journey.py edits only what docs/ROLL_YOUR_OWN.md tells a fork
+# to edit: tunaos.toml, a splash and a wallpaper. This job builds the fork,
+# installs it from the installer medium in a VM, and runs the seven stages of
+# image-installer.yml on it. Stage 7 is `bootc upgrade` to a second release of
+# the fork and `bootc rollback`. Each boot is checked for the fork's brand.
+#
+# The fork publishes to a registry inside the job, so the same job must build
+# and test. The job has no write permission, no secret and no other registry.
+# It is not a gate.
+name: Branded fork journey
+
+on:
+  workflow_dispatch:
+    inputs:
+      family:
+        description: 'rpm is Yellowfin, apt is Grouper (both GNOME, linux/amd64)'
+        required: true
+        default: both
+        type: choice
+        options: [both, rpm, apt]
+      boot:
+        description: 'Boot the medium as a USB disk, as a CD-ROM, or both'
+        required: true
+        default: usb
+        type: choice
+        options: [usb, cdrom, both]
+  # To test a change before it merges, add the label `run-branded-journey`. Only
+  # the label starts a run, so a push does not start hours of work again.
+  pull_request:
+    types: [labeled]
+
+permissions: {}
+
+concurrency:
+  group: branded-journey-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && format('-dispatch-{0}', github.run_id) || '' }}${{ github.event.action == 'labeled' && github.event.label.name != 'run-branded-journey' && format('-other-label-{0}', github.run_id) || '' }}
+  cancel-in-progress: false
+
+jobs:
+  journey:
+    name: ${{ matrix.family == 'rpm' && 'Yellowfin' || 'Grouper' }} fork (${{ matrix.family }})
+    if: >-
+      github.event_name != 'pull_request' || (
+      github.event.label.name == 'run-branded-journey'
+      && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    # The sum of the step budgets below.
+    timeout-minutes: 360
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        family: ${{ fromJSON((inputs.family || 'both') == 'both' && '["rpm", "apt"]' || format('["{0}"]', inputs.family)) }}
+    env:
+      FAMILY: ${{ matrix.family }}
+      BOOT: ${{ inputs.boot || 'usb' }}
+      REGISTRY: registry.acme.example.org:5000
+      WORK: /mnt/branded-journey
+      PLAN: /mnt/branded-journey/plan.json
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        timeout-minutes: 10
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Setup runner
+        uses: projectbluefin/actions/bootc-build/setup-runner@v1
+        timeout-minutes: 15
+        with:
+          storage-backend: btrfs
+          update-podman: "false"
+          install-tools: '[]'
+
+      # Before the podman upgrade, which adds packages of a newer Ubuntu.
+      - name: Install the VM tools
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf swtpm swtpm-tools \
+            openssh-client zstd tesseract-ocr ffmpeg btrfs-progs flatpak wl-clipboard xorriso \
+            python3-pil python3-yaml librsvg2-bin imagemagick libegl1 libegl-mesa0 libgl1-mesa-dri libgbm1
+          # As in image-installer.yml: swtpm writes its socket under $WORK, and
+          # the Flatpak bake needs user namespaces (#5210).
+          if [[ -f /etc/apparmor.d/usr.bin.swtpm ]]; then sudo apparmor_parser -R /etc/apparmor.d/usr.bin.swtpm || true; fi
+          if [[ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          unshare --user --map-root-user true
+          [[ ! -c /dev/kvm ]] || sudo chmod a+rw /dev/kvm
+          sudo mkdir -p "$WORK"
+          sudo chown "$USER" "$WORK"
+
+      - name: Upgrade runner podman stack
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          sudo python3 scripts/setup-runner-podman.py
+          df -h / /mnt /var/lib/containers
+
+      - name: Setup yq
+        uses: $/.github/actions/setup-yq
+        timeout-minutes: 5
+
+      - name: Setup just
+        uses: $/.github/actions/setup-just
+        timeout-minutes: 5
+
+      - name: Edit the config and the art of the fork
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          python3 scripts/branded-journey.py --source "$PWD" --family "$FAMILY" \
+            --registry "$REGISTRY" --output "$PLAN"
+          git show --stat "$(jq -r .forkCommit "$PLAN")" "$(jq -r .updateCommit "$PLAN")"
+
+      - name: Start the registry of the fork
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          host="${REGISTRY%:*}"
+          mkdir -p "$WORK/tls" "$WORK/registry"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=$host" \
+            -addext "subjectAltName=DNS:$host" -keyout "$WORK/tls/key.pem" -out "$WORK/tls/ca.crt"
+          echo "127.0.0.1 $host" | sudo tee -a /etc/hosts >/dev/null
+          sudo install -Dm0644 "$WORK/tls/ca.crt" "/etc/containers/certs.d/$REGISTRY/ca.crt"
+          # The pin of scripts/publish-proof-local.sh.
+          docker run -d --name fork-registry -p 127.0.0.1:5000:5000 \
+            -v "$WORK/tls:/tls:ro" -v "$WORK/registry:/var/lib/registry" \
+            -e REGISTRY_HTTP_TLS_CERTIFICATE=/tls/ca.crt -e REGISTRY_HTTP_TLS_KEY=/tls/key.pem \
+            docker.io/library/registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+          curl -sf --retry 30 --retry-delay 1 --retry-all-errors --cacert "$WORK/tls/ca.crt" "https://$REGISTRY/v2/"
+
+      # The build is the one that the guide tells a fork to run. SKIP_RECHUNK: as
+      # on a pull request. After each push the store is emptied, because two
+      # desktops, the medium and a VM disk do not fit next to each other.
+      - name: Build and push both releases of the fork
+        timeout-minutes: 120
+        run: |
+          set -euo pipefail
+          variant="$(jq -r .variant "$PLAN")"
+          repository="$(jq -r .repository "$PLAN")"
+          for release in update fork; do
+            commit="$(jq -r ".${release}Commit" "$PLAN")"
+            echo "::group::$release: $variant:gnome at $commit"
+            git checkout --quiet --detach "$commit"
+            python3 scripts/config.py generate-all
+            sudo env SKIP_RECHUNK=1 SKIP_SUBMODULES=1 BUILDAH_CACHE_FLAGS=--layers \
+              "$(command -v just)" build "$variant" gnome linux/amd64 1 "journey-$release" "" </dev/null
+            sudo podman push "localhost/$variant:journey-$release" "docker://$repository:$release"
+            sudo podman system prune --all --force >/dev/null
+            echo "::endgroup::"
+            digest="$(skopeo inspect --format '{{.Digest}}' "docker://$repository:$release")"
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            echo "$release=$digest" | tee -a "$WORK/digests.env"
+          done
+          skopeo copy --preserve-digests "docker://$repository:fork" "docker://$repository:gnome"
+          df -h / /mnt /var/lib/containers
+
+      # The checkout is at the fork commit: the medium takes its image from the
+      # registry that the fork's tunaos.toml names.
+      - name: Build the installer medium of the fork
+        timeout-minutes: 60
+        run: |
+          set -euo pipefail
+          cell="$(jq -r .cell "$PLAN")"
+          [[ "$(installer-medium/resolve-cell-image.sh "$cell")" == "$(jq -r .repository "$PLAN"):gnome" ]]
+          ssh-keygen -q -t ed25519 -N '' -f "$WORK/id_ed25519"
+          sudo installer-medium/build-medium.sh "$cell" "$WORK/medium.iso"
+          sudo podman system prune --all --force >/dev/null
+          df -h / /mnt /var/lib/containers
+
+      - name: Release the update of the fork
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          repository="$(jq -r .repository "$PLAN")"
+          source "$WORK/digests.env"
+          skopeo copy --preserve-digests "docker://$repository:update" "docker://$repository:gnome"
+          [[ "$(skopeo inspect --format '{{.Digest}}' "docker://$repository:gnome")" == "$update" ]]
+
+      - name: Install, start, update and roll back the fork
+        timeout-minutes: 90
+        run: |
+          set -euo pipefail
+          source "$WORK/digests.env"
+          cell="$(jq -r .cell "$PLAN")"
+          row="$(python3 scripts/installer-e2e/matrix.py --cell "$cell" | jq -c '.include[0]')"
+          E2E_FISHERMAN_REF=$(python3 -c 'import tomllib; print(tomllib.load(open("tunaos.toml","rb"))["installer_medium"]["fisherman_ref"])')
+          export E2E_FISHERMAN_REF
+          kvm=()
+          [[ -w /dev/kvm ]] || kvm=(--no-kvm)
+          python3 scripts/installer-e2e/run_e2e.py "${kvm[@]}" --cell "$cell" --medium "$WORK/medium.iso" \
+            --work "$WORK/e2e" --filesystem "$(jq -r .filesystem <<<"$row")" --boot "$BOOT" \
+            --ssh-port 2222 --ssh-key "$WORK/id_ed25519" --stamp-timeout "$(jq -r .live_ready_timeout <<<"$row")" \
+            --tpm --baseline "$fork" --candidate "$update" \
+            --fork-plan "$PLAN" --fork-registry-ca "$WORK/tls/ca.crt" 2>&1 | tee "$WORK/e2e.log"
+
+      - name: Show the evidence of a failed run
+        if: failure()
+        timeout-minutes: 2
+        run: python3 scripts/installer-e2e/failed_lane_log.py "$WORK/e2e"
+
+      # The pictures a person must open to see the brand. A cloud agent cannot
+      # download an artifact, so they are in the log too, as small JPEG files.
+      # No picture of the page that shows the recovery key.
+      - name: Print the pictures of the brand
+        if: always()
+        timeout-minutes: 2
+        run: |
+          set -uo pipefail
+          shopt -s nullglob
+          cd "$WORK/e2e/screenshots" || exit 0
+          for picture in *-1-live-boot.png *unlock-typed*.png *-6-desktop-status.png *-7-*.png; do
+            echo "::group::picture $picture"
+            convert "$picture" -resize 960x -quality 50 jpg:- | base64 --wrap=0
+            echo; echo "::endgroup::"
+          done
+
+      - name: Upload evidence
+        if: always()
+        timeout-minutes: 5
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: branded-journey-${{ matrix.family }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ env.WORK }}/plan.json
+            ${{ env.WORK }}/digests.env
+            ${{ env.WORK }}/e2e/screenshots/
+            ${{ env.WORK }}/e2e/evidence/
+            ${{ env.WORK }}/e2e.log
+            ${{ env.WORK }}/e2e/serial-*.log
+
+      - name: Verdicts
+        # Last, so the end of the log names each stage.
+        if: always()
+        timeout-minutes: 1
+        run: |
+          jq '{family, repository, stockCommit, forkCommit, updateCommit}' "$PLAN"
+          cat "$WORK/digests.env"
+          python3 scripts/installer-e2e/failed_lane_log.py --verdicts-only "$WORK/e2e"
