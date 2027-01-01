@@ -93,6 +93,15 @@ an annotation show. It names each copy of the marker file below
 `/sysroot/ostree/deploy`, the live mounts and the mounts now. The record also
 holds the output of `btrfs filesystem show`, which is not judged.
 
+With `-f fishermand_install=true` (`--fishermand-install`) the lane also builds
+a seed medium, and `fishermand` does the install in place of the probe. It makes
+the partitions, enrols the TPM, calls `Run` and `medium-migrate-finish`, and
+makes an account. In `seed-migrate`, the checks of the install events, the
+target configuration and the handoff replace those of the last reply and of the
+`medium-migrate-finish` exit code. `seed-reboot` also checks the account, its
+password, the `wheel` group, the host name, the language, the time zone and the
+owner of a file saved in the live session.
+
 A disk that does not start leaves the last serial lines and the output of the
 emergency shell in the evidence.
 
@@ -344,8 +353,10 @@ Status, for `bonito:gnome` from USB:
 - The restart from the migrated disk with a typed passphrase, with the live file
   intact: `proven` (run 51563357760).
 - The removal of the live session at the first start from the disk: `proven` on
-  `bonito:gnome` (run 52712199307). Not run in a VM: the other desktops, and an
-  install that makes an account, with files saved in the live session.
+  `bonito:gnome` (run 52712199307). Not run in a VM: the other desktops.
+- An install through `fishermand` that makes an account, with a file saved in
+  the live session, a TPM unlock and no Secure Boot: `proven` (run
+  [53026017407](https://github.com/tuna-os/tunaOS/actions/runs/53026017407)).
 - The TPM unlock with no prompt, without Secure Boot: `proven` (run
   51607852357).
 - `bootc switch` and rollback on the migrated disk, without Secure Boot:
@@ -536,11 +547,11 @@ These items remain:
 
 - Secure Boot (`secure_boot=true`) on the `--no-tpm` typed-passphrase path, CD
   lane, and cells other than `bonito:gnome`: `not run`.
-- A seed in the default medium. Only a `btrfs_seed` or `btrfs_migrate` dispatch
-  sets the flag, so `Check` reports `supported: false` on every other medium.
-- A caller. The pinned `fishermand` does not call `Run` or
-  `medium-migrate-finish` yet. Only the probe does.
-- TPM enrolment outside the probe.
+- A seed in the default medium. Only a `btrfs_seed`, `btrfs_migrate` or
+  `fishermand_install` dispatch sets the flag, so `Check` reports
+  `supported: false` on every other medium.
+- With `fishermand`: a typed passphrase, Secure Boot, CD, an installer frontend
+  on the screen and a login on the desktop are `not run`.
 - A VM test of `30-medium-composefs-verity` with a real `fsverity`, `fsverity`
   in the live image of composefs cells, and systemd-boot cells.
 - New UUIDs for `/boot` and the ESP.
