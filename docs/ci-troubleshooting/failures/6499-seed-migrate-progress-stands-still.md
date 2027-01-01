@@ -7,8 +7,9 @@ area: "installer"
 
 ## Symptom
 
-Run 52712199307: the replies of the service are `copy` 0, then `done` 100. Run
-52772778008: `install_os` of `fishermand` goes from `overallPct` 20 to 75 with no
+`io.tunaos.Install.Migrate` replies `copy` 0 and then `done` 100; the install bar stops at 20 % and jumps to 75 %.
+
+Measured in run 52712199307 (the replies) and in run 52772778008: `install_os` of `fishermand` goes from `overallPct` 20 to 75 with no
 copy progress between. The install itself passes.
 
 ## Cause
