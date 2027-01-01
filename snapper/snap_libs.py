@@ -72,6 +72,10 @@ def check(root: Path) -> list[str]:
         for name in needed:
             if name not in carried or any(d and (d / name).exists() for d in [*search, *own]):
                 continue
+            # A plugin directory: the program that loads it loads the siblings
+            # too, as NetworkManager does with libnm-wwan.so (run 53105755943).
+            if (path.parent / name).exists():
+                continue
             where = carried[name][0].parent.relative_to(root)
             problems.setdefault(name, f"{path.relative_to(root)} needs {name}, which is only in {where}: add it to LD_LIBRARY_PATH")
     return list(problems.values())

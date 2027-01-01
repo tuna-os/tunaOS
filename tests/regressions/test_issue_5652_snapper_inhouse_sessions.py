@@ -159,6 +159,16 @@ def test_a_private_library_must_be_on_the_search_path(tmp_path, monkeypatch, sea
     assert (libs.check(tmp_path) == []) is ok
 
 
+def test_a_plugin_may_need_its_sibling(tmp_path, monkeypatch):
+    """NetworkManager loads libnm-wwan.so before the plugins that need it."""
+    for name in ("usr/lib/nm/libplugin.so", "usr/lib/nm/libsibling.so", "meta/snap.yaml"):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_bytes(b"\x7fELF")
+    (tmp_path / "meta/snap.yaml").write_text("environment: {LD_LIBRARY_PATH: $SNAP/usr/lib}\n")
+    monkeypatch.setattr(libs, "dynamic", lambda path: (["libsibling.so"] if path.name == "libplugin.so" else [], []))
+    assert libs.check(tmp_path) == []
+
+
 def test_the_snaps_stage_checks_the_libraries():
     stage = CI[CI.index("snaps() {"):CI.index("patch_snaps() {")]
     assert "snap_libs.py" in stage
