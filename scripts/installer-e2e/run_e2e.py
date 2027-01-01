@@ -1701,6 +1701,7 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
                 why = "the dock shows no launchers"
             result["error"] = f"the picture is no desktop: {why}"
             result["shell-diagnostics"] = root(SHELL_DIAGNOSTICS, timeout=90)[1]
+    evidence_checks.apply_unlock_keymap(result, live_record, args.tpm)
     stage_results.append(result)
     # Stage 7 passes only on a real desktop of stage 6.
     desktop = desktop and not shell_missing and picture_ok

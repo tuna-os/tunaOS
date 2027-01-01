@@ -5612,3 +5612,88 @@ def test_the_workflow_wires_installer_account_and_never_publishes_it():
     e2e = next(s for s in job["steps"] if s.get("name") == "End-to-end with screenshots")
     assert "inputs.installer_account" in e2e["env"]["INSTALLER_ACCOUNT"]
     assert "account=(--installer-account)" in e2e["run"] and '"${account[@]}"' in e2e["run"]
+
+
+# The unlock prompt of an install with no TPM (tunaOS#5090).
+def _installed_keymap(keymap="de", cmdline="rd.vconsole.keymap=de", image_conf="", files="de.map.gz"):
+    return (
+        "root=UUID=1\n--- locale handoff on the installed system\n"
+        f"--- cmdline\n{cmdline}\n"
+        f"--- /etc/vconsole.conf\nKEYMAP={keymap}\n"
+        "--- initramfs keymap (tunaOS#5090: the disk unlock prompt reads it there)\n"
+        "@@ initramfs /usr/lib/modules/6.1/initramfs.img\n"
+        f"@@ vconsole.conf\n{image_conf}\n"
+        f"@@ keymap files\n{files}\n"
+        "--- localectl\n"
+    )
+
+
+def _unlock_keymap(installed, tpm=False, live=None, **live_boot):
+    live = _localectl(keymap="de", layout="de") if live is None else live
+    result = {"id": "desktop-status", "status": "pass", "installed-system": installed}
+    evidence_checks.apply_unlock_keymap(result, {"locale-at-end": live, **live_boot}, tpm)
+    return result
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        _unlock_keymap(_installed_keymap()),
+        _unlock_keymap(_installed_keymap(cmdline="", image_conf='KEYMAP="de"')),
+        # A page that chose an XKB layout, with another name on the console.
+        _unlock_keymap(
+            _installed_keymap(keymap="uk\nXKBLAYOUT=gb", cmdline="vconsole.keymap=uk", files="uk.map.gz"),
+            **{"keyboard-chosen": "gb"},
+        ),
+        # Nothing to carry: the US layout is what a prompt has with no setting.
+        _unlock_keymap(_installed_keymap(keymap="us", cmdline="", files=""), live=_localectl(keymap="us")),
+        _unlock_keymap(_installed_keymap(keymap="", cmdline="", files=""), live=_localectl()),
+        _unlock_keymap("", live="no answer: timeout"),
+        # A TPM opens the disk: no prompt.
+        _unlock_keymap("", tpm=True),
+    ],
+)
+def test_the_unlock_prompt_gets_the_chosen_layout(result):
+    assert result["status"] == "pass"
+    assert "error" not in result
+
+
+@pytest.mark.parametrize(
+    ("installed", "why"),
+    [
+        (_installed_keymap(keymap="us"), "vconsole.conf"),
+        (_installed_keymap(cmdline=""), "initramfs"),
+        (_installed_keymap(files=""), "initramfs"),
+        (_installed_keymap(cmdline="rd.vconsole.keymap=us", image_conf="KEYMAP=de"), "initramfs"),
+        ("no answer: timeout", "vconsole.conf"),
+    ],
+)
+def test_a_layout_that_does_not_reach_the_unlock_prompt_fails(installed, why):
+    result = _unlock_keymap(installed)
+    assert result["status"] == "fail"
+    assert why in result["error"]
+
+
+def test_the_locale_state_probe_answers_what_the_unlock_check_reads(tmp_path):
+    conf, cmdline, image = tmp_path / "vconsole.conf", tmp_path / "cmdline", tmp_path / "initramfs.img"
+    conf.write_text('KEYMAP="de"\n')
+    cmdline.write_text("quiet rd.vconsole.keymap=de\n")
+    image.write_text("")
+    # More keymap files than the listing of the record keeps.
+    names = [f"a{n}" for n in range(30)] + ["de"]
+    listing = "".join(f"-rw-r--r-- 1 root root 9 Jan 1 1970 usr/lib/kbd/keymaps/xkb/{n}.map.gz\\n" for n in names)
+    (tmp_path / "lsinitrd").write_text(
+        f"#!/bin/sh\nif [ \"$1\" = -f ]; then echo KEYMAP=de; else printf -- '{listing}'; fi\n"
+    )
+    (tmp_path / "lsinitrd").chmod(0o755)
+    probe = (
+        run_e2e.LOCALE_STATE.replace("/usr/lib/modules/*/initramfs.img /boot/initramfs-* /boot/initrd.img-*", str(image))
+        .replace("/etc/vconsole.conf", str(conf))
+        .replace("/proc/cmdline", str(cmdline))
+    )
+    env = dict(os.environ, PATH=f"{tmp_path}:{os.environ['PATH']}")
+    out = subprocess.run(["bash", "-c", probe], env=env, capture_output=True, text=True, check=True).stdout
+    # The record names the real path of the file.
+    out = out.replace(str(conf), "/etc/vconsole.conf")
+    assert "@@ keymap files\nde.map.gz\n" in out
+    assert evidence_checks.unlock_keymap_fault(_localectl(keymap="de"), out) is None
