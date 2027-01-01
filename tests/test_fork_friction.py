@@ -48,12 +48,13 @@ GENERATED = (
     "build_scripts/lib/identity.env",
     "build_scripts/lib/variant-identity.tsv",
     "build_scripts/lib/variant-aliases.tsv",
+    "build_scripts/lib/published-repositories.tsv",
     "build_scripts/lib/image-packages.tsv",
     "build_scripts/desktop/flatpak-preinstall.tsv",
     "docs/iso-builder.config.json",
     "docs/iso-builder.flavors.json",
 )
-CHECKS = ("check-identity", "check-variant-identity", "check-variant-aliases", "check-image-packages",
+CHECKS = ("check-identity", "check-variant-identity", "check-variant-aliases", "check-published-repositories", "check-image-packages",
           "check-flatpak-policy", "check-builder-config", "check-builder-flavors")
 
 # The Acme OS edits from the walk-through: its own name, destination, accents,

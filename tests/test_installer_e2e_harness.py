@@ -256,12 +256,6 @@ def test_driver_timeout_reports_the_stuck_page():
 
 
 def test_matrix_lists_promoted_cells_with_input_paths():
-    matrix_mod = load("matrix")
-    assert matrix_mod.input_for("cosmic") == "ocr-fallback"
-    assert matrix_mod.input_for("niri") == "ocr-fallback"
-    assert matrix_mod.input_for("gnome") == "atspi"
-    assert matrix_mod.input_for("kde") == "atspi"
-    assert matrix_mod.input_for("xfce") == "atspi"
     proc = subprocess.run(
         [sys.executable, str(E2E / "matrix.py")],
         capture_output=True,
@@ -273,6 +267,8 @@ def test_matrix_lists_promoted_cells_with_input_paths():
     include = json.loads(proc.stdout)["include"]
     by_cell = {row["cell"]: row for row in include}
     assert by_cell["albacore:gnome"]["filesystem"] == "xfs"
+    # Every installer has an accessibility tree, also on COSMIC and Niri.
+    assert {row["input"] for row in include} == {"atspi"}
     assert by_cell["albacore:gnome"]["input"] == "atspi"
     assert by_cell["tromso:kde"]["filesystem"] == "ext4"
     assert by_cell["tromso:kde"]["secure_boot"] == "tunaos-key"
@@ -4879,6 +4875,8 @@ def run_stage_7(monkeypatch, tmp_path, seat, cell="example:none", guest_type=Swi
     monkeypatch.setattr(run_e2e, "type_disk_passphrase", lambda *_a: False)
     monkeypatch.setattr(run_e2e, "middle_stages_atspi", lambda *_a: 0)
     monkeypatch.setattr(run_e2e, "wait_installed_system", lambda *_a, **_k: (True, "installed"))
+    # Stage 7 is under test: stage 5 is the short one, whatever the cell.
+    monkeypatch.setattr(run_e2e, "installer_made_account", lambda *_a: True)
     monkeypatch.setattr(run_e2e, "installer_account_login",
                         lambda *_a: {"id": "first-boot-setup", "status": "pass"})
     monkeypatch.setattr(run_e2e, "apply_el10_cmdline_check", lambda _args, result: result)
@@ -5443,6 +5441,39 @@ def test_our_rune_installer_is_read_by_its_headings():
         assert classify_rune([_rune_node("heading", heading)]) is page, heading
 
 
+def test_the_rune_installer_goes_on_when_the_disk_is_chosen(monkeypatch):
+    """Its row of the disk has no "checked" state, and "Next" is off without a
+    disk (marlin:pantheon, run 53037585594)."""
+    from atspi_match import Page
+
+    monkeypatch.setattr(stage_walkers.time, "sleep", lambda _s: None)
+    pressed = []
+
+    class Driver:
+        poll_interval = 0
+        last_nodes = ()
+
+        def poll(self, _app):
+            if "Next" in pressed:
+                return Page.PROGRESS
+            on = ("showing", "sensitive")
+            self.last_nodes = [
+                _rune_node("application", "bootc-installer-pantheon", states=()),
+                _rune_node("heading", "Choose a disk", states=on),
+                _rune_node("list item", "Virtual disk, 64 GiB · VirtIO · /dev/vda", states=on),
+                _rune_node("button", "Next", states=on if pressed else ("showing",)),
+            ]
+            return Page.DISK
+
+        def press(self, _app, node):
+            pressed.append(node["name"])
+
+    monkeypatch.setattr(stage_walkers, "photograph_progress", lambda *_a: None)
+    stage_walkers.walk_native(
+        Driver(), "org.tunaos.InstallerPantheon", lambda _n: None, lambda *_a: True, lambda *_k: None, lambda _n: None)
+    assert pressed == ["Virtual disk, 64 GiB · VirtIO · /dev/vda", "Next"]
+
+
 def test_the_side_buttons_of_the_rune_installer_are_seen():
     """It reports Back and Next at the sides of the window as not showing."""
     from stage_walkers import shown_nodes
@@ -5459,7 +5490,8 @@ def test_gnome_initial_setup_makes_the_account_after_our_rune_installer():
 
     rune = stage_walkers.RUNE_APP_PREFIX + ".Rune"
     assert not stage_walkers.installer_made_account(rune, "bonito:gnome")
-    assert stage_walkers.installer_made_account(rune, "yellowfin:xfce")
+    assert not stage_walkers.installer_made_account("org.tunaos.InstallerPantheon", "marlin:pantheon")
+    assert stage_walkers.installer_made_account("org.tunaos.InstallerXfce", "yellowfin:xfce")
     assert stage_walkers.installer_made_account(rune, "snapper:gnome")
 
 
@@ -5542,3 +5574,26 @@ def test_the_workflow_wires_installer_account_and_never_publishes_it():
     e2e = next(s for s in job["steps"] if s.get("name") == "End-to-end with screenshots")
     assert "inputs.installer_account" in e2e["env"]["INSTALLER_ACCOUNT"]
     assert "account=(--installer-account)" in e2e["run"] and '"${account[@]}"' in e2e["run"]
+
+
+@pytest.mark.parametrize(
+    "clip, readings, want",
+    [("the-key", [], ("clipboard", ["the-key"])), (None, ["a", "b"], ("ocr", ["a", "b"])), (None, [], (None, []))],
+)
+def test_a_key_that_the_tree_hides_comes_from_the_clipboard_or_the_picture(monkeypatch, clip, readings, want):
+    """albacore:kde run 53051181691: the key was on the screen and not in the tree."""
+    monkeypatch.setattr(run_e2e.time, "sleep", lambda _: None)
+    monkeypatch.setattr(run_e2e, "clipboard_key", lambda args: clip)
+    monkeypatch.setattr(run_e2e.ocr_fallback, "recovery_key_candidates", lambda png: readings)
+    monkeypatch.setattr(run_e2e, "guest_wl_paste", lambda args: None)
+    pressed = []
+
+    class Pressed:
+        def click_primary(self, app, names):
+            pressed.extend(names)
+
+        def dump(self, app):
+            return []
+
+    assert run_e2e.hidden_recovery_key(None, Pressed(), "app", lambda name: "shot.png") == want
+    assert pressed == ["Copy to clipboard"]

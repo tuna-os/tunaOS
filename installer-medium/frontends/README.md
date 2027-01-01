@@ -58,15 +58,33 @@ of the old ISO rejects that value; the medium end-to-end harness reads only `app
 
 | Desktop | Frontend | Owner |
 |---|---|---|
-| `gnome` | our installer on Rune, built from the commit in `gnome/PIN` (tuna-os/installer `gnome-rune/`); the Snapper and Icefish media take gnome-setup | this directory |
-| `pantheon` | gnome-setup from `gnome-setup/` (pinned upstream plus patch series), plus LightDM autologin | this directory |
-| `tuna` | gnome-setup under its own name: Tuna Desktop runs gnome-shell behind GDM | this directory |
-| `kde`, `cosmic`, `niri`, `xfce` | native ports (Flatpak, pinned in `pin.env`) | `frontend-common.sh` and `live-session.sh` |
+| `gnome`, `pantheon`, `kde`, `cosmic`, `niri`, `xfce` | our installer on Rune for that desktop (tuna-os/installer `DESKTOP-rune/`), built from the one commit in `rune/PIN` | this directory |
+| `tuna` | gnome-setup from `gnome-setup/` (pinned upstream plus patch series): Tuna Desktop runs gnome-shell behind GDM | this directory |
 
-Our installer on Rune is a native binary at `/usr/bin/bootc-installer-gnome`,
-not a Flatpak: it reads the firmware's Secure Boot variable. It writes the
-readiness stamp itself. To move it, change `INSTALLER_PIN` in `gnome/PIN`.
-`MEDIUM_GNOME_FRONTEND=gnome-setup` gives the gnome frontend gnome-setup.
+The Snapper and Icefish media take gnome-setup too, through
+`MEDIUM_GNOME_FRONTEND=gnome-setup`.
+
+### Our installer on Rune
+
+It is a program of the medium at `/usr/bin/bootc-installer-DESKTOP`, not a
+Flatpak: it reads the firmware's Secure Boot variable. It writes the readiness
+stamp itself. The parts all six desktops use are in `rune/`:
+
+- `PIN`: the commit of tuna-os/installer. All desktops move together. To move
+  them, change `INSTALLER_PIN`.
+- `build.sh DESKTOP OUTDIR`: builds the program with a pinned Rust. It then runs
+  `check-glibc`, which fails when the program needs a newer glibc than the
+  oldest cell has (2.39, on EL10 and Ubuntu 24.04). The payload stage is newer
+  than that.
+- `install-rune.sh`: installs the program, its icon, its desktop entry and the
+  launcher `/usr/libexec/medium-live-rune`, which gives it the live language.
+
+`DESKTOP/install.sh` adds only what the session of that desktop needs.
+
+GNOME and Pantheon images have a first-boot setup that makes the account. KDE,
+COSMIC, Niri and XFCE have none, so there the installer must ask for it.
+`live-account-step.sh` (run by `Containerfile.live`) adds the `user` step to the
+recipe of those four media.
 
 `gnome/pages.conf` puts the live flow in gnome-setup: language, keyboard,
 try or install, installer, disk passphrase, recovery key, done. The finish
@@ -81,21 +99,11 @@ when the session would not see it. For a live-only setting, do not use a
 gschema override or a dconf system database. The installer copies the medium,
 so the installed system gets them too (#5260).
 
-## Native frontends: `kde`, `cosmic`, `niri`, `xfce`
+## The live session of `cosmic`, `niri`, `xfce` and `kde`
 
-These four do not source `lib.sh`. Each `install.sh` sources its own copy of
-`frontend-common.sh`, which fetches and installs the pinned Flatpak. For the
-live session it then calls `ls_autostart` from `live-session.sh`. That
-function meets the same contract:
-
-- It writes the autostart entry. The entry runs
-  `/usr/libexec/medium-live-installer -- flatpak run APP_ID`.
-- It declares the stamp as `native`.
-- It writes the payload list. A directory line (`/var/lib/flatpak/app/APP_ID`)
-  stands for the whole tree below it.
-- When `DESKTOP/live-setup` exists, it installs that file as the boot hook
-  `/usr/lib/medium-live/live-setup.d/50-DESKTOP-session`, and `live-greeter.sh`
-  as `/usr/lib/medium-live/greeter.sh`.
+When `DESKTOP/live-setup` exists, `fe_install_session_hook` installs it as the
+boot hook `/usr/lib/medium-live/live-setup.d/50-DESKTOP-session`, and
+`live-greeter.sh` as `/usr/lib/medium-live/greeter.sh`.
 
 The build writes no greeter config and no compositor config. The payload
 stage is a scratch tree on a Fedora builder; the files of the cell are not
@@ -156,44 +164,6 @@ wrote the file above. No medium has booted with these hooks. No person measured 
 does not know the display manager. On `bonito:xfce` two display managers start.
 The hook configures LightDM and prints a warning; `medium-live-setup` also
 writes the GDM autologin because `/etc/gdm` exists.
-
-## Bump the pin of a native frontend
-
-`kde`, `cosmic`, `niri` and `xfce` each have a `pin.env`. The digests come from
-`publish-oci.yml` in tuna-os/installer. `release.yml` calls it for each promoted
-`prod` commit; `publish-flatpak.yml` calls it by hand. Change the whole set together:
-
-1. Take both manifest digests from one publish run. Check that the `index.json`
-   of each run artifact (`oci-<frontend>-<arch>`) has the digest of the tag.
-2. Set `SOURCE_COMMIT` to the commit of that run. Name the run in `pin.env` only
-   when step 1 matched its artifacts. A run found by its time is a guess.
-3. Unpack the layers of both architectures and search all files for the daemon
-   client. Set `DAEMON_CLIENT_IN_DIGEST=yes` only when both hold it.
-4. Read `runtime=` in the `metadata` file of the bundle. When it changed, update
-   `RUNTIME_REF` and both `RUNTIME_COMMIT_*` values.
-
-The client shows as the socket path `/run/fisherman/io.tunaos.Fisherman` and the
-backend variable of the frontend:
-
-| Frontend | File in the bundle | Backend variable |
-|---|---|---|
-| `kde` | `files/bin/tuna-installer-kde` | `TUNA_INSTALLER_BACKEND` |
-| `cosmic` | `files/bin/tuna-installer-cosmic` | `TUNA_USE_FISHERMAND`, `TUNA_INSTALLER_BACKEND` |
-| `niri` | `files/bin/tuna-installer-backend` | `TUNA_INSTALLER_BACKEND` |
-| `xfce` | `files/lib/tuna-installer-xfce/tuna_installer_xfce/daemon.py` | `BOOTC_INSTALLER_BACKEND` |
-
-The KDE binary stores the socket path as UTF-16 (`QStringLiteral`), so a plain
-`grep` does not find it. Use `strings -e l`. The binary of
-`f8b89f12` does not hold the whole path, so search for the directory:
-
-```bash
-grep -rlaF /run/fisherman/io.tunaos.Fisherman TREE
-strings -a -e l TREE/files/bin/tuna-installer-kde | grep -F /run/fisherman/
-```
-
-When the bump brings a fix, search both digests for a string that only the fix
-adds. The new digest must have it and the old one must not. For
-tuna-os/installer#653 in KDE and COSMIC that string is `X11 Layout`.
 
 ## Test without root
 

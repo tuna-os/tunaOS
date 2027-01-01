@@ -155,13 +155,10 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--policy", type=Path, default=DEFAULT_POLICY, help="the generated flatpak-preinstall.tsv")
     parser.add_argument("--declared", type=Path,
                         help="the image's own set (image-set.py --apps-out), instead of --policy")
-    # The native installer frontend is a Flatpak in the same store, pinned by
-    # installer-medium/frontends/<desktop>/pin.env, not by tunaos.toml.
     # An arm64 medium leaves out the apps its remote publishes for no aarch64
     # build (bake-flatpaks.sh); each one is named here and only that one is excused.
     parser.add_argument("--absent", action="append", default=[], metavar="APP_ID",
                         help="a declared app the medium leaves out on purpose (repeatable)")
-    parser.add_argument("--installer", help="the cell's installer app ID; left out of the comparison")
     args = parser.parse_args(argv)
     try:
         expected = declared_set(args.declared) if args.declared else expected_set(args.policy, args.desktop)
@@ -176,8 +173,6 @@ def main(argv: list[str]) -> int:
         return 2
     for app in args.absent:
         expected.pop(app, None)
-    if args.installer:
-        baked.pop(args.installer, None)
     source = "the image" if args.declared else "tunaos.toml"
     problems = diff(expected, baked, source)
     if problems:

@@ -116,9 +116,9 @@ def test_every_matrix_flavor_has_exactly_one_row():
 def test_desktop_to_frontend_map():
     rows = by_cell(medium.resolve(config.load()))
     for cell, frontend, installer in (
-        ("yellowfin:gnome", "gnome", "gnome-setup"),
+        ("yellowfin:gnome", "gnome", "org.bootcinstaller.Installer"),
         ("yellowfin:tuna", "tuna", "gnome-setup"),
-        ("marlin:pantheon", "pantheon", "gnome-setup"),
+        ("marlin:pantheon", "pantheon", "org.tunaos.InstallerPantheon"),
         ("bonito:kde", "kde", "org.tunaos.InstallerKde"),
         ("bonito:cosmic", "cosmic", "org.tunaos.InstallerCosmic"),
         ("bonito:niri", "niri", "org.tunaos.InstallerNiri"),
@@ -587,6 +587,14 @@ def test_a_cell_can_carry_its_own_live_payload():
     declared = {entry["cell"]: entry.get("live_payload") for entry in source["installer_medium"]["cells"]}
     others = [row for name, row in rows.items() if name != "brussels:xfce"]
     assert others and all(row["live_payload"] == declared.get(row["cell"]) for row in others)
+
+
+def test_a_gnome_image_with_its_own_payload_shows_gnome_setup():
+    payload = (ROOT / "snapper/medium-payload.sh").read_text()
+    assert "export MEDIUM_GNOME_FRONTEND=gnome-setup" in payload
+    rows = by_cell(medium.resolve(config.load()))
+    assert rows["snapper:gnome"]["installer"] == "gnome-setup"
+    assert rows["bonito:gnome"]["installer"] == medium.FRONTENDS["gnome"]
 
 
 def test_a_cell_can_wait_longer_for_its_live_session():

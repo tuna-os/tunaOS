@@ -51,6 +51,7 @@ RUN git clone --depth 1 --branch "${BOOTUPD_VERSION}" https://github.com/coreos/
 FROM scratch AS context
 COPY system_files /files
 COPY system_files_overrides /overrides
+COPY icefish/keys/tuna-os.pub /icefish/keys/tuna-os.pub
 COPY build_scripts /build_scripts
 COPY manifests /manifests
 COPY tunaos.toml /tunaos.toml
@@ -419,6 +420,12 @@ RUN --mount=type=tmpfs,dst=/tmp \
   --mount=type=tmpfs,dst=/boot \
   --mount=type=bind,from=context,source=/,target=/run/context \
   /run/context/build_scripts/99-cleanup.sh
+
+# Release-key signature policy (#4695). A no-op unless the build turns it on.
+# Keep it after every writer of policy.json.
+ARG TUNAOS_ENFORCE_SIGPOLICY=0
+RUN --mount=type=bind,from=context,source=/,target=/run/context \
+    /run/context/build_scripts/bootc/sigpolicy.sh
 
 RUN bootc container lint
 

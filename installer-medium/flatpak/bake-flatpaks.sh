@@ -27,17 +27,16 @@ DRY_RUN="${3:-}"
 # the same name). Its flatpak applies the image's remotes.d to the store.
 LIVE_TAG="${MEDIUM_LIVE_TAG:-medium-live-${CELL%%:*}-${CELL##*:}}"
 # The desktop is the flavor up to its first dash (kde-nvidia bakes the kde
-# set), as scripts/lib/installer_medium.py resolves it. The installer is the
-# cell's frontend app ID (org.tunaos.InstallerXfce) or gnome-setup.
-read -r DESKTOP INSTALLER FLATPAK_SET < <(python3 -c 'import importlib.util,sys
+# set), as scripts/lib/installer_medium.py resolves it.
+read -r DESKTOP FLATPAK_SET < <(python3 -c 'import importlib.util,sys
 from pathlib import Path
 root = Path(sys.argv[1])
 spec = importlib.util.spec_from_file_location("c", root / "scripts/lib/tunaos_config.py")
 c = importlib.util.module_from_spec(spec); spec.loader.exec_module(c)
 cell = c.installer_medium_policy().cell(c.load(root / "tunaos.toml"), sys.argv[2])
-print(cell["desktop"], cell["installer"], cell["flatpak_set"] or "policy")' "${ROOT}" "${CELL}")
-[[ -n ${DESKTOP} && -n ${INSTALLER} ]] || {
-	echo "flatpak: no desktop or installer for ${CELL}" >&2
+print(cell["desktop"], cell["flatpak_set"] or "policy")' "${ROOT}" "${CELL}")
+[[ -n ${DESKTOP} ]] || {
+	echo "flatpak: no desktop for ${CELL}" >&2
 	exit 1
 }
 
@@ -94,7 +93,7 @@ if [[ "${DRY_RUN}" = "--dry-run" ]]; then
 	[[ "${FLATPAK_SET}" != "image" ]] ||
 		echo "image-set.py <root of ${LIVE_TAG}> --remote flathub --remote flatpark (dry run)"
 	echo "podman run ${LIVE_TAG} flatpak remotes --system (applies the image's remotes.d to <root>/var/lib/flatpak, dry run)"
-	echo "check-flatpak-medium.py --desktop ${DESKTOP} --installer ${INSTALLER} --store <root>/var/lib/flatpak (dry run)"
+	echo "check-flatpak-medium.py --desktop ${DESKTOP} --store <root>/var/lib/flatpak (dry run)"
 	exit 0
 fi
 [[ ${EUID} -eq 0 ]] || {
@@ -199,9 +198,7 @@ if podman image exists "${LIVE_TAG}" 2>/dev/null; then
 else
 	echo "flatpak: no local image ${LIVE_TAG}; the image's remotes.d is not applied" >&2
 fi
-# The native frontend's Flatpak is in the same store (install-frontend.sh,
-# pinned by its pin.env): not part of the [flatpak_preinstall] set.
 bake_absent_args
-python3 "${ROOT}/scripts/check-flatpak-medium.py" --desktop "${DESKTOP}" --installer "${INSTALLER}" --store "${var_lib}" "${expected[@]}" "${absent[@]}"
+python3 "${ROOT}/scripts/check-flatpak-medium.py" --desktop "${DESKTOP}" --store "${var_lib}" "${expected[@]}" "${absent[@]}"
 [[ -z "${declared:-}" ]] || rm -f "${declared}"
 echo "flatpak: baked"

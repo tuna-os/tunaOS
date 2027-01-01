@@ -46,6 +46,7 @@ check: _ensure_check_deps
     python3 "{{ justfile_directory() }}/scripts/config.py" check-identity >/dev/null || exit 1
     python3 "{{ justfile_directory() }}/scripts/config.py" check-variant-identity >/dev/null || exit 1
     python3 "{{ justfile_directory() }}/scripts/config.py" check-variant-aliases >/dev/null || exit 1
+    python3 "{{ justfile_directory() }}/scripts/config.py" check-published-repositories >/dev/null || exit 1
     python3 "{{ justfile_directory() }}/scripts/config.py" check-image-packages >/dev/null || exit 1
     python3 "{{ justfile_directory() }}/scripts/config.py" check-hardware-profiles >/dev/null || exit 1
     python3 "{{ justfile_directory() }}/scripts/config.py" check-drawn-artwork >/dev/null || exit 1
