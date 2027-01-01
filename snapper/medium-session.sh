@@ -18,6 +18,33 @@ for hook in "${OUT}"/usr/lib/medium-live/live-setup.d/50-*; do
 	sed -i "\|^${hook#"${OUT}"}\$|d" "${OUT}/usr/share/medium-live/payload.d/${DESKTOP}.list"
 done
 
+# The same for cosmic-idle, which that hook keeps from turning the display off
+# and suspending the computer during an install. Here the session reads its
+# configuration from the directory of its snap.
+if [[ "${DESKTOP}" = cosmic ]]; then
+	install -D -m 0755 /dev/stdin "${OUT}/usr/lib/medium-live/live-setup.d/50-snapper-cosmic-idle" <<'HOOK'
+#!/bin/sh
+# Live session only: no blank screen and no suspend (snapper/medium-session.sh).
+set -eu
+user="${1:?live user}"
+home="${MEDIUM_LIVE_HOME:-$(getent passwd "${user}" | cut -d: -f6)}"
+idle="${home:?no home directory}/snap/cosmic-desktop-session/common/.config/cosmic/com.system76.CosmicIdle/v1"
+mkdir -p "${idle}"
+for key in screen_off_time suspend_on_ac_time suspend_on_battery_time; do
+	printf None >"${idle}/${key}"
+done
+[ "$(id -u)" != 0 ] || chown -R "${user}:" "${home}/snap"
+HOOK
+fi
+
+# No menu entry: it would start the installer without the live check, the
+# daemon and the libraries that the unit below gives it, and the image keeps
+# it after an install.
+for entry in "${OUT}"/usr/share/applications/*.desktop; do
+	[[ -e "${entry}" ]] || continue
+	sed -i -e '/^NoDisplay=/d' -e '/^\[Desktop Entry\]$/a NoDisplay=true' "${entry}"
+done
+
 # The frontend starts from a host systemd user unit, not from the session's
 # autostart: the session is a strictly confined snap, and a host program it
 # launched would run under the session's AppArmor profile. The unit runs

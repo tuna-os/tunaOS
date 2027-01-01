@@ -2,15 +2,17 @@
 
 snapper/medium-payload.sh built a frontend for GNOME and printed a warning for
 the other desktops, so their images could boot as a medium and show nothing.
-The test installs each desktop's real frontend (a stub stands for the built
-program) and runs the real medium-session.sh on it.
+The test runs the real desktop dispatch of medium-payload.sh, the real
+install.sh of each frontend and the real medium-session.sh. Only apt and the
+compilers are stubs.
 
-Falsification: behavioral. Return before the unit is written, keep the
+Falsification: behavioral. Remove a desktop from the dispatch, return before
+the unit is written, keep the
 50-* boot hooks, or start the unit of a desktop other than GNOME from
 graphical-session.target, and the cases of that desktop fail.
 """
-import os
 import re
+import shutil
 import subprocess
 import tomllib
 from pathlib import Path
@@ -33,17 +35,33 @@ def program(desktop):
 @pytest.fixture(params=DESKTOPS)
 def staged(request, tmp_path):
     desktop = request.param
-    payload = tmp_path / "work" / ("gnome-setup" if desktop in ON_GNOME_SETUP else f"{desktop}-rune")
-    binary = payload / "usr/bin" / program(desktop)
-    binary.parent.mkdir(parents=True)
-    binary.write_text("#!/bin/sh\n")
-    binary.chmod(0o755)
+    frontends = tmp_path / "src/frontends"
+    shutil.copytree(FE, frontends)
+    # What stands for a compiler: `build.sh OUTDIR` leaves the program there.
+    tree = "gnome-setup" if desktop in ON_GNOME_SETUP else f"{desktop}-rune"
+    build = frontends / desktop / "build.sh"
+    assert build.is_file()
+    build.unlink()
+    build.write_text(f'#!/bin/sh\ninstall -D -m 0755 /dev/null "$1/{tree}/usr/bin/{program(desktop)}"\n')
+    build.chmod(0o755)
+    payload = (ROOT / "snapper/medium-payload.sh").read_text()
+    dispatch = payload[payload.index('case "${DESKTOP}" in\n'):]
+    dispatch = dispatch[:dispatch.index("\nesac\n") + len("\nesac\n")]
+    assert "/usr/local/bin/medium-session.sh " in payload[payload.index(dispatch) + len(dispatch):]
+    base = tmp_path / "target"
+    for triplet in ("x86_64-linux-gnu", "aarch64-linux-gnu"):
+        libc = base / "usr/lib" / triplet / "libc.so.6"
+        libc.parent.mkdir(parents=True)
+        libc.write_text("GNU C Library stable release version 2.43.\n")
     out = tmp_path / "out"
-    (out / "usr/share/snapper").mkdir(parents=True)
-    env = {**os.environ, "MEDIUM_PAYLOAD": str(tmp_path / "work"), "MEDIUM_GNOME_FRONTEND": "gnome-setup"}
-    for command in ([FE / "install-frontend.sh", desktop, out], [ROOT / "snapper/medium-session.sh", desktop, out]):
-        r = subprocess.run(list(map(str, command)), env=env, capture_output=True, text=True)
-        assert r.returncode == 0, r.stdout + r.stderr
+    script = (
+        f'set -euo pipefail; apt-get() {{ :; }}; DESKTOP={desktop}; SRC={tmp_path}/src; OUT={out}; mkdir -p "$OUT"\n'
+        + dispatch.replace("/target/", f"{base}/").replace(" /work\n", f" {tmp_path}/work\n")
+        .replace("MEDIUM_PAYLOAD=/work", f"MEDIUM_PAYLOAD={tmp_path}/work")
+        + f'{ROOT}/snapper/medium-session.sh "$DESKTOP" "$OUT"\n'
+    )
+    r = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr
     return desktop, out
 
 
@@ -71,9 +89,33 @@ def test_a_user_unit_starts_the_installer(staged):
 def test_no_boot_hook_needs_another_display_manager(staged):
     desktop, out = staged
     hooks = {p.name for p in (out / "usr/lib/medium-live/live-setup.d").glob("50-*")}
-    assert not hooks
+    assert not hooks & {f"50-{desktop}-session", f"50-{desktop}-autologin"}
     recorded = (out / f"usr/share/medium-live/payload.d/{desktop}.list").read_text()
     assert "/live-setup.d/50-" not in recorded
+
+
+def test_the_installer_is_in_no_menu(staged):
+    """The image keeps the entry after an install, and it has no live check."""
+    _, out = staged
+    for entry in (out / "usr/share/applications").glob("*.desktop"):
+        assert re.findall(r"^NoDisplay=(.*)$", entry.read_text(), re.M) == ["true"], entry.name
+
+
+def test_cosmic_does_not_go_idle_during_an_install(staged, tmp_path):
+    desktop, out = staged
+    hook = out / "usr/lib/medium-live/live-setup.d/50-snapper-cosmic-idle"
+    assert hook.exists() == (desktop == "cosmic")
+    if desktop != "cosmic":
+        return
+    home = tmp_path / "home"
+    home.mkdir()
+    user = subprocess.check_output(["id", "-un"], text=True).strip()
+    subprocess.run([str(hook), user], env={"PATH": "/usr/bin:/bin", "MEDIUM_LIVE_HOME": str(home)}, check=True)
+    # XDG_CONFIG_HOME of the session snap.
+    recipe = (ROOT / "snapper/snaps/cosmic-desktop-session/snap/snapcraft.yaml").read_text()
+    assert re.search(r"XDG_CONFIG_HOME: \$SNAP_USER_COMMON/\.config$", recipe, re.M)
+    idle = home / "snap/cosmic-desktop-session/common/.config/cosmic/com.system76.CosmicIdle/v1"
+    assert (idle / "suspend_on_ac_time").read_text() == "None"
 
 
 def test_every_desktop_has_a_cell_with_its_own_payload():

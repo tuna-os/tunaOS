@@ -78,6 +78,12 @@ if [[ "${LIVE_PAYLOAD}" = "image" ]]; then
 		exit 0
 	fi
 	podman pull "${SOURCE_IMAGE}"
+	# An image that is older than its installer makes a medium that shows none.
+	if [[ "${CELL}" = snapper:* ]] && ! podman run --rm --network=none --entrypoint /bin/sh "${SOURCE_IMAGE}" \
+		-c 'test -f /usr/lib/systemd/user/snapper-live-installer.service'; then
+		echo "live: ${SOURCE_IMAGE} carries no installer: publish a newer image with build-snapper.yml first" >&2
+		exit 1
+	fi
 	podman tag "${SOURCE_IMAGE}" "${TAG}"
 	exit 0
 fi
