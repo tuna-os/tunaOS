@@ -37,6 +37,8 @@
 #   GATE_NAME              VM name (default: tunaos-gate-<pid>-<epoch>, unique per run)
 #   GATE_CPUS / GATE_MEMORY / GATE_DISK  (default: 4 / 4G / 40G)
 #   TUNAOS_GDM_LOGIN_CHECK  set to 1 to require manual GDM login and lock/unlock
+#   TUNAOS_PANTHEON_LOGIN_CHECK  set to 1 to require a login at the Pantheon
+#                          greeter, with Gala, Wingpanel and the Dock running
 
 set -euo pipefail
 
@@ -152,9 +154,17 @@ VMTEST_ARGS=(vmtest "$NAME"
 	--timeout "${TIMEOUT}s"
 	--artifacts "${OUT}/corral"
 	--video)
+PANTHEON_LOGIN_CHECK="${TUNAOS_PANTHEON_LOGIN_CHECK:-0}"
+case "$PANTHEON_LOGIN_CHECK" in
+0 | 1) ;;
+*)
+	echo "ERROR: TUNAOS_PANTHEON_LOGIN_CHECK must be 0 or 1, got '${PANTHEON_LOGIN_CHECK}'" >&2
+	exit 1
+	;;
+esac
 GDM_TEST_USER=tuna-ci-login
 GDM_TEST_PASSWORD=""
-if [[ "$GDM_LOGIN_CHECK" == 1 ]]; then
+if [[ "$GDM_LOGIN_CHECK" == 1 || "$PANTHEON_LOGIN_CHECK" == 1 ]]; then
 	GDM_TEST_PASSWORD="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
 	printf '::add-mask::%s\n' "$GDM_TEST_PASSWORD"
 	VMTEST_ARGS+=(--user "$GDM_TEST_USER" --password "$GDM_TEST_PASSWORD")
@@ -278,6 +288,10 @@ if [[ "$rc" -eq 0 ]]; then
 	if [[ "$rc" -eq 0 && "$GDM_LOGIN_CHECK" == 1 ]]; then
 		TUNAOS_GDM_TEST_PASSWORD="$GDM_TEST_PASSWORD" \
 			"${SCRIPT_DIR}/gdm-login-gate.sh" "$NAME" "$OUT" "$GDM_TEST_USER" || rc=$?
+	fi
+	if [[ "$rc" -eq 0 && "$PANTHEON_LOGIN_CHECK" == 1 ]]; then
+		TUNAOS_LOGIN_TEST_PASSWORD="$GDM_TEST_PASSWORD" \
+			"${SCRIPT_DIR}/pantheon-login-gate.sh" "$NAME" "$OUT" "$GDM_TEST_USER" || rc=$?
 	fi
 fi
 
