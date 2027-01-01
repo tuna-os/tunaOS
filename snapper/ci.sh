@@ -425,7 +425,8 @@ snaps() {
 			"$(sha256sum "$LOCAL/${name}.snap" | cut -c1-16)" | tee -a "$EV/facts.txt"
 		unsquashfs -cat "$LOCAL/${name}.snap" meta/snap.yaml >"$EV/snap-${name}.yaml"
 		log "libraries of ${name}"
-		python3 -I "$HERE/snap_libs.py" "$src/prime"
+		# As root: snapcraft ran as root, and some files have no read mode for others.
+		sudo python3 -I "$HERE/snap_libs.py" "$src/prime"
 	done
 	for name in "${UPSTREAM_SNAPS[@]}"; do
 		build_upstream "$name"
