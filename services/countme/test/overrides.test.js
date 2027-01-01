@@ -9,7 +9,8 @@ const read = (name) => JSON.parse(readFileSync(new URL(`../${name}`, import.meta
 test('the miniflare overrides reach every installed miniflare', () => {
   const { overrides } = read('package.json');
   const { packages } = read('package-lock.json');
-  const wanted = Object.entries(overrides).find(([key]) => key.split('@')[0] === 'miniflare')[1];
+  const wanted = overrides.miniflare;
+  assert.ok(wanted, 'key the overrides to miniflare with no version');
 
   // Node's lookup: the nearest node_modules, walking up from the dependent.
   const resolve = (from, name) => {

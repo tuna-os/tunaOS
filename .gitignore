@@ -77,3 +77,8 @@ tests/bats/test_root_tmp/
 /.local/
 # User-site pip installs must never be committed.
 .local/
+
+# Tool caches and state, when HOME is the checkout (PR #6706)
+/.npm/
+/.cache/
+/.config/
