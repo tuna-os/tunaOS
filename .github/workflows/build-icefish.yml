@@ -103,6 +103,8 @@ on:
       - "system_files/usr/share/wallpapers/**"
       - "system_files/usr/share/kde-settings/kde-profile/default/xdg/kdeglobals"
       - ".github/workflows/build-icefish.yml"
+  # merge-queue-builds.yml: the flavor images and VM tests of a queue entry.
+  workflow_call:
   schedule:
     # Daily 00:50 UTC: before the variant nightlies (02:20 on, build-variant.yml
     # registry) and 2 h after check-base-image-pins (22:10).
@@ -125,8 +127,10 @@ on:
 permissions:
   contents: read
 
+# A fixed prefix, not ${{ github.workflow }}: called, that is the caller's
+# name, and a called workflow in its caller's group is cancelled as a deadlock.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: build-icefish-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -212,7 +216,13 @@ jobs:
           file -L result/libexec/fishermand
           ! ldd result/libexec/fishermand
 
-  # A pull request builds and boots only the flavors that it alters. Nix can
+  # The flavor images and VM tests run in the merge queue, not on a pull
+  # request (merge-queue-builds.yml calls this workflow); `resolve`, `eval` and
+  # `packages` still answer on the pull request. The exception is Renovate's
+  # flake.lock branch, whose auto-merge is armed by a successful run on the
+  # pull request (renovate-gated-automerge.yml).
+  #
+  # A queue entry or that branch builds and boots only the flavors that it alters. Nix can
   # say which: the derivation path of an image is a hash of all that goes into
   # it. Most pull requests come here through an edit of tunaos.toml that
   # concerns another variant, and built eight images identical to main's
@@ -224,7 +234,9 @@ jobs:
   changed:
     name: Flavors that change
     needs: resolve
-    if: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+    if: >-
+      ${{ github.event_name == 'merge_group' || github.event_name == 'push'
+      || (github.event_name == 'pull_request' && github.head_ref == 'renovate/icefish-flake-lock') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     outputs:
@@ -264,6 +276,7 @@ jobs:
     # flavor runs.
     if: >-
       ${{ !cancelled() && !inputs.gpu_only && !inputs.boot_loop
+      && (github.event_name != 'pull_request' || github.head_ref == 'renovate/icefish-flake-lock')
       && needs.resolve.result == 'success'
       && needs.changed.outputs.flavors != '[]' }}
     runs-on: ubuntu-24.04
@@ -391,7 +404,9 @@ jobs:
   update-signature:
     name: update signature (VM)
     needs: resolve
-    if: ${{ !inputs.gpu_only && !inputs.boot_loop }}
+    if: >-
+      ${{ !inputs.gpu_only && !inputs.boot_loop
+      && (github.event_name != 'pull_request' || github.head_ref == 'renovate/icefish-flake-lock') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
@@ -521,7 +536,7 @@ jobs:
     # (such as the switch-root hang, tuna-os/icefish#6) must not skip it: it
     # runs unless the run is cancelled.
     if: >-
-      ${{ !cancelled() && github.event_name != 'pull_request' && !inputs.boot_loop
+      ${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'merge_group' && !inputs.boot_loop
       && needs.resolve.result == 'success'
       && contains(fromJSON(needs.resolve.outputs.flavors), 'niri')
       && !(needs.changed.result == 'success' && !contains(needs.changed.outputs.flavors, '"niri"')) }}

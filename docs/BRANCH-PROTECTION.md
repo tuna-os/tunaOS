@@ -116,6 +116,12 @@ active. Its rules are:
   builds` (GitHub Actions, integration 15368). The strict policy is off.
 - `copilot_code_review`, with review of drafts and of pushes off.
 
+On merge-queue entries the context `gnome-setup series builds` comes from
+`merge-queue-builds.yml`, and covers more than its name: that workflow runs
+the Icefish, Snapper and Tuna image builds that the entry touches, and its
+`gate` job fails the context when one of them fails. A new context name would
+need a ruleset change.
+
 The check `gnome-setup series builds` joined the rule on 2026-11-26. The workflow
 `gnome-setup-series.yml` runs on every pull request and every merge-queue
 entry. When no file of the series changed, the build skips, and a skipped job
@@ -154,7 +160,8 @@ It reports the required contexts `Lint`, `Unit Tests` and `gnome-setup
 series builds`. GitHub skips a context, which passes, unless the called
 job failed.
 
-The merge queue runs the three workflows on `merge_group` as before.
+The merge queue ran the three workflows on `merge_group` as before (now
+`gnome-setup-series.yml` runs there through `merge-queue-builds.yml`).
 Ruleset 10437561 needs the three contexts from GitHub Actions. This change
 removes the `.tekton/` PipelineRuns.
 
@@ -178,7 +185,7 @@ names a job that the workflow does not have.
 |---|---|---|
 | `lint.yml` | `Lint` | yes |
 | `test.yml` | `Unit Tests` | yes |
-| `gnome-setup-series.yml` | `gnome-setup series builds` | yes |
+| `merge-queue-builds.yml` | `gnome-setup series builds` | yes |
 | `ratchet.yml` | `Ratchet` | yes |
 | `actions-security.yml` | `lockfile` | to add |
 | `actions-security.yml` | `zizmor` | yes |

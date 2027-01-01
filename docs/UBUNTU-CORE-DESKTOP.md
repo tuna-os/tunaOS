@@ -416,8 +416,8 @@ runs.
   `bootc upgrade` replaces them.
 - The first boot of a GNOME release image written with `bootc install` (#6008),
   from run 52939629567 (pull request build, 4 vCPU, 6 GB). A report-only check
-  (`snapper/ci.sh firstboot`, keys in `snapper/firstboot-steps.txt`) runs on
-  pull requests that match the path list in `build-snapper.yml`. The picture
+  (`snapper/ci.sh firstboot`, keys in `snapper/firstboot-steps.txt`) runs in
+  merge-queue entries that match the path list in `build-snapper.yml`. The picture
   names are files in `evidence/firstboot/`.
   - Proven: the first start shows a progress screen (`001-0020s-boot` to
     `021-0421s-boot`). Its last line, "Starting the desktop", does not change

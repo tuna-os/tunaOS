@@ -107,9 +107,10 @@ def test_the_script_compares_all_that_the_build_job_builds():
     assert text.count("nix build") == len(script.OUTPUTS)
 
 
-def test_only_pull_requests_and_pushes_are_narrowed():
+def test_only_queue_entries_pushes_and_the_lock_branch_are_narrowed():
     assert JOBS["changed"]["if"] == (
-        "${{ github.event_name == 'pull_request' || github.event_name == 'push' }}")
+        "${{ github.event_name == 'merge_group' || github.event_name == 'push' "
+        "|| (github.event_name == 'pull_request' && github.head_ref == 'renovate/icefish-flake-lock') }}")
     assert "needs.resolve.outputs.flavors" in JOBS["build"]["strategy"]["matrix"]["flavor"]
     assert "!cancelled()" in JOBS["build"]["if"]
 

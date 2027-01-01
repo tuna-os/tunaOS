@@ -36,6 +36,8 @@ on:
       - installer-medium/frontends/gnome-setup/**
       - installer-medium/hooks/**
       - installer-medium/live/**
+  # merge-queue-builds.yml: the gate of a queue entry.
+  workflow_call:
   push:
     branches: [main]
     paths:
@@ -109,11 +111,15 @@ jobs:
           echo "image=${image}" >> "$GITHUB_OUTPUT"
           echo "Snapper desktops: ${desktops}; image: ${image}"
 
-  # Pull requests: build the gate image and boot it. Read-only.
+  # Merge-queue entries: build the gate image and boot it. Read-only. Renovate's
+  # UCD_REF branch also runs it on the pull request, because its auto-merge is
+  # armed by that run (renovate-gated-automerge.yml).
   gate:
     name: gate (${{ matrix.desktop }})
     needs: resolve
-    if: github.event_name == 'pull_request'
+    if: >-
+      github.event_name == 'merge_group' || (github.event_name == 'pull_request'
+      && github.head_ref == 'renovate/canonical-ubuntu-core-desktop-digest')
     runs-on: ubuntu-26.04
     timeout-minutes: 180
     permissions:
@@ -212,7 +218,7 @@ jobs:
   publish:
     name: publish (${{ matrix.desktop }})
     needs: resolve
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && github.event_name != 'merge_group' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 200
     permissions:

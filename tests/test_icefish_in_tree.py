@@ -664,8 +664,9 @@ def test_the_workflow_runs_the_update_signature_upgrade_test():
     job = workflow()["jobs"]["update-signature"]
     text = steps_text("update-signature")
     assert f"{check}.driver" in text and "bin/nixos-test-driver" in text
-    # Pull requests and main pushes alike, whichever flavors changed.
-    assert "github.event_name" not in job["if"] and "changed" not in job["needs"]
+    # Queue entries and main pushes alike, whichever flavors changed. A pull
+    # request runs it in the queue (merge-queue-builds.yml).
+    assert "github.event_name != 'pull_request'" in job["if"] and "changed" not in job["needs"]
     # Throwaway keys only: no secret and no write permission.
     assert "secrets." not in json.dumps(job)
     assert "write" not in json.dumps(job.get("permissions", {}))

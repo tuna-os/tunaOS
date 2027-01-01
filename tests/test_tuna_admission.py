@@ -109,28 +109,33 @@ def test_pull_requests_select_admitted_tuna_images_in_ci():
     }
     workflow = yaml.safe_load((ROOT / ".github/workflows/tuna-pr-images.yml").read_text())
     event = workflow.get("on", workflow.get(True))
-    # Pull requests only, and nothing else: these jobs reach the publish
-    # credential resolver, which refuses merge_group. The workflow-level path
+    # Pull requests and merge-queue-builds.yml (workflow_call). Neither
+    # publishes, so the credential resolver stops at "none". The workflow-level path
     # filter only decides whether the run starts; the detector below stays the
     # authority on relevance. tests/test_pr_workflow_path_filters.py checks the
     # filter is a superset of the detector over every tracked file.
-    assert set(event) == {"pull_request"}
+    assert set(event) == {"pull_request", "workflow_call"}
     assert "paths-ignore" not in event["pull_request"]
     filter_paths = event["pull_request"]["paths"]
     for path in ("build_scripts/**", "system_files_overrides/**", "tunaos.toml"):
         assert path in filter_paths
     assert workflow["permissions"]["contents"] == "read"
     detector = workflow["jobs"]["tuna_build_inputs"]
-    assert detector["if"] == "github.event_name == 'pull_request' && !github.event.pull_request.draft"
+    # Queue entries; on a pull request only the base image branches, whose
+    # auto-merge needs that run, and the full-matrix label.
+    assert detector["if"] == (
+        "github.event_name == 'merge_group' || (github.event_name == 'pull_request' "
+        "&& !github.event.pull_request.draft "
+        "&& (startsWith(github.head_ref, 'renovate/base-image-') "
+        "|| startsWith(github.head_ref, 'automation/base-image-') "
+        "|| contains(github.event.pull_request.labels.*.name, 'full-matrix')))"
+    )
     assert detector["permissions"] == {"contents": "read", "pull-requests": "read"}
     assert detector["outputs"]["relevant"] == "${{ steps.filter.outputs.relevant }}"
 
     job = workflow["jobs"]["tuna_pr_images"]
     assert job["needs"] == "tuna_build_inputs"
-    assert job["if"] == (
-        "github.event_name == 'pull_request' && "
-        "needs.tuna_build_inputs.outputs.relevant == 'true'"
-    )
+    assert job["if"] == "needs.tuna_build_inputs.outputs.relevant == 'true'"
     # actions: write only satisfies GitHub's caller-covers-callee startup
     # check (reusable-build-image.yml's Live overlay job declares it). That
     # job never runs on pull_request (#4159), so PR code cannot use it.
@@ -163,8 +168,8 @@ def test_pull_requests_select_admitted_tuna_images_in_ci():
         assert len(all_variants) == len(expected), path
     variant_workflow = yaml.safe_load((ROOT / ".github/workflows/build-variant.yml").read_text())
     build_base = variant_workflow["jobs"]["build_base"]["with"]
-    assert build_base["publish"] == "${{ github.event_name != 'pull_request' }}"
-    assert build_base["sbom"] == "${{ github.event_name != 'pull_request' }}"
+    assert build_base["publish"] == """${{ !contains(fromJSON('["pull_request","merge_group"]'), github.event_name) }}"""
+    assert build_base["sbom"] == """${{ !contains(fromJSON('["pull_request","merge_group"]'), github.event_name) }}"""
 
 
 def test_tuna_build_input_filter_catches_sources_and_ignores_docs():
