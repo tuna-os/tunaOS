@@ -143,6 +143,17 @@ This is the `btrfs_migrate` lane of `image-installer.yml` (tunaOS#6494), not the
 |---|---|---|---|---|
 | `bonito:gnome` (amd64) | Proven: `fishermand` moved the running system to an encrypted disk with no restart (same `boot_id`). After a restart without the medium, with a TPM unlock and no prompt: `tester` is in `wheel` and `unix_chkpwd` takes its password; host name `tunae2e`, `LANG=en_GB.UTF-8` and time zone `Europe/Berlin` are the chosen ones; the file saved in the live session belongs to `tester`; the checks found no `liveuser`. `bootc switch`, `bootc upgrade` and both rollbacks passed. | 53026017407 (2026-12-31; artifact `image-installer-bonito-gnome`, all nine pictures opened by an agent, not by a person) | `main`, `fisherman_ref` `34e1104b`, `-f fishermand_install=true`, USB in QEMU, Secure Boot off. Installed image digest `sha256:c9d42605e2f4`. | A typed passphrase, Secure Boot and CD: not run. An installer frontend on screen: not run (the harness made its calls). A login on the desktop: not run (the pictures after the restarts show the login screen with "Tester"). A promoted image: unproven. |
 
+### A branded fork, from the config to an update
+
+This is `branded-journey.yml` (tunaOS#3474). [Run the whole journey](FORK-DELIVERY.md#run-the-whole-journey) says what it does. The fork changes `tunaos.toml`, a splash and a wallpaper, and nothing else.
+
+| Cell | Result | Run ids | What it ran on | Not proven |
+|---|---|---|---|---|
+| Fork of `yellowfin:gnome` (amd64) | 7/7 on USB. The homepage, splash, wallpaper and added package of the fork are right after the install, after `bootc upgrade` and after `bootc rollback`. Images: fork `sha256:87e359fd5568`, update `sha256:60fb032bc15a`. | 53092436936 (2027-01-01; artifact `branded-journey-rpm`; an agent opened the pictures of stages 1, 4, 6 and 7) | tunaOS#6669 at `e368c941`, merged with `main` in CI. QEMU, Secure Boot off, encrypted disk, passphrase typed. | See below the table. The separate visual receipt passed for the splash, wallpaper, About page and greeter, but its login check was `blocked`. |
+| Fork of `grouper:gnome` (amd64) | 7/7 on USB, with the same checks. Images: fork `sha256:12d576058d80`, update `sha256:15388244d3f4`. | 53092436936 (artifact `branded-journey-apt`; pictures opened as above) | As above. | See below the table. No visual receipt ran. |
+
+Not proven for either: CD, Secure Boot, a hosted registry, a signature, and a login on the screen after the update (the stage 7 pictures show the greeter). The fork kept the variant ids, so the installer, the greeter and the About page still say Yellowfin or Grouper. A fork with its own `publish_name` and lettermark was not run.
+
 ## The Tuna flavor on each variant
 
 Tuna is the TunaOS-branded GNOME. The status per variant, from the runs of 2026-11-28 and 2026-11-29:
