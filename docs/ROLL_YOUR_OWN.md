@@ -285,8 +285,9 @@ repositories = [{ id = "acme", url = "https://repo.acme.example/el10", key_url =
 
 Use the native package name of each variant's package manager. Gentoo needs
 `category/name`, so put names that differ by distribution under the variant.
-Repositories work on dnf and zypper only, and each needs a GPG key. Removals
-are not supported yet. Run `python3 scripts/config.py generate-image-packages`;
+Repositories work on dnf and zypper only, and each needs a GPG key. No variant
+accepts `remove` yet: `yellowfin` and `grouper` have no passing
+[removal evidence](removal-evidence/README.md). Run `python3 scripts/config.py generate-image-packages`;
 `just check` fails if a name does not suit a variant's package manager. The
 list of base packages stays in `build_scripts/20-packages.sh`.
 

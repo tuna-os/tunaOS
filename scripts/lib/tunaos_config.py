@@ -93,8 +93,9 @@ PACKAGE_DELTA_KEYS = ('add', 'optional', 'repositories')
 # Portage and unknown managers are rejected before anything runs.
 REMOVAL_FAMILIES = ('dnf', 'apt')
 REMOVAL_ARCH_SUFFIX = re.compile(r"\.(x86_64|aarch64|noarch|i[3-6]86|ppc64le|s390x|armv7hl|src)\Z")
-# Reviewed admission data: variant -> evidence record id (PR-8). Empty until a
-# cell has E1-E6 evidence attached; every removal is rejected while it is.
+# Reviewed admission data: variant -> docs/removal-evidence/<variant>.json (PR-8).
+# tests/test_removal_admission.py requires a pass at every level, for every
+# flavor and platform that the variant builds.
 REMOVAL_ADMISSION = {}
 PACKAGE_NAME = r"[A-Za-z0-9][A-Za-z0-9+_.-]*"
 PACKAGE_NAMES = {'apt': re.compile(r"[a-z0-9][a-z0-9+.-]*\Z"),
