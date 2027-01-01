@@ -74,7 +74,10 @@ def load_policy():
 # xfwl4 logged "failed to initialize gpu err=NoRenderNode" and "Failed to
 # initialize primary GPU node" and exited; greetd restarted the session until
 # it failed (image-installer run 48299169860, both lanes).
-GPU_CELLS = frozenset({"brussels:xfce", "marlin:pantheon", "wolffish:xfce"})
+# athens:pantheon (GNOME OS base) ships the Wayland Pantheon session only, as
+# marlin does (tuna-os/athens files/boot-contract/athens-boot-contract checks
+# pantheon-wayland.desktop).
+GPU_CELLS = frozenset({"athens:pantheon", "brussels:xfce", "marlin:pantheon", "wolffish:xfce"})
 
 
 # EL10 ships no LightDM, so its XFCE live session is greetd running
