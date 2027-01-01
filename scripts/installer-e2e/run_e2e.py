@@ -172,8 +172,8 @@ from qemu_cmd import (  # noqa: F401  (names re-exported for callers and tests)
 )
 from qmp_client import QCODES, Qmp, _recv_exact, vnc_screendump  # noqa: F401  (names re-exported for callers and tests)
 from qmp_input import abs_move, click_at  # noqa: F401  (abs_move: kept for callers)
-from stage_walkers import (     USER_PAGE_CELLS,
- # noqa: F401  (names re-exported for callers and tests)
+from stage_walkers import (  # noqa: F401  (names re-exported for callers and tests)
+    USER_PAGE_CELLS,
     A11Y_READ,
     ACCENT_BUTTON_WAIT,
     APP_FALLBACKS,
