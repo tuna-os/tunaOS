@@ -358,7 +358,10 @@ runs.
   A second boot without `tunaos.live` must show no change on the disk. The
   medium parts come from `installer-medium/live` and go into the initramfs
   of Snapper.
-- A pull request stops after these tests and does not push.
+- These tests run for a merge-queue entry, a fork's pull request, the pull
+  request of Renovate's `ubuntu-core-desktop` pin and a dispatch on a branch
+  other than `main`. None of these runs pushes. Other pull requests skip them.
+  To measure a branch before merge, dispatch `build-snapper.yml` on it.
 - On `main`, the `publish` job also builds the release image. The release
   image has no account: the first boot starts the setup wizard. The job pushes
   `<image>:<desktop>` (the `image` of the record) and a dated tag, signs the digest with
