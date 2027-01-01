@@ -23,10 +23,13 @@ That stage had no fontconfig and no font: the desktops bring them later. So
 `dracut-config.sh` makes that a warning, because a missing splash must not stop
 a build, and no check looked at the initramfs.
 
-**Link to the failed restart (inferred):** these runs have Secure Boot off, so the
-disk asks for its passphrase. The harness waits for the word "passphrase" on the
-screen. Run 53101931523 set `plymouth.enable=0`, which puts the question on
-the console, and passed all 7 stages with the same images.
+**Link to the failed restart (measured):** these runs have Secure Boot off, so the
+disk asks for its passphrase, and the harness waits for the word "passphrase".
+Run 53117434515 (XFCE, USB) saved the screen of the switched image: 30 to 240
+seconds after the restart it shows only the wolf. The harness then typed the
+passphrase without a visible question, and the VM started. After the rollback the
+installer's own initramfs showed "Please enter passphrase for disk root:". All
+7 stages passed.
 
 **Fix:** The base stage installs `fontconfig` and `ttf-dejavu`. After dracut, the
 build fails if the initramfs has no label plugin, `fc-match`, `fonts.conf` or font.
