@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from test_pr_boot_cells import DETECTOR, PR_IMAGES, ROOT, admitted_variants, booted_variants, recipe
 
-REPRESENTATIVES = ["marlin", "yellowfin", "grouper", "flounder", "sailfin", "wolffish"]
+REPRESENTATIVES = ["marlin", "skipjack", "grouper", "flounder", "sailfin", "wolffish"]
 SHARED = "build_scripts/lib.sh"
 
 
@@ -89,9 +89,9 @@ def detector_step() -> dict:
     return next(s for s in steps if s.get("id") == "filter")
 
 
-def test_only_a_later_push_without_the_label_is_reduced():
+def test_a_later_push_or_a_queue_entry_without_the_label_is_reduced():
     assert detector_step()["env"]["TUNA_PR_REDUCED"] == (
-        "${{ github.event.action == 'synchronize' && "
+        "${{ (github.event_name == 'merge_group' || github.event.action == 'synchronize') && "
         "!contains(github.event.pull_request.labels.*.name, 'full-matrix') && '1' || '0' }}"
     )
     trigger = PR_IMAGES[True]["pull_request"]

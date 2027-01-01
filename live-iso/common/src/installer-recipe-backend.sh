@@ -29,10 +29,12 @@
 #      fedora, arch, opensuse/suse, ubuntu, debian or gentoo. No os-release,
 #      or an unknown family, keeps the old result. Never guessed.
 #   3. A composefs image (sealed pin, or composefs-native backend) needs the
-#      fs-verity fix 254e15591ee4 (mainline v7.4-rc2). It gets btrfs only if
-#      EVERY kernel in usr/lib/modules/ is >= 7.4-rc2 by release string, else
-#      ext4. A backport to an older stable kernel is not detectable from the
-#      version, so such an image stays on ext4 until the rule is widened.
+#      fs-verity fix 254e15591ee4 (mainline v7.4-rc2, and stable 7.3.8: its
+#      ChangeLog has "btrfs: fix the fsverity callback where unexpected range
+#      is verified", tuna-os/ohio#95). It gets btrfs only if EVERY kernel in
+#      usr/lib/modules/ has the fix by release string, else ext4. A backport
+#      that a distribution made to an older kernel is not detectable from the
+#      version, so such an image stays on ext4.
 #      An image with no usr/lib/modules/ entry also stays on ext4.
 #
 # This is a faithful port of TUNAOS_BACKEND_PROBE_SH in scripts/lib/common.sh.
@@ -127,7 +129,8 @@ has_word() { # has_word "<words>" pattern...
 	return 1
 }
 
-# True when release string $1 is >= 7.4-rc2 (fs-verity fix 254e15591ee4).
+# True when release string $1 is 7.3.8 or later in 7.3, or >= 7.4-rc2
+# (fs-verity fix 254e15591ee4).
 # Release strings look like 7.4.0-rc2.fc45.x86_64 or 7.5.1-200.fc45.x86_64.
 kernel_release_has_verity_fix() {
 	local rel="$1" re='^([0-9]+)\.([0-9]+)'
@@ -136,6 +139,11 @@ kernel_release_has_verity_fix() {
 	((major > 7)) && return 0
 	((major < 7)) && return 1
 	((minor > 4)) && return 0
+	if ((minor == 3)); then
+		# Ubuntu names every 7.3 kernel 7.3.0-N, so it stays on ext4.
+		[[ "$rel" =~ ^7\.3\.([0-9]+) ]] && ((10#${BASH_REMATCH[1]} >= 8))
+		return
+	fi
 	((minor < 4)) && return 1
 	# 7.4: only the -rcN pre-releases before rc2 lack the fix.
 	local rc='^[0-9]+\.[0-9]+(\.[0-9]+)?[-.](0\.)?rc([0-9]+)'

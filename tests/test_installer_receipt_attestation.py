@@ -77,6 +77,25 @@ def test_manifest_annotation_equals_predicate_receipt_digest(tmp_path):
     assert predicate["receipt"]["lanes"] == {"uefi": [{"id": "install", "status": "pass"}]}
 
 
+def test_publish_logs_the_pin_of_the_manifest_it_wrote(tmp_path):
+    """Escape Hatch pins these values; the run log is where they are read."""
+    work, receipt, manifest_digest = published(tmp_path)
+    made = run(PUBLISH, "albacore:gnome", work / "medium.iso", work / "again", f"--receipt={receipt}")
+    assert made.returncode == 0, made.stderr
+    assert made.stdout.strip() == manifest_digest  # CI captures stdout as the digest
+    lines = [x for x in made.stderr.splitlines() if x.startswith("installer-pin: ")]
+    assert len(lines) == 1
+    raw = (work / "medium.iso").read_bytes()
+    manifest = json.loads((work / "again/blobs/sha256" / manifest_digest.removeprefix("sha256:")).read_text())
+    assert json.loads(lines[0].removeprefix("installer-pin: ")) == {
+        "manifestDigest": manifest_digest,
+        "sha256": "sha256:" + hashlib.sha256(raw).hexdigest(),
+        "sizeBytes": len(raw),
+        "receiptDigest": manifest["annotations"][publish.RECEIPT_ANNOTATION],
+        "compressedSize": sum({x["digest"]: x["size"] for x in manifest["layers"]}.values()),
+    }
+
+
 def test_receipt_refuses_two_records_of_one_lane(tmp_path):
     work, _, _ = published(tmp_path)
     (work / "e2e" / "evidence" / "stale-stages.json").write_text(

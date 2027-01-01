@@ -16,7 +16,7 @@ generated table.
 |---|---|
 | Frontend | `[installer_medium.frontends]` maps the desktop of the flavor to a directory in `frontends/`. The desktop is the flavor up to its first dash: `kde-nvidia` uses `kde`. |
 | Bootloader, backend | The installer recipe probe on the published image, recorded in `evidence/images.json`. |
-| Filesystem | The same probe with the btrfs opt-in. EL bases and Fedora ELN (no btrfs module) get xfs. Other bases get btrfs. A composefs image on a kernel older than 7.4-rc2 gets ext4. |
+| Filesystem | The same probe with the btrfs opt-in. EL bases and Fedora ELN (no btrfs module) get xfs. Other bases get btrfs. A composefs image on a kernel without the btrfs fs-verity fix (7.3.8 in 7.3, or 7.4-rc2) gets ext4. |
 | Architectures | `platforms` of the flavor, else of the variant. |
 
 Each cell has one status:
@@ -77,6 +77,10 @@ digest that a sealed UKI names. Such an image also has no shell for the probe.
 For Snapper, a change under `installer-medium/` reaches the medium only after
 `build-snapper.yml` publishes a new image. Its path filters start that build on
 main. A `fisherman_ref` change in `tunaos.toml` needs a manual dispatch.
+
+`sealed_uki = true` says that the image boots a prebuilt UKI (Icefish). `bootc
+install` refuses `--karg` for it, so the medium passes none. `live_payload` does
+not imply it: Snapper carries its payload and still takes kernel arguments.
 
 The row must declare `filesystem`, `bootloader` and `backend` (tunaOS#5291).
 The checklist in
@@ -384,6 +388,17 @@ log does not carry the live kernel command line, and no step logs the image's
 `/etc/selinux/config` mode. The remaining fix is in tuna-os/tacklebox (pseudo
 file generation, or a fallback when `mksquashfs -pf` aborts) or in a newer
 `squashfs-tools` on the runner; it is not yet decided which.
+
+That run used the `tacklebox` pin `2f57899d6fd5923c494fe7597fcd8dae53b32f57`
+([tacklebox#628](https://github.com/tuna-os/tacklebox/pull/628)), which logs the
+labelling lines without `--verbose` too. A later run at the same pin, scheduled
+`iso-e2e.yml` run
+[52343180343](https://github.com/tuna-os/tunaos/actions/runs/52343180343)
+(`albacore:gnome`), reports the same `mksquashfs` 4.6.1 abort in its
+annotations. Both ran the squash script, so neither was a squashfs cache hit.
+With `--verbose` the log also holds the script's source, which quotes each
+message. `scripts/check-offline-store-verify.sh` and the `Keep the SELinux build
+lines` step skip those source lines (`>>"$PF.report"`).
 
 The browser and Media Writer engine (tacklebox `cmd/purebuild`) does write a
 receipt. It names an OCI layout at `/run/initramfs/live/OCI`, which is `/OCI` on

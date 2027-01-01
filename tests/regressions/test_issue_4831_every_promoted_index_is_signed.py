@@ -17,6 +17,7 @@ step does not set COSIGN_YES. The tests check four things:
 
 * the Manifest job outputs the digest of the ``-candidate`` tag it pushed;
 * Promote records every ``<repo>@<digest>`` that its copies write;
+* no consumer tag is written before that reference is signed (#4695);
 * the signing step signs and verifies each of those references without a
   prompt;
 * in every workflow, a ``cosign`` upload runs without a prompt and cannot
@@ -156,29 +157,34 @@ def test_manifest_outputs_the_candidate_it_pushed(tmp_path):
 
 # ── Promote: record every copy, then sign and verify each one ────────────────
 
-def _run_promote(tmp_path: Path, bare_exists: bool = False) -> dict[str, str]:
+def _run_tag_script(tmp_path: Path, step_name: str, bare_exists: bool = False,
+                    staged: str = "") -> tuple[dict[str, str], list[str]]:
+    """Run one of Promote's two script steps: outputs and destinations written."""
     job = _workflow()["jobs"]["tag-image"]
-    step = _step(job, "Pull Image and Apply Tags")
+    step = _step(job, step_name)
     bindir = tmp_path / "bin"
+    log = tmp_path / "copies"
     _stub(bindir, "sudo", 'exec "$@"\n')
     inspect_cmd = "echo '{}'; exit 0" if bare_exists else "echo 'manifest unknown' >&2; exit 1"
-    # Each repository gets its own rewritten index; the testing tag of the
-    # image repository is made to differ too, so every copy must be recorded.
+    # Each repository gets its own rewritten index, so each must be recorded.
+    # A digest-preserving copy writes the digest of its source.
     _stub(bindir, "skopeo", f"""\
         if [[ "$1" == inspect ]]; then
           {inspect_cmd}
         fi
-        digestfile="" dest="${{@: -1}}"
+        digestfile="" preserve=0 src="${{@: -2:1}}" dest="${{@: -1}}"
         while (($#)); do
           [[ "$1" == --digestfile ]] && digestfile="$2"
+          [[ "$1" == --preserve-digests ]] && preserve=1
           shift
         done
         case "$dest" in
           docker://ghcr.io/tuna-os/tuna:*) d='{ALIAS_PROMOTED}' ;;
-          docker://ghcr.io/tuna-os/marlin:tuna-testing) d='{PREVIOUS}' ;;
           *) d='{PROMOTED}' ;;
         esac
+        ((preserve)) && d="${{src##*@}}"
         [[ -n "$digestfile" ]] && printf '%s' "$d" > "$digestfile"
+        echo "${{dest#docker://}}" >> '{log}'
         exit 0
     """)
     output = tmp_path / "github_output"
@@ -190,30 +196,43 @@ def _run_promote(tmp_path: Path, bare_exists: bool = False) -> dict[str, str]:
         "DEFAULT_TAG": "tuna", "MAJOR_VERSION": "", "ALL_PLATFORMS_BUILT": "true",
         "INPUT_PLATFORMS": "linux/amd64", "MAX_RETRIES": "1",
         "CANDIDATE_DIGEST": "sha256:" + "9" * 64,
+        "STAGED_REFS": staged,
     }
-    assert step["run"].strip() == "scripts/promote-tags.sh"
-    proc = subprocess.run(["bash", "-e", str(ROOT / step["run"].strip())], env=env,
+    script, *args = step["run"].split()
+    assert script == "scripts/promote-tags.sh"
+    proc = subprocess.run(["bash", "-e", str(ROOT / script), *args], env=env,
                           capture_output=True, text=True, timeout=60)
     assert proc.returncode == 0, proc.stderr
-    return _outputs(output.read_text())
+    return _outputs(output.read_text()), log.read_text().split()
+
+
+def _stage(tmp_path: Path) -> str:
+    outputs, copies = _run_tag_script(tmp_path, "Stage the index for signing")
+    assert sorted(copies) == ["ghcr.io/tuna-os/marlin:tuna-signing",
+                              "ghcr.io/tuna-os/tuna:tuna-signing"]
+    assert "testing_promoted" not in outputs
+    return outputs["published_refs"]
 
 
 def test_promote_records_every_index_it_wrote(tmp_path):
     expected = sorted([
         f"ghcr.io/tuna-os/marlin@{PROMOTED}",
-        f"ghcr.io/tuna-os/marlin@{PREVIOUS}",
         f"ghcr.io/tuna-os/tuna@{ALIAS_PROMOTED}",
     ])
-    outputs = _run_promote(tmp_path / "bootstrap", bare_exists=False)
+    staged = _stage(tmp_path / "stage")
+    assert sorted(staged.splitlines()) == expected
+    outputs, _ = _run_tag_script(tmp_path / "bootstrap", "Pull Image and Apply Tags",
+                                 bare_exists=False, staged=staged)
     assert outputs["index_digest"] == PROMOTED
     assert outputs["testing_promoted"] == "true"
-    assert outputs["testing_index_digest"] == PREVIOUS
+    assert outputs["testing_index_digest"] == PROMOTED
     assert sorted(outputs["published_refs"].splitlines()) == expected
 
-    testing_only = _run_promote(tmp_path / "existing", bare_exists=True)
+    testing_only, _ = _run_tag_script(tmp_path / "existing", "Pull Image and Apply Tags",
+                                      bare_exists=True, staged=staged)
     assert "index_digest" not in testing_only
     assert testing_only["testing_promoted"] == "true"
-    assert testing_only["testing_index_digest"] == PREVIOUS
+    assert testing_only["testing_index_digest"] == PROMOTED
     assert sorted(testing_only["published_refs"].splitlines()) == expected
 
 
@@ -258,7 +277,7 @@ COSIGN_V3 = """\
 
 
 def _sign_promoted(tmp_path, **extra):
-    published = _run_promote(tmp_path / "promote")["published_refs"]
+    published = _stage(tmp_path / "promote")
     job = _workflow()["jobs"]["tag-image"]
     step = _step(job, "Sign the promoted index")
     assert not step.get("continue-on-error"), "a failed signature must fail Promote"
@@ -282,11 +301,10 @@ def _sign_promoted(tmp_path, **extra):
 
 
 @pytest.mark.parametrize("broken", [{"COSIGN_PRIVATE_KEY": ""}, {"KEY_SIGN_FAILS": "1"}])
-def test_a_release_key_failure_leaves_every_ref_keyless_signed(tmp_path, broken):
-    """The tags have already moved, so each one needs its keyless signature."""
-    published, proc = _sign_promoted(tmp_path, SIGN_DEADLINE_MINUTES="0", **broken)
+def test_a_release_key_failure_fails_the_signing_step(tmp_path, broken):
+    """The tag step needs this step to succeed, so no consumer tag moves."""
+    _, proc = _sign_promoted(tmp_path, SIGN_DEADLINE_MINUTES="0", **broken)
     assert proc.returncode != 0
-    assert sorted((tmp_path / "signed").read_text().split()) == sorted(published.splitlines())
 
 
 def test_promote_signs_and_verifies_every_published_ref(tmp_path):
@@ -316,17 +334,19 @@ def test_promote_fails_when_promotion_recorded_nothing(tmp_path):
     assert not (tmp_path / "signed").exists()
 
 
-def test_promote_signs_after_its_last_copy():
+def test_promote_signs_before_it_writes_a_consumer_tag():
     steps = _workflow()["jobs"]["tag-image"]["steps"]
     # The copies are written by scripts/promote-tags.sh (tunaOS#3061).
-    copies = [i for i, s in enumerate(steps) if s.get("run", "").strip() == "scripts/promote-tags.sh"]
+    runs = [s.get("run", "").strip() for s in steps]
+    stage = runs.index("scripts/promote-tags.sh stage")
+    tag = runs.index("scripts/promote-tags.sh")
     signs = [i for i, s in enumerate(steps) if COSIGN_UPLOAD.search(s.get("run", ""))]
-    assert copies and signs and max(copies) < min(signs), (
-        "Promote writes a tag after its signing step, so that tag's index is unsigned"
+    assert signs and stage < min(signs) and max(signs) < tag
+    assert "steps.stage.outputs.published_refs" in str(steps[min(signs)].get("env", {})), (
+        "Promote's signing step must sign the references the staging copies recorded"
     )
-    sign = steps[min(signs)]
-    assert "steps.tag.outputs.published_refs" in str(sign.get("env", {})), (
-        "Promote's signing step must sign the references the copies recorded"
+    assert "steps.stage.outputs.published_refs" in str(steps[tag].get("env", {})), (
+        "the consumer tags must be copies of the signed references"
     )
 
 

@@ -109,28 +109,34 @@ def test_pull_requests_select_admitted_tuna_images_in_ci():
     }
     workflow = yaml.safe_load((ROOT / ".github/workflows/tuna-pr-images.yml").read_text())
     event = workflow.get("on", workflow.get(True))
-    # Pull requests only, and nothing else: these jobs reach the publish
-    # credential resolver, which refuses merge_group. The workflow-level path
+    # Pull requests and merge-queue-builds.yml (workflow_call). Neither
+    # publishes, so the credential resolver stops at "none". The workflow-level path
     # filter only decides whether the run starts; the detector below stays the
     # authority on relevance. tests/test_pr_workflow_path_filters.py checks the
     # filter is a superset of the detector over every tracked file.
-    assert set(event) == {"pull_request"}
+    assert set(event) == {"pull_request", "workflow_call"}
     assert "paths-ignore" not in event["pull_request"]
     filter_paths = event["pull_request"]["paths"]
     for path in ("build_scripts/**", "system_files_overrides/**", "tunaos.toml"):
         assert path in filter_paths
     assert workflow["permissions"]["contents"] == "read"
     detector = workflow["jobs"]["tuna_build_inputs"]
-    assert detector["if"] == "github.event_name == 'pull_request' && !github.event.pull_request.draft"
+    # Queue entries; on a pull request only the base image branches, whose
+    # auto-merge needs that run, a fork, and the full-matrix label.
+    assert detector["if"] == (
+        "github.event_name == 'merge_group' || (github.event_name == 'pull_request' "
+        "&& !github.event.pull_request.draft "
+        "&& (startsWith(github.head_ref, 'renovate/base-image-') "
+        "|| startsWith(github.head_ref, 'automation/base-image-') "
+        "|| github.event.pull_request.head.repo.full_name != github.repository "
+        "|| contains(github.event.pull_request.labels.*.name, 'full-matrix')))"
+    )
     assert detector["permissions"] == {"contents": "read", "pull-requests": "read"}
     assert detector["outputs"]["relevant"] == "${{ steps.filter.outputs.relevant }}"
 
     job = workflow["jobs"]["tuna_pr_images"]
     assert job["needs"] == "tuna_build_inputs"
-    assert job["if"] == (
-        "github.event_name == 'pull_request' && "
-        "needs.tuna_build_inputs.outputs.relevant == 'true'"
-    )
+    assert job["if"] == "needs.tuna_build_inputs.outputs.relevant == 'true'"
     # actions: write only satisfies GitHub's caller-covers-callee startup
     # check (reusable-build-image.yml's Live overlay job declares it). That
     # job never runs on pull_request (#4159), so PR code cannot use it.
@@ -163,8 +169,8 @@ def test_pull_requests_select_admitted_tuna_images_in_ci():
         assert len(all_variants) == len(expected), path
     variant_workflow = yaml.safe_load((ROOT / ".github/workflows/build-variant.yml").read_text())
     build_base = variant_workflow["jobs"]["build_base"]["with"]
-    assert build_base["publish"] == "${{ github.event_name != 'pull_request' }}"
-    assert build_base["sbom"] == "${{ github.event_name != 'pull_request' }}"
+    assert build_base["publish"] == """${{ !contains(fromJSON('["pull_request","merge_group"]'), github.event_name) }}"""
+    assert build_base["sbom"] == """${{ !contains(fromJSON('["pull_request","merge_group"]'), github.event_name) }}"""
 
 
 def test_tuna_build_input_filter_catches_sources_and_ignores_docs():
@@ -756,7 +762,33 @@ def test_the_tuna_contract_rejects_the_removed_greeter(tmp_path):
     code = "\n".join(line for line in case.splitlines() if not line.lstrip().startswith("#"))
     assert 'tuna_greeter_contract "$tuna_backend" || exit 1' in code
     assert "for name in compositor session shell-host shell-gtk ibus-bridge greeter; do" in code
-    assert "for binary in tuna-compositor tuna-session tuna-shell-host tuna-shell-gtk tuna-ibus-bridge tuna-wallpaper-svg; do" in code
+    assert "for binary in $(tuna_session_programs); do" in code
+
+
+OLDER = {"tuna-compositor", "tuna-session", "tuna-shell-gtk", "tuna-ibus-bridge", "tuna-wallpaper-svg"}
+
+
+@pytest.mark.parametrize(
+    "installed,wanted",
+    [
+        (("tuna-shell-host",), {"tuna-shell-host"}),
+        ((), {"tuna-shell-host"}),
+        (("runa-tuna", "tuna-settings"), {"runa-tuna", "tuna-settings"}),
+        (("runa-tuna",), {"runa-tuna", "tuna-settings"}),
+        (("tuna-settings",), {"runa-tuna", "tuna-settings"}),
+    ],
+    ids=["beta.4", "no-shell", "beta.5", "no-settings", "no-runa"],
+)
+def test_the_tuna_contract_asks_for_the_shell_of_the_installed_release(tmp_path, installed, wanted):
+    """beta.5 ships Runa and no tuna-shell-host; beta.3 and beta.4 the reverse."""
+    script = (ROOT / "build_scripts/checks/verify-desktop-experience.sh").read_text()
+    function = re.search(r"^tuna_session_programs\(\) \{\n.*?^\}$", script, re.MULTILINE | re.DOTALL).group(0)
+    root = greeter_root(tmp_path, *installed)
+    result = subprocess.run(
+        ["bash", "-c", f'set -euo pipefail\n{function}\ntuna_session_programs "$1"', "programs", str(root)],
+        check=True, capture_output=True, text=True,
+    )
+    assert set(result.stdout.split()) == OLDER | wanted
 
 
 def test_the_tuna_contract_accepts_a_package_without_a_greeter(tmp_path):

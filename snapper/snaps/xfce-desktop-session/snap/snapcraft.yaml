@@ -24,9 +24,10 @@
 # - The session runs on a private session bus (dbus-run-session with this
 #   snap's service directories). The host user bus cannot activate the
 #   Xfce services in this snap, such as xfconfd.
-# - confinement: devmode (issue #5608). strict is still to do: as a strict
-#   snap the session did not start in `gate (xfce)` of run 53019784619 ("the
-#   xfce session did not start in 30 min"; cause not known).
+# - confinement: strict (issue #5608). Unproven until `gate (xfce)` passes.
+#   The strict session of run 53019784619 did not start: seccomp refused
+#   lsm_get_self_attr to its dbus-daemon, which
+#   snapper/snapd/0008-session-snap-dbus-label.patch grants.
 #   snapper/ci.sh already connects the plugs snapd does not auto-connect
 #   (login-session-control, login-session-observe, hardware-observe), and the
 #   boot gate fails on any AppArmor denial of a strict session.
@@ -38,12 +39,15 @@ description: |
   Snapper image. The display manager starts it through the
   base's core-desktop-session-wrapper.sh.
 grade: devel
-confinement: devmode
+confinement: strict
 base: core26
 platforms:
   amd64:
     build-on: [amd64]
     build-for: [amd64]
+  arm64:
+    build-on: [arm64]
+    build-for: [arm64]
 
 package-repositories:
   # The Ubuntu 26.04 archive itself, by name: in --destructive-mode

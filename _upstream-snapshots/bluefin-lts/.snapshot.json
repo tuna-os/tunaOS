@@ -1,7 +1,7 @@
 {
   "upstream": "https://github.com/ublue-os/bluefin-lts.git",
   "branch": "main",
-  "sha": "9889b329227795c5e7715a2f06e1bb0b86fa81a2",
-  "synced_at": "2026-12-21T18:21:11Z",
+  "sha": "dc79364ca4c861999c88c3311bf7a94a93bf5970",
+  "synced_at": "2026-12-28T19:57:50Z",
   "paths": "build_scripts:system_files:Containerfile:Justfile:image-versions.yml"
 }

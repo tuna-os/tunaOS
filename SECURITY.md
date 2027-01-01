@@ -81,8 +81,11 @@ is **off by default** and no publish turns it on. A local build can, with
 for each variant image repository, not for all of `ghcr.io/tuna-os`. Before a
 publish turns it on:
 
-1. Promotion must not move a tag before the key signature exists. Today it
-   signs after the tags move.
+1. Promotion must not move a tag before the key signature exists. Promote now
+   copies the image to a `<flavor>-signing` staging tag, signs and verifies
+   that digest, and only then copies the same digest to the consumer tags. If
+   signing fails, no consumer tag moves. No published image has been checked
+   this way yet.
 2. A VM test must show that `bootc upgrade` and
    `bootc switch --enforce-container-sigpolicy` accept a signed image and reject
    an unsigned one.

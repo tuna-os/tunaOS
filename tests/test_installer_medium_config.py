@@ -597,6 +597,33 @@ def test_a_gnome_image_with_its_own_payload_shows_gnome_setup():
     assert rows["bonito:gnome"]["installer"] == medium.FRONTENDS["gnome"]
 
 
+def test_icefish_gnome_is_a_declared_cell_with_its_own_payload():
+    row = medium.cell(config.load(), "icefish:gnome")
+    assert row["live_payload"] == "image" and row["source"] == "declared"
+    assert row["sealed_uki"] is True
+    # Snapper carries its payload too, but boots no sealed UKI.
+    assert medium.cell(config.load(), "snapper:gnome")["sealed_uki"] is False
+    # nixos-bootc installs ext4 by default, and its initrd mounts only that.
+    assert layout(row) == {"filesystem": "ext4", "bootloader": "systemd-boot", "backend": "composefs"}
+    assert (row["frontend"], row["installer"]) == ("gnome", "gnome-setup")
+    # Icefish publishes one tag per desktop (tag_per_desktop), no installer_tag.
+    assert row["image"].rsplit("/", 1)[1] == "icefish:gnome"
+    # Its systemd-boot and UKI are unsigned: tunaOS CI signs.
+    assert row["secure_boot"] == "tunaos-key"
+    assert row["status"] in ("supported", "promoted")
+
+
+def test_only_live_payload_image_cells_skip_the_probe():
+    rows = by_cell(medium.resolve(config.load()))
+    for name, row in rows.items():
+        if row["status"] not in ("promoted", "supported"):
+            continue
+        if row["live_payload"] == "image":
+            assert row["source"] == "declared"
+        elif name not in ("tromso:kde", "brussels:xfce", "ohio:tuna", "athens:pantheon"):
+            assert row["source"] == "probe", f"{name} unexpectedly skipped the probe"
+
+
 def test_a_cell_can_wait_longer_for_its_live_session():
     source = with_brussels({**brussels_row("brussels:xfce"), "live_ready_timeout": 900})
     rows = by_cell(medium.resolve(source))
@@ -619,6 +646,9 @@ def test_live_ready_timeout_fails_closed(value):
         {**brussels_row("brussels:xfce"), "live_payload": "layer"},
         # Not probed, so the whole layout is declared.
         {key: value for key, value in {**brussels_row("brussels:xfce"), "live_payload": "image"}.items() if key != "backend"},
+        # A sealed UKI needs a payload of its own, and the field is a boolean.
+        {**brussels_row("brussels:xfce"), "sealed_uki": True},
+        {**brussels_row("brussels:xfce"), "live_payload": "image", "sealed_uki": "yes"},
     ],
 )
 def test_live_payload_declarations_fail_closed(entry):

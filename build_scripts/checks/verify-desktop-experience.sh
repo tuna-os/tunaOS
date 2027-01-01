@@ -171,6 +171,22 @@ tuna_greeter_contract() {
 	fi
 }
 
+# tuna_session_programs [ROOT]: the programs the installed release must have.
+#
+# v1.0.0-beta.5 made Runa the shell. Its package installs runa-tuna and
+# tuna-settings and no longer tuna-shell-host (packaging/arch/PKGBUILD at that
+# tag). One Runa program is enough to ask for both: a package that lost the
+# other is then an error, and one with neither must still have the older host.
+tuna_session_programs() {
+	local root="${1:-}"
+	echo tuna-compositor tuna-session tuna-shell-gtk tuna-ibus-bridge tuna-wallpaper-svg
+	if [[ -e "$root/usr/bin/runa-tuna" || -e "$root/usr/bin/tuna-settings" ]]; then
+		echo runa-tuna tuna-settings
+	else
+		echo tuna-shell-host
+	fi
+}
+
 tuna_installed_file_owner() {
 	case "$1" in
 	pacman) pacman -Qqo "$2" ;;
@@ -1065,7 +1081,7 @@ tuna)
 		exit 1
 	fi
 	tuna_greeter_contract "$tuna_backend" || exit 1
-	for binary in tuna-compositor tuna-session tuna-shell-host tuna-shell-gtk tuna-ibus-bridge tuna-wallpaper-svg; do
+	for binary in $(tuna_session_programs); do
 		require_command "$binary"
 		"$binary" --version
 		[[ "$(tuna_installed_file_owner "$tuna_backend" "/usr/bin/$binary")" == tuna-desktop ]] || {

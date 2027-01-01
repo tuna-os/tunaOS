@@ -270,6 +270,31 @@ QUEUE_IF = {
     "gnome-setup-series.yml": ("${{ !cancelled() && "
                                "needs.changes.outputs.relevant != 'false' }}"),
 }
+# Called on merge-queue entries by a workflow that reports the context, so that
+# the queue also waits for the heavy builds there.
+QUEUE_ENTRY = {"gnome-setup-series.yml": "merge-queue-builds.yml"}
+QUEUE_BUILDS = {"gnome-setup", "icefish", "snapper", "tuna"}
+# Built in the queue, but no merge waits for it.
+ADVISORY_BUILDS = {"snapper"}
+
+
+def _assert_queue_entry_reports(workflow: str, context: str) -> None:
+    doc = yaml.safe_load((ROOT / ".github/workflows" / QUEUE_ENTRY[workflow]).read_text())
+    jobs = doc["jobs"]
+    gate = jobs["gate"]
+    assert gate["name"] == context
+    # always(): a cancelled entry must fail, not pass by skipping.
+    assert gate["if"] == ("${{ always() && (contains(needs.*.result, 'failure') || "
+                          "contains(needs.*.result, 'cancelled')) }}")
+    assert set(gate["needs"]) == (QUEUE_BUILDS - ADVISORY_BUILDS) | {"changes"}
+    assert {j for j, spec in jobs.items() if "uses" in spec} == QUEUE_BUILDS
+    for name in QUEUE_BUILDS:
+        called = ROOT / ".github/workflows" / jobs[name]["uses"].rsplit("/", 1)[1]
+        assert "workflow_call" in contract.triggers(yaml.safe_load(called.read_text()))
+    assert jobs["gnome-setup"]["uses"] == f"$/.github/workflows/{workflow}"
+    assert "if" not in jobs["gnome-setup"]
+
+
 _CHECK_IF = ("${{ !cancelled() && (contains(needs.*.result, 'failure') || "
              "contains(needs.*.result, 'cancelled')) }}")
 
@@ -284,13 +309,20 @@ def test_a_required_check_reports_on_every_pr_and_merge_queue_entry(workflow):
     on = contract.triggers(doc)
     job_id, context, caller, check, filter_name = REQUIRED_CHECKS[workflow]
     # Merge queue: the workflow runs on every entry and its job is the context.
-    assert "merge_group" in on, f"{workflow} must trigger on merge_group"
-    assert not {"paths", "paths-ignore"} & set(on["merge_group"] or {}), (
+    if workflow in QUEUE_ENTRY:
+        _assert_queue_entry_reports(workflow, context)
+        on_queue = contract.triggers(yaml.safe_load(
+            (ROOT / ".github/workflows" / QUEUE_ENTRY[workflow]).read_text()))
+    else:
+        on_queue = on
+        job = doc["jobs"][job_id]
+        assert job["name"] == context, "the job name is the required check context"
+    assert "merge_group" in on_queue, f"{workflow} must run on merge_group"
+    assert not {"paths", "paths-ignore"} & set(on_queue["merge_group"] or {}), (
         f"{workflow} filters merge_group at the workflow level; an entry "
         f"outside the filter never reports {context!r}")
-    assert (on["merge_group"] or {}).get("types") == ["checks_requested"]
+    assert (on_queue["merge_group"] or {}).get("types") == ["checks_requested"]
     job = doc["jobs"][job_id]
-    assert job["name"] == context, "the job name is the required check context"
     assert job.get("if") == QUEUE_IF[workflow]
     # Pull requests: pr.yml calls it; it never triggers on pull_request itself.
     assert "pull_request" not in on, f"{workflow} runs on pull_request; pr.yml calls it"
@@ -462,7 +494,7 @@ def test_every_merge_queue_workflow_has_a_documented_context():
     table = _queue_table()
     assert not _queue_table_errors(_queue_workflows(ROOT / ".github/workflows"), table)
     for workflow, (_, context, *_) in REQUIRED_CHECKS.items():
-        assert context in table[workflow]
+        assert context in table[QUEUE_ENTRY.get(workflow, workflow)]
 
 
 def test_an_undocumented_merge_queue_workflow_is_reported(tmp_path):

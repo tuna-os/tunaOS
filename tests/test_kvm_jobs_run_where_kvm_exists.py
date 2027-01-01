@@ -150,9 +150,10 @@ def test_the_installer_e2e_reaches_aws_only_by_choice():
 
 
 def test_only_an_aws_run_gets_the_aws_cell_limit():
-    """The limit of 8 fits the shared AWS quota. It must check the event as
-    runs-on does, or a caller that passes runner: runs-on on a push or a
-    schedule stays hosted and still runs 8 cells at a time."""
+    """24 AWS cells of 8 vCPUs use 192 of the 512 spot vCPU quota. The limit
+    must check the event as runs-on does, or a caller that passes runner:
+    runs-on on a push or a schedule stays hosted and still gets the AWS limit
+    of 24 cells."""
     text = (ROOT / ".github/workflows/image-installer.yml").read_text()
     assert f"max-parallel: ${{{{ {ON_AWS} && 24 || 25 }}}}" in text
 

@@ -511,6 +511,17 @@ def entry_value(node):
     return None
 
 
+SELECT_ALL = ("ctrl", "a")
+
+
+def replace_by_keyboard(driver, app, act, keys, node, value):
+    """Type `value` over what the entry holds. Types nothing unless it has the focus."""
+    act(app, "focus", node)
+    if any(n.get("path") == node.get("path") and "focused" in n.get("states", []) for n in driver.dump(app)):
+        keys(SELECT_ALL)
+        keys(*value)
+
+
 def key_press(driver, app, keys, name, role, tries=10):
     """Tab to the node and press Space. False when it never has the focus."""
     for _ in range(tries):
@@ -741,6 +752,13 @@ def walk_native(driver, app, shot, act, keys, record, max_steps=60, timeout=PAGE
                 a11y.update({"pressed": True, "status": "pressed", "live-checked": ticked})
                 shot("2-native-a11y")
                 continue
+        # A page with no account entry ends the visit: the next account page
+        # is filled from the start. The installer can start again during the
+        # walk, with the same paths and empty entries (run 53036475043). An
+        # entry that is only insensitive for a moment does not end the visit:
+        # our installer on Rune would get its value twice.
+        if nodes and not any(n.get("role") in ENTRY_ROLES and entry_value(n) for n in nodes):
+            filled.clear()
         wrote = False
         forward = {name.lower() for name in NATIVE_NAMES}
         ready = any(
@@ -775,8 +793,7 @@ def walk_native(driver, app, shot, act, keys, record, max_steps=60, timeout=PAGE
             elif filled[key] <= 3 and not ready:
                 # A password entry can read as empty when it is not: the
                 # keyboard is for a page that does not let the user go on.
-                act(app, "focus", node)
-                keys(*value)
+                replace_by_keyboard(driver, app, act, keys, node, value)
         if wrote:
             # Read the page again: the forward button follows the entries.
             continue

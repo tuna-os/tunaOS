@@ -14,7 +14,7 @@ if [[ -n "$mode" && "$mode" != --variants ]]; then
 fi
 all=(marlin yellowfin albacore skipjack bonito wahoo bonito-rawhide hummingbird grouper stingray guppy flounder flounder-sid sailfin wolffish)
 # One per recipe (resolve-flavor.sh), with the three booted cells among them.
-representatives=(marlin yellowfin grouper flounder sailfin wolffish)
+representatives=(marlin skipjack grouper flounder sailfin wolffish)
 declare -A selected=()
 full=false
 # Variants the reduced set must still build, and whether it may apply at all.

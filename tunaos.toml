@@ -21,7 +21,7 @@ global_platforms = ["linux/amd64", "linux/arm64"]
 # scripts/lib/btrfs_default.py reads this list.
 #
 # Composefs bases stay on ext4 until their kernel has btrfs fs-verity fix
-# 254e15591ee4 (first in v7.4-rc2). Kernels read from
+# 254e15591ee4 (v7.4-rc2 and stable 7.3.8). Kernels read from
 # installer-medium/evidence/images.json (tunaOS#6330):
 #   flounder      6.12.117+deb13-amd64 (read 2026-11-25)
 #   flounder-sid  7.3.5+deb14-amd64; 7.2.15+deb14-amd64 for the -nvidia flavors (2026-11-25)
@@ -37,7 +37,8 @@ global_platforms = ["linux/amd64", "linux/arm64"]
 #                 grouper and stingray were read from the published images, amd64
 #                 unless noted (2026-12-29; tunaOS#6328). Ubuntu's changelogs for
 #                 these kernels do not list the fix; none was found for asahi.
-# None has reached 7.4-rc2, so no cell of these bases is listed below. Run
+# marlin now has the fix; its run above used the older rule (7.4-rc2 only), so it
+# is not proven on btrfs yet. No cell of these bases is listed below. Run
 # luks-e2e.yml with allow_btrfs=true on one cell at a time once a base ships a
 # fixed kernel, and add the cell only after the run is green.
 [installer]
@@ -1572,7 +1573,7 @@ branding = { accent = "#294172", gnome_accent = "blue", base = "Fedora ELN", hom
 upstream_track = "experimental"
 description = "Based on Fedora ELN (EL11 preview, rolling)"
 experimental = true
-base_image = "registry.fedoraproject.org/eln-bootc:latest@sha256:430a4cb41a744ec4f4fbcd97d915802f6f0b2456f404389e7887b4976d6ca0ac"
+base_image = "registry.fedoraproject.org/eln-bootc:latest@sha256:54398d01129995e54f5df12dc4f720763687d33cea3b5faa511f2d6280044763"
 # No alias: `eln` is Fedora's identifier for a moving development target,
 # and an alias tag is a stability promise this lane deliberately does not
 # make. Revisit if/when ELN gains a versioned publish.
@@ -1918,7 +1919,7 @@ upstream_track = "experimental"
 # not a rebuild of an existing one. Read docs/HUMMINGBIRD.md before
 # reasoning about what its package set should contain.
 description = "Fedora Hummingbird (hardened rolling Rawhide fork, bootc)"
-base_image = "quay.io/hummingbird-community/bootc-os:latest@sha256:c2745391d7b7c38c939a852ae4bda6b89566bd74e7f3019053c6ff9691abc8ee"
+base_image = "quay.io/hummingbird-community/bootc-os:latest@sha256:a5296f05bb099e4ccdd0362948ca1ab9bb9893b4886f07a20f768195df083f86"
 # amd64 only, because aarch64 has nothing to build FROM yet: the base
 # stage's mandatory xfsprogs guard (build_scripts/10-base-packages.sh) has
 # no repository that can satisfy it on arm64, so every hummingbird arm64
@@ -2181,7 +2182,7 @@ description = "Based on Gentoo Linux (source-based)"
 # while the Containerfile built from the pinned digest, so the pre-pull
 # fetched an image the build never used and the workaround silently did
 # nothing for guppy. Keep the two in lockstep when bumping.
-base_image = "docker.io/gentoo/stage3:latest@sha256:930b63ce3fac2e635f2ca26487b96412555f8a04f3b84c587133220b860de3d6"
+base_image = "docker.io/gentoo/stage3:latest@sha256:b9fdc2fde5005e888c7a1a04bd788c5c92dc542625bd46429e82e83c0ab099e3"
 # Friendly alias: same digest also published as ghcr.io/tuna-os/<alias>:<flavor>
 aliases = ["gentoo"]
 platforms = ["linux/amd64"]
@@ -2247,16 +2248,21 @@ promotion_hold = true
 #   niri    — no ebuild in the Gentoo main tree at all. A search returns
 #             only dev-ruby/niceogiri. Declaring it would publish an
 #             installable image with no compositor, exactly as
-#             flounder:niri did (tunaOS#915). It IS packaged in the
-#             community GURU overlay (gui-wm/niri, ~amd64) — see
-#             manifests/desktops/niri.yaml for the full finding. Not
-#             enabled here: an untested source build, and ~amd64
-#             keywording that can shift under guppy without warning.
-#   cosmic  — same: no cosmic-comp or cosmic-session ebuild in the tree,
-#             and cosmic.yaml has no emerge section.
-# Both measured and tracked in tunaOS#923.
-# Do not add either until the packages exist; the emerge path now fails
-# loudly on an empty list rather than shipping a desktop-less image.
+#             flounder:niri did (tunaOS#915). GURU's gui-wm/niri was
+#             admitted on 2026-12-12 as a Tier-3 source for this one package,
+#             pinned to 34f5a76451f7cf535ac19e98835dc2a896b7c0e0. That
+#             admission NEEDS MAINTAINER CONFIRMATION: the 2026-12-30 list
+#             records GURU as rejected (see PACKAGE-SOURCING.md). No niri
+#             gpkg for Gentoo is built yet. Do not add the flavor until the
+#             admission is confirmed and a signed gpkg from tunaos-packages
+#             is published (tunaOS#5417).
+#   cosmic  — no cosmic-comp or cosmic-session ebuild in ::gentoo or GURU,
+#             and cosmic.yaml has no emerge section. Publishing it from
+#             tunaos-packages is tracked in tunaos-packages#1253; aarch64 is
+#             out of scope until an arm64 stage3 base is chosen (tunaOS#5417).
+# Do not add either until the packages exist; the emerge path fails loudly
+# on an empty list rather than shipping a desktop-less image.
+# Both measured and tracked in tunaOS#923; admission decision in tunaOS#5417.
 # ── Rawhide ────────────────────────────────────────────────────────────────
 # Fedora Rawhide (rolling development branch). Uses the same Containerfile
 # as bonito — Fedora bootc with the latest kernel and packages.
@@ -2558,10 +2564,8 @@ build_image = true
 build_iso = true
 
 [[variants.grouper.flavors]]
-# No niri — same reason as flounder and flounder-sid (#918): niri is not
-# packaged for apt in Debian trixie, Debian sid or Ubuntu 26.04, and
-# manifests/desktops/niri.yaml has no apt section. grouper is Ubuntu, so
-# it was covered by that evidence but missed by the change.
+# No niri (#918): Ubuntu 26.04 has no niri package, and the apt section of
+# [desktops.niri] has a repository for Debian trixie only (tunaOS#5938).
 #
 # Nothing would have caught it either. With no packages.apt section the
 # installer skips the install without error, and the apt path `exit 0`s
@@ -2570,7 +2574,6 @@ build_iso = true
 # flounder:niri with no compositor (tunaOS#915); grouper:niri is not in
 # the published set, so it evidently never completed, but the
 # declaration was wrong either way.
-# Packaging it ourselves is tunaos-packages#136. Do not re-add without it.
 #
 # COSMIC, by contrast, IS buildable here and is now declared. Ubuntu has
 # no COSMIC in its own repos, but cosmic.yaml carries
@@ -2712,7 +2715,7 @@ branding = { accent = "#6226FB", gnome_accent = "purple", base = "Wolfi", homage
 upstream_track = "rolling"
 description = "Based on Wolfi (Chainguard's rolling glibc distribution)"
 experimental = true
-base_image = "cgr.dev/chainguard/wolfi-base:latest@sha256:046a67617955321254c25dcffa15f1e0d237249e244286edebf0e3a4ea526a22"
+base_image = "cgr.dev/chainguard/wolfi-base:latest@sha256:74d536b01031e1db25591bbad60e580f3cd971931b0137514156327da6b1ab3b"
 aliases = ["wolfi"]
 platforms = ["linux/amd64"]
 
@@ -3067,22 +3070,18 @@ build_iso = true
 # which is `condition: ubuntu` and publishes for resolute only, so on a
 # Debian base the package list has no source at all:
 #   E: Unable to locate package cosmic-comp   (and 18 more)
-# flounder:cosmic, LUKS run 31087927879. Same reason niri is absent
-# below; it fails louder only because apt exits 100 on an unknown name
-# while niri.yaml had no apt section at all, so that one installed
-# nothing and exited 0. Do not re-add without a Debian source for COSMIC.
+# flounder:cosmic, LUKS run 31087927879. Do not re-add without a Debian
+# source for COSMIC.
 #
 # That Debian source is what tunaOS#964 is building — our own
 # Tideforge-built debs, not another PPA (which wouldn't cover Debian
 # anyway). See manifests/desktops/cosmic.yaml's apt: block for the
 # current widen/publish status before re-adding this flavor.
-# No niri: it is not packaged for apt in Debian trixie, Debian sid or
-# Ubuntu 26.04 (all three checked), and manifests/desktops/niri.yaml
-# has no apt section as a result. Building it produced a PUBLISHED,
-# installable image with no compositor at all — `command -v niri` was
-# empty in ghcr.io/tuna-os/flounder:niri. See tunaOS#915; packaging it
-# ourselves is tracked in tunaos-packages#136 and needs a whole deb
-# toolchain this org does not have yet. Do not re-add without one.
+# No niri yet. The first flounder:niri was published with no compositor,
+# because niri had no apt section (tunaOS#915). It has one now, from
+# tideforge/debian-trixie (tunaOS#5938): [desktops.niri.packages.apt].
+# Still to do before the flavor: verify-desktop-experience.sh requires
+# `dms` on every niri image, and trixie packages no DMS.
 id = "xfce"
 stage = 2
 build_image = true
@@ -3181,7 +3180,8 @@ build_image = true
 # No cosmic — same reason as flounder above. The header on this variant
 # used to read "Has latest COSMIC natively"; it does not. sid returns
 # empty from madison for every cosmic binary, exactly like trixie.
-# No niri — same reason as flounder above (absent from Debian sid too).
+# No niri: Debian sid has no package, and the apt section of
+# [desktops.niri] has a repository for trixie only (tunaOS#5938).
 id = "xfce"
 stage = 2
 build_image = true
@@ -3493,6 +3493,14 @@ required = [
   "pipewire-pulse",
   # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
   "orca",
+  # What `gi.repository.Atspi` loads, for Orca and the e2e AT-SPI driver (the
+  # xfce list has the same three). Without glib-gir the installer was on screen
+  # and no page could be read: "Typelib file for namespace 'GObject', version
+  # '2.0' not found" (image-installer run 53109601687). at-spi2-core has Atspi's
+  # typelib; gobject-introspection-dev pulls DBus-1.0.typelib.
+  "at-spi2-core",
+  "gobject-introspection-dev",
+  "glib-gir",
   "cosmic-session",
   "cosmic-comp",
   # The display manager. Its cosmic-greeter.service runs greetd with /etc/greetd/cosmic-greeter.toml.
@@ -5116,6 +5124,59 @@ after_install = [
 ]
 
 [desktops.niri.packages]
+
+# Debian trixie only (tunaOS#5938): niri and xwayland-satellite come from
+# Tideforge. Trixie packages no quickshell or DMS, so the shell is the waybar
+# session of /usr/share/niri/config.kdl; every program that file starts is here.
+# lxpolkit is the polkit agent: its autostart entry applies to a niri session.
+# Ubuntu niri does not read this section (build_scripts/desktop/niri.sh).
+[desktops.niri.packages.apt]
+required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
+  "niri",
+  "xwayland-satellite",
+  "greetd",
+  "gtkgreet",
+  "cage",
+  "waybar",
+  "swaybg",
+  "sway-notification-center",
+  "fuzzel",
+  "swaylock",
+  "alacritty",
+  "network-manager-gnome",
+  "wl-clipboard",
+  "cliphist",
+  "lxpolkit",
+  "xdg-desktop-portal-gnome",
+  "xdg-desktop-portal-gtk",
+  "gnome-keyring",
+  "libpam-gnome-keyring",
+  "xdg-user-dirs",
+  "nautilus",
+  "pipewire",
+  "pipewire-pulse",
+  "wireplumber",
+  "brightnessctl",
+  "playerctl",
+  "pavucontrol",
+  "blueman",
+  "adwaita-icon-theme",
+  "papirus-icon-theme",
+  "fonts-font-awesome",
+  "fonts-noto-color-emoji",
+  "libegl-mesa0",
+  "libgl1-mesa-dri",
+  "mesa-vulkan-drivers",
+]
+
+[[desktops.niri.packages.apt.repos]]
+name = "tideforge"
+uri = "https://repo.tunaos.org/tideforge/debian-trixie/"
+suite = "./"
+keyring_url = "https://repo.tunaos.org/tideforge/debian-trixie/tideforge.gpg"
+condition = "debian-trixie"
 
 [desktops.niri.packages.fedora]
 required = [
@@ -7567,7 +7628,7 @@ gpg_fingerprint = "A2A6AE245C8B2FC3A5CCCC5487283E7A6DFC22BC"
 # btrfs fs-verity fix). installer-medium/docs/cells.md is the generated table.
 # fisherman_ref is the tuna-os/fisherman `dev` commit the medium builds
 # `fishermand` from (a static Go binary; docs/FISHERMAND.md there). Resolved
-# 2026-12-31 with `gh api repos/tuna-os/fisherman/commits/dev`. It has the
+# 2027-01-01 with `gh api repos/tuna-os/fisherman/commits/dev`. It has the
 # Cancel that holds during the disk check (#597; before it, the disk could
 # still be erased) and the fixes that only tuna-os/installer branches had
 # (#595). It also moves the running system to the disk on a btrfs seed
@@ -7576,6 +7637,13 @@ gpg_fingerprint = "A2A6AE245C8B2FC3A5CCCC5487283E7A6DFC22BC"
 # It maps the LUKS root as "root", so a bootc update can still boot (#613,
 # tunaOS#5780). SysInstall Run seals no TPM key with Secure Boot off (#615,
 # tuna-os/ohio#590); gnome-setup patch 0013 asks for the passphrase there.
+# A systemd-boot target gets the distro shim of the live image on its ESP
+# (#618, tunaOS#6597), a failed or cancelled install on a shared disk removes
+# its new partitions (#616), and the daemon stops with idle clients (#621).
+# The install itself puts a recovery key on the disk, so a disk that only the
+# TPM opens has a second way in before a frontend acts, and it handles an ESP
+# with UKIs only, as Icefish has (#622). The running system can move from a CD
+# and from a systemd-boot medium (#623).
 # Until 2026-12-30 the medium built an installer commit
 # (4d101ccc).
 # Move the pin with a reviewed bump, never to a branch name.
@@ -7591,7 +7659,7 @@ schema_version = 2
 systemd_repo = "https://github.com/systemd/systemd.git"
 systemd_ref = "5371d8fe424c2183db505f570c9465691b9da489"
 fisherman_repo = "https://github.com/tuna-os/fisherman.git"
-fisherman_ref = "34e1104b0b75c4d12a2cf097214ea3fbbf498057"
+fisherman_ref = "ad7f032cd0ed97cb8f22cdcf086d1f347ae05632"
 chunk_bytes = 134217728
 headless = ["base"]
 
@@ -7619,7 +7687,7 @@ promoted = true
 # has no flavor for them and their layout is declared here. Both are composefs
 # images with a kernel older than the btrfs fs-verity fix (6.19.11 and 7.0.11
 # in the images read on 2026-11-25), so the fs-verity rule gives ext4, not
-# btrfs. Move a row to btrfs when its image ships a kernel at 7.4-rc2 or later.
+# btrfs. Move a row to btrfs when its image ships a kernel at 7.3.8 (in 7.3) or 7.4-rc2 or later.
 # live_payload = "image" marks a sibling whose image carries the live payload
 # itself (Icefish, built in with Nix): no Containerfile.live layer, no probe,
 # so the whole layout is declared (tunaOS#5291; installer-medium/README.md).
@@ -7666,6 +7734,21 @@ secure_boot = "tunaos-key"
 # terminal, among them), so the medium bakes that set (#6621).
 flatpak_set = "image"
 secure_boot_reason = "BuildStream image built without secure_boot_signing: gnome-build-meta's systemd-boot carries a public test key, so tunaOS CI signs (tunaOS#4955)"
+
+# Icefish builds the live payload into its image with Nix
+# (icefish/modules/medium-live.nix), so the row says live_payload = "image"
+# and declares the whole layout. Not promoted until a dispatch of the 7-stage
+# e2e passes.
+[[installer_medium.cells]]
+cell = "icefish:gnome"
+filesystem = "ext4"
+bootloader = "systemd-boot"
+backend = "composefs"
+live_payload = "image"
+sealed_uki = true
+reason = "Nix sibling image built in icefish/: a sealed composefs UKI with systemd-boot; nixos-bootc sets the install filesystem to ext4, the only root file system in its initrd"
+secure_boot = "tunaos-key"
+secure_boot_reason = "Nix image: nixos-bootc Secure Boot signing is off in Icefish, so systemd-boot and the UKI are unsigned and tunaOS CI signs (tunaOS#4955)"
 
 # Snapper: the Ubuntu Core Desktop snaps as a bootc image, built in this
 # repository (snapper/). The image carries the live payload itself
@@ -7865,7 +7948,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "12541009366566a51e389514ffc8fc955a68bd1e8562c046ae321ad37edbc375"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "8e4b88ef1a6802a9ac50e6c0998c3e9624754a54365e9d7f8243dfd0bab3edf2"
+target_observation_sha256 = "621a0b5618eb6d0c810a3ed3773b9fe9a1f7501bf468733de182350a3d5093bd"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"
