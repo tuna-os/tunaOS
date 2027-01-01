@@ -1,8 +1,10 @@
 """tunaOS#5608: the groundwork for strictly confined in-house session snaps.
 
-All in-house session snaps are still `confinement: devmode`: as a strict snap
-the Xfce session did not start (runs 52425515838 and 53019784619). What is in
-place for the switch: snapper/ci.sh connects the plugs snapd does not auto-connect
+The Xfce session snap is `confinement: strict`; the other in-house snaps are
+still `devmode`. Strict Xfce is unproven until `gate (xfce)` passes. Run
+53019784619 did not start because seccomp refused `lsm_get_self_attr` to the
+session's dbus-daemon, which ends the private session bus. What is in place:
+snapper/ci.sh connects the plugs snapd does not auto-connect
 (login-session-control, login-session-observe, hardware-observe), the Xfce
 recipe holds the plugs and bus names that run 52779447825 recorded, and the boot
 gate fails on any AppArmor denial of the session snap's own profiles. A new
@@ -39,9 +41,9 @@ REPORT = ROOT / "snapper" / "rootfs" / "usr" / "libexec" / "snapper-report"
 FILTER = REPORT.with_name("snapper-session-denials")
 CHECK = ROOT / "snapper" / "check-session-denials"
 
-# The in-house sessions proven strict. Each slice of #5608 adds its snap here
+# The in-house sessions set to strict. Each slice of #5608 adds its snap here
 # when it flips.
-STRICT: set[str] = set()
+STRICT = {"xfce-desktop-session"}
 
 # The sessions whose recipe already declares the manual plugs below.
 PLUGGED = ("xfce-desktop-session",)
@@ -68,7 +70,7 @@ def inhouse_snaps() -> list[str]:
     return sorted(p.parent.parent.name for p in SNAPS.glob("*/snap/snapcraft.yaml"))
 
 
-def test_only_the_proven_sessions_are_strict():
+def test_only_the_flipped_sessions_are_strict():
     snaps = inhouse_snaps()
     assert snaps == [
         "cosmic-desktop-session",
@@ -771,3 +773,29 @@ def test_the_snapd_rules_let_the_strict_session_open_udmabuf():
             added.append(line.removeprefix("+").strip())
     code = [line for line in added if line and not line.startswith(("#", "//"))]
     assert code == ["/dev/udmabuf rw,", 'spec.TagDevice(`KERNEL=="udmabuf"`)']
+
+
+def test_the_snapd_rules_let_the_strict_session_start_its_bus():
+    # dbus-daemon asks libapparmor for its own label with lsm_get_self_attr.
+    # seccomp refused it with EPERM, libapparmor falls back to /proc only on
+    # ENOSYS, and the daemon ended: "Failed to start message bus: Error getting
+    # AppArmor context of bus" (run 53019784619, serial.log).
+    patch = ROOT / "snapper" / "snapd" / "0008-session-snap-dbus-label.patch"
+    added: dict[str, list[str]] = {}
+    current = ""
+    for line in patch.read_text(encoding="utf-8").splitlines():
+        if line.startswith("+++ b/"):
+            current = line[len("+++ b/") :]
+        elif line.startswith("+"):
+            added.setdefault(current, []).append(line[1:].strip())
+    rules = [
+        line
+        for line in added["interfaces/builtin/wayland.go"]
+        if line and not line.startswith("#")
+    ]
+    # One read-only syscall: nothing for the other calls the record names.
+    assert rules == ["lsm_get_self_attr"]
+    assert any(
+        "lsm_get_self_attr" in line
+        for line in added["interfaces/builtin/wayland_test.go"]
+    )
