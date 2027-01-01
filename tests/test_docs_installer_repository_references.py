@@ -6,8 +6,9 @@ to them as if they were the active source.
 
 This is a scoped gate, not a link checker: it rejects the two archived
 repository names in Markdown. The failure catalog in docs/ci-troubleshooting/
-may name them where a numbered row describes the incident the move fixed; the
-exception is that one row shape, not the whole file.
+may name them where a file that was a numbered row of the old table (front matter
+`legacy_row`) describes the incident the move fixed; the exception is that file
+shape, not the whole directory.
 
 The expected map stays in this test, so a future rename fails here and gets a
 deliberate documentation update.
@@ -34,9 +35,10 @@ ARCHIVED_TO_ACTIVE = {
 _ARCHIVED = re.compile(
     r"(?<![\w-])(" + "|".join(re.escape(name) for name in ARCHIVED_TO_ACTIVE) + r")(?![\w-])"
 )
-# A numbered row of the failure catalog in docs/ci-troubleshooting/.
-_HISTORICAL_ROW = re.compile(r"^\| \d+ \|")
-_CATALOG = "docs/ci-troubleshooting/failure-catalog.md"
+# A failure file in docs/ci-troubleshooting/failures/ that was a numbered row of
+# the old failure-catalog.md table keeps that number as `legacy_row`.
+_HISTORICAL_ROW = re.compile(r"\A---\n(?:[^\n]*\n)*?legacy_row: \d+\n(?:[^\n]*\n)*?---\n")
+_FAILURES = "docs/ci-troubleshooting/failures/"
 
 
 def _markdown_files() -> list[str]:
@@ -53,9 +55,10 @@ def _stale_references() -> list[str]:
         path = ROOT / relative
         if not path.is_file():
             continue
-        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-            if relative == _CATALOG and _HISTORICAL_ROW.match(line):
-                continue
+        text = path.read_text(encoding="utf-8")
+        if relative.startswith(_FAILURES) and _HISTORICAL_ROW.match(text):
+            continue
+        for number, line in enumerate(text.splitlines(), 1):
             for match in _ARCHIVED.finditer(line):
                 found.append(
                     f"{relative}:{number}: {match.group(1)} is archived; "
@@ -73,5 +76,6 @@ def test_the_gate_catches_an_archived_reference_outside_the_catalog_rows() -> No
     assert _ARCHIVED.search("from `projectbluefin/bootc-installer`")
     assert not _ARCHIVED.search("https://github.com/tuna-os/fisherman")
     assert not _ARCHIVED.search("_upstream-snapshots/fisherman/")
-    assert _HISTORICAL_ROW.match("| 30 | `marlin:cosmic` installs fail")
+    assert _HISTORICAL_ROW.match('---\nsymptom: "x"\narea: "build"\nlegacy_row: 30\n---\n\nbody')
+    assert not _HISTORICAL_ROW.match('---\nsymptom: "x"\narea: "build"\n---\n\nlegacy_row: 30\n')
     assert not _HISTORICAL_ROW.match("| **fisherman** | Disk installer")

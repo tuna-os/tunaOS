@@ -57,6 +57,7 @@ def test_unknown_keys_are_rejected_at_every_schema_level(path):
     ((), "schema_version", True), ((), "schema_version", 2),
     ((), "build", []), ((), "variants", []), ((), "variants", {}),
     ((), "iso_groups", {}), ((), "sibling_images", {}),
+    (("installer",), "btrfs_cells", ["bonito"]),
     (("build",), "global_platforms", "linux/arm64"),
     (("build",), "global_platforms", []),
     (("build",), "global_platforms", ["linux/mips64"]),
@@ -481,7 +482,8 @@ def test_renovate_only_pin_update_keeps_live_suite_green(tmp_path):
                  "scripts/lib/tunaos_packages.py", "scripts/lib/package_catalogs.py", "scripts/lib/desktop_operations.json",
                  "scripts/lib/iso_builder_config.py", "scripts/lib/flatpak_preinstall.py",
                  "scripts/lib/installer_medium.py", "scripts/lib/build-config.sh",
-                 "scripts/iso-e2e.sh", "scripts/resolve-flavor.sh",
+                 "scripts/iso-e2e.sh", "scripts/resolve-flavor.sh", "scripts/promote-tags.sh",
+                 "scripts/publish-package-manifest.sh", "scripts/push-candidate-manifest.sh",
                  "just/utilities.just", ".github/workflows/reusable-build-image.yml",
                  "tests/test_primary_config.py"):
         target = checkout / name
@@ -509,7 +511,7 @@ def test_renovate_only_pin_update_keeps_live_suite_green(tmp_path):
     assert next(v for v in emitted["variants"] if v["id"] == variant_id)["base_image"] == replacement
 
 
-@pytest.mark.parametrize("suffix", ["amd64", "arm64", "linux-amd64", "testing", "20261020", "amd64-20261020"])
+@pytest.mark.parametrize("suffix", ["amd64", "arm64", "linux-amd64", "testing", "signing", "20261020", "amd64-20261020"])
 def test_generated_publication_tag_collisions_are_rejected(suffix):
     document = config.load()
     document["variants"]["bonito-rawhide"]["tag_suffix"] = suffix
@@ -553,19 +555,28 @@ def test_publication_validator_tracks_workflow_tag_producers():
     import re
     workflow = (ROOT / ".github/workflows/reusable-build-image.yml").read_text()
     # A producer change must update the namespace model and collision fixtures.
-    copies = set(re.findall(r'^\s+copy_retry "([^"\n]+)"', workflow, re.MULTILINE))
+    # Promote's tag writers live in scripts/promote-tags.sh and package manifest
+    # publishing lives in scripts/publish-package-manifest.sh (tunaOS#3061).
+    promote = (ROOT / "scripts/promote-tags.sh").read_text()
+    publish_packages = (ROOT / "scripts/publish-package-manifest.sh").read_text()
+    copies = set(re.findall(r'^\s+copy_retry "([^"\n]+)"', promote, re.MULTILINE))
     canonical = "${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}"
     alias = "${IMAGE_REGISTRY}/${alias_name}:${DEFAULT_TAG}"
     assert copies == {canonical, canonical + "-${DATE_TAG}", canonical + "-${arch}",
                       canonical + "-testing",
+                      # staging, in the image and every alias repository
+                      "${IMAGE_REGISTRY}/${repo}:${DEFAULT_TAG}-signing",
                       canonical + "-${arch}-${DATE_TAG}", alias, alias + "-${DATE_TAG}"}
-    assert 'DATE_TAG="$(date +%Y%m%d)"' in workflow
-    assert 'arch="${platform#linux/}"' in workflow
-    assert 'arch="${arch//\\//-}"' in workflow
+    assert 'DATE_TAG="$(date +%Y%m%d)"' in promote
+    assert 'arch="${platform#linux/}"' in promote
+    assert 'arch="${arch//\\//-}"' in promote
     assert 'type=raw,value=${{ env.DEFAULT_TAG}}' in workflow
-    assert '$IMAGE_REGISTRY/$IMAGE_NAME:${tag}-candidate' in workflow
+    push_candidate = (ROOT / "scripts/push-candidate-manifest.sh").read_text()
+    assert "run: scripts/push-candidate-manifest.sh" in workflow
+    assert '$IMAGE_REGISTRY/$IMAGE_NAME:${tag}-candidate' in push_candidate
     assert canonical + '-${SAFE_PLATFORM}"' in workflow
-    assert canonical + '-${SAFE_PLATFORM}.packages"' in workflow
+    assert "run: scripts/publish-package-manifest.sh" in workflow
+    assert canonical + '-${SAFE_PLATFORM}.packages"' in publish_packages
 def test_iso_delivery_cutover_target_semantics_are_strict():
     document = config.load()
     target = {

@@ -1,7 +1,9 @@
 """Tuna Desktop (formerly Roost) admission must preserve signed sourcing and an installed-session gate."""
 import hashlib
+import re
 import subprocess
 from pathlib import Path
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,14 +38,18 @@ def test_tuna_cells_are_amd64_images_without_iso_expansion():
     for variant in admitted:
         flavor = next(f for f in variant["flavors"] if f["id"] == "tuna")
         assert flavor["stage"] == 2
-        # sailfin:tuna is amd64 too: the aarch64 index lacks beta.3 (tunaOS#5813).
-        assert flavor["platforms"] == ["linux/amd64"]
+        # marlin's tuna flavor also declares arm64: the tuna-desktop package is
+        # served for aarch64 by repo.tunaos.org/pacman/arch/aarch64.
+        # sailfin:tuna is amd64-only: the aarch64 index lacks beta.3 (tunaOS#5813),
+        # and so does rpm/el10/aarch64 for the EL10 cells (tunaOS#5973).
+        expected = ["linux/amd64", "linux/arm64"] if variant["id"] == "marlin" else ["linux/amd64"]
+        assert flavor["platforms"] == expected
         assert not flavor.get("promotion_hold", False)
         assert not flavor["build_iso"]
         assert not flavor["build_qcow2"]
         assert flavor["luks_e2e"] is False
     manifest = yaml.safe_load((ROOT / "manifests/desktops/tuna.yaml").read_text())
-    assert "tunaos/tuna-desktop=1.0.0beta.3-1" in manifest["packages"]["pacman"]
+    assert "tunaos/tuna-desktop=1.0.0beta.4-1" in manifest["packages"]["pacman"]
     assert "orca" in manifest["packages"]["pacman"], "the Screen Reader key needs distribution Orca"
     assert manifest["display_manager"] == "gdm"
     assert "tuna-gdm-theme.sh" in manifest["post_install"]
@@ -54,20 +60,22 @@ def test_guppy_tuna_promotion_hold_reaches_reusable_workflow():
     reusable_workflow = (ROOT / ".github/workflows/reusable-build-image.yml").read_text()
     assert "promotion_hold: (.promotion_hold // false)" in matrix_workflow
     assert "promotion_hold: .promotion_hold" in matrix_workflow
-    assert "promote: ${{ !matrix.promotion_hold }}" in matrix_workflow
+    assert ("promote: ${{ !matrix.promotion_hold && "
+            "github.event.repository.default_branch == github.ref_name }}"
+            in matrix_workflow)
     assert "inputs.promote" in reusable_workflow
 
 
 def test_all_tuna_bases_use_gdm_and_remove_greetd_components():
     arch = yaml.safe_load((ROOT / "manifests/desktops/tuna-arch.yaml").read_text())
     assert arch["display_manager"] == "gdm"
-    assert "tuna-gdm-theme.sh" in arch["post_install"]
+    assert "tuna-greeter.sh" in arch["post_install"]
     assert "gdm" in arch["packages"]["pacman"]
     # tuna-desktop's packaging/marlin/Containerfile admits the tuna-shell
     # GeoClue agent right after installing the package (v1.0.0-beta.3). Every
-    # format pins beta.3, so the Arch adapter and the shared profile both run it.
+    # format pins beta.3 or later, so the Arch adapter and the shared profile both run it.
     assert arch["post_install"][0] == "tuna-geoclue-agent-policy.sh"
-    assert "tunaos/tuna-desktop=1.0.0beta.3-1" in arch["packages"]["pacman"]
+    assert "tunaos/tuna-desktop=1.0.0beta.4-1" in arch["packages"]["pacman"]
     hook = (ROOT / "build_scripts/desktop/tuna-geoclue-agent-policy.sh").read_text()
     assert "\nTUNA_IMAGE_BUILD=1 /usr/libexec/tuna-geoclue-agent-policy\n" in hook
 
@@ -92,7 +100,7 @@ def test_all_tuna_bases_use_gdm_and_remove_greetd_components():
     assert not any("greetd" in script for script in shared["post_install"])
 
 
-def test_pull_requests_build_every_admitted_tuna_image_in_ci():
+def test_pull_requests_select_admitted_tuna_images_in_ci():
     config = rollout()
     admitted = {
         variant["id"]
@@ -101,28 +109,34 @@ def test_pull_requests_build_every_admitted_tuna_image_in_ci():
     }
     workflow = yaml.safe_load((ROOT / ".github/workflows/tuna-pr-images.yml").read_text())
     event = workflow.get("on", workflow.get(True))
-    # Pull requests only, and nothing else: these jobs reach the publish
-    # credential resolver, which refuses merge_group. The workflow-level path
+    # Pull requests and merge-queue-builds.yml (workflow_call). Neither
+    # publishes, so the credential resolver stops at "none". The workflow-level path
     # filter only decides whether the run starts; the detector below stays the
     # authority on relevance. tests/test_pr_workflow_path_filters.py checks the
     # filter is a superset of the detector over every tracked file.
-    assert set(event) == {"pull_request"}
+    assert set(event) == {"pull_request", "workflow_call"}
     assert "paths-ignore" not in event["pull_request"]
     filter_paths = event["pull_request"]["paths"]
     for path in ("build_scripts/**", "system_files_overrides/**", "tunaos.toml"):
         assert path in filter_paths
     assert workflow["permissions"]["contents"] == "read"
     detector = workflow["jobs"]["tuna_build_inputs"]
-    assert detector["if"] == "github.event_name == 'pull_request' && !github.event.pull_request.draft"
+    # Queue entries; on a pull request only the base image branches, whose
+    # auto-merge needs that run, a fork, and the full-matrix label.
+    assert detector["if"] == (
+        "github.event_name == 'merge_group' || (github.event_name == 'pull_request' "
+        "&& !github.event.pull_request.draft "
+        "&& (startsWith(github.head_ref, 'renovate/base-image-') "
+        "|| startsWith(github.head_ref, 'automation/base-image-') "
+        "|| github.event.pull_request.head.repo.full_name != github.repository "
+        "|| contains(github.event.pull_request.labels.*.name, 'full-matrix')))"
+    )
     assert detector["permissions"] == {"contents": "read", "pull-requests": "read"}
     assert detector["outputs"]["relevant"] == "${{ steps.filter.outputs.relevant }}"
 
     job = workflow["jobs"]["tuna_pr_images"]
     assert job["needs"] == "tuna_build_inputs"
-    assert job["if"] == (
-        "github.event_name == 'pull_request' && "
-        "needs.tuna_build_inputs.outputs.relevant == 'true'"
-    )
+    assert job["if"] == "needs.tuna_build_inputs.outputs.relevant == 'true'"
     # actions: write only satisfies GitHub's caller-covers-callee startup
     # check (reusable-build-image.yml's Live overlay job declares it). That
     # job never runs on pull_request (#4159), so PR code cannot use it.
@@ -139,21 +153,24 @@ def test_pull_requests_build_every_admitted_tuna_image_in_ci():
     assert job["strategy"]["matrix"]["variant"] == (
         "${{ fromJSON(needs.tuna_build_inputs.outputs.variants) }}"
     )
-    # Shared inputs and the Gentoo recipe must include the newly admitted cell.
-    # Run 41215956243 had no Guppy job when the detector's list omitted it.
+    # Shared inputs omit guppy; its recipe and the selector still select it.
     import json
-    for path in ("build_scripts/lib.sh", "Containerfile.gentoo"):
+    for path, expected in (
+        ("build_scripts/lib.sh", admitted - {"guppy"}),
+        ("Containerfile.gentoo", {"guppy"}),
+        (".github/scripts/tuna-pr-build-inputs.sh", admitted),
+    ):
         selected = subprocess.run(
             ["bash", str(ROOT / ".github/scripts/tuna-pr-build-inputs.sh"), "--variants"],
             input=path + "\n", text=True, capture_output=True, check=True,
         )
         all_variants = json.loads(selected.stdout)
-        assert set(all_variants) == admitted, path
-        assert len(all_variants) == len(admitted), path
+        assert set(all_variants) == expected, path
+        assert len(all_variants) == len(expected), path
     variant_workflow = yaml.safe_load((ROOT / ".github/workflows/build-variant.yml").read_text())
     build_base = variant_workflow["jobs"]["build_base"]["with"]
-    assert build_base["publish"] == "${{ github.event_name != 'pull_request' }}"
-    assert build_base["sbom"] == "${{ github.event_name != 'pull_request' }}"
+    assert build_base["publish"] == """${{ !contains(fromJSON('["pull_request","merge_group"]'), github.event_name) }}"""
+    assert build_base["sbom"] == """${{ !contains(fromJSON('["pull_request","merge_group"]'), github.event_name) }}"""
 
 
 def test_tuna_build_input_filter_catches_sources_and_ignores_docs():
@@ -527,8 +544,10 @@ def test_tuna_package_signatures_cannot_be_silently_disabled():
     context = containerfile.split("FROM scratch AS context\n", 1)[1].split("FROM ", 1)[0]
     assert "COPY experiences /experiences" in context, "public key is missing from the mounted build context"
     stage = containerfile.split("FROM base-no-de AS tuna\n", 1)[1].split("FROM ", 1)[0]
-    assert "SigLevel = Required DatabaseOptional" in stage
-    assert "pacman-key --lsign-key 4E5CC9F8B3B521793D95266E629BE6EA45188366" in stage
+    repo = (ROOT / "build_scripts/desktop/arch-tunaos-repo.sh").read_text()
+    assert "arch-tunaos-repo.sh add" in stage
+    assert "SigLevel = Required DatabaseOptional" in repo
+    assert "pacman-key --lsign-key 4E5CC9F8B3B521793D95266E629BE6EA45188366" in repo
     assert "install-desktop.sh tuna" in stage
     assert "RUN bootc container lint" in stage
 
@@ -709,16 +728,114 @@ def test_upgrades_from_the_roost_flavor_are_covered():
     assert not any(f["id"] == "roost" for f in variant["flavors"])
 
 
-def test_the_tuna_contract_rejects_the_removed_greeter():
-    """tuna-desktop is GDM-only and stopped shipping tuna-greeter
-    (tuna-os/tunaos-packages#950); the pinned rebuild must not bring it back,
-    nor its roost-greeter link."""
+def greeter_contract(root: Path, owner: str = "tuna-desktop") -> subprocess.CompletedProcess:
+    """Run tuna_greeter_contract on a scratch root with a fixed package owner."""
+    script = (ROOT / "build_scripts/checks/verify-desktop-experience.sh").read_text()
+    function = re.search(r"^tuna_greeter_contract\(\) \{\n.*?^\}$", script, re.M | re.S).group(0)
+    body = f"set -euo pipefail\ntuna_installed_file_owner() {{ echo {owner}; }}\n{function}\ntuna_greeter_contract pacman '{root}' || exit 1"
+    return subprocess.run(["bash", "-c", body], capture_output=True, text=True)
+
+
+def greeter_root(tmp_path: Path, *binaries: str, unit: str | None = None) -> Path:
+    """A root with these programs, and the unit as the beta.4 package has it."""
+    (tmp_path / "usr/bin").mkdir(parents=True)
+    (tmp_path / "usr/lib/systemd/user").mkdir(parents=True)
+    for name in binaries:
+        path = tmp_path / "usr/bin" / name
+        path.write_text("#!/bin/sh\necho 1.0.0-beta.4\n")
+        path.chmod(0o755)
+    if unit:
+        (tmp_path / "usr/lib/systemd/user/tuna-greeter.service").write_text(f"[Service]\nExecStart={unit}\n")
+    return tmp_path
+
+
+GDM_GREETER = "/usr/bin/tuna-compositor --greeter"
+
+
+def test_the_tuna_contract_rejects_the_removed_greeter(tmp_path):
+    """The greetd tuna-greeter left the package (tuna-os/tunaos-packages#950).
+    It had no user unit; neither it nor its roost-greeter link may come back."""
+    result = greeter_contract(greeter_root(tmp_path, "tuna-greeter"))
+    assert result.returncode != 0
     script = (ROOT / "build_scripts/checks/verify-desktop-experience.sh").read_text()
     case = script.split("\ntuna)\n", 1)[1].split("\n\t;;", 1)[0]
     code = "\n".join(line for line in case.splitlines() if not line.lstrip().startswith("#"))
-    assert 'echo "/usr/bin/tuna-greeter is still installed"' in code
+    assert 'tuna_greeter_contract "$tuna_backend" || exit 1' in code
     assert "for name in compositor session shell-host shell-gtk ibus-bridge greeter; do" in code
-    assert "for binary in tuna-compositor tuna-session tuna-shell-host tuna-shell-gtk tuna-ibus-bridge tuna-wallpaper-svg; do" in code
+    assert "for binary in $(tuna_session_programs); do" in code
+
+
+OLDER = {"tuna-compositor", "tuna-session", "tuna-shell-gtk", "tuna-ibus-bridge", "tuna-wallpaper-svg"}
+
+
+@pytest.mark.parametrize(
+    "installed,wanted",
+    [
+        (("tuna-shell-host",), {"tuna-shell-host"}),
+        ((), {"tuna-shell-host"}),
+        (("runa-tuna", "tuna-settings"), {"runa-tuna", "tuna-settings"}),
+        (("runa-tuna",), {"runa-tuna", "tuna-settings"}),
+        (("tuna-settings",), {"runa-tuna", "tuna-settings"}),
+    ],
+    ids=["beta.4", "no-shell", "beta.5", "no-settings", "no-runa"],
+)
+def test_the_tuna_contract_asks_for_the_shell_of_the_installed_release(tmp_path, installed, wanted):
+    """beta.5 ships Runa and no tuna-shell-host; beta.3 and beta.4 the reverse."""
+    script = (ROOT / "build_scripts/checks/verify-desktop-experience.sh").read_text()
+    function = re.search(r"^tuna_session_programs\(\) \{\n.*?^\}$", script, re.MULTILINE | re.DOTALL).group(0)
+    root = greeter_root(tmp_path, *installed)
+    result = subprocess.run(
+        ["bash", "-c", f'set -euo pipefail\n{function}\ntuna_session_programs "$1"', "programs", str(root)],
+        check=True, capture_output=True, text=True,
+    )
+    assert set(result.stdout.split()) == OLDER | wanted
+
+
+def test_the_tuna_contract_accepts_a_package_without_a_greeter(tmp_path):
+    """beta.3, which the RPM and DEB indexes serve."""
+    assert greeter_contract(greeter_root(tmp_path)).returncode == 0
+
+
+def test_the_tuna_contract_accepts_the_inactive_gdm_login_screen(tmp_path):
+    """beta.4 (tuna-os/tunaos-packages#1187); marlin:tuna, job 157916144691."""
+    root = greeter_root(tmp_path, "tuna-greeter", "tuna-x11-frames", unit=GDM_GREETER)
+    result = greeter_contract(root)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize(
+    "binaries,unit,owner",
+    [
+        (("tuna-x11-frames",), GDM_GREETER, "tuna-desktop"),
+        (("tuna-greeter",), GDM_GREETER, "tuna-desktop"),
+        (("tuna-greeter", "tuna-x11-frames"), "/usr/bin/tuna-greeter", "tuna-desktop"),
+        (("tuna-greeter", "tuna-x11-frames"), GDM_GREETER, "other"),
+    ],
+    ids=["no-greeter", "no-x11-frames", "not-the-gdm-unit", "wrong-owner"],
+)
+def test_the_tuna_contract_rejects_an_incomplete_login_screen(tmp_path, binaries, unit, owner):
+    assert greeter_contract(greeter_root(tmp_path, *binaries, unit=unit), owner).returncode != 0
+
+
+@pytest.mark.parametrize("how", ["file", "symlink", "wants"])
+def test_the_tuna_contract_rejects_an_active_login_screen(tmp_path, how):
+    root = greeter_root(tmp_path, "tuna-greeter", "tuna-x11-frames", unit=GDM_GREETER)
+    shipped = root / "usr/share/tuna-desktop/greeter/gnome-login.session.conf"
+    shipped.parent.mkdir(parents=True)
+    shipped.write_text("[Unit]\nRequires=tuna-greeter.service\n")
+    assert greeter_contract(root).returncode == 0
+    if how == "wants":
+        link = root / "etc/systemd/user/gnome-session.target.wants/tuna-greeter.service"
+        link.parent.mkdir(parents=True)
+        link.symlink_to("/usr/lib/systemd/user/tuna-greeter.service")
+    else:
+        drop_in = root / "etc/systemd/user/gnome-session@gnome-login.target.d/gnome-login.session.conf"
+        drop_in.parent.mkdir(parents=True)
+        if how == "file":
+            drop_in.write_text(shipped.read_text())
+        else:
+            drop_in.symlink_to(shipped)
+    assert greeter_contract(root).returncode != 0
 
 
 def test_retired_roost_tags_cannot_be_promoted_by_the_rename():

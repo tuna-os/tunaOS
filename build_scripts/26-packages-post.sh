@@ -19,7 +19,6 @@ curl --retry 3 --fail -L \
 	"https://github.com/ryanoasis/nerd-fonts/releases/download/v3.4.0/JetBrainsMono.tar.xz" \
 	-o "$DOWNLOADS_DIR/JetBrainsMono.tar.xz"
 
-# The Flathub descriptor is fetched and checked by lib/fetch-flathub-repo.sh below.
 curl --retry 3 --fail \
 	-o "$DOWNLOADS_DIR/bluefin.pdf" "https://github.com/ublue-os/bluefin-docs/releases/download/0.1/bluefin.pdf"
 
@@ -46,6 +45,11 @@ mkdir -p /etc/flatpak/remotes.d
 # Nothing below needs the downloads. Leaving bluefin.pdf
 # in /var/tmp trips `bootc container lint` var-tmpfiles (tunaOS#4379).
 rm -rf "$DOWNLOADS_DIR"
+
+# rpak — preferred Flatpak CLI wrapper (tunaOS#4115). Installed alongside
+# /usr/bin/flatpak from its own script (see install-rpak.sh) so every base
+# gets it without overwriting the underlying Flatpak engine.
+"$(dirname "$0")/install-rpak.sh"
 
 # Select the variant's Plymouth theme before the initramfs is rebuilt below,
 # so dracut picks it up. The variant-to-theme table lives in

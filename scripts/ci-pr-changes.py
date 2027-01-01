@@ -3,8 +3,8 @@
 
 Evaluates one entry of .github/pr-filters.yml against `git diff BASE...HEAD`
 and prints `true` (run the check) or `false` (report success without running
-it). The Pipelines-as-Code checks in .tekton/ call it after their clone; it is
-the cluster-side replacement for pr.yml's dorny/paths-filter `changes` job.
+it). pr.yml's `changes` job calls it once per required check and skips the
+gated workflow call on `false`; it replaced a dorny/paths-filter job.
 
 Glob syntax follows that job (picomatch): `**` crosses `/`, `**/` also matches
 no directory at all, `*` and `?` do not cross `/`, and a leading `!` negates.

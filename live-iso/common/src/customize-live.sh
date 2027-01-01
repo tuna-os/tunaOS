@@ -113,6 +113,26 @@ touch "${TUNA_SESSION_ROOT:-}/etc/bootc-installer/live-iso-mode"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+# repo.tunaos.org is gone (docs/adr/0019-packages-from-ghcr.md); published
+# images still name it in their repo files. When the caller runs the GHCR
+# package shim and gives its address, resolve the build-time shim name to it
+# (the container's /etc/hosts is not part of the image) and point the repo
+# files at the shim so dnf works. The EXIT hook writes the canonical URLs
+# back, so every exit path (detect-only, failure, success) ships them.
+# TUNA_REPO_HOSTS_FILE is a test hook; the container's own file is /etc/hosts.
+_repo_shim_restore() {
+	[[ -n "${TUNA_REPO_SHIM_ADDR:-}" ]] || return 0
+	tunaos_repo_restore "${TUNA_SESSION_ROOT}"
+}
+if [[ -n "${TUNA_REPO_SHIM_ADDR:-}" ]]; then
+	# shellcheck source=/dev/null
+	source "${SCRIPT_DIR}/tunaos-repo.sh"
+	echo "${TUNA_REPO_SHIM_ADDR} ${TUNAOS_REPO_BUILD_HOST}" >>"${TUNA_REPO_HOSTS_FILE:-/etc/hosts}"
+	export TUNAOS_REPO_SHIM_PRESENT=1
+	trap _repo_shim_restore EXIT
+	tunaos_repo_activate "${TUNA_SESSION_ROOT}"
+fi
+
 # ── 1. Desktop detection ──────────────────────────────────────────────────────
 # TUNA_SESSION_ROOT lets the bats tests point detection at a fake root.
 _SR="${TUNA_SESSION_ROOT:-}"
@@ -477,6 +497,11 @@ Requires=tunaos-live-ssh-credentials.service
 After=tunaos-live-ssh-credentials.service
 EOF
 	systemctl enable tunaos-live-ssh-credentials.service "$SSH_UNIT"
+	# A published image carries a preset that turns SSH off (tunaOS#6031). If the
+	# live boot is a first boot, this earlier file keeps the two units on.
+	mkdir -p /usr/lib/systemd/system-preset
+	printf 'enable %s\n' tunaos-live-ssh-credentials.service "$SSH_UNIT" \
+		>/usr/lib/systemd/system-preset/00-tunaos-live-e2e.preset
 
 	# ── Dev-ISO diagnostics dump ──────────────────────────────────────────
 	#
@@ -741,6 +766,8 @@ if [[ -n "${INSTALLER_APP}" ]]; then
 			[[ -n "${_pid//[!0-9]/}" ]] || continue
 			kill "$_pid" 2>/dev/null || true
 		done
+		# This EXIT trap replaces the shim one set at the top of the script.
+		_repo_shim_restore
 	}
 	trap _reap_live_buses EXIT
 
@@ -894,6 +921,13 @@ if [[ -n "${INSTALLER_APP}" ]]; then
 			https://dl.flathub.org/repo/flathub.flatpakrepo ||
 			echo "WARN: could not add flathub remote (network?); continuing"
 	fi
+	# Register FlatPark beside Flathub on live media when the image shipped its
+	# pinned descriptor (tunaOS#4115), without overwriting user/existing config.
+	if [ -f /etc/flatpak/remotes.d/flatpark.flatpakrepo ]; then
+		flatpak remote-add --system --if-not-exists flatpark \
+			/etc/flatpak/remotes.d/flatpark.flatpakrepo ||
+			echo "WARN: could not add flatpark remote; continuing"
+	fi
 
 	# Flatpak also opens a session-bus connection even for a system install.
 	# The headless tacklebox container has no DISPLAY, so autolaunch cannot
@@ -1012,6 +1046,7 @@ if [[ -n "${INSTALLER_APP}" ]]; then
 		# Flatpak remote is used: TunaOS uses no tuna-os remote.
 		INSTALLER_LOCAL_REPO="/tmp/installer-local-repo"
 		INSTALLER_OCI_DIR="/tmp/installer-oci"
+		# BEGIN installer-import
 		# flatpak build-import-bundle needs an existing repository. Not every
 		# desktop image ships the ostree CLI, so the archive repository is
 		# laid out by hand when it is missing (the layout `ostree init` writes).
@@ -1023,12 +1058,47 @@ if [[ -n "${INSTALLER_APP}" ]]; then
 			mkdir -p "$1"/{objects,refs/heads,refs/remotes,refs/mirrors,tmp,state,extensions}
 			printf '[core]\nrepo_version=1\nmode=archive-z2\n' >"$1/config"
 		}
+		# Test lane only (installer-rune-xfce.yml, tunaOS#6612):
+		# build-iso-tacklebox.sh stages this marker when
+		# TUNAOS_INSTALLER_TEST_BUNDLE is set. Every failure is fatal, on a
+		# dev ISO too: a fallback would test the shipped frontend and call it
+		# the new one.
+		if [[ -f "${SCRIPT_DIR}/.installer-test-bundle" ]]; then
+			_test_bundle="${SCRIPT_DIR}/installer-test.flatpak"
+			[[ "${INSTALLER_APP}" == org.tunaos.InstallerXfce ]] ||
+				{
+					echo "ERROR: the installer test bundle is XFCE only, not ${INSTALLER_APP}" >&2
+					exit 1
+				}
+			[[ -s "${_test_bundle}" ]] ||
+				{
+					echo "ERROR: installer test bundle is missing or empty: ${_test_bundle}" >&2
+					exit 1
+				}
+			init_archive_repo "${INSTALLER_LOCAL_REPO}" || exit 1
+			flatpak build-import-bundle "${INSTALLER_LOCAL_REPO}" "${_test_bundle}" || exit 1
+			INSTALLER_BUNDLE_SHA256="$(sha256sum "${_test_bundle}" | cut -d' ' -f1)"
+			flatpak remote-add --system --no-gpg-verify installer-local "file://${INSTALLER_LOCAL_REPO}" || exit 1
+			timeout 900 flatpak install --system --noninteractive -y installer-local "${INSTALLER_APP}" || exit 1
+			find "${TUNA_FLATPAK_ROOT:-/var/lib/flatpak}/app/${INSTALLER_APP}" -path '*/files/bin/fisherman' | grep -q . ||
+				{
+					echo "ERROR: the installer test bundle has no fisherman" >&2
+					exit 1
+				}
+			# The lane reads and presses the installer through AT-SPI.
+			if command -v dnf >/dev/null 2>&1; then
+				dnf install -y python3-gobject at-spi2-core || exit 1
+			else
+				{ apt-get update -qq && apt-get install -y --no-install-recommends python3-gi gir1.2-atspi-2.0 at-spi2-core; } || exit 1
+			fi
+			flatpak remote-delete --system --force installer-local || true
+			rm -rf "${INSTALLER_LOCAL_REPO}"
 		# timeout: a stalled fetch looks like progress in the build log,
 		# because tacklebox does not surface customize output (grouper:cosmic
 		# sat in [customize] for 3h52m, run 31144135208). Fatal on release
 		# media; dev/E2E media (.enable-sshd) only warn, because the harness
 		# installs fisherman via FISHERMAN_OVERRIDE.
-		if timeout 900 "${SCRIPT_DIR}/fetch-installer-image.sh" \
+		elif timeout 900 "${SCRIPT_DIR}/fetch-installer-image.sh" \
 			"${SCRIPT_DIR}/image-versions.yaml" "${INSTALLER_APP}" "${INSTALLER_OCI_DIR}" "${INSTALLER_ARCH}" &&
 			init_archive_repo "${INSTALLER_LOCAL_REPO}" &&
 			flatpak build-import-bundle --oci "${INSTALLER_LOCAL_REPO}" "${INSTALLER_OCI_DIR}"; then
@@ -1047,6 +1117,7 @@ if [[ -n "${INSTALLER_APP}" ]]; then
 				echo "WARN: installer image fetch or import failed; continuing (dev/e2e ISO)" ||
 				exit 1
 		fi
+		# END installer-import
 	fi
 
 	# A container-build install (no flatpak-system-helper daemon) creates

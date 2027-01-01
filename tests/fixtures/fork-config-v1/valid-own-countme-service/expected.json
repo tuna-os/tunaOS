@@ -1,0 +1,28 @@
+{
+  "project": {
+    "name": "Acme OS",
+    "id": "acmeos",
+    "cpe_vendor": "acme",
+    "website": "https://acme.example",
+    "docs_url": "https://acme.example/docs",
+    "countme_endpoint": "https://count.acme.example/v1/report",
+    "countme_metrics_url": "https://acme.example/metrics"
+  },
+  "branding": {
+    "homepage": "https://acme.example/home",
+    "documentation": "https://acme.example/docs",
+    "support": "https://acme.example/support",
+    "bug_report": "https://acme.example/bugs",
+    "plymouth": "acme"
+  },
+  "variants": {
+    "roadrunner": {
+      "codename": "Geococcyx",
+      "accent": "#3C6EB4",
+      "gnome_accent": "blue",
+      "base": "Fedora",
+      "homage": "Fedora's deep blue",
+      "plymouth": "acme"
+    }
+  }
+}

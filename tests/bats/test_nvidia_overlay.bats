@@ -486,6 +486,18 @@ exit 0
 STUB
   cat > "${BATS_TEST_TMPDIR}/bin/curl" <<STUB
 #!/usr/bin/env bash
+echo "curl \$*" >> "${BATS_TEST_TMPDIR}/tool.log"
+while [[ \$# -gt 0 ]]; do
+  [[ "\$1" == -*o ]] && echo not-the-pinned-certificate > "\$2"
+  shift
+done
+exit 0
+STUB
+  # The stubbed curl has no real certificate to give; the MOK certificate
+  # tests below remove this stub to run the real checksum.
+  cat > "${BATS_TEST_TMPDIR}/bin/sha256sum" <<STUB
+#!/usr/bin/env bash
+sed 's/^/sha256sum-stdin /' >> "${BATS_TEST_TMPDIR}/tool.log"
 exit 0
 STUB
   chmod +x "${BATS_TEST_TMPDIR}/bin/"*
@@ -627,14 +639,24 @@ run_swap() {
   grep -q "rpm -ivh .*kernel-core-${AKMODS_KVER}.rpm" "${BATS_TEST_TMPDIR}/tool.log"
 }
 
+@test "kernel-swap replaces the parent's kernel-devel lock (tunaos#6068)" {
+  make_swap_stubs "6.12.0-295.el10.x86_64"
+  make_swap_fixture
+  run_swap
+  [ "$status" -eq 0 ]
+  deleted="$(grep -n 'versionlock delete .*kernel-devel kernel-devel-matched' "${BATS_TEST_TMPDIR}/tool.log" | cut -d: -f1)"
+  added="$(grep -n "versionlock add kernel-devel-${AKMODS_KVER%.*} " "${BATS_TEST_TMPDIR}/tool.log" | cut -d: -f1)"
+  [ -n "$deleted" ] && [ -n "$added" ] && [ "$deleted" -lt "$added" ]
+}
+
 @test "kernel-swap installs the akmods kernel set with signature checking off" {
   # bonito-rawhide's kernel cache RPMs are not GPG-signed by ublue-os's
   # akmods build (true for every consumer, not just rawhide) -- run
   # 31663771496 died here on fedora-bootc:rawhide with "does not verify:
   # no signature" on all six kernel packages, while bonito installs the
   # identical unsigned set from the identical akmods bundle without
-  # incident. The RPMs' authenticity is already established by the pinned
-  # OCI digest of the akmods_nvidia_open build stage; --nosignature drops
+  # incident. The RPMs' bytes are fixed by the akmods-nvidia-open
+  # digest in registry-map.yaml (tunaOS#4697); --nosignature drops
   # a GPG check that source was never going to pass, not one that would
   # have caught tampering.
   make_swap_stubs "6.12.0-250.el10.x86_64"
@@ -658,6 +680,25 @@ run_swap() {
   run_swap
   [ "$status" -ne 0 ]
   [[ "$output" == *"could not detect a kernel version"* ]]
+}
+
+@test "kernel-swap refuses a MOK certificate that is not the pinned one" {
+  # tunaOS#4697: users enroll this file in their firmware's MOK list.
+  make_swap_stubs "$AKMODS_KVER"
+  make_swap_fixture
+  rm "${BATS_TEST_TMPDIR}/bin/sha256sum"
+  run_swap
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"akmods-ublue.der: FAILED"* ]]
+}
+
+@test "kernel-swap fetches the MOK certificate from a commit and checks its hash" {
+  make_swap_stubs "$AKMODS_KVER"
+  make_swap_fixture
+  run_swap
+  [ "$status" -eq 0 ]
+  grep -qE 'curl .*ublue-os/akmods/raw/[0-9a-f]{40}/certs/public_key\.der' "${BATS_TEST_TMPDIR}/tool.log"
+  grep -qE 'sha256sum-stdin [0-9a-f]{64}  .*/certs/akmods-ublue\.der$' "${BATS_TEST_TMPDIR}/tool.log"
 }
 
 @test "kernel-swap refuses to run on non-x86_64" {
@@ -684,7 +725,8 @@ STUB
   run awk '/AKMODS_FEDORA_VERSION.\}. \]\]/{print NR; exit}' "$INSTALL_SH"
   [ -n "$el_line" ] && [ -n "$output" ] && [ "$el_line" -lt "$output" ]
   # Both driver transactions must enable the derived repo, not a hardcoded one.
-  run grep -c -- '--enablerepo="${NVIDIA_REPO_ID}"' "$INSTALL_SH"
+  grep -qF 'NVIDIA_REPO_ARGS=(--enablerepo="${NVIDIA_REPO_ID}")' "$INSTALL_SH"
+  run grep -c 'dnf -y install "${NVIDIA_REPO_ARGS\[@\]}"' "$INSTALL_SH"
   [ "$output" -eq 2 ]
 }
 
@@ -934,17 +976,22 @@ STUB
 # fixture bundle, with rpm reading name and version from the file name and dnf
 # logging what it was asked to install.
 _bundle_transaction() {
+  export NVIDIA_REPO_ID="${NVIDIA_REPO_ID:-epel-nvidia}"
   local root="$BATS_TEST_TMPDIR/bundle"
   local start end
   start=$(grep -n '^AKMODS_NVIDIA_USERSPACE_DIR=' "$INSTALL_SH" | cut -d: -f1)
   end=$(grep -n '"${BUNDLE_USERSPACE_RPMS\[@\]}"$' "$INSTALL_SH" | head -1 | cut -d: -f1)
-  sed -n "${start},${end}p" "$INSTALL_SH" | sed "s#/tmp/akmods-nvidia-open-rpms#${root}#g" >"$BATS_TEST_TMPDIR/block.sh"
+  echo "ID=${BUNDLE_BASE_ID:-almalinux}" >"$BATS_TEST_TMPDIR/os-release"
+  sed -n "${start},${end}p" "$INSTALL_SH" |
+    sed -e "s#/tmp/akmods-nvidia-open-rpms#${root}#g" -e "s#/etc/os-release#$BATS_TEST_TMPDIR/os-release#g" \
+      >"$BATS_TEST_TMPDIR/block.sh"
   run bash -c '
     set -euo pipefail
     rpm() { local f="${*: -1}"; f="${f##*/}"; f="${f%.rpm}"; f="${f%.*}"; f="${f%-*}"
       case "$*" in *NAME*) printf %s "${f%-*}" ;; *) printf %s "${f##*-}" ;; esac; }
     uname() { echo x86_64; }
-    KERNEL_VRA=6.12.0-273.el10.x86_64 NVIDIA_REPO_ID=epel-nvidia
+    KERNEL_VRA=6.12.0-273.el10.x86_64
+    NVIDIA_REPO_ARGS=(--enablerepo="$NVIDIA_REPO_ID") NVIDIA_SELINUX_RPMS=()
     dnf() { printf "%s\n" "$@" | sed "s#.*/##" >"$DNF_LOG"; }
     source "$1"
   ' _ "$BATS_TEST_TMPDIR/block.sh"
@@ -979,6 +1026,43 @@ _make_bundle() {
   ! grep -q 'devel' "$DNF_LOG"
   ! grep -q 'i686' "$DNF_LOG"
   ! grep -q 'nvidia-xconfig' "$DNF_LOG"
+}
+
+# The X11 driver and nvidia-xconfig (which requires it) need
+# xorg-x11-server-Xorg, at the kmod's version.
+_add_x11_companions() {
+  local pkg
+  for pkg in xorg-x11-nvidia nvidia-xconfig; do
+    touch "$BATS_TEST_TMPDIR/bundle/nvidia/${pkg}-615.78.08-1.fc44.x86_64.rpm"
+  done
+}
+
+@test "20-nvidia.sh skips the Xorg companions of a Fedora bundle on an EL base (tunaOS#2518)" {
+  # Run 52755686118: "nothing provides xorg-x11-server-Xorg(x86-64) needed by
+  # xorg-x11-nvidia-3:620.85.02-1.fc44.x86_64" on albacore:gnome-nvidia-hwe.
+  _make_bundle
+  _add_x11_companions
+  export DNF_LOG="$BATS_TEST_TMPDIR/dnf.log" NVIDIA_REPO_ID=fedora-nvidia BUNDLE_BASE_ID=almalinux
+  _bundle_transaction
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"skipping xorg-x11-nvidia"* ]]
+  run grep -E '^(xorg-x11-nvidia|nvidia-xconfig)-' "$DNF_LOG"
+  [ "$status" -eq 1 ]
+  grep -qx 'nvidia-libXNVCtrl-615.78.08-1.el10.x86_64.rpm' "$DNF_LOG"
+}
+
+@test "20-nvidia.sh keeps the Xorg companions on a Fedora base and for an EL bundle" {
+  _make_bundle
+  _add_x11_companions
+  export DNF_LOG="$BATS_TEST_TMPDIR/dnf.log"
+  local case_
+  for case_ in fedora-nvidia:fedora epel-nvidia:almalinux; do
+    export NVIDIA_REPO_ID="${case_%:*}" BUNDLE_BASE_ID="${case_#*:}"
+    _bundle_transaction
+    [ "$status" -eq 0 ]
+    grep -q '^xorg-x11-nvidia-' "$DNF_LOG"
+    grep -q '^nvidia-xconfig-' "$DNF_LOG"
+  done
 }
 
 @test "20-nvidia.sh leaves the userspace to the repo when the bundle lacks a required package" {

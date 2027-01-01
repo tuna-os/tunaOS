@@ -23,7 +23,7 @@
 #
 # Format: one package name per line; blank lines and # comments ignored.
 
-# ── build_scripts/desktop/niri.sh — zirconium-parity extras (EL10 gets
+# ── [desktops.niri] — zirconium-parity extras (EL10 gets
 #    them via EPEL/CRB when built; Fedora ships them natively) ──
 bolt
 btop
@@ -40,7 +40,7 @@ tesseract
 xdg-desktop-portal-gnome
 xorg-x11-server-Xwayland
 fcitx5-rime
-# niri.sh EL10 Kitten/CentOS probe via ligenix/enterprise-cosmic COPR
+# niri on EL10 Kitten/CentOS
 brightnessctl
 playerctl
 
@@ -156,3 +156,19 @@ qadwaitadecorations-qt5
 totem-video-thumbnailer
 # wahoo:cosmic — the only miss on that image, and purely cosmetic.
 cosmic-wallpapers
+
+# ── [desktops.niri] companion repos (tunaos.toml) — Zirconium's add-on tools,
+#    built by Tideforge. A rolling base can be ahead of their index for a day.
+#    The image keeps its shell, a terminal (foot) and its keys without them ──
+cardwire
+ghostty
+iio-niri
+maple-mono-nf-fonts
+satty
+valent
+
+# ── [desktops.niri] optional — kmscon's Pango font renderer. Rawhide has kmscon,
+#    kmscon-freetype and kmscon-gl but no kmscon-pango (2026-12-25), and the
+#    miss stopped bonito-rawhide:niri before Promote. kmscon draws its text with
+#    the FreeType renderer without it ──
+kmscon-pango

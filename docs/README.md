@@ -50,6 +50,7 @@ user-facing site:
 | [DEPENDENCY-FRESHNESS.md](DEPENDENCY-FRESHNESS.md) | Org-wide Renovate policy, Dependabot coordination, pinning, and health checks (#2833) |
 | [../runbooks/rollback-a-bad-image-promotion.md](../runbooks/rollback-a-bad-image-promotion.md) | Containing a bad container image promotion: repointing the bare tag to a last-known-good dated tag |
 | [mkosi-investigation.md](mkosi-investigation.md) | Notes from the mkosi-based image build investigation |
+| [schedule-policy.md](schedule-policy.md) | Concurrency, stagger and gate rules for scheduled workflows (#5882) |
 | [PIPELINE.md](PIPELINE.md) | Build pipeline reference: stages, workflows, artifact flow |
 | [PRIMARY-CONFIG-MIGRATION.md](PRIMARY-CONFIG-MIGRATION.md) | Migration plan for unified tunaos.toml primary configuration (#3433, #3474) |
 | [PACKAGE-AUTHORING.md](PACKAGE-AUTHORING.md) | Offline, index-backed package policy authoring tool for tunaos.toml |
@@ -59,6 +60,7 @@ user-facing site:
 | [VENDORED-PARSER.md](VENDORED-PARSER.md) | Reviewed pure-Python Tomli vendor import, version pinning, and provenance check |
 | [OCI-RPM-CONSUMER.md](OCI-RPM-CONSUMER.md) | Opt-in build-only OCI RPM consumer, signature checks, and native dependency resolution |
 | [OCI-RPM-DIAGNOSTIC.md](OCI-RPM-DIAGNOSTIC.md) | One-cell DNF4 diagnostic with pinned inputs; not production qualification |
+| [HUMMINGBIRD-OCI-QUALIFICATION.md](HUMMINGBIRD-OCI-QUALIFICATION.md) | Manual control/candidate builds of Hummingbird against the signed OCI package repo; run 52887037765 proves the `gnome` R2-deny gate (#5928); the qualification did not pass (#5926) |
 | [BOOTC-CANDIDATE.md](BOOTC-CANDIDATE.md) | Opt-in native-backend bootc candidate bootstrap and qualification boundaries |
 | [CONTENT-CLAIM-CHECKLIST.md](CONTENT-CLAIM-CHECKLIST.md) | What a guide or campaign post must verify before it claims it — image refs, shipped tooling, hardware, readiness (#2289) |
 | [BRANCH-PROTECTION.md](BRANCH-PROTECTION.md) | Current-state audit + proposal for main-branch protection & required CI (#1167) |
@@ -67,7 +69,7 @@ user-facing site:
 | [CI_SPEC.md](CI_SPEC.md) | CI behavior specification |
 | [JUSTFILE-MODULARIZATION.md](JUSTFILE-MODULARIZATION.md) | Justfile module standard and cross-repo migration checklist (#508) |
 | [R2-COST-VISIBILITY.md](R2-COST-VISIBILITY.md) | Cloudflare R2 cost, retention, and ownership runbook (#1618) |
-| [r2-exit.md](r2-exit.md) | What still publishes live ISOs to R2, and the order to retire it |
+| [r2-exit.md](r2-exit.md) | History of how live ISO publication to R2 was retired |
 | [TESTING.md](TESTING.md) | ISO end-to-end test harness |
 | [INSTALL-PIPELINE-CHECKPOINTS.md](INSTALL-PIPELINE-CHECKPOINTS.md) | OCR screen checkpoints and visual assertions for ISO installation pipeline runs |
 | [SYSTEM-GUI.md](SYSTEM-GUI.md) | TunaOS System: the design for an app to see, update and roll back the system without a terminal. No image ships it yet |
@@ -77,9 +79,10 @@ user-facing site:
 | [PANTHEON-ON-UBUNTU.md](PANTHEON-ON-UBUNTU.md) | `gurnard:pantheon`: the packages, the session fix, and the GTK 4.14 exception of gnome-setup, each with its run |
 | [NIXOS-UPSTREAM-GAPS.md](NIXOS-UPSTREAM-GAPS.md) | The upstream gaps that block shipping the NixOS base (Icefish) to users (#5245) |
 | [NIXOS-INSTALLER-PATH.md](NIXOS-INSTALLER-PATH.md) | How the NixOS base (Icefish) gets an installer: why Tacklebox does not apply, and the decision (#5244) |
-| [UBUNTU-CORE-DESKTOP.md](UBUNTU-CORE-DESKTOP.md) | Ubuntu Core Desktop as a disk-image variant: CI build and boot gate from Canonical's upstream, not published |
+| [UBUNTU-CORE-DESKTOP.md](UBUNTU-CORE-DESKTOP.md) | Snapper (the Ubuntu Core Desktop snaps as a bootc image): design and status. Background on the retired Ubuntu Core Desktop disk image |
 | [variant-coverage.md](variant-coverage.md) | The coverage decision for each non-nvidia variant in the browser-built ISO matrix (#4733) |
 | [MATRIX-STATUS.md](MATRIX-STATUS.md) | Which variant×desktop combinations are actually verified — and which have never been tested |
+| [build-health.json](build-health.json) | The feed of <https://tunaos.org/build-health>. `scripts/gen-build-health.py` writes it in the `Matrix Status` workflow; do not edit it |
 | [EDITION-VARIANT-PAGE-CHECKLIST.md](EDITION-VARIANT-PAGE-CHECKLIST.md) | Every published edition from the tunaos-packages#133 audit vs its tunaos.org variant page & download link (#1308) |
 | [ASAHI-HARDWARE-TIERS.md](ASAHI-HARDWARE-TIERS.md) | Real Apple Silicon hardware CI: rented Scaleway rental + personal-machine tiers, and the m1n1/boot.bin safety rule both must follow |
 | [ASAHI-EL10-OBS-PROJECT.md](ASAHI-EL10-OBS-PROJECT.md) | Open Build Service project for EL10 Asahi packages (#777) |
@@ -88,6 +91,7 @@ user-facing site:
 | [rhel-setup.md](rhel-setup.md) | RHEL 10 (Redfin) local-build instructions |
 | [ROLL_YOUR_OWN.md](ROLL_YOUR_OWN.md) | Guide to building custom TunaOS variants for your own use |
 | [BRANDING.md](BRANDING.md) | What "branded" means across variants, desktop ownership, and asset inheritance |
+| [FORK-CONTRACTS.md](FORK-CONTRACTS.md) | Owners, versions, consumers and gaps of the shared fork contracts (#3475) |
 | [FORK-DELIVERY.md](FORK-DELIVERY.md) | Step-by-step procedure for building and installing a fork-owned branded desktop (#3474) |
 | [SECURE-BOOT.md](SECURE-BOOT.md) | Secure Boot support by variant |
 | [LUKS-TPM.md](LUKS-TPM.md) | Disk encryption & TPM2 auto-unlock |

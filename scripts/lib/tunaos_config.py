@@ -508,7 +508,7 @@ def validate_flatpak_remotes(remotes):
 
 def validate(config):
     """Validate the implemented surface; reject inert future sections."""
-    table(config, ('schema_version', 'build', 'iso_groups', 'iso_delivery', 'sibling_images', 'disk_images', 'tuna_rollout', 'variants', 'package_groups', 'desktops', 'iso_builder', 'flavor_metadata', 'flatpak_preinstall', 'flatpak_remotes', 'package_catalogs', 'project', 'defaults', 'hardware', 'installer_medium'),
+    table(config, ('schema_version', 'build', 'iso_groups', 'iso_delivery', 'sibling_images', 'tuna_rollout', 'variants', 'package_groups', 'desktops', 'iso_builder', 'flavor_metadata', 'flatpak_preinstall', 'flatpak_remotes', 'package_catalogs', 'project', 'defaults', 'hardware', 'installer_medium', 'installer'),
           ('schema_version', 'build', 'iso_groups', 'sibling_images', 'tuna_rollout', 'variants'), 'config')
     if 'desktops' in config or 'package_groups' in config:
         tunaos_packages = package_policy()
@@ -734,28 +734,6 @@ def validate(config):
             # The same row as a variant's: an image that builds its own
             # identity (Icefish's flake) reads its accent and splash here.
             branding_row(sibling['branding'], where + '.branding')
-    disk_images = config.get('disk_images', [])
-    if not isinstance(disk_images, list):
-        raise ConfigError('disk_images: expected list')
-    disk_ids = set()
-    for i, disk in enumerate(disk_images):
-        # A raw disk image that another project builds and releases (Ubuntu
-        # Core Desktop): not an OCI image, so no image/target/installer_tag.
-        # desktops, releases and workflows run in parallel, one entry each.
-        where = f'disk_images[{i}]'
-        table(disk, ('id', 'description', 'repo', 'branch', 'desktops', 'releases', 'workflows', 'mark', 'availability'),
-              ('id', 'description', 'repo', 'branch', 'desktops', 'releases', 'workflows', 'availability'), where)
-        for key in ('id', 'description', 'repo', 'branch', 'mark', 'availability'):
-            if key in disk:
-                text(disk[key], where + '.' + key)
-        identifier(disk['id'], where + '.id')
-        if disk['id'] in disk_ids or disk['id'] in sibling_ids or disk['id'] in variants:
-            raise ConfigError(f'{where}.id: duplicate of a variant, sibling or disk image')
-        disk_ids.add(disk['id'])
-        for key in ('desktops', 'releases', 'workflows'):
-            strings(disk[key], where + '.' + key)
-        if not len(disk['desktops']) == len(disk['releases']) == len(disk['workflows']):
-            raise ConfigError(f'{where}: desktops, releases and workflows need one entry each')
     rollout = config['tuna_rollout']
     if not isinstance(rollout, dict) or set(rollout) != set(variants):
         raise ConfigError('tuna_rollout: must account for exactly all variants')
@@ -784,18 +762,21 @@ def validate(config):
             tag = flavor['id'] + (f'-{suffix}' if suffix else '')
             platforms = flavor.get('platforms', variant['platforms'])
             # reusable-build-image.yml: Push Manifest and Promote Image emit
-            # canonical, candidate, testing, architecture, and YYYYMMDD history tags.
+            # canonical, candidate, signing, testing, architecture, and YYYYMMDD
+            # history tags.
             stems = [tag, *(tag + '-' + p.removeprefix('linux/').replace('/', '-')
                             for p in platforms)]
             entries = [(canonical, stem, dated) for stem in stems for dated in (False, True)]
             entries.append((canonical, tag + '-candidate', False))
             entries.append((canonical, tag + '-testing', False))
+            entries.append((canonical, tag + '-signing', False))
             # Build pushes also use safeplatform names, before promotion.
             for platform in platforms:
                 build_tag = tag + '-' + platform.replace('/', '-')
                 entries.extend([(canonical, build_tag, False),
                                 (canonical, build_tag + '.packages', False)])
             entries.extend((alias, tag, dated) for alias in aliases for dated in (False, True))
+            entries.extend((alias, tag + '-signing', False) for alias in aliases)
             owner = (name, flavor['id'])
             for destination, stem, dated in entries:
                 for previous_stem, previous_dated, previous_owner in published.get(destination, []):
@@ -851,6 +832,14 @@ def validate(config):
             catalogs.validate_document(config)
         except catalogs.CatalogError as exc:
             raise ConfigError(f'package_catalogs: {exc}') from exc
+    if 'installer' in config:
+        table(config['installer'], ('btrfs_cells',), ('btrfs_cells',), 'installer')
+        cells = config['installer']['btrfs_cells']
+        # Shape only: a fork that drops a variant must not have to edit this list.
+        if not isinstance(cells, list) or not all(
+                isinstance(cell, str) and len(parts := cell.split(':')) == 2 and all(map(ID.fullmatch, parts))
+                for cell in cells):
+            raise ConfigError('installer.btrfs_cells: expected a list of variant:flavor cells')
     return config
 
 
@@ -898,8 +887,6 @@ def matrix(config):
                                        for name, value in config['variants'].items()]})
     if 'iso_delivery' in config:
         projected['iso_delivery'] = copy.deepcopy(config['iso_delivery'])
-    if 'disk_images' in config:
-        projected['disk_images'] = copy.deepcopy(config['disk_images'])
     return projected
 
 
@@ -1034,6 +1021,19 @@ def render_variant_aliases(config):
         for alias in variant.get('aliases', []):
             owners.setdefault(alias, name)
     return VARIANT_ALIASES_HEADER + ''.join(f'{alias}\t{name}\n' for alias, name in owners.items())
+
+
+def render_published_repositories(config):
+    """build_scripts/lib/published-repositories.tsv: each repository name a variant publishes to."""
+    validate(config)
+    names = set()
+    for name, variant in config['variants'].items():
+        names.add(variant.get('publish_name', name))
+        names.update(variant.get('aliases', []))
+    header = ('# Repository names that variant images publish to, without registry or owner.\n'
+              '# Generated from tunaos.toml by `scripts/config.py generate-published-repositories`;\n'
+              '# do not edit. build_scripts/bootc/sigpolicy.sh reads it.\n')
+    return header + ''.join(f'{name}\n' for name in sorted(names))
 
 
 def render_hardware_profiles(config):

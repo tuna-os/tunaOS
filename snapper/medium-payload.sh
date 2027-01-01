@@ -25,7 +25,10 @@ apt-get install -y --no-install-recommends ca-certificates git golang-go
 
 case "${DESKTOP}" in
 gnome)
-	# What frontends/gnome/build.sh installs with dnf, in Ubuntu names.
+	# Snapper keeps gnome-setup: this payload builds for Ubuntu's libraries and
+	# needs the account page of pages-snapper.conf.
+	export MEDIUM_GNOME_FRONTEND=gnome-setup
+	# What frontends/gnome-setup/build.sh installs with dnf, in Ubuntu names.
 	apt-get install -y --no-install-recommends \
 		cargo rustc meson ninja-build gcc pkg-config gettext desktop-file-utils \
 		python3-gi libglib2.0-dev libgtk-4-dev libadwaita-1-dev libgnome-desktop-4-dev \

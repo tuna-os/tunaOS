@@ -31,6 +31,7 @@ yaml = pytest.importorskip("yaml")
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/reusable-build-image.yml"
 GENERATOR = ROOT / "scripts/packages_to_spdx.py"
+FALLBACK_SCRIPT = ROOT / "scripts/synthesize-sbom-from-manifest.sh"
 
 sys.path.insert(0, str(ROOT / "scripts"))
 import packages_to_spdx as gen  # noqa: E402
@@ -200,16 +201,28 @@ def test_the_fallback_cannot_fail_the_variant_either(build_push):
     assert step(build_push, "Synthesize SBOM from the package manifest")["continue-on-error"] is True
 
 
+def test_the_fallback_step_calls_the_extracted_script(build_push):
+    """The workflow step calls the extracted script and inlines no copy."""
+    assert (
+        step(build_push, "Synthesize SBOM from the package manifest")["run"].strip()
+        == "scripts/synthesize-sbom-from-manifest.sh"
+    )
+
+
 def test_the_fallback_validates_its_own_output(build_push):
     """Producing an unusable file is not better than producing none."""
-    run = step(build_push, "Synthesize SBOM from the package manifest")["run"]
+    assert (
+        step(build_push, "Synthesize SBOM from the package manifest")["run"].strip()
+        == "scripts/synthesize-sbom-from-manifest.sh"
+    )
+    run = FALLBACK_SCRIPT.read_text(encoding="utf-8")
     assert ".spdxVersion | startswith(\"SPDX-\")" in run
     assert "(.packages // []) | length > 0" in run
 
 
 def test_the_fallback_refuses_a_missing_manifest(build_push):
     """`Publish package manifest` is continue-on-error, so the file may not exist."""
-    run = step(build_push, "Synthesize SBOM from the package manifest")["run"]
+    run = FALLBACK_SCRIPT.read_text(encoding="utf-8")
     assert '[ ! -s "$MANIFEST" ]' in run, "the fallback does not check the manifest exists"
 
 
@@ -228,7 +241,7 @@ def test_either_producer_satisfies_the_upload(build_push):
 def test_both_producers_agree_on_the_filename(build_push):
     """The upload globs `sbom-*.spdx.json`; a differently-named file is invisible."""
     scan = (ROOT / "scripts/generate-sbom.sh").read_text()
-    fallback = step(build_push, "Synthesize SBOM from the package manifest")["run"]
+    fallback = FALLBACK_SCRIPT.read_text(encoding="utf-8")
     name = 'OUT="sbom-${IMAGE_NAME}-${DEFAULT_TAG}-${SAFE_PLATFORM}.spdx.json"'
     assert name in scan
     assert name in fallback
@@ -266,8 +279,8 @@ def test_the_generator_has_no_built_in_identity(tmp_path):
 
 
 def test_the_fallback_step_takes_its_identity_from_the_adapter(build_push):
-    """The workflow passes what tunaos.toml [project] says, resolved by the adapter."""
-    run = step(build_push, "Synthesize SBOM from the package manifest")["run"]
-    assert "source build_scripts/lib/identity.env" in run
+    """The script passes what tunaos.toml [project] says, resolved by the adapter."""
+    run = FALLBACK_SCRIPT.read_text(encoding="utf-8")
+    assert 'source "${ROOT}/build_scripts/lib/identity.env"' in run
     assert '--organization "${TUNAOS_PROJECT_NAME}"' in run
     assert '--namespace-base "${TUNAOS_WEBSITE}/spdxdocs"' in run

@@ -1,0 +1,273 @@
+#!/usr/bin/python3
+"""Take the live session off a system that moved to the disk (tunaOS#4908).
+
+On a btrfs seed medium the live root has no RAM overlay: what the live session
+writes moves to the disk with the root. That includes an account with no
+password, its sudo rule and its automatic login. The live session cannot remove
+them, because it still runs as that account. So it writes down what it changed,
+and the first start from the disk undoes that before anyone can log in.
+
+Usage: medium-live-undo snapshot   before medium-live-setup changes anything
+       medium-live-undo record     after it
+       medium-live-undo run        on the first start from the disk
+
+snapshot copies /etc to /run. record keeps the difference in
+/var/lib/medium-live/undo: `before` and `after` of each changed file. Nothing
+there is a list of known files, so a new per-desktop hook is covered too.
+
+run puts a file back only when nobody changed it after the live setup. A file
+that the install changed (the automatic login of the new account, for example)
+stays, unless it still names the live user. Exit status 1: the live account or
+its sudo rule is still there, and medium-live-undo.service then stops logins.
+
+Env (for tests): MEDIUM_LIVE_ROOT.
+"""
+
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+from pathlib import Path
+
+USER = "liveuser"
+ROOT = Path(os.environ.get("MEDIUM_LIVE_ROOT", "/"))
+ETC = ROOT / "etc"
+SNAPSHOT = ROOT / "run/medium-live/etc"
+STATE = ROOT / "var/lib/medium-live"
+UNDO = STATE / "undo"
+COMPLETE = UNDO / "complete"
+HOME = ROOT / "var/home" / USER
+SUDO_RULE = ETC / "sudoers.d/medium-live"
+# cupsd writes these during the live session, after record, so changed.json does
+# not list them. They are runtime state: clients subscribe again.
+CUPS_STATE = ("cups/subscriptions.conf", "cups/subscriptions.conf.O")
+# userdel edits the account files. The others hold a choice of the person that
+# can equal what the live session wrote, so "unchanged" says nothing there.
+ACCOUNTS = ("passwd", "shadow", "group", "gshadow", "subuid", "subgid")
+KEEP = {
+    *ACCOUNTS, *(f"{name}-" for name in ACCOUNTS), ".pwd.lock", ".updated", "adjtime", "hostname", "ld.so.cache",
+    "locale.conf", "localtime", "machine-id", "machine-info", "timezone", "vconsole.conf",
+}
+
+
+def say(text):
+    print(f"medium-live-undo: {text}", flush=True)
+
+
+def files(top):
+    """The files and links below TOP, relative to it, without those of KEEP."""
+    found = set()
+    for folder, folders, names in os.walk(top):
+        links = [name for name in folders if (Path(folder) / name).is_symlink()]
+        found.update((Path(folder) / name).relative_to(top) for name in names + links)
+    return {path for path in found if str(path) not in KEEP}
+
+
+def state(path):
+    """What a file is: its kind, mode, owner and content; None when it is absent."""
+    try:
+        info = path.lstat()
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    who = (stat.S_IFMT(info.st_mode), info.st_uid, info.st_gid)
+    if stat.S_ISLNK(info.st_mode):
+        return (*who, os.readlink(path))
+    if stat.S_ISREG(info.st_mode):
+        return (*who, stat.S_IMODE(info.st_mode), path.read_bytes())
+    return who
+
+
+def copy(source, target):
+    """cp -a: owner, mode, SELinux label, and a link as a link."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["cp", "-a", "--no-target-directory", "--", source, target], check=True)
+
+
+def home_files():
+    """The files of the live home that the setup made, with their change time."""
+    return {str(path): (HOME / path).lstat().st_mtime_ns for path in files(HOME)} if HOME.is_dir() else {}
+
+
+def snapshot():
+    if SNAPSHOT.is_dir() or COMPLETE.exists():
+        return  # The setup runs again: /etc has its changes already.
+    partial = SNAPSHOT.with_name("etc.new")
+    shutil.rmtree(partial, ignore_errors=True)
+    copy(ETC, partial)
+    partial.rename(SNAPSHOT)
+
+
+def record():
+    if COMPLETE.exists() and not SNAPSHOT.is_dir():
+        return
+    if not SNAPSHOT.is_dir():
+        raise SystemExit(f"medium-live-undo: no {SNAPSHOT}: snapshot did not run")
+    shutil.rmtree(UNDO, ignore_errors=True)
+    STATE.mkdir(parents=True, exist_ok=True)
+    # A copy of a file in /etc can be secret.
+    UNDO.mkdir(mode=0o700)
+    changed = sorted(p for p in files(SNAPSHOT) | files(ETC) if state(SNAPSHOT / p) != state(ETC / p))
+    for path in changed:
+        for name, top in (("before", SNAPSHOT), ("after", ETC)):
+            if state(top / path) is not None:
+                copy(top / path, UNDO / name / path)
+    (UNDO / "changed.json").write_text(json.dumps([str(path) for path in changed]) + "\n")
+    (UNDO / "home.json").write_text(json.dumps(home_files()) + "\n")
+    COMPLETE.touch()
+    os.sync()
+    shutil.rmtree(SNAPSHOT, ignore_errors=True)
+    say(f"recorded {len(changed)} changed files in /etc")
+
+
+def names_user(path):
+    return path.is_file() and not path.is_symlink() and re.search(rb"\b%s\b" % USER.encode(), path.read_bytes())
+
+
+def restore(path):
+    """Put one file of /etc back. Returns what was done."""
+    now, was = ETC / path, UNDO / "before" / path
+    if state(now) is None and state(was) is None:
+        return "removed"
+    if state(now) != state(UNDO / "after" / path) and not names_user(now):
+        return "changed since, kept"
+    if state(now) is not None:
+        now.unlink()
+    if state(was) is None:
+        return "removed"
+    copy(was, now)
+    return "restored"
+
+
+def accounts():
+    """The lines of /etc/passwd, split."""
+    passwd = ETC / "passwd"
+    return [line.split(":") for line in passwd.read_text().splitlines()] if passwd.exists() else []
+
+
+def new_account():
+    """(uid, gid, home) of the one person with an account, else None."""
+    people = [a for a in accounts() if a[0] != USER and a[2].isdigit() and 1000 <= int(a[2]) < 60000]
+    if len(people) != 1:
+        return None
+    _, _, uid, gid, _, home, _ = people[0]
+    # /home is a link to /var/home on these systems.
+    home = ROOT / home.lstrip("/")
+    return (int(uid), int(gid), home) if home.is_dir() else None
+
+
+def free_name(folder, name):
+    path, n = folder / name, 2
+    while path.exists() or path.is_symlink():
+        path, n = folder / f"{name} {n}", n + 1
+    return path
+
+
+def keep_home():
+    """Move what the person saved in the live session to their account.
+
+    The session goes on after the move, so there can be work in it. Settings
+    (hidden files) and the files of the live setup go away with the account."""
+    if not HOME.is_dir() or HOME.is_symlink():
+        return
+    made = json.loads((UNDO / "home.json").read_text()) if (UNDO / "home.json").exists() else {}
+    for path, when in made.items():
+        file = HOME / path
+        if os.path.lexists(file) and file.lstat().st_mtime_ns == when:
+            file.unlink()
+    saved = []
+    for entry in sorted(HOME.iterdir()):
+        if entry.name.startswith("."):
+            continue
+        if entry.is_dir() and not entry.is_symlink() and not files_below(entry):
+            continue
+        saved.append(entry)
+    if not saved:
+        return
+    person = new_account()
+    target = free_name(person[2] if person else STATE, "Live session")
+    target.mkdir(mode=0o700)
+    for entry in saved:
+        shutil.move(entry, target / entry.name)
+    uid, gid = person[:2] if person else (os.getuid(), os.getgid())  # root
+    for folder, folders, names in os.walk(target):
+        for path in [folder, *(os.path.join(folder, name) for name in folders + names)]:
+            os.chown(path, uid, gid, follow_symlinks=False)
+    if shutil.which("restorecon"):
+        subprocess.run(["restorecon", "-RF", target], check=False)
+    say(f"moved {len(saved)} items that were saved in the live session to {target}")
+
+
+def files_below(folder):
+    return any(names or any(os.path.islink(os.path.join(at, f)) for f in folders) for at, folders, names in os.walk(folder))
+
+
+def run():
+    # What gives access goes first, so that a later error leaves no way in.
+    SUDO_RULE.unlink(missing_ok=True)
+    changed = json.loads((UNDO / "changed.json").read_text()) if (UNDO / "changed.json").exists() else []
+    problems = []
+    for path in changed:
+        try:
+            say(f"/etc/{path}: {restore(Path(path))}")
+        except (OSError, subprocess.CalledProcessError) as exc:
+            problems.append(f"/etc/{path}: {exc}")
+    for path in CUPS_STATE:
+        try:
+            if names_user(ETC / path):
+                (ETC / path).unlink()
+                say(f"/etc/{path}: removed")
+        except OSError as exc:
+            problems.append(f"/etc/{path}: {exc}")
+    try:
+        keep_home()
+        saved = True
+    except (OSError, ValueError) as exc:
+        problems.append(f"the files of the live session stay in {HOME}: {exc}")
+        saved = False
+    if any(a[0] == USER for a in accounts()):
+        # --force: a lingering process of the account must not keep it alive.
+        subprocess.run(["userdel", "--force", *(["--remove"] if saved else []), USER], check=False)
+    if saved:
+        shutil.rmtree(HOME, ignore_errors=True)
+    for path in (
+        "var/lib/AccountsService/users", "var/lib/AccountsService/icons", "var/lib/systemd/linger",
+        "var/spool/mail", "var/lib/lightdm-data", "var/lib/lightdm/data",
+    ):
+        left = ROOT / path / USER
+        if left.is_dir() and not left.is_symlink():
+            shutil.rmtree(left, ignore_errors=True)
+        else:
+            left.unlink(missing_ok=True)
+    # The medium's own system extension (hooks/post.d/20-medium-remove-sysext).
+    for pattern in ("tunaos-medium*.raw", "medium-*.raw"):
+        for image in (ROOT / "var/lib/extensions").glob(pattern):
+            image.unlink()
+
+    for name in ("passwd", "shadow"):
+        if (ETC / name).exists() and re.search(rf"^{USER}:", (ETC / name).read_text(), re.MULTILINE):
+            say(f"ERROR: the live account is still in /etc/{name}")
+            return 1
+    if SUDO_RULE.exists():
+        say(f"ERROR: {SUDO_RULE} is still there")
+        return 1
+    # A leftover that gives no access must not stop the system.
+    for problem in problems:
+        say(f"WARNING: {problem}")
+    shutil.rmtree(UNDO, ignore_errors=True)
+    os.sync()
+    say("the live session is gone from this system")
+    return 0
+
+
+def main(argv):
+    actions = {"snapshot": snapshot, "record": record, "run": run}
+    if len(argv) != 1 or argv[0] not in actions:
+        raise SystemExit("usage: medium-live-undo snapshot|record|run")
+    return actions[argv[0]]() or 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

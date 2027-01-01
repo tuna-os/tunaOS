@@ -1,0 +1,4 @@
+{
+  "description": "A fork may send usage reports to its own service.",
+  "command": "validate"
+}

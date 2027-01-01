@@ -267,18 +267,6 @@ detect() {
   [ "$status" -eq 0 ]
 }
 
-@test "weekly desktop screenshots run tacklebox from source (host DNS, not podman-in-podman)" {
-  run grep 'TACKLEBOX_FROM_SOURCE: "1"' \
-    "${REPO_ROOT}/.github/workflows/weekly-desktop-screenshots.yml"
-  [ "$status" -eq 0 ]
-}
-
-@test "weekly desktop screenshots use host networking for tacklebox customize" {
-  run grep 'TBOX_CUSTOMIZE_NETWORK: host' \
-    "${REPO_ROOT}/.github/workflows/weekly-desktop-screenshots.yml"
-  [ "$status" -eq 0 ]
-}
-
 @test "dev ISO marker enables SSH without changing production images" {
   grep -q '\.enable-sshd' "${REPO_ROOT}/scripts/build-iso-tacklebox.sh"
   grep -q 'tunaos-live-ssh-credentials.service' "${SCRIPT}"
@@ -306,14 +294,14 @@ detect() {
 # deadline, so a stall becomes the WARN-and-continue arm (dev/E2E media) or a
 # visible failure (release media) rather than a silent 4-hour wedge.
 
-@test "both installer flatpak installs run under timeout" {
+@test "every installer flatpak install runs under timeout" {
 	# Comments stripped: the rationale above names the commands in prose.
 	local body
 	body="$(grep -v '^[[:space:]]*#' "$SCRIPT")"
 	local n
 	n=$(grep -cE 'timeout [0-9]+ flatpak install --system --noninteractive' <<<"$body")
-	[ "$n" -eq 2 ] || {
-		echo "FAIL: expected 2 bounded flatpak installs, found ${n}." >&2
+	[ "$n" -eq 3 ] || {
+		echo "FAIL: expected 3 bounded flatpak installs, found ${n}." >&2
 		echo "      An unbounded flatpak install in a tacklebox customize" >&2
 		echo "      script hangs the whole ISO build with no output when its" >&2
 		echo "      fetch stalls (grouper:cosmic, run 31144135208)." >&2

@@ -31,8 +31,7 @@
 #   * *-asahi / *-t2 (device-specific install paths -- the asahi-installer /
 #     T2 flows, not the live ISO -- even where build-config marks them
 #     buildable),
-#   * anything build_image: false (e.g. yellowfin gnome-nvidia-hwe,
-#     tunaOS#2518: builds but cannot mount its own root).
+#   * anything build_image: false.
 # Each surviving flavor fans out to one row per declared platform (flavor
 # platforms, else variant platforms; linux/amd64/v2 is a CPU-feature variant,
 # not a target arch, so only linux/amd64 and linux/arm64 qualify -- same

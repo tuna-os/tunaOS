@@ -1,0 +1,83 @@
+From b9f9bc8330a3351e8ec4313731cdcc03b069cdbb Mon Sep 17 00:00:00 2001
+From: tunaOS installer <installer@tunaos.invalid>
+Date: Wed, 30 Dec 2026 21:58:42 +0000
+Subject: [PATCH] installer: Ask for a disk passphrase when Secure Boot is off
+
+With Secure Boot off a TPM key with no PIN opens the disk for anything
+started on the computer, so the installer service no longer seals one
+there (tuna-os/ohio#590). Ask for a passphrase, as on a machine without
+a TPM.
+
+Signed-off-by: tunaOS installer <installer@tunaos.invalid>
+---
+ src/interfaces/crypt_enroll.rs | 8 ++++++++
+ src/interfaces/mod.rs          | 2 +-
+ src/page/passphrase/mod.rs     | 5 +++--
+ src/page/passphrase/page.blp   | 2 +-
+ 4 files changed, 13 insertions(+), 4 deletions(-)
+
+diff --git a/src/interfaces/crypt_enroll.rs b/src/interfaces/crypt_enroll.rs
+index a3fb0e8..73684fc 100644
+--- a/src/interfaces/crypt_enroll.rs
++++ b/src/interfaces/crypt_enroll.rs
+@@ -27,6 +27,14 @@ pub fn has_tpm2() -> bool {
+     })
+ }
+ 
++/// Whether the firmware enforces Secure Boot. With it off, a TPM key with no PIN opens the disk
++/// for anything started on the computer, so the installer service seals none.
++pub fn secure_boot_enabled() -> bool {
++    // Four bytes of attributes, then the value.
++    std::fs::read("/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c")
++        .is_ok_and(|value| value.len() == 5 && value[4] == 1)
++}
++
+ /// The LUKS2 partition on the disk we just installed to, falling back to the root partition
+ /// label of the GNOME OS definitions.
+ pub fn installed_luks_node() -> String {
+diff --git a/src/interfaces/mod.rs b/src/interfaces/mod.rs
+index 438e9f7..c7c96b9 100644
+--- a/src/interfaces/mod.rs
++++ b/src/interfaces/mod.rs
+@@ -7,7 +7,7 @@ mod shutdown;
+ mod sysinstall;
+ mod systemd_manager;
+ 
+-pub use crypt_enroll::{has_tpm2, installed_luks_node, CryptEnroll};
++pub use crypt_enroll::{has_tpm2, installed_luks_node, secure_boot_enabled, CryptEnroll};
+ pub use fisherman::{ConfigureUserError, Fisherman};
+ pub use localed::LocaledProxy;
+ pub use shutdown::Shutdown;
+diff --git a/src/page/passphrase/mod.rs b/src/page/passphrase/mod.rs
+index 7c892db..9ac770f 100644
+--- a/src/page/passphrase/mod.rs
++++ b/src/page/passphrase/mod.rs
+@@ -16,9 +16,10 @@ glib::wrapper! {
+ }
+ 
+ impl PassphrasePage {
+-    /// Only machines without a TPM 2.0 need a passphrase: with one, the disk unlocks itself.
++    /// The disk unlocks itself only with a TPM 2.0 and Secure Boot on. Other machines need a
++    /// passphrase.
+     pub fn new() -> Option<Self> {
+-        if crate::interfaces::has_tpm2() {
++        if crate::interfaces::has_tpm2() && crate::interfaces::secure_boot_enabled() {
+             None
+         } else {
+             Some(glib::Object::new())
+diff --git a/src/page/passphrase/page.blp b/src/page/passphrase/page.blp
+index 2c02454..4f405ec 100644
+--- a/src/page/passphrase/page.blp
++++ b/src/page/passphrase/page.blp
+@@ -11,7 +11,7 @@ template $SetupPassphrasePage : $SetupBasePage {
+ 
+   child: Adw.StatusPage {
+     title: _("Choose a Disk Passphrase");
+-    description: bind $apply_osinfo(_("This computer has no security chip (TPM) to unlock its disk automatically. Enter this passphrase each time {os_name} starts. The recovery key on the next page unlocks the disk too.")) as <string>;
++    description: bind $apply_osinfo(_("This computer cannot safely unlock its disk by itself, because it has no security chip (TPM) or Secure Boot is off. Enter this passphrase each time {os_name} starts. The recovery key on the next page unlocks the disk too.")) as <string>;
+     icon-name: "dialog-password-symbolic";
+ 
+     Gtk.Box {
+-- 
+2.56.0
+

@@ -134,11 +134,13 @@ jobs:
     secrets:
       TUNAOS_PUBLISH_USERNAME: ${{{{ secrets.TUNAOS_PUBLISH_USERNAME }}}}
       TUNAOS_PUBLISH_PASSWORD: ${{{{ secrets.TUNAOS_PUBLISH_PASSWORD }}}}
+      COSIGN_PRIVATE_KEY: ${{{{ secrets.COSIGN_PRIVATE_KEY }}}}
+      COSIGN_PASSWORD: ${{{{ secrets.COSIGN_PASSWORD }}}}
 """
 
     # Experimental variants: dispatch, plus a cron when tunaos.toml sets one
     # (stingray and wahoo build weekly, owner decision 2026-12-01).
-    template_experimental = """name: Build {name_cap} [experimental]
+    template_experimental = """name: Build {name_cap} (experimental)
 {permissions}on:
 {schedule}  workflow_dispatch:
     inputs:
@@ -167,6 +169,8 @@ jobs:
     secrets:
       TUNAOS_PUBLISH_USERNAME: ${{{{ secrets.TUNAOS_PUBLISH_USERNAME }}}}
       TUNAOS_PUBLISH_PASSWORD: ${{{{ secrets.TUNAOS_PUBLISH_PASSWORD }}}}
+      COSIGN_PRIVATE_KEY: ${{{{ secrets.COSIGN_PRIVATE_KEY }}}}
+      COSIGN_PASSWORD: ${{{{ secrets.COSIGN_PASSWORD }}}}
 """
 
 

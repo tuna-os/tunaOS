@@ -35,7 +35,7 @@ For every supported `variant × flavor × platform` cell:
      separate, manual step: see
      [../runbooks/rollback-a-bad-image-promotion.md](../runbooks/rollback-a-bad-image-promotion.md).
 4. **Browser & On-Demand ISO Parity (`#1281`)**:
-   - Browser ISO generator (`publish-iso-groups.yml`) aligns with on-demand tacklebox builds.
+   - The browser ISO builder (iso.tunaos.org) aligns with on-demand tacklebox builds.
 5. **Supply Chain Enforcement (`#1187`, `#1193`)**:
    - Cosign keyless OIDC signing, SPDX SBOM attestations, and ISO verification bundles ([VERIFY-ARTIFACTS.md](VERIFY-ARTIFACTS.md)).
 6. **Release Currency & Lifecycle Admission (`#1254`, `#1175`, `#1196`, `#1270`, `#1763`)**:

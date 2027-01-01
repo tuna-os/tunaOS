@@ -8,19 +8,25 @@
 # fails until it is listed) and the alert logic exists exactly once.
 #
 # One open issue per workflow: a repeat failure comments on it, the next
-# green scheduled run comments and closes it. `workflow_run` runs the
+# green scheduled run comments and closes it. A Live Overlay drift check is the
+# exception: it rebuilds only stale cells, often none, so its success does not
+# show that a failed weekly rebuild now works (#5888). `workflow_run` runs the
 # default-branch copy of this file with a write token, so it never checks out
 # or executes repository code; every value read from the event is passed
 # through `env:`, never interpolated into the script.
+# The workflow name comes from `github.event.workflow`: `workflow_run.name` is
+# the run title of a workflow that sets `run-name` (Live Overlay, #5894).
 #
-# daily-verify.yml is not listed: it already files one issue per
-# variant:flavor itself.
+# daily-verify.yml is not listed: it has no schedule. Its checks run in the
+# Desktop Contract Sweep (#5856), which is listed.
 name: Scheduled failure alert
 
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers] no checkout or artifacts, job only reads run metadata of scheduled runs and files issues
     workflows:
+      - "Attest SBOMs"
       - "Adoption metrics snapshot"
+      - "arm64 boot probe"
       - "Asahi hardware smoke (Tier 2 rental)"
       - "Bootc Lifecycle"
       - "Build Albacore"
@@ -36,10 +42,12 @@ on:
       - "Build Marlin"
       - "Build Sailfin"
       - "Build Skipjack"
-      - "Build Stingray [experimental]"
-      - "Build Wahoo [experimental]"
+      - "Build Stingray (experimental)"
+      - "Build Wahoo (experimental)"
+      - "Build Wolffish (experimental)"
       - "Build Yellowfin"
       - "Catalog Facts"
+      - "Bump base images"
       - "Check base image pins"
       - "Check download checksums"
       - "CI reaper"
@@ -50,6 +58,7 @@ on:
       - "Generate Release"
       - "GHCR Partial-Pull Compatibility Canary"
       - "Graduation Check"
+      - "Hybrid medium third-party tools"
       - "Image installer"
       - "Installer fisherman pins"
       - "Installer Walkthrough Screenshots"
@@ -57,12 +66,15 @@ on:
       - "Live Overlay Artifacts"
       - "LUKS E2E"
       - "Matrix Status"
+      - "negativo17 outage proof"
       - "Package Parity"
       - "Post-Build LUKS E2E"
       - "Promote Stable"
       - "R2 dependency report"
       - "Randomized Tests"
       - "Re-run startup failures"
+      - "Renovate health"
+      - "Renovate PR age"
       - "Scorecard supply-chain security"
       - "Snapshot upstreams"
       - "Update README build status"
@@ -76,7 +88,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: scheduled-failure-alert-${{ github.event.workflow_run.name }}
+  group: scheduled-failure-alert-${{ github.event.workflow.name }}
   cancel-in-progress: false
 
 jobs:
@@ -97,15 +109,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          WORKFLOW_NAME: ${{ github.event.workflow_run.name }}
+          WORKFLOW_NAME: ${{ github.event.workflow.name }}
           WORKFLOW_PATH: ${{ github.event.workflow_run.path }}
           CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          DISPLAY_TITLE: ${{ github.event.workflow_run.display_title }}
           RUN_ID: ${{ github.event.workflow_run.id }}
           RUN_URL: ${{ github.event.workflow_run.html_url }}
           RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
+          if [[ "$CONCLUSION" == "success" && "$DISPLAY_TITLE" == "Live Overlay drift check "* ]]; then
+            exit 0
+          fi
           title="[ci] ${WORKFLOW_NAME} scheduled run failed"
           # Exact-title match: a search query would also hit near-duplicates.
           existing="$(gh issue list --state open --label ci-failure --limit 200 --json number,title |
@@ -113,7 +129,7 @@ jobs:
 
           if [[ "$CONCLUSION" == "success" ]]; then
             if [[ -n "$existing" ]]; then
-              gh issue close "$existing" --comment "The next scheduled run passed: ${RUN_URL}. Closing; a new failure opens a new issue."
+              gh issue close "$existing" --comment "A later scheduled run passed: ${RUN_URL}. Closing; a new failure opens a new issue."
             fi
             exit 0
           fi
@@ -131,7 +147,8 @@ jobs:
             "Failed jobs:" \
             "${failed_jobs}" \
             "" \
-            "Filed by .github/workflows/scheduled-failure-alert.yml. Later failures of this workflow comment here; the next green scheduled run closes the issue.")"
+            "Filed by .github/workflows/scheduled-failure-alert.yml. Later failures of this workflow comment here; the next green scheduled run closes the issue." \
+            "A green Live Overlay drift check does not close it.")"
 
           if [[ -z "$existing" ]]; then
             gh issue create --title "$title" --label ci-failure --body "$body"

@@ -16,7 +16,7 @@
 # install-desktop.sh's post_install on EVERY base (the apt path falls
 # through to the shared tail since tunaOS#959), which makes it the one place
 # that covers all variants. Idempotent next to 26-packages-post.sh: on bases
-# that run both, the file is already present and the fetch is skipped.
+# that run both, the file is already present and the install is skipped.
 
 set -euo pipefail
 
@@ -48,8 +48,8 @@ else
 	echo "No [flatpak_preinstall] remote_url in tunaos.toml; not registering the tuna-os remote"
 fi
 
-# Flathub: skip the download when 26-packages-post.sh already baked it (rpm
-# and apt bases); fetch it on the bases that never run that script.
+# Flathub: skip when 26-packages-post.sh already baked it (rpm and apt bases);
+# install the committed copy on the bases that never run that script.
 if ! grep -qx 'Url=https://dl.flathub.org/repo/' /etc/flatpak/remotes.d/flathub.flatpakrepo 2>/dev/null; then
 	"$(dirname "${BASH_SOURCE[0]}")/../lib/fetch-flathub-repo.sh" /etc/flatpak/remotes.d/flathub.flatpakrepo
 fi

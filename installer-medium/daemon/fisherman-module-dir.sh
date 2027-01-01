@@ -3,11 +3,10 @@
 #
 # Usage: installer-medium/daemon/fisherman-module-dir.sh CHECKOUT
 #
-# fisherman's module is at fisherman/ of tuna-os/fisherman (archived
-# 2026-11-26). It moved into tuna-os/installer with its history
-# (tuna-os/installer#495), where it is at fisherman/fisherman/: the first
-# fisherman/ is the project directory. The medium builds from either repo, so
-# the layout is read, never assumed. Neither: exit 1.
+# fisherman's module is at fisherman/ of tuna-os/fisherman, the repository the
+# medium builds from. A tuna-os/installer commit has it at
+# fisherman/fisherman/: the first fisherman/ is the project directory. A pin can
+# name either repo, so the layout is read, never assumed. Neither: exit 1.
 set -euo pipefail
 
 SRC="${1:?usage: fisherman-module-dir.sh CHECKOUT}"

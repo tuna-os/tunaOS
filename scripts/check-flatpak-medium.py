@@ -8,10 +8,20 @@ The baked set is read from a preinstall.d directory, or from a list of app IDs.
     check-flatpak-medium.py --desktop gnome --preinstall-dir <root>/usr/share/flatpak/preinstall.d
     check-flatpak-medium.py --desktop kde --app io.github.kolunmi.Bazaar --app org.mozilla.firefox
     check-flatpak-medium.py --desktop gnome --store <root>/var/lib/flatpak
+    check-flatpak-medium.py --desktop gnome --store <root>/var/lib/flatpak --absent org.tunaos.letters
+
+    check-flatpak-medium.py --desktop tuna --store <root>/var/lib/flatpak --declared apps.txt
+
+--declared replaces the generated policy for a cell with flatpak_set = "image":
+the "ID BRANCH" lines that installer-medium/flatpak/image-set.py read from the
+image's own preinstall.d (#6621).
 
 --store reads what is deployed in a Flatpak installation directory
 (`flatpak list --app` with FLATPAK_SYSTEM_DIR): the check of a baked medium
 must use it, because --app only echoes a list the caller already holds.
+
+--absent APP_ID (repeatable) removes a declared app from the expected set: an
+arm64 medium leaves out the apps the remote publishes for no aarch64 build.
 
 Exit 0 when equal. Exit 1 with a diff naming each missing, extra and
 wrong-branch app. Exit 2 on bad input. Runtime sections (IsRuntime=true) are
@@ -52,6 +62,17 @@ def expected_set(policy_path: Path, desktop: str) -> dict[str, str]:
         scope, app, branch, _remote = fields
         if scope in ("*", desktop):
             apps[app] = branch
+    return apps
+
+
+def declared_set(path: Path) -> dict[str, str]:
+    """Return {app id: branch} from image-set.py's "ID BRANCH" lines."""
+    try:
+        apps = dict(line.split() for line in path.read_text().splitlines() if line.strip())
+    except (OSError, ValueError) as err:
+        raise InputError(f"cannot read the declared set {path}: {err}") from err
+    if not apps:
+        raise InputError(f"the declared set {path} is empty")
     return apps
 
 
@@ -112,10 +133,10 @@ def baked_from_ids(ids: list[str]) -> dict[str, str]:
     return apps
 
 
-def diff(expected: dict[str, str], baked: dict[str, str]) -> list[str]:
+def diff(expected: dict[str, str], baked: dict[str, str], source: str = "tunaos.toml") -> list[str]:
     """Return one line per difference; empty means the sets are equal."""
     lines = [f"missing from the medium: {app} ({expected[app]})" for app in sorted(expected.keys() - baked.keys())]
-    lines += [f"not declared in tunaos.toml: {app} ({baked[app]})" for app in sorted(baked.keys() - expected.keys())]
+    lines += [f"not declared in {source}: {app} ({baked[app]})" for app in sorted(baked.keys() - expected.keys())]
     lines += [
         f"wrong branch: {app} declared {expected[app]}, baked {baked[app]}"
         for app in sorted(expected.keys() & baked.keys())
@@ -132,12 +153,15 @@ def main(argv: list[str]) -> int:
     source.add_argument("--store", type=Path, help="a Flatpak installation directory (FLATPAK_SYSTEM_DIR), such as <root>/var/lib/flatpak")
     source.add_argument("--app", action="append", help="a baked app ID (repeatable)")
     parser.add_argument("--policy", type=Path, default=DEFAULT_POLICY, help="the generated flatpak-preinstall.tsv")
-    # The native installer frontend is a Flatpak in the same store, pinned by
-    # installer-medium/frontends/<desktop>/pin.env, not by tunaos.toml.
-    parser.add_argument("--installer", help="the cell's installer app ID; left out of the comparison")
+    parser.add_argument("--declared", type=Path,
+                        help="the image's own set (image-set.py --apps-out), instead of --policy")
+    # An arm64 medium leaves out the apps its remote publishes for no aarch64
+    # build (bake-flatpaks.sh); each one is named here and only that one is excused.
+    parser.add_argument("--absent", action="append", default=[], metavar="APP_ID",
+                        help="a declared app the medium leaves out on purpose (repeatable)")
     args = parser.parse_args(argv)
     try:
-        expected = expected_set(args.policy, args.desktop)
+        expected = declared_set(args.declared) if args.declared else expected_set(args.policy, args.desktop)
         if args.store:
             baked = baked_from_store(args.store)
         elif args.preinstall_dir:
@@ -147,11 +171,12 @@ def main(argv: list[str]) -> int:
     except InputError as err:
         print(f"check-flatpak-medium: {err}", file=sys.stderr)
         return 2
-    if args.installer:
-        baked.pop(args.installer, None)
-    problems = diff(expected, baked)
+    for app in args.absent:
+        expected.pop(app, None)
+    source = "the image" if args.declared else "tunaos.toml"
+    problems = diff(expected, baked, source)
     if problems:
-        print(f"check-flatpak-medium: the {args.desktop} medium differs from {args.policy.name}:", file=sys.stderr)
+        print(f"check-flatpak-medium: the {args.desktop} medium differs from {source if args.declared else args.policy.name}:", file=sys.stderr)
         for line in problems:
             print(f"  {line}", file=sys.stderr)
         return 1

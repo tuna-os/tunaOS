@@ -28,6 +28,13 @@ export GDK_BACKEND=wayland,x11
 export QT_QPA_PLATFORM=wayland
 export MOZ_ENABLE_WAYLAND=1
 
+# Sources of accesses that strict confinement denies (run 52963358121, #5608):
+# ICE writes ~/.ICEauthority by default, a dot file the `home` plug leaves out,
+# and labwc's activation update also runs `systemctl --user`. --startup below
+# does the D-Bus half of that update, for the services of the private bus.
+export ICEAUTHORITY="${XDG_RUNTIME_DIR:-$XDG_CACHE_HOME}/ICEauthority"
+export LABWC_UPDATE_ACTIVATION_ENV=0
+
 # The image loader cache, with the loaders of this snap (the package
 # postinst that writes it does not run for stage-packages).
 loaders="$SNAP/usr/lib/$triplet/gdk-pixbuf-2.0/2.10.0/loaders"
@@ -62,5 +69,15 @@ if [ ! -f "$labwc_dir/environment" ]; then
 fi
 
 echo "xfce-desktop-session: starting labwc + xfce4-session (uid $(id -u), runtime ${XDG_RUNTIME_DIR:-unset})"
+# libseat logs nothing when it cannot read the session or connect to the system
+# bus: labwc only says "failed to open seat: Permission denied" (run
+# 52425515838, #5608). Try both here, so the journal names the one refused.
+head -c 0 "/run/systemd/sessions/${XDG_SESSION_ID:-unset}" ||
+	echo "xfce-desktop-session: cannot read session ${XDG_SESSION_ID:-unset}" >&2
+dbus-send --system --print-reply --dest=org.freedesktop.login1 /org/freedesktop/login1 \
+	org.freedesktop.login1.Manager.GetSession "string:${XDG_SESSION_ID:-unset}" >/dev/null ||
+	echo "xfce-desktop-session: cannot ask logind over the system bus" >&2
 exec dbus-run-session --config-file="$SNAP/usr/share/xfce-desktop-session/session.conf" -- \
-	labwc --config-dir "$labwc_dir" --config "$labwc_dir/rc.xml" --session xfce4-session
+	labwc --config-dir "$labwc_dir" --config "$labwc_dir/rc.xml" \
+	--startup "dbus-update-activation-environment DISPLAY WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XCURSOR_SIZE XCURSOR_THEME XDG_SESSION_TYPE LABWC_PID LABWC_VER" \
+	--session xfce4-session

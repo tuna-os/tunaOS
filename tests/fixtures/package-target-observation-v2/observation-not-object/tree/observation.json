@@ -1,0 +1,13 @@
+[
+  "schema_version",
+  "variant",
+  "flavors",
+  "platform",
+  "base_image",
+  "observed_at",
+  "configuration_files",
+  "configuration_extracts",
+  "copied_package_source_files",
+  "common_image",
+  "build_sources"
+]

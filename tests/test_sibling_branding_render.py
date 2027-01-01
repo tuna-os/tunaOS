@@ -22,6 +22,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 RENDER = ROOT / "scripts/branding/render-sibling-branding.py"
+FASTFETCH_STUB = ROOT / "tests/fixtures/fastfetch-stub.py"
 SPEC = importlib.util.spec_from_file_location(
     "sibling_branding_config_under_test", ROOT / "scripts/lib/tunaos_config.py"
 )
@@ -96,7 +97,10 @@ def test_the_rendered_files_follow_the_config(tmp_path, sibling):
     assert osr["ANSI_COLOR"] == "38;2;" + ";".join(rgb)
     rootfs = out / "rootfs"
     fastfetch = (rootfs / "etc/xdg/fastfetch/config.jsonc").read_text()
-    assert f"part of {project['name']}, built on {branding['base']}" in fastfetch
+    assert f"part of {project['name']}" in fastfetch
+    built_on = '"key": "built on",\n      "format": '
+    assert built_on + json.dumps(branding["base"], ensure_ascii=False) in fastfetch
+    assert f'"source": "/usr/share/{project["id"]}/fastfetch/{sibling}.txt"' in fastfetch
     assert "38;2;" + ";".join(rgb) in fastfetch
     assert (rootfs / f"usr/share/{project['id']}/fastfetch/{sibling}.txt").read_text().count(
         "$1"
@@ -160,7 +164,7 @@ def test_a_fork_rebrands_a_sibling_in_the_config_only(tmp_path):
     render(sibling["id"], out, config)
     assert os_release(out / "os-release")["ANSI_COLOR"] == "38;2;18;52;86"
     assert "built on Example Base" in (out / "rootfs/etc/issue").read_text()
-    assert "built on Example Base" in (out / "rootfs/etc/xdg/fastfetch/config.jsonc").read_text()
+    assert '"format": "Example Base"' in (out / "rootfs/etc/xdg/fastfetch/config.jsonc").read_text()
 
 
 def booted(tmp_path: Path, sibling: str) -> tuple[Path, Path, dict[str, str]]:
@@ -180,10 +184,7 @@ def booted(tmp_path: Path, sibling: str) -> tuple[Path, Path, dict[str, str]]:
     stubs = tmp_path / "bin"
     stubs.mkdir()
     fastfetch = stubs / "fastfetch"
-    fastfetch.write_text(
-        f"#!/bin/sh\necho 'system    {env['SIBLING_NAME']}  ·  part of {env['TUNAOS_PROJECT_NAME']}, "
-        f"built on {env['SIBLING_BASE']}'\n"
-    )
+    shutil.copyfile(FASTFETCH_STUB, fastfetch)
     fastfetch.chmod(0o755)
     return root, stubs, env
 
@@ -247,6 +248,34 @@ def test_the_runtime_check_fails_on_an_upstream_brand(tmp_path, damage, failed):
     assert result.returncode == 1
     verdict = next(l for l in result.stdout.splitlines() if l.startswith("TUNAOS_BRANDING_FAIL"))
     assert failed in verdict.split("failed=")[1].split(",")
+
+
+@pytest.mark.parametrize(
+    "module, key, value",
+    [
+        ("os", "format", "{pretty-name}"),
+        ("os", "format", "{pretty-name}  ·  part of Elsewhere"),
+        ("os", "format", "Elsewhere  ·  part of {project}"),
+        ("custom", "format", ""),
+        ("custom", "format", "Elsewhere"),
+        ("custom", "format", "{base} Nightly"),
+        ("custom", "key", "based on"),
+    ],
+)
+def test_the_runtime_check_fails_on_a_wrong_fastfetch(tmp_path, module, key, value):
+    sibling = BUILDSTREAM[0]["id"]
+    root, stubs, env = booted(tmp_path, sibling)
+    path = root / "etc/xdg/fastfetch/config.jsonc"
+    text = path.read_text()
+    fastfetch = json.loads(text[text.index("{") :])
+    target = next(m for m in fastfetch["modules"] if isinstance(m, dict) and m["type"] == module)
+    target[key] = value.replace("{project}", env["TUNAOS_PROJECT_NAME"]).replace(
+        "{base}", env["SIBLING_BASE"]
+    )
+    path.write_text(json.dumps(fastfetch))
+    result = check(root, stubs)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "failed=fastfetch" in result.stdout
 
 
 def test_a_sibling_name_is_validated():

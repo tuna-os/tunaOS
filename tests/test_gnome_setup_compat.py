@@ -130,5 +130,5 @@ def test_the_medium_build_passes_the_compat_set() -> None:
     assert "check-target-gtk" in live[live.index("FROM ${SOURCE_IMAGE}") :]
     build = (ROOT / "installer-medium/build-live-image.sh").read_text()
     assert '--build-arg "GNOME_SETUP_COMPAT=${GNOME_SETUP_COMPAT}"' in build
-    recipe = (ROOT / "installer-medium/frontends/gnome/build.sh").read_text()
+    recipe = (ROOT / "installer-medium/frontends/gnome-setup/build.sh").read_text()
     assert "compat/check-ui" in recipe and "gnome-setup-compat" in recipe

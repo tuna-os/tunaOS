@@ -54,6 +54,7 @@ _build target_tag_with_version target_tag container_file base_image_for_build ta
     export COREOS_STABLE_VERSION="{{ coreos_stable_version }}"
     export YQ="{{ yq }}"
     # OVERLAY_TYPE inherited from parent shell (exported by build recipe)
+    # TUNAOS_ENFORCE_SIGPOLICY=1 passes through the same way (#4695).
     ./scripts/build-image-inner.sh
 
 # Build a TunaOS variant

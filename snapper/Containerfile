@@ -16,6 +16,7 @@
 #   initramfs  the kernel snap's modules + a dracut initramfs with the bootc
 #              module, for that kernel version.
 #   payload    bootc and the shared libraries the core26-desktop base lacks.
+#   shadow     useradd and its family, patched to follow the base's subid links.
 #   snapper    the image.
 
 ARG RESOLUTE=docker.io/library/ubuntu:resolute@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
@@ -28,6 +29,8 @@ ARG ORAS_VERSION=1.2.0
 ARG ORAS_SHA256_AMD64=5b3f1cbb86d869eee68120b9b45b9be983f3738442f87ee5f06b00edd0bab336
 ARG ORAS_SHA256_ARM64=27df680a39fc2fcedc549cb737891623bc696c9a92a03fd341e9356a35836bae
 ENV DEBIAN_FRONTEND=noninteractive
+# The v1.16.11 toolchain is taken by digest: the tag now needs libssl.so.4,
+# which resolute does not have (see Containerfile.ubuntu).
 # TPM2 (#5593): the core26-desktop base has no libtss2. systemd's
 # repart, cryptenroll and cryptsetup dlopen() libtss2-esys, -rc, -mu and
 # -tcti-device.so.0 for a TPM2-sealed LUKS volume. payload.sh carries them
@@ -52,7 +55,12 @@ RUN apt-get update -y && \
     echo "${ORAS_SHA256}  /tmp/oras.tgz" | sha256sum -c - && \
     tar -xzf /tmp/oras.tgz -C /usr/local/bin oras && rm -f /tmp/oras.tgz && \
     mkdir -p /fetch /toolchain && cd /fetch && \
-    oras pull "ghcr.io/tuna-os/bootc-toolchain-sid:${BOOTC_VERSION}-${TARGETARCH}" && \
+    case "${BOOTC_VERSION}-${TARGETARCH}" in \
+      v1.16.11-amd64) DIGEST="@sha256:dea8a071e852eb59f0bcf7808893258ac65245aa666a824a13590cbcbd5cd196" ;; \
+      v1.16.11-arm64) DIGEST="@sha256:093a3c880451489363643674089007866e736c0264bd47983ce4a2a5c0d9d761" ;; \
+      *) DIGEST="" ;; \
+    esac && \
+    oras pull "ghcr.io/tuna-os/bootc-toolchain-sid:${BOOTC_VERSION}-${TARGETARCH}${DIGEST}" && \
     tar -xzf toolchain.tar.gz -C /toolchain && rm -rf /fetch && \
     cp -a /toolchain/. / && ldconfig && \
     LD_BIND_NOW=1 bootc --version && \
@@ -80,6 +88,12 @@ COPY snapper/payload.sh /usr/local/bin/payload.sh
 RUN --mount=type=bind,from=localhost/snapper-base:build,source=/,target=/target \
     /usr/local/bin/payload.sh /target /payload
 
+# The stock useradd cannot open the base's /etc/subuid (#6008).
+FROM ${RESOLUTE} AS shadow
+COPY snapper/shadow/ /src/shadow/
+COPY snapper/build-shadow.sh /usr/local/bin/build-shadow.sh
+RUN /usr/local/bin/build-shadow.sh /out
+
 # The installer medium's live payload (fishermand, the frontend and the
 # libraries the base lacks), built on Ubuntu 26.04 like the base itself.
 FROM ${RESOLUTE} AS medium-payload
@@ -102,6 +116,7 @@ COPY --from=initramfs /out/usr/lib/modules/ /usr/lib/modules/
 COPY --from=initramfs /out/usr/lib/firmware/ /usr/lib/firmware/
 COPY --from=payload /payload/ /
 COPY --from=medium-payload /stage/ /
+COPY --from=shadow /out/ /
 COPY --from=seed / /
 COPY snapper/rootfs/ /
 # The installer medium's live units (all ConditionKernelCommandLine=tunaos.live)

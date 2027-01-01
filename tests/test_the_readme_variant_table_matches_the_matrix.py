@@ -47,6 +47,15 @@ README = ROOT / "README.md"
 CONFIG = ROOT / ".github" / "build-config.yml"
 FLAVOR_METADATA = ROOT / "docs" / "iso-builder.flavors.json"
 
+# Configured variants that have no row on purpose, each with its reason.
+# Delete the entry when the variant gets a row.
+EXEMPT = {
+    "stingray": "experimental Ubuntu interim variant, described in prose under "
+                "Live build matrix",
+    "wolffish": "experimental Wolfi variant with no signed or promoted image; "
+                "evidence is in docs/WHAT-WE-CAN-PROVE.md",
+}
+
 
 def _desktop_of(flavor_id: str) -> str:
     flavors = json.loads(FLAVOR_METADATA.read_text(encoding="utf-8"))["flavors"]
@@ -93,6 +102,22 @@ def test_the_table_and_the_config_are_both_readable():
     assert len(shared) >= 10, (
         f"only {sorted(shared)} matched by name; the table's row format or the "
         "config's variant ids moved, so most rows are being skipped silently")
+
+
+def test_every_configured_variant_has_a_row():
+    """The per-row test below runs only on variants in both sources, so a
+    dropped row leaves its parameters and passes. 43a6de62 removed the Bonito
+    Rawhide and Flounder Sid rows and the suite stayed green (#4758, #4759)."""
+    rows, conf = set(_readme_rows()), set(_config_desktops())
+    missing = conf - rows - set(EXEMPT)
+    assert not missing, (
+        f"variants in build-config.yml with no README row: {sorted(missing)}.\n"
+        "Add the row to 'Choose your image', or add the variant to EXEMPT "
+        "with a reason.")
+    stale = set(EXEMPT) - (conf - rows)
+    assert not stale, (
+        f"EXEMPT names variants that have a row or left the config: "
+        f"{sorted(stale)}. Delete the entries, or a later row loss passes.")
 
 
 @pytest.mark.parametrize("variant", sorted(set(_readme_rows()) & set(_config_desktops())))

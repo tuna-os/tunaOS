@@ -1,0 +1,4 @@
+{
+  "description": "A renamed fork cannot report to the TunaOS usage service.",
+  "command": "validate"
+}

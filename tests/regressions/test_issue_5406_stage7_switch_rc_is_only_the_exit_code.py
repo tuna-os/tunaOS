@@ -79,6 +79,11 @@ def run_unit(script, tmp_path, exit_code):
         f"exit {exit_code}\n"
     )
     fake.chmod(0o755)
+    # The unit starts bootc through systemd-run (tunaOS#6532): drop its
+    # options and run the command, with its stdout and exit code.
+    run = bindir / "systemd-run"
+    run.write_text('#!/bin/sh\nwhile [ "${1#--}" != "$1" ]; do shift; done\nexec "$@"\n')
+    run.chmod(0o755)
     env = dict(os.environ, PATH=f"{bindir}:{os.environ['PATH']}")
     subprocess.run(["/bin/sh", "-c", script], env=env, check=True, capture_output=True)
     return (tmp_path / "rc").read_text()

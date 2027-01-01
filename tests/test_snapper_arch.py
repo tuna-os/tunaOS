@@ -7,6 +7,7 @@ plasma-core-desktop dropped arm64).
 """
 from __future__ import annotations
 
+import base64
 import os
 import re
 import subprocess
@@ -36,6 +37,7 @@ def run_ci(args: str, *, desktop: str = "gnome", arch: str, tmp_path: Path) -> s
     }
     return subprocess.run(
         ["bash", "-c", f'source "{CI}" {args}'],
+        check=False,
         cwd=ROOT,
         env=env,
         capture_output=True,
@@ -87,6 +89,7 @@ def test_snapper_report_selects_tty_by_architecture():
 def test_ci_rejects_unsupported_arch(tmp_path):
     proc = subprocess.run(
         ["bash", str(CI), "true"],
+        check=False,
         cwd=ROOT,
         env={
             **os.environ,
@@ -131,3 +134,13 @@ def test_ci_desktop_specs_accepts_kde_on_amd64(tmp_path):
     )
     assert proc.returncode == 0, proc.stderr
     assert "ci/ubuntu-core-desktop-kde-26-amd64-dangerous.model" in proc.stdout.splitlines()
+
+
+def test_firstboot_probe_writes_to_the_arm64_serial_console():
+    text = CI.read_text()
+    function = re.search(r"^probe_credentials\(\) \{.*?^\}$", text, re.MULTILINE | re.DOTALL)[0]
+    script = f'CONSOLE=ttyAMA0,115200\n{function}\nprobe_credentials\nprintf "%s\\n" "${{smbios[1]}}"'
+    done = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=True, timeout=30)
+    probe = base64.b64decode(done.stdout.split("binary:snapper.probe=", 1)[1]).decode()
+    assert "} >/dev/ttyAMA0" in probe
+    assert "ttyS0" not in probe

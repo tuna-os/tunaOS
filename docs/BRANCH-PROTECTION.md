@@ -48,7 +48,7 @@ every PR into `main` and every merge-queue entry:
 | Workflow | Job id | Check context | Trigger |
 |---|---|---|---|
 | `lint.yml` (Lint and Check) | `lint` | `Lint` | every PR + merge queue; skipped when the PR changes only `**/*.md`, `docs/**`, `LICENSE` |
-| `test.yml` (Test) | `unit-tests` | `Unit Tests` | every PR + merge queue; skipped when the PR changes none of the suite's inputs |
+| `test.yml` (Test) | `unit-tests` | `Unit Tests` | every PR + merge queue; skipped when the PR changes none of the suite's inputs. The job reports for `test-suites` (BATS and pytest) and is skipped when both pass |
 
 Both workflows used to filter at the workflow level (`paths` in `test.yml`,
 `paths-ignore` in `lint.yml`), and neither ran on `merge_group`. A PR outside
@@ -65,7 +65,7 @@ credential resolver, which may not run on `merge_group`.
 
 Other `pull_request`-triggered workflows (`iso-e2e.yml`, `just-fix.yml`,
 `matrix-status.yml`, `live-iso-bootc.yml`, `validate-renovate.yaml`,
-`tuna-pr-images.yml`, `actions-security.yml`, `ste.yml`) either
+`tuna-pr-images.yml`, `actions-security.yml`) either
 have workflow-level path filters for a narrow subset of PRs, so the run does not
 start at all when the PR's diff cannot matter, or are advisory.
 `tests/test_pr_workflow_path_filters.py` pins that those filters stay
@@ -116,6 +116,20 @@ active. Its rules are:
   builds` (GitHub Actions, integration 15368). The strict policy is off.
 - `copilot_code_review`, with review of drafts and of pushes off.
 
+On merge-queue entries the context `gnome-setup series builds` comes from
+`merge-queue-builds.yml`, and covers more than its name: that workflow runs
+the Icefish, Snapper and Tuna image builds that the entry touches, and its
+`gate` job fails the context when an Icefish or Tuna build fails. Snapper is
+advisory: the queue does not wait for it. A new context name would need a
+ruleset change.
+
+The three builds do not run for an entry that holds fork code, its own or that
+of an entry ahead of it, or when the queue cannot be read. A fork's pull
+request builds on `pull_request` with a read-only token. A pull request of
+this repository that is queued behind a fork merges without these builds. The
+check runs from the entry's own workflow file, so it does not stop a fork that
+edits that file: review changes under `.github/` before you queue them.
+
 The check `gnome-setup series builds` joined the rule on 2026-11-26. The workflow
 `gnome-setup-series.yml` runs on every pull request and every merge-queue
 entry. When no file of the series changed, the build skips, and a skipped job
@@ -130,33 +144,83 @@ into `tuna-os/installer` must land as merge commits.
 This read did not include the bypass actors. The text about them above
 stays as of 2026-10-29.
 
-## Pull-request checks on the tuna-os cluster (2026-12-19)
+## Pull-request checks: cluster trial and return to GitHub (2026-12)
 
-GitHub-hosted runners for the org queued pull-request checks for 48 to 76
-minutes. The pull-request side of the required checks now runs on the tuna-os
-k3s cluster through Pipelines-as-Code (GitHub App `konflux-utah`, namespace
-`pac-tuna-os`). `pr.yml` is gone; the PipelineRuns in `.tekton/` replace it:
+On 2026-12-19 the pull-request side of the required checks moved to the
+tuna-os k3s cluster through Pipelines-as-Code. The checks were `tunaos-lint`,
+`tunaos-unit-tests`, `tunaos-gnome-setup` and `tunaos-primary-config`. At
+that time, the checks of a pull request waited 48 to 76 minutes for a
+GitHub-hosted runner.
 
-| PipelineRun (`.tekton/`) | Check run | Replaces | Filter (`.github/pr-filters.yml`) |
-|---|---|---|---|
-| `lint.yaml` | `Pipelines as Code CI / tunaos-lint` | `Lint` | `lint` (every) |
-| `unit-tests.yaml` | `Pipelines as Code CI / tunaos-unit-tests` | `Unit Tests` | `test` |
-| `gnome-setup.yaml` | `Pipelines as Code CI / tunaos-gnome-setup` | `gnome-setup series builds` | `gnome-setup` |
-| `primary-config.yaml` | `Pipelines as Code CI / tunaos-primary-config` | `Primary config` (not required) | `test` |
+On 2026-12-21 they came back to GitHub. The rule is hybrid CI: fast gates run
+on GitHub, and heavy builds stay on the cluster. On the cluster, the checks
+queued behind Konflux builds. From 11:57Z to 13:14Z, PaC sent no status, so
+every required check stayed `queued`.
 
-Each PipelineRun starts on every pull request to `main` and on every push to a
-merge-queue branch (`gh-readonly-queue/main/*`), with no path filter, so the
-check always reports. After the clone, `scripts/ci-pr-changes.py` reads the
-filter and an irrelevant pull request reports success without running. Lint
-and the unit tests run in full on merge-queue branches. `lint.yml`, `test.yml`
-and `gnome-setup-series.yml` keep their `merge_group` trigger, so the old
-contexts still report in the queue until the ruleset names the cluster checks.
+`tunaos-unit-tests` took a median of 58 minutes and stopped at the 60-minute
+timeout. On a hosted runner, `Unit Tests` takes 17 minutes and does not
+queue. The repository is public, so the hosted minutes are free.
 
-To switch, a maintainer replaces the three contexts in the ruleset with the
-three `tunaos-*` check runs above (integration: the PaC GitHub App). After the
-queue has merged an entry on the cluster checks, the `merge_group` triggers
-can go. A pull request from a fork needs `/ok-to-test` from an org member
-before PaC runs it.
+`pr.yml` is the pull-request entry workflow again. Its `changes` job
+evaluates `.github/pr-filters.yml` with `scripts/ci-pr-changes.py`. When a
+filter matches, it calls `lint.yml`, `test.yml` or `gnome-setup-series.yml`.
+It reports the required contexts `Lint`, `Unit Tests` and `gnome-setup
+series builds`. GitHub skips a context, which passes, unless the called
+job failed.
+
+The merge queue ran the three workflows on `merge_group` as before (now
+`gnome-setup-series.yml` runs there through `merge-queue-builds.yml`).
+Ruleset 10437561 needs the three contexts from GitHub Actions. This change
+removes the `.tekton/` PipelineRuns.
+
+One PipelineRun is back since 2026-12-22: `.tekton/actions-security.yaml` runs
+`lockfile` and `zizmor` on the cluster for this repository's own pull requests
+(check `Pipelines as Code CI / tunaos-actions-security`). It is not a required
+context. The `lockfile` job still runs for forks, in the merge queue and on
+`main`. The `zizmor` job runs on every pull request as well, because it is
+required.
+
+## Checks that run in the merge queue
+
+A check that runs in the queue without being required costs a runner and
+stops nothing. From 2026-12-15 to 2026-12-21, `Ratchet` failed 66 queue runs,
+and every one of them merged (#5967). So each workflow with a `merge_group`
+trigger has a row here with the context that decides the merge.
+`tests/test_ci_contract.py` fails when a workflow has no row, or when a row
+names a job that the workflow does not have.
+
+| Workflow | Queue context | Required |
+|---|---|---|
+| `lint.yml` | `Lint` | yes |
+| `test.yml` | `Unit Tests` | yes |
+| `merge-queue-builds.yml` | `gnome-setup series builds` | yes |
+| `ratchet.yml` | `Ratchet` | yes |
+| `actions-security.yml` | `lockfile` | to add |
+| `actions-security.yml` | `zizmor` | yes |
+
+`Required` is the ruleset as read on 2026-12-30. A test cannot read the
+ruleset, so update this column with each change to it.
+
+`Ratchet`, `lockfile` and `zizmor` have no path filter, and report on every
+pull request and every queue entry. On this repository's own pull requests
+`lockfile` reports Skipped, which passes, because the cluster runs it there;
+the queue runs it for real. `zizmor` runs on GitHub for every pull request, so
+that the required check is a real result. To add `lockfile`, a ruleset
+administrator opens Settings, Rules, Rulesets, `main` (10437561), Require
+status checks to pass, and adds it with GitHub Actions (integration 15368) as
+the source.
+
+Two limits of `Ratchet` to know before that change:
+
+- A count under the budget fails too. Two pull requests that each remove one
+  skip both lower the budget from 42 to 41. Together they count 40, so the
+  second one fails in the queue and must update its budget. The rule is in
+  the `count-ratchet` action of `tuna-os/.github`, which needs an option to
+  report this as a notice first.
+- An unrelated label event reports a skipped `Ratchet`, and a skipped check
+  counts as passed. That can hide a failure on the pull request, but not in
+  the queue, where the job always runs. Only the raised-budget rule is checked
+  on the pull request alone.
 
 ## Maintainer action and verification checklist
 

@@ -19,10 +19,9 @@
 # <desktop>-set-branding.sh, at both install call sites. A failure stops the
 # build.
 #
-# cosmic-greeter is the one greeter no config reaches. Before a user's first
-# login it draws a background compiled into the binary (cosmic-greeter
-# src/common.rs fallback_background, res/background.png). It reports
-# greeter_status=open, and docs/BRANDING.md lists it as open.
+# cosmic-greeter reads no system configuration, only each user's cosmic-bg
+# state. The check asserts that its unit runs cosmic-greeter-wallpaper, which
+# writes that state before the first login (tunaOS#5978).
 #
 # USAGE
 #   verify-desktop-wallpaper.sh <cosmic|xfce|pantheon> [--root DIR] [--runtime]
@@ -87,13 +86,14 @@ expect_wallpaper() {
 }
 
 # xfdesktop's DEFAULT_BACKDROP, read from the binary. Its /usr/share strings
-# are the locale dir, its fallback icon, three legacy names it migrates
+# are the locale dir, its fallback icon, the legacy names it migrates
 # (common/xfdesktop-common.c fixup_image_filename) and DEFAULT_BACKDROP.
 # Measured identical in the EL10, Fedora, Arch, Debian 13, Debian sid and
 # Ubuntu 26.04 builds. xfdesktop 4.21.1 (wolffish) also names its own
 # /usr/share/xfce4/applications/xfdesktop.desktop; a .desktop file is never a
 # backdrop (build-wolffish run 48190921334, tunaOS#5352). More than one
-# candidate means xfdesktop changed: fail.
+# candidate means xfdesktop changed: fail. Debian sid's 4.21.2 migrates a
+# fourth legacy name, xfce-teal.jpg (run 51638902193, tunaOS#6174).
 xfce_default_backdrop() {
 	local bin="${root}/usr/bin/xfdesktop" candidates n
 	if [[ ! -f "$bin" ]]; then
@@ -101,7 +101,7 @@ xfce_default_backdrop() {
 		return 1
 	fi
 	candidates="$(grep -a -o -E '/usr/share/[A-Za-z0-9._/+-]+' "$bin" | sort -u |
-		grep -v -x -E '/usr/share/locale|/usr/share/pixmaps/xfdesktop/.*|/usr/share/backgrounds/xfce/xfce-(stripes|teal|verticals)\.png|/usr/share/xfce4/applications/.*\.desktop' || true)"
+		grep -v -x -E '/usr/share/locale|/usr/share/pixmaps/xfdesktop/.*|/usr/share/backgrounds/xfce/xfce-(stripes|teal|verticals)\.png|/usr/share/backgrounds/xfce/xfce-teal\.jpg|/usr/share/xfce4/applications/.*\.desktop' || true)"
 	n="$(grep -c . <<<"$candidates" || true)"
 	if [[ "$n" -ne 1 ]]; then
 		echo "ERROR: expected one DEFAULT_BACKDROP string in ${bin#"${root}"}, found ${n}:" >&2
@@ -238,6 +238,17 @@ check_pantheon_gsettings() {
 	done
 }
 
+check_cosmic_greeter() { # <display manager>
+	local helper=/usr/libexec/tunaos/cosmic-greeter-wallpaper
+	if [[ ! -x "${root}${helper}" ]]; then
+		fail "${helper} is missing; cosmic-greeter draws its compiled-in image before the first login"
+		return
+	fi
+	expect_wallpaper "cosmic-greeter-wallpaper" "$(sed -n 's/^WALLPAPER=//p' "${root}${helper}")"
+	grep -qsxE "ExecStartPre=-?${helper}" "${root}/usr/lib/systemd/system/$1.service.d/"*.conf ||
+		fail "$1.service does not run ${helper} before the greeter"
+}
+
 check_greeter() {
 	local dm cmd
 	dm="$(active_dm)"
@@ -286,8 +297,7 @@ check_greeter() {
 	esac
 	greeter_status=checked
 	if [[ "$greeter" == cosmic-greeter ]]; then
-		greeter_status=open
-		echo "  open: cosmic-greeter draws its compiled-in background until the user's first login"
+		check_cosmic_greeter "$dm"
 	fi
 }
 

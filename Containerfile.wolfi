@@ -36,6 +36,7 @@ COPY build_scripts /build_scripts
 COPY experiences /experiences
 COPY system_files /files
 COPY system_files_overrides /overrides
+COPY icefish/keys/tuna-os.pub /icefish/keys/tuna-os.pub
 
 FROM ${WOLFI_PACKAGES_IMAGE_REF} AS wolfi-packages
 
@@ -65,9 +66,14 @@ RUN --mount=type=bind,from=wolfi-packages,source=/repository,target=/run/wolfi-p
       cryptsetup device-mapper tpm2-tss posix-libc-utils gzip cpio xz zstd \
       skopeo podman openssh-server \
       plymouth networkmanager \
-      linux bootc ostree dracut; \
+      linux linux-firmware bootc ostree dracut; \
     rm -f /etc/apk/keys/tunaos-wolfi.rsa.pub; \
-    test -s "$(ls -d /usr/lib/modules/*/ | head -1)vmlinuz"
+    test -s "$(ls -d /usr/lib/modules/*/ | head -1)vmlinuz"; \
+    test -d /usr/lib/firmware; \
+    test -n "$(find /usr/lib/firmware -type f -name '*.zst' | head -n 1)"; \
+    test -d /usr/lib/firmware/amd-ucode; \
+    test -n "$(find /usr/lib/firmware/amd-ucode -type f ! -name '*.zst' | head -n 1)"; \
+    test -z "$(find /usr/lib/firmware/amd-ucode -name '*.bin.zst' | head -n 1)"
 
 # Wolfi's nsswitch.conf reads only /etc/passwd ("compat"). systemd's dynamic
 # users (DynamicUser= services, and GDM 51's gdm-greeter-N greeter accounts)
@@ -164,8 +170,8 @@ RUN --mount=type=bind,from=context,source=/,target=/run/context \
 
 # Shared bootc layout (build_scripts/bootc/ostree-layout.sh): the /var wipe,
 # the alias symlinks, tmpfiles.d, prepare-root.conf, no /usr/etc, and a root
-# shell the image has. Wolfi keeps its apk database in /usr/lib/apk, so the
-# /var wipe loses only the per-package SBOMs in /var/lib/db/sbom.
+# shell the image has. Wolfi keeps its apk database in /usr/lib/apk; the script
+# moves the per-package SBOMs from /var/lib/db/sbom to /usr/lib/sysimage.
 RUN --mount=type=bind,from=context,source=/,target=/run/context \
     /run/context/build_scripts/bootc/ostree-layout.sh
 
@@ -273,6 +279,12 @@ RUN missing=""; \
 RUN for key in /etc/ssh/ssh_host_*; do \
       if [ -e "$key" ]; then echo "ERROR: the image ships SSH host key $key (tunaOS#3287)" >&2; exit 1; fi; \
     done
+# Release-key signature policy (#4695). A no-op unless the build turns it on.
+# Keep it after every writer of policy.json.
+ARG TUNAOS_ENFORCE_SIGPOLICY=0
+RUN --mount=type=bind,from=context,source=/,target=/run/context \
+    /run/context/build_scripts/bootc/sigpolicy.sh
+
 LABEL containers.bootc=1 ostree.bootable=1
 RUN bootc container lint
 
@@ -326,7 +338,8 @@ RUN --mount=type=bind,from=context,source=/,target=/run/context \
 # on the dnf variants; Containerfile.arch calls install-remora.sh for the same reason.
 RUN --mount=type=tmpfs,dst=/tmp \
     --mount=type=bind,from=context,source=/,target=/run/context \
-    /run/context/build_scripts/install-remora.sh
+    /run/context/build_scripts/install-remora.sh && \
+    /run/context/build_scripts/install-rpak.sh
 # PipeWire and WirePlumber are user units, and no Wolfi package or user preset
 # enables them: `systemctl --global is-enabled` said disabled for all three in
 # wolfi-base. The wolffish:cosmic session then logged "pipewire service exited

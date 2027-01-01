@@ -1,0 +1,6 @@
+this line is not JSON
+{"assertion": "build", "status": "passed", "timestamp": "2026-01-02T03:01:00Z"}
+{"assertion": "boot", "status": "passed", "timestamp": "2026-01-02T03:02:00Z"}
+{"assertion": "install", "status": "passed", "timestamp": "2026-01-02T03:03:00Z"}
+{"assertion": "target-reboot", "status": "passed", "timestamp": "2026-01-02T03:04:00Z"}
+{"assertion": "cleanup", "status": "passed", "timestamp": "2026-01-02T03:05:00Z"}

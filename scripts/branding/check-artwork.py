@@ -5,7 +5,7 @@
     scripts/branding/check-artwork.py --write   # regenerate the committed files
 
 Covers the marks (make-logos.py), lettermarks (make-lettermarks.py) and
-fastfetch letters (make-fastfetch-logos.py). They follow a variant's emoji,
+fastfetch logos (make-fastfetch-logos.py). They follow a variant's emoji,
 name and accent, so a fork that edits those in tunaos.toml regenerates these
 files instead of keeping TunaOS artwork. Wallpapers and boot splashes are
 drawn, not derived, and are not covered here.

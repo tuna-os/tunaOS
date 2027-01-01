@@ -48,4 +48,17 @@ for id in com.system76.CosmicBackground com.system76.CosmicBackground.Dark com.s
 RON
 done
 
+# The greeter reads none of these defaults, only each user's own state
+# (cosmic-greeter-wallpaper.sh). greetd.service is there for an image that runs
+# cosmic-greeter from it. "-": a missing wallpaper must not stop the greeter.
+install -Dm0755 "$(dirname "${BASH_SOURCE[0]}")/cosmic-greeter-wallpaper.sh" \
+	"${root}/usr/libexec/tunaos/cosmic-greeter-wallpaper"
+for unit in cosmic-greeter.service greetd.service; do
+	mkdir -p "${root}/usr/lib/systemd/system/${unit}.d"
+	cat >"${root}/usr/lib/systemd/system/${unit}.d/50-tunaos-wallpaper.conf" <<'UNIT'
+[Service]
+ExecStartPre=-/usr/libexec/tunaos/cosmic-greeter-wallpaper
+UNIT
+done
+
 echo "COSMIC branding applied: wallpaper=${WALLPAPER}"

@@ -12,13 +12,19 @@ name: Graduation Check
 
 on:
   schedule:
-    - cron: "0 7 * * 1"
+    - cron: "25 7 * * 1"
   workflow_dispatch:
 
 permissions:
   contents: read
   issues: write
   actions: read
+
+# One scheduled run at a time; other runs get their own group and are never
+# replaced while pending (docs/schedule-policy.md).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event_name != 'schedule' && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: false
 
 jobs:
   check:
@@ -32,7 +38,7 @@ jobs:
           persist-credentials: false
 
       - name: Install PyYAML
-        run: pip3 install pyyaml --break-system-packages 2>/dev/null || pip3 install pyyaml --user
+        run: pip3 install --break-system-packages --require-hashes -r requirements-yaml.txt 2>/dev/null || pip3 install --require-hashes -r requirements-yaml.txt --user
 
       - name: Measure every advisory criterion against its bar
         id: measure

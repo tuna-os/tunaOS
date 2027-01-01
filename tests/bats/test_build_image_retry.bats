@@ -157,3 +157,64 @@ EOF
 	[ "$status" -eq 0 ]
 	[[ ! -f "${TEST_ROOT}/buildah.log" ]]
 }
+
+# The layer cache is an optimization, never a gate. First bihar self-hosted
+# dispatch (run 50360650503, yellowfin kde) built its layers fine and died
+# pushing them to the GHCR buildcache repo: GHCR answered 403 on all three
+# attempts. A cache-push failure must drop --cache-to (keep --cache-from:
+# reads are public) and retry, not fail.
+@test "a cache-push failure retries without --cache-to" {
+	run bash -c "
+		BUILDER=buildah
+		BUILD_LOG='${TEST_ROOT}/build.log'
+		BUILDAH_CACHE_FLAGS='--layers --cache-from ghcr.io/tuna-os/tunaos-buildcache --cache-to ghcr.io/tuna-os/tunaos-buildcache'
+		attempts=0
+		sleep() { :; }
+		buildah() { :; }
+		build_primary_image() {
+			attempts=\$((attempts + 1))
+			echo \"attempt \$attempts flags: \$BUILDAH_CACHE_FLAGS\"
+			if [ \$attempts -eq 1 ]; then
+				echo 'Error: failed pushing cache to ghcr.io/tuna-os/tunaos-buildcache: invalid status code from registry 403' > \"\$BUILD_LOG\"
+				return 1
+			fi
+			: > \"\$BUILD_LOG\"
+		}
+		$(retry_loop)
+		echo \"exit 0\"
+	"
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"attempt 2"* ]]
+	[[ "$output" != *"attempt 3"* ]]
+	# Second attempt keeps the read side, drops only the write side.
+	[[ "$output" == *"attempt 2 flags: --layers --cache-from ghcr.io/tuna-os/tunaos-buildcache"* ]]
+	[[ "$output" != *"attempt 2 flags:"*"--cache-to"* ]]
+	[[ "$output" == *"exit 0"* ]]
+}
+
+# The cache fallback must not eat the transient-retry budget: two transient
+# failures, then a cache-push failure on attempt 3, still recovers.
+@test "a cache-push failure on the last attempt still recovers" {
+	run bash -c "
+		BUILDER=buildah
+		BUILD_LOG='${TEST_ROOT}/build.log'
+		BUILDAH_CACHE_FLAGS='--layers --cache-from ghcr.io/tuna-os/tunaos-buildcache --cache-to=ghcr.io/tuna-os/tunaos-buildcache'
+		attempts=0
+		sleep() { :; }
+		buildah() { :; }
+		build_primary_image() {
+			attempts=\$((attempts + 1))
+			echo \"attempt \$attempts\"
+			: > \"\$BUILD_LOG\"
+			if [ \$attempts -eq 3 ]; then
+				echo 'Error: failed pushing cache to ghcr.io/tuna-os/tunaos-buildcache' > \"\$BUILD_LOG\"
+			fi
+			[ \$attempts -gt 3 ]
+		}
+		$(retry_loop)
+		echo \"exit 0\"
+	"
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"attempt 4"* ]]
+	[[ "$output" == *"exit 0"* ]]
+}

@@ -5,12 +5,19 @@
   lib,
 }:
 let
+  # renovate: datasource=github-releases depName=ublue-os/uupd
   version = "v1.5.5";
   unit =
     name: sha256:
     fetchurl {
       url = "https://raw.githubusercontent.com/ublue-os/uupd/${version}/${name}";
       inherit sha256;
+      # raw.githubusercontent.com answers 503 for minutes at a time. fetchurl's
+      # own three retries end after 7 s; these wait 1, 2, 4 ... 128 s.
+      curlOptsList = [
+        "--retry"
+        "8"
+      ];
     };
 in
 stdenvNoCC.mkDerivation {

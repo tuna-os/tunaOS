@@ -14,8 +14,8 @@
     "sizeBytes": 4294967296
   },
   "producer": {
-    "repository": "tuna-os/iso-builder",
-    "workflow": ".github/workflows/ci.yml",
+    "repository": "tuna-os/escape-hatch",
+    "workflow": ".github/workflows/iso-builder-ci.yml",
     "ref": "refs/heads/main",
     "sha": "3333333333333333333333333333333333333333",
     "runId": 19000000001,

@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
-# Pantheon runs gnome-setup too (GTK 4 and libadwaita run under Gala): same build.
+# Our installer on Rune for this desktop. Usage: build.sh OUTDIR
 set -euo pipefail
-exec "$(dirname "${BASH_SOURCE[0]}")/../gnome/build.sh" "$@"
+exec "$(dirname "${BASH_SOURCE[0]}")/../rune/build.sh" pantheon "${1:?usage: build.sh OUTDIR}"

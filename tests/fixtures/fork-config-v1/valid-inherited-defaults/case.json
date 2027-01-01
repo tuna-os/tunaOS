@@ -1,0 +1,4 @@
+{
+  "description": "A variant without plymouth inherits [defaults.branding]; absent countme values normalize to \"\", which disables reports.",
+  "command": "validate"
+}

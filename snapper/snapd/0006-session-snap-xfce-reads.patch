@@ -1,0 +1,57 @@
+Snapper: two reads of the Xfce session snap that no interface gives it alone.
+
+Applies to canonical/ubuntu-core-desktop-snapd at
+f28d67970c715f6ff63223011304ceb3d3dc0340 (snapd snap 2.76.3+gf28d679), after
+0005.
+
+Each rule is read-only and answers lines that the devmode gate recorded for
+xfce-desktop-session (run 52963358121, session-allowed.txt, issue #5608):
+
+- /etc/writable/vconsole.conf: "open" and "file_perm" (r) by sed.
+- cpu.max under /sys/fs/cgroup/user.slice: "open" and "file_perm" (r) by a
+  thread named blocking-2. systemd-user-control grants these paths together
+  with much more.
+
+A rule in the wayland permanent slot applies to every app snap with a wayland
+slot.
+
+Not proven: the strict session that ran with these rules did not start
+(run 53019784619, cause not known).
+
+diff --git a/interfaces/builtin/wayland.go b/interfaces/builtin/wayland.go
+index 4de8271..6f3c92c 100644
+--- a/interfaces/builtin/wayland.go
++++ b/interfaces/builtin/wayland.go
+@@ -89,6 +89,18 @@ owner /dev/shm/wlroots-?????? rw,
+ # A session snap runs its own session bus. dbus-daemon asks the kernel here what
+ # AppArmor allows.
+ /sys/kernel/security/apparmor/.access rw,
++
++# A session script reads the keyboard layout: on Ubuntu Core
++# /etc/default/keyboard leads here.
++/etc/writable/vconsole.conf r,
++
++# Threaded programs size their thread pools from the CPU limit of their own
++# user's cgroups.
++/sys/fs/cgroup/user.slice/cpu.max r,
++/sys/fs/cgroup/user.slice/user-[0-9]*.slice/cpu.max r,
++/sys/fs/cgroup/user.slice/user-[0-9]*.slice/user@[0-9]*.service/cpu.max r,
++/sys/fs/cgroup/user.slice/user-[0-9]*.slice/user@[0-9]*.service/app.slice/cpu.max r,
++/sys/fs/cgroup/user.slice/user-[0-9]*.slice/user@[0-9]*.service/app.slice/snap.@{SNAP_NAME}.*.scope/cpu.max r,
+ `
+ 
+ const waylandPermanentSlotSecComp = `
+diff --git a/interfaces/builtin/wayland_test.go b/interfaces/builtin/wayland_test.go
+index c66bd96..675450d 100644
+--- a/interfaces/builtin/wayland_test.go
++++ b/interfaces/builtin/wayland_test.go
+@@ -136,6 +136,9 @@ func (s *WaylandInterfaceSuite) TestPermanentSlotSessionSnapRules(c *C) {
+ 	snippet := spec.SnippetForTag(s.coreSlotInfo.Snap.Apps["app1"].SecurityTag())
+ 	c.Assert(snippet, testutil.Contains, "\nowner /dev/shm/wlroots-?????? rw,\n")
+ 	c.Assert(snippet, testutil.Contains, "\n/sys/kernel/security/apparmor/.access rw,\n")
++	c.Assert(snippet, testutil.Contains, "\n/etc/writable/vconsole.conf r,\n")
++	c.Assert(snippet, testutil.Contains, "\n/sys/fs/cgroup/user.slice/cpu.max r,\n")
++	c.Assert(snippet, testutil.Contains, "/app.slice/snap.@{SNAP_NAME}.*.scope/cpu.max r,\n")
+ }
+ 
+ func (s *WaylandInterfaceSuite) TestAppArmorSpecOnClassic(c *C) {

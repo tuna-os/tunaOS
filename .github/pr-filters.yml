@@ -1,16 +1,15 @@
-# Pull-request change filters for the required checks, run on the tuna-os
-# cluster by Pipelines-as-Code (.tekton/). Moved verbatim from pr.yml's
-# `changes` job (tuna-os/.github reusable-pr-changes) when the checks left
-# GitHub-hosted runners; scripts/ci-pr-changes.py evaluates them.
+# Pull-request change filters for the required checks. pr.yml's `changes` job
+# evaluates them with scripts/ci-pr-changes.py and calls lint.yml, test.yml
+# and gnome-setup-series.yml only when their filter matches.
 #
 # `filters`: a check is relevant when ANY changed file matches its list.
 # `every-filters`: a check is relevant when a changed file matches EVERY
 # pattern of its list (the old lint.yml paths-ignore).
 #
 # A required check must report on every pull request, so these lists never
-# stop a PipelineRun from starting: an irrelevant pull request runs the
-# pipeline, which reports success after the clone. A missing file or a failed
-# diff runs the full check.
+# stop pr.yml from starting: for an irrelevant pull request the gated call is
+# skipped and pr.yml's check job reports the context as skipped, which
+# satisfies the ruleset. A missing file or a failed diff runs the full check.
 filters:
   test:
     # Every path the suite asserts on, so that a change to one of them
@@ -41,6 +40,8 @@ filters:
     - 'config/**'
     - 'experiences/**'
     - 'build_scripts/**'
+    # The Pantheon ebuild and overlay probe tests read it (#5436).
+    - 'gentoo-overlay/**'
     # snapper/branding.py and the code tests/test_snapper_branding.py reads.
     - 'snapper/**'
     # One entry rather than six. .github/scripts/**, changelogs.py,
@@ -51,7 +52,7 @@ filters:
     # bug, so this covers it wholesale. It also keeps the CI contract
     # (tests/test_ci_contract.py) re-running when the gates it proves move.
     - '.github/**'
-    # The Pipelines-as-Code definitions of the checks themselves.
+    # Pipelines-as-Code definitions of the cluster checks.
     - '.tekton/**'
     # Build inputs.
     - 'manifests/**'
@@ -80,6 +81,11 @@ filters:
     - 'requirements-config.txt'
     - 'requirements-package-authoring.txt'
     - 'requirements-branding.txt'
+    - 'requirements-pytest.txt'
+    - 'requirements-test.txt'
+    - 'requirements-vncdotool.txt'
+    - 'requirements-vncdotool-build.txt'
+    - 'requirements-yaml.txt'
     - 'image-versions.yaml'
     - 'registry-map.yaml'
     - 'renovate.json'
@@ -87,14 +93,14 @@ filters:
     - 'just/**'
     # Read by tests/test_r2_build_dependency_inventory.py: the R2 dependency
     # table must match the URLs the build inputs read, so an edit to either
-    # side re-runs it. The STE linter skips tables, so `ste` cannot gate it.
+    # side re-runs it.
     - 'PACKAGE-SOURCING.md'
     # Read by tests/bats/test_niri_dms_payload.bats: zirconium's factory
     # profile.d scripts, which install-zirconium.sh copies whole. A snapshot
     # refresh that adds a script calling a tool we do not ship must fail here.
     - '_upstream-snapshots/**'
     # Read as a spec by the CI contract test, not as prose. The rest of
-    # docs/ is prose and generated content, gated by `ste` and `regenerate`;
+    # docs/ is prose and generated content, gated by `regenerate`;
     # see the test named above for why docs/** is deliberately absent.
     - 'docs/CI_SPEC.md'
     # Portable builder exports and schemas are test inputs, not prose.
@@ -102,12 +108,17 @@ filters:
     - 'docs/iso-builder-config.schema.json'
     - 'docs/iso-builder.flavors.json'
     - 'docs/iso-builder-flavors.schema.json'
+    # Failure entries and the catalog pointer are validated by
+    # tests/test_failure_catalog_layout.py (front matter, symptom-in-body,
+    # unique legacy_row, no committed index, no table rows in the pointer).
+    - 'docs/ci-troubleshooting/**'
   gnome-setup:
     - 'installer-medium/frontends/gnome-setup/**'
-    - 'installer-medium/frontends/gnome/build.sh'
+    - 'installer-medium/frontends/gnome-setup/build.sh'
     - 'installer-medium/Containerfile.live'
     # The check's own definition and the code that decides it.
-    - '.tekton/gnome-setup.yaml'
+    - '.github/workflows/gnome-setup-series.yml'
+    - '.github/workflows/pr.yml'
     - '.github/pr-filters.yml'
     - 'scripts/ci-pr-changes.py'
 every-filters:

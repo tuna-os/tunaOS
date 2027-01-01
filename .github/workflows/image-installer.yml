@@ -66,8 +66,53 @@ on:
         required: false
         default: false
         type: boolean
+      arm64:
+        description: "Run only the marlin:gnome arm64 lane: build and e2e (never published; workflow_dispatch runs only)"
+        required: false
+        default: false
+        type: boolean
+      btrfs_seed:
+        description: "Mark the btrfs root of the medium as a seed and probe the live sprout (tunaOS#4908; btrfs cells only, never published)"
+        required: false
+        default: false
+        type: boolean
+      btrfs_migrate:
+        description: "Build a seed medium and only move the live system to the target disk, with no installer stage (tunaOS#4908; btrfs cells only, never published)"
+        required: false
+        default: false
+        type: boolean
+      fishermand_install:
+        description: "With the btrfs_migrate lane: fishermand does the install, with an account (implies btrfs_migrate, never published)"
+        required: false
+        default: false
+        type: boolean
+      installer_account:
+        description: "Our installer on Rune makes the account, on a cell where the first boot makes it (tunaOS#6510; never published)"
+        required: false
+        default: false
+        type: boolean
       record:
         description: "Record each VM's screen to an mp4 (the install walkthrough video)"
+        required: false
+        default: false
+        type: boolean
+      disk_cache:
+        description: "QEMU cache mode of the target disk: default, none, writeback or unsafe (a non-default run is never published)"
+        required: false
+        default: "default"
+        type: string
+      runner:
+        description: "hosted, or runs-on for the AWS pool kvm-amd64; used only when a dispatch started the caller"
+        required: false
+        default: hosted
+        type: string
+      secure_boot:
+        description: "Boot the VMs with Secure Boot on (distro-chain cells only; such a run is never published)"
+        required: false
+        default: false
+        type: boolean
+      visual_qualify:
+        description: "yellowfin:gnome only: build the medium from :gnome-testing and fail unless every visual receipt passed (#4103; never published)"
         required: false
         default: false
         type: boolean
@@ -105,8 +150,55 @@ on:
         required: false
         default: ""
         type: string
+      btrfs_seed:
+        description: "Mark the btrfs root of the medium as a seed and probe the live sprout (tunaOS#4908; btrfs cells only, never published)"
+        required: false
+        default: false
+        type: boolean
+      btrfs_migrate:
+        description: "Build a seed medium and only move the live system to the target disk, with no installer stage (tunaOS#4908; btrfs cells only, never published)"
+        required: false
+        default: false
+        type: boolean
+      fishermand_install:
+        description: "With the btrfs_migrate lane: fishermand does the install, with an account (implies btrfs_migrate, never published)"
+        required: false
+        default: false
+        type: boolean
+      installer_account:
+        description: "Our installer on Rune makes the account, on a cell where the first boot makes it (tunaOS#6510; never published)"
+        required: false
+        default: false
+        type: boolean
       record:
         description: "Record each VM's screen at 10 fps to an mp4 artifact (the install walkthrough video)"
+        required: false
+        default: false
+        type: boolean
+      disk_cache:
+        description: "QEMU cache mode of the target disk, to compare stage 3 time (a non-default run is never published)"
+        required: false
+        default: "default"
+        type: choice
+        options: [default, none, writeback, unsafe]
+      runner:
+        description: "Where the e2e cells run: GitHub's runners, or the AWS pool kvm-amd64 (such a run is never published)"
+        required: false
+        default: hosted
+        type: choice
+        options: [hosted, runs-on]
+      secure_boot:
+        description: "Boot the VMs with Secure Boot on (distro-chain cells only; such a run is never published)"
+        required: false
+        default: false
+        type: boolean
+      arm64:
+        description: "Run only the marlin:gnome arm64 lane: build and e2e under TCG (never published; #6221)"
+        required: false
+        default: false
+        type: boolean
+      visual_qualify:
+        description: "yellowfin:gnome only: build the medium from :gnome-testing and fail unless every visual receipt passed (#4103; never published)"
         required: false
         default: false
         type: boolean
@@ -119,22 +211,42 @@ on:
       - installer-medium/**
       - .github/workflows/image-installer.yml
       - tunaos.toml
-  # Nightly test of every cell of the tunaos.org grid (matrix.py --grid), after
-  # the testing build and Post-Testing E2E settle. The owner asked for it on
-  # 2026-12-01 (#4910). It only tests: a scheduled run never publishes.
-  # tunaos.org reads the records of these runs to colour the grid.
+  # Full promoted matrix on a merge that changes installer images (#5893).
+  # A pull request runs one canary cell; main runs every promoted cell. Never
+  # publishes: PUBLISH needs inputs.publish, which a push does not have.
+  push:
+    branches: [main]
+    paths:
+      - installer-medium/**
+      - .github/workflows/image-installer.yml
+  # Scheduled test after the testing build and Post-Testing E2E settle. The
+  # owner asked for it on 2026-12-01 (#4910). It only tests: a scheduled run
+  # never publishes. tunaos.org reads the records of these runs to colour the
+  # grid. Monday to Saturday runs the promoted cells, which keeps the nightly
+  # that ADR 0018 counts. Sunday runs every cell of the grid (matrix.py
+  # --grid), so a cell that is not promoted gets one result a week (#5855).
+  # CELL_FILTER of the resolve job reads the Sunday cron string.
   schedule:
-    - cron: "23 6 * * *"
+    - cron: "23 6 * * 1-6"
+    - cron: "23 6 * * 0"
 
 permissions: {}
 
 # A new push to a labelled pull request supersedes the run on its old head:
 # cancel that one (tuna-os/hive#248, 546 runs a week with a 44 min median
-# queue wait). Schedule and dispatch runs on main still queue, never cancel.
+# queue wait). Runs outside pull_request never cancel.
 # A `labeled` event for some other label starts a run whose `resolve` job is
 # skipped; it gets a group of its own so it cannot cancel the real run.
+# Schedule and publishing workflow_dispatch runs (publish: true) share the
+# ref group and queue, keeping tag pushes and retention pruning serialized.
+# A push to main gets `-push` so a merge cannot replace a queued nightly or
+# publish run, and non-publishing workflow_dispatch runs (publish: false) each
+# get a per-run group so test dispatches run concurrently without queueing or
+# replacing a queued run.
+# An arm64=true dispatch runs only arm64-medium; it also gets a per-run group
+# even with publish: true, so it cannot be evicted while pending (#6221).
 concurrency:
-  group: image-installer-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'run-installer-e2e' && format('-other-label-{0}', github.run_id) || '' }}
+  group: image-installer-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'run-installer-e2e' && format('-other-label-{0}', github.run_id) || '' }}${{ github.event_name == 'push' && '-push' || '' }}${{ github.event_name == 'workflow_dispatch' && (!inputs.publish || inputs.arm64 || inputs.visual_qualify) && format('-dispatch-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -143,12 +255,16 @@ jobs:
     # A pull request runs only when it carries the label and comes from this
     # repository (a fork gets no write token and must not drive the runner).
     # Adding some other label to a labelled PR does not start a second run.
+    # An arm64=true workflow_dispatch runs only arm64-medium and skips amd64.
     if: >-
+      !(github.event_name == 'workflow_dispatch' && inputs.arm64) && (
       github.event_name != 'pull_request' || (
       github.event.pull_request.head.repo.full_name == github.repository
       && contains(github.event.pull_request.labels.*.name, 'run-installer-e2e')
-      && (github.event.action != 'labeled' || github.event.label.name == 'run-installer-e2e'))
-    runs-on: ubuntu-latest
+      && (github.event.action != 'labeled' || github.event.label.name == 'run-installer-e2e')))
+    # When the cells run on AWS this must too: this 10-second job waited 16
+    # minutes in GitHub's queue and held the AWS job behind it (run 51037835036).
+    runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner == 'runs-on' || contains(fromJSON('["push","schedule"]'), github.event_name) && github.ref == 'refs/heads/main' && vars.VM_TEST_RUNNER == 'runs-on') && format('runs-on={0}/runner=small-amd64', github.run_id) || 'ubuntu-latest' }}
     timeout-minutes: 20
     permissions:
       contents: read
@@ -167,14 +283,22 @@ jobs:
         id: matrix
         timeout-minutes: 5
         env:
+          SECURE_BOOT: ${{ inputs.secure_boot || false }}
+          VISUAL_QUALIFY: ${{ inputs.visual_qualify || false }}
+          # A composefs cell takes btrfs for a seed (scripts/lib/installer_medium.py).
+          MEDIUM_BTRFS_SEED: ${{ (inputs.btrfs_seed || inputs.btrfs_migrate || inputs.fishermand_install) && '1' || '0' }}
           # A labelled pull request runs one canary cell, not every promoted
           # cell: ten six-hour jobs per push is not a review aid.
-          CELL_FILTER: ${{ inputs.cell || (github.event_name == 'pull_request' && 'albacore:gnome') || (github.event_name == 'schedule' && 'grid') || '' }}
+          CELL_FILTER: ${{ inputs.cell || (github.event_name == 'pull_request' && 'albacore:gnome') || (github.event_name == 'schedule' && github.event.schedule == '23 6 * * 0' && 'grid') || '' }}
         run: |
           set -euo pipefail
-          # Empty input: the promoted cells. A named cell: any supported cell
-          # of the resolver, promoted or not; matrix.py prints why an
-          # unverified or headless cell cannot run.
+          # The visual receipt exists for one cell only (#4103).
+          [[ "${VISUAL_QUALIFY:-}" != "true" || "$CELL_FILTER" == "yellowfin:gnome" ]] \
+            || { echo "::error::visual_qualify takes cell yellowfin:gnome only, not '$CELL_FILTER'"; exit 1; }
+          # Empty filter (push, weekday schedule, dispatch with no cell): the
+          # promoted cells. `grid` is the Sunday schedule. A named cell: any
+          # supported cell of the resolver, promoted or not; matrix.py prints
+          # why an unverified or headless cell cannot run.
           if [[ "$CELL_FILTER" == "grid" ]]; then
             matrix=$(python3 scripts/installer-e2e/matrix.py --grid)
           elif [[ -n "$CELL_FILTER" ]]; then
@@ -185,19 +309,191 @@ jobs:
           fi
           [[ $(jq '.include | length' <<<"$matrix") -gt 0 ]] \
             || { echo "::error::the cell matrix is empty"; exit 1; }
+          # CI has no signing step for the tunaOS key, so such a medium cannot
+          # boot with Secure Boot on. Stop here, before any cell builds.
+          if [[ "$SECURE_BOOT" == "true" ]]; then
+            refused=$(jq -r '[.include[] | select(.secure_boot != "distro-chain")
+              | "\(.cell) (\(if .secure_boot == "" then "no mode" else .secure_boot end))"] | join(", ")' <<<"$matrix")
+            [[ -z "$refused" ]] \
+              || { echo "::error::secure_boot takes distro-chain cells only; CI does not sign the medium for: $refused"; exit 1; }
+          fi
           echo "$matrix" | jq .
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  # The arm64 lane (#6221): build the marlin:gnome medium on a native arm64
+  # runner and run the seven stages on it under QEMU. The lane passes --no-kvm,
+  # so the guest runs under TCG. Nothing is published (docs/PIPELINE.md, arm64
+  # boot probe).
+  arm64-medium:
+    name: arm64 medium and e2e (marlin:gnome)
+    if: github.event_name == 'workflow_dispatch' && inputs.arm64
+    runs-on: ubuntu-24.04-arm
+    # Above the sum of the step budgets below
+    # (10 + 5 + 25 + 5 + 5 + 60 + 240 + 2 + 1 = 353).
+    timeout-minutes: 360
+    permissions:
+      contents: read
+    env:
+      CELL: marlin:gnome
+      WORK: /mnt/image-installer-arm64
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        timeout-minutes: 10
+        with:
+          persist-credentials: false
+
+      - name: Setup yq
+        uses: $/.github/actions/setup-yq
+        timeout-minutes: 5
+
+      - name: Resolve the arm64 cell
+        timeout-minutes: 5
+        env:
+          VISUAL_QUALIFY: ${{ inputs.visual_qualify || false }}
+        run: |
+          set -euo pipefail
+          [[ "${VISUAL_QUALIFY:-}" != "true" ]] \
+            || { echo "::error::visual_qualify takes cell yellowfin:gnome on amd64 only"; exit 1; }
+          python3 scripts/installer-e2e/matrix.py --arch arm64 --cell "$CELL" | jq .
+
+      - name: Prepare arm64 host
+        timeout-minutes: 25
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo apt-get update
+          sudo apt-get install -y podman skopeo zstd xorriso btrfs-progs flatpak \
+            qemu-system-arm qemu-efi-aarch64 qemu-utils swtpm swtpm-tools openssh-client \
+            tesseract-ocr ffmpeg wl-clipboard python3-pil python3-yaml librsvg2-bin imagemagick
+          # Ubuntu confines swtpm to libvirt paths with AppArmor, so it cannot
+          # create its socket under $WORK: unload that profile.
+          if [[ -f /etc/apparmor.d/usr.bin.swtpm ]]; then sudo apparmor_parser -R /etc/apparmor.d/usr.bin.swtpm || true; fi
+          sudo mkdir -p /mnt/containers /var/lib/containers "$WORK"
+          sudo mount --bind /mnt/containers /var/lib/containers
+          sudo chown "$USER" "$WORK"
+          uname -m
+          df -h / /mnt
+
+      - name: Resolve baseline and candidate
+        id: base
+        timeout-minutes: 5
+        env:
+          IMAGE_REGISTRY: ${{ vars.IMAGE_REGISTRY }}
+        run: |
+          set -euo pipefail
+          image="$(installer-medium/resolve-cell-image.sh "$CELL")"
+          baseline=$(skopeo inspect --format '{{.Digest}}' "docker://$image-testing")
+          candidate=$(skopeo inspect --format '{{.Digest}}' "docker://$image-candidate" || true)
+          if [[ -z "$candidate" ]]; then
+            echo "::warning::$image-candidate is missing or unreadable; stage 7 switches to the baseline $image-testing"
+            candidate="$baseline"
+          fi
+          echo "baseline=$baseline" >> "$GITHUB_OUTPUT"
+          echo "candidate=$candidate" >> "$GITHUB_OUTPUT"
+
+      - name: Allow unprivileged user namespaces (flatpak bwrap)
+        # The medium build bakes Flatpaks with `flatpak install`, which runs
+        # bwrap and needs an unprivileged user namespace. Some runner hosts
+        # ship kernel.apparmor_restrict_unprivileged_userns=1 and the install
+        # dies with "bwrap: Creating new namespace failed: Operation not
+        # permitted" (tunaOS#5210). Relax the gate, then PROVE bwrap works so
+        # a host that still refuses fails here, naming the cause, not 40
+        # minutes into the build.
+        run: |
+          set -euo pipefail
+          for k in kernel.apparmor_restrict_unprivileged_userns \
+                   kernel.unprivileged_userns_clone \
+                   user.max_user_namespaces; do
+            printf '%s = %s\n' "$k" "$(sysctl -n "$k" 2>/dev/null || echo '(absent)')"
+          done
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          if [ -e /proc/sys/kernel/unprivileged_userns_clone ]; then
+            sudo sysctl -w kernel.unprivileged_userns_clone=1
+          fi
+          if command -v bwrap >/dev/null 2>&1; then
+            bwrap --unshare-user --dev-bind / / true \
+              || { echo "::error::bwrap cannot create a user namespace on this runner; flatpak install will fail"; exit 1; }
+          else
+            unshare --user --map-root-user true \
+              || { echo "::error::unprivileged user namespaces are refused on this runner"; exit 1; }
+          fi
+          echo "==> unprivileged user namespaces work"
+
+      - name: Build the medium
+        timeout-minutes: 60
+        run: |
+          set -euo pipefail
+          # The raw disk image is large; MEDIUM_WORK keeps it on the /mnt work
+          # volume, not the runner's root filesystem. sudo resets the
+          # environment, so pass it on the sudo line.
+          sudo env MEDIUM_WORK="$WORK" installer-medium/build-medium.sh "$CELL" "$WORK/medium.iso"
+          ls -l "$WORK/medium.iso"
+          ssh-keygen -q -t ed25519 -N '' -f "$WORK/id_ed25519"
+
+      - name: End-to-end with screenshots
+        # TCG: every boot takes several times its KVM time.
+        timeout-minutes: 240
+        env:
+          CANDIDATE: ${{ steps.base.outputs.candidate }}
+          BASELINE: ${{ steps.base.outputs.baseline }}
+        run: |
+          set -euo pipefail
+          E2E_FISHERMAN_REF=$(python3 -c 'import tomllib; print(tomllib.load(open("tunaos.toml","rb"))["installer_medium"]["fisherman_ref"])')
+          export E2E_FISHERMAN_REF
+          python3 scripts/installer-e2e/run_e2e.py --arch arm64 --cell "$CELL" --medium "$WORK/medium.iso" \
+            --work "$WORK/e2e" --filesystem ext4 --boot usb --ssh-port 2222 --ssh-key "$WORK/id_ed25519" \
+            --no-kvm --tpm --baseline "$BASELINE" --candidate "$CANDIDATE" 2>&1 | tee "$WORK/e2e.log"
+
+      - name: Show the evidence of a failed lane
+        if: failure()
+        timeout-minutes: 2
+        run: |
+          set -uo pipefail
+          python3 scripts/installer-e2e/failed_lane_log.py "$WORK/e2e"
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: image-installer-marlin-gnome-arm64
+          retention-days: 7
+          if-no-files-found: warn
+          path: |
+            ${{ env.WORK }}/e2e/screenshots/
+            ${{ env.WORK }}/e2e/evidence/
+            ${{ env.WORK }}/e2e.log
+            ${{ env.WORK }}/e2e/serial-*.log
+            ${{ env.WORK }}/e2e/qemu-*.log
+
+      - name: Lane verdicts
+        # Keep this step last, so the log tail names each stage.
+        if: always()
+        timeout-minutes: 1
+        run: python3 scripts/installer-e2e/failed_lane_log.py --verdicts-only "$WORK/e2e"
 
   e2e:
     name: e2e (${{ matrix.cell }})
     needs: resolve
-    runs-on: ubuntu-24.04
+    # AWS for a dispatch that asks for it, and for pushes to main and the
+    # nightly while the variable VM_TEST_RUNNER is `runs-on` (tuna-os/ci
+    # decision 0004; delete the variable to go back). A pull request always
+    # stays hosted, and so does a call from one. The pool is in tuna-os/ci
+    # .github/runs-on.yml: EC2 machines with nested virtualization, so the VMs
+    # get /dev/kvm.
+    runs-on: >-
+      ${{ (github.event_name == 'workflow_dispatch' && inputs.runner == 'runs-on'
+      || contains(fromJSON('["push","schedule"]'), github.event_name)
+      && github.ref == 'refs/heads/main' && vars.VM_TEST_RUNNER == 'runs-on')
+      && format('runs-on={0}/runner=kvm-amd64', github.run_id) || 'ubuntu-24.04' }}
     # The sum of the step budgets below (90 + build 60 + e2e 120 + failed-lane
-    # log 2), which
+    # log 2 + visual gate 1 + lane verdicts 1), which
     # tests/test_a_job_budget_covers_its_own_steps.py requires. 122 successful
     # e2e jobs from 2026-12-02 to 2026-12-04 took 25-57 min (p50 32); the
     # longest failed ones took 109-113 min and still uploaded their evidence.
-    timeout-minutes: 272
+    timeout-minutes: 274
     permissions:
       contents: read
       packages: write
@@ -209,7 +505,11 @@ jobs:
       # Enterprise on 2026-12-17, which raised the hosted concurrency
       # limit from 60 to 180 jobs, so 25 in parallel still leaves most
       # hosted runners for the rest of the organisation.
-      max-parallel: 25
+      # On AWS, 24 cells of 8 vCPUs use 192 of the account's 512 spot vCPUs
+      # (2026-12-25 grant), leaving 320 for the other pools; kvm-amd64 is
+      # spot-only (tuna-os/ci#163) so it gets the reserved share and
+      # fallback pools absorb peaks. See tuna-os/ci#173.
+      max-parallel: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner == 'runs-on' || contains(fromJSON('["push","schedule"]'), github.event_name) && github.ref == 'refs/heads/main' && vars.VM_TEST_RUNNER == 'runs-on') && 24 || 25 }}
       matrix: ${{ fromJSON(needs.resolve.outputs.matrix) }}
     env:
       CELL: ${{ matrix.cell }}
@@ -219,18 +519,27 @@ jobs:
       CELL_GPU: ${{ matrix.gpu }}
       CELL_READY_TIMEOUT: ${{ matrix.live_ready_timeout || 300 }}
       WORK: /mnt/image-installer
-      # Dispatch publishes only when asked; a pull request and the nightly
-      # never do (the nightly is a test of the grid, not a release).
+      # Dispatch publishes only when asked; a pull request and a scheduled
+      # run never do (a scheduled run is a test, not a release).
       # A called run (tunaos_ref set) publishes only when the caller asks.
+      # A run on a branch other than the default one builds and tests the
+      # medium and publishes nothing (#4838). A called run reads the caller's
+      # ref, so it publishes only from the caller's default branch.
+      # A visual qualification medium is built from :testing: never published.
       # A medium with diagnosis kernel arguments is not the product medium:
-      # it is never published.
-      PUBLISH: ${{ github.event_name != 'pull_request' && !inputs.live_kargs && (inputs.boot || 'both') == 'both' && inputs.publish }}
+      # it is never published. Nor is a btrfs seed medium (tunaOS#4908).
+      PUBLISH: ${{ github.event_name != 'pull_request' && github.event.repository.default_branch == github.ref_name && !inputs.live_kargs && !inputs.btrfs_seed && !inputs.btrfs_migrate && !inputs.fishermand_install && !inputs.installer_account && !inputs.visual_qualify && (inputs.boot || 'both') == 'both' && (inputs.disk_cache || 'default') == 'default' && (inputs.runner || 'hosted') == 'hosted' && inputs.publish }}
       TPM: ${{ (github.event_name != 'workflow_dispatch' && !inputs.tunaos_ref) || inputs.tpm }}
       SIBLING_IMAGE: ${{ matrix.sibling && matrix.image || '' }}
       BOOT: ${{ inputs.boot || 'both' }}
+      DISK_CACHE: ${{ inputs.disk_cache || 'default' }}
       FORCE_INPUT: ${{ inputs.input }}
       # Opt-in screen recording (docs/install-guide/video in tuna-os/docs).
       RECORD: ${{ inputs.record || false }}
+      # Opt-in Secure Boot proof (tunaOS#4955): never published.
+      SECURE_BOOT: ${{ inputs.secure_boot || false }}
+      # Opt-in visual qualification of yellowfin:gnome (#4103): never published.
+      VISUAL_QUALIFY: ${{ inputs.visual_qualify || false }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -298,13 +607,32 @@ jobs:
           # none, to read the copied recovery key (bonito:cosmic).
           # xorriso: repart/verify-hybrid.sh reads the El Torito catalog of the medium.
           sudo apt-get install -y podman qemu-system-x86 qemu-utils ovmf swtpm swtpm-tools \
-            openssh-client skopeo zstd tesseract-ocr ffmpeg btrfs-progs flatpak wl-clipboard xorriso
+            openssh-client skopeo zstd tesseract-ocr ffmpeg btrfs-progs flatpak wl-clipboard xorriso \
+            python3-pil python3-yaml librsvg2-bin imagemagick
+          # sbverify: secure-boot/stage-medium.sh checks the signed chain with it.
+          # env_keep: the build step passes the mode to build-medium.sh through sudo.
+          if [[ "$SECURE_BOOT" == "true" ]]; then
+            sudo apt-get install -y sbsigntool
+            echo 'Defaults env_keep += "MEDIUM_SECURE_BOOT"' | sudo tee /etc/sudoers.d/medium-secure-boot >/dev/null
+            sudo chmod 0440 /etc/sudoers.d/medium-secure-boot
+            # -f: check our own file only. A bare `visudo -c` also checks files
+            # of the runner image; it is the inferred cause of the exit 1 here
+            # in run 51235381040. "Build the medium" checks that sudo keeps the mode.
+            if ! sudo visudo -cf /etc/sudoers.d/medium-secure-boot; then
+              echo "::error::visudo refused /etc/sudoers.d/medium-secure-boot"; exit 1
+            fi
+          fi
           # Ubuntu confines swtpm to libvirt paths with AppArmor, so it cannot
           # create its socket under $WORK: unload that profile.
           if [[ -f /etc/apparmor.d/usr.bin.swtpm ]]; then sudo apparmor_parser -R /etc/apparmor.d/usr.bin.swtpm || true; fi
           sudo mkdir -p /mnt/containers /var/lib/containers "$WORK"
           sudo mount --bind /mnt/containers /var/lib/containers
           sudo chown "$USER" "$WORK"
+          # The AWS pool exists for its KVM. Without it QEMU falls back to
+          # TCG and the cell burns paid hours before it times out.
+          if [[ "$RUNNER_ENVIRONMENT" == self-hosted && ! -c /dev/kvm ]]; then
+            echo "::error::this AWS machine has no /dev/kvm (tuna-os/ci pool kvm-amd64)"; exit 1
+          fi
           test -c /dev/kvm && sudo chmod a+rw /dev/kvm
           # A hosted runner has no GPU. vgem gives QEMU a render node, and Mesa
           # renders in software on it, so the guest of a cosmic or niri cell
@@ -353,7 +681,7 @@ jobs:
             # baseline is the image that the medium is built from. The
             # candidate is the caller's digest, or else a nightly tag newer
             # than the baseline, or else the baseline itself: a dispatch and
-            # the nightly grid send none, and stage 7 stayed `todo`
+            # a scheduled run send none, and stage 7 stayed `todo`
             # (brussels:xfce, run 47052226564, tunaOS#5378). Never an older
             # nightly (a flavor-dated image such as snapper:gnome is installed as
             # published, so it takes the previous build, #5662): that is a bootc downgrade, and the reboot into it
@@ -382,12 +710,31 @@ jobs:
           image="$(installer-medium/resolve-cell-image.sh "$CELL")"
           baseline=$(skopeo inspect --format '{{.Digest}}' "docker://$image-testing")
           candidate=$(skopeo inspect --format '{{.Digest}}' "docker://$image-candidate" || true)
-          if [[ -z "$candidate" || "$candidate" == "$baseline" ]]; then
-            echo "candidate is missing or already :testing - switch stage stays a TODO marker"
-            candidate=""
+          # No usable :candidate: switch to the baseline, as a sibling does.
+          # An empty candidate left stage 7 `todo` and the cell exited 3
+          # after stages 1-6 passed, every night (yellowfin:kde,
+          # yellowfin:niri, skipjack:niri; runs 48900317732 to 50063937566,
+          # tunaOS#5829). Their :candidate was unreadable: an index with only
+          # an amd64/v2 manifest (yellowfin) or with no manifest (skipjack).
+          # The installed system boots the medium's own build of the image
+          # (yellowfin:kde booted sha256:5fe8d8cb, published sha256:f854678b,
+          # run 49858859852), so a switch to the baseline is a real switch.
+          if [[ -z "$candidate" ]]; then
+            echo "::warning::$image-candidate is missing or unreadable; stage 7 switches to the baseline $image-testing"
+            candidate="$baseline"
+          elif [[ "$candidate" == "$baseline" ]]; then
+            echo "candidate is already :testing; stage 7 switches to it"
           fi
           echo "baseline=$baseline" >> "$GITHUB_OUTPUT"
           echo "candidate=$candidate" >> "$GITHUB_OUTPUT"
+          # Visual qualification builds the medium from :testing, pinned to
+          # the digest read once above (#4103). Every other run sets neither.
+          if [[ "${VISUAL_QUALIFY:-}" == "true" ]]; then
+            [[ "$baseline" =~ ^sha256:[0-9a-f]{64}$ ]] \
+              || { echo "::error::no digest for $image-testing"; exit 1; }
+            echo "source_ref=$image-testing" >> "$GITHUB_OUTPUT"
+            echo "source_image=${image%:*}@$baseline" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Allow unprivileged user namespaces (flatpak bwrap)
         # The medium build bakes Flatpaks with `flatpak install`, which runs
@@ -423,16 +770,28 @@ jobs:
         # 247 builds that passed (2026-12-02 to 2026-12-04): max 31 min.
         timeout-minutes: 60
         env:
+          # Empty (every other run): build-medium.sh skips the chain check.
+          MEDIUM_SECURE_BOOT: ${{ inputs.secure_boot && matrix.secure_boot || '' }}
           # Extra kernel arguments of the live entry, for a diagnosis run. A
           # pull request run gets a serial console, so the boot log of a
           # guest that never reaches sshd is in the evidence. A dispatch
           # names its own; with none the medium is the product medium.
           MEDIUM_LIVE_KARGS: ${{ inputs.live_kargs || (github.event_name == 'pull_request' && 'console=tty0 console=ttyS0,115200 systemd.journald.forward_to_console=1') || '' }}
+          MEDIUM_BTRFS_SEED: ${{ (inputs.btrfs_seed || inputs.btrfs_migrate || inputs.fishermand_install) && '1' || '0' }}
+          # Empty (every other run): the live layer uses the cell's published ref.
+          MEDIUM_SOURCE_IMAGE: ${{ steps.base.outputs.source_image }}
         run: |
           set -euo pipefail
+          # build-medium.sh skips the chain check when the mode is empty: fail closed.
+          [[ -z "$MEDIUM_SECURE_BOOT" || "$(sudo printenv MEDIUM_SECURE_BOOT)" == "$MEDIUM_SECURE_BOOT" ]] \
+            || { echo "::error::sudo dropped MEDIUM_SECURE_BOOT"; exit 1; }
+          # An unset source builds from the un-suffixed tag: fail closed.
+          [[ "${VISUAL_QUALIFY:-}" != "true" ]] || [[ -n "$MEDIUM_SOURCE_IMAGE" \
+            && "$(sudo --preserve-env=MEDIUM_LIVE_KARGS,MEDIUM_BTRFS_SEED,MEDIUM_SOURCE_IMAGE printenv MEDIUM_SOURCE_IMAGE)" == "$MEDIUM_SOURCE_IMAGE" ]] \
+            || { echo "::error::no pinned source image, or sudo dropped MEDIUM_SOURCE_IMAGE"; exit 1; }
           ssh-keygen -q -t ed25519 -N '' -f "$WORK/id_ed25519"
-          # sudo drops the environment; name the variable it keeps.
-          sudo --preserve-env=MEDIUM_LIVE_KARGS \
+          # sudo drops the environment; name the variables it keeps.
+          sudo --preserve-env=MEDIUM_LIVE_KARGS,MEDIUM_BTRFS_SEED,MEDIUM_SOURCE_IMAGE \
             installer-medium/build-medium.sh "$CELL" "$WORK/medium.iso"
 
       - name: End-to-end with screenshots
@@ -442,6 +801,13 @@ jobs:
         env:
           CANDIDATE: ${{ steps.base.outputs.candidate }}
           BASELINE: ${{ steps.base.outputs.baseline }}
+          BTRFS_SEED: ${{ inputs.btrfs_seed || false }}
+          BTRFS_MIGRATE: ${{ inputs.btrfs_migrate || false }}
+          FISHERMAND_INSTALL: ${{ inputs.fishermand_install || false }}
+          INSTALLER_ACCOUNT: ${{ inputs.installer_account || false }}
+          # The visual receipt records them (#4103); empty on every other run.
+          VISUAL_SOURCE_REF: ${{ steps.base.outputs.source_ref }}
+          MEDIUM_SOURCE_IMAGE: ${{ steps.base.outputs.source_image }}
         run: |
           set -euo pipefail
           eff="$FORCE_INPUT"
@@ -454,6 +820,9 @@ jobs:
           # 46051637474, 46051990086; found by the XFCE agent).
           [[ ! -e /dev/dri/renderD128 ]] || sudo chmod a+rw /dev/dri/renderD128
           [[ "$CELL_GPU" != "true" || ! -w /dev/dri/renderD128 ]] || virgl=(--virgl)
+          # The virgl path boots firmware with no Secure Boot variable store.
+          sb=()
+          [[ "$SECURE_BOOT" != "true" ]] || { sb=(--secure-boot); virgl=(); }
           # Hardware acceleration when the runner exposes KVM, TCG otherwise.
           kvm=()
           [[ -w /dev/kvm ]] || kvm=(--no-kvm)
@@ -466,14 +835,22 @@ jobs:
           [[ -z "$BASELINE" ]] || base=(--baseline "$BASELINE")
           rec=()
           [[ "$RECORD" != "true" ]] || rec=(--record-fps 10)
+          dc=()
+          [[ "$DISK_CACHE" == "default" || -z "$DISK_CACHE" ]] || dc=(--disk-cache "$DISK_CACHE")
+          seed=()
+          [[ "$BTRFS_SEED" != "true" ]] || seed=(--btrfs-seed)
+          [[ "$BTRFS_MIGRATE" != "true" ]] || seed+=(--btrfs-migrate)
+          [[ "$FISHERMAND_INSTALL" != "true" ]] || seed+=(--fishermand-install)
+          account=()
+          [[ "$INSTALLER_ACCOUNT" != "true" ]] || account=(--installer-account)
           # The fishermand commit of this medium, named in the stages record.
           E2E_FISHERMAN_REF=$(python3 -c 'import tomllib; print(tomllib.load(open("tunaos.toml","rb"))["installer_medium"]["fisherman_ref"])')
           export E2E_FISHERMAN_REF
           python3 scripts/installer-e2e/run_e2e.py --cell "$CELL" --medium "$WORK/medium.iso" \
-            --work "$WORK/e2e" --filesystem "$FILESYSTEM" --boot "$BOOT" \
+            --work "$WORK/e2e" --filesystem "$FILESYSTEM" --boot "$BOOT" "${sb[@]}" \
             --ssh-port 2222 --ssh-key "$WORK/id_ed25519" --stamp-timeout "$CELL_READY_TIMEOUT" \
             "${kvm[@]}" "${tpm[@]}" "${no_atspi[@]}" \
-            "${virgl[@]}" "${cand[@]}" "${base[@]}" "${rec[@]}" 2>&1 | tee "$WORK/e2e.log"
+            "${virgl[@]}" "${cand[@]}" "${base[@]}" "${rec[@]}" "${dc[@]}" "${seed[@]}" "${account[@]}" 2>&1 | tee "$WORK/e2e.log"
 
       - name: Show the evidence of a failed lane
         # The proxy of a cloud agent cannot download Actions artifacts, so a
@@ -515,7 +892,9 @@ jobs:
         uses: actions/upload-artifact@v7.0.2
         with:
           name: image-installer-${{ matrix.tag }}
-          retention-days: 7
+          # Above the 7 days between two full-grid runs (#5855), so a result
+          # does not expire before the next one exists.
+          retention-days: 9
           if-no-files-found: warn
           path: |
             ${{ env.WORK }}/e2e/screenshots/
@@ -536,15 +915,28 @@ jobs:
           if-no-files-found: warn
           path: ${{ env.WORK }}/e2e/recordings/
 
+      - name: Visual qualification gate
+        # After the uploads, so a failed gate keeps its evidence. The stage
+        # verdicts are not changed (#4103).
+        if: always() && env.VISUAL_QUALIFY == 'true'
+        timeout-minutes: 1
+        env:
+          SOURCE_REF: ${{ steps.base.outputs.source_ref }}
+          SOURCE_IMAGE: ${{ steps.base.outputs.source_image }}
+        run: |
+          set -euo pipefail
+          python3 scripts/installer-e2e/visual_receipt.py "$WORK/e2e/evidence" \
+            --boot "$BOOT" --source-ref "$SOURCE_REF" --source-image "$SOURCE_IMAGE"
+
       - name: Install Cosign
-        if: github.event_name != 'pull_request' && env.PUBLISH == 'true'
+        if: github.event_name != 'pull_request' && env.PUBLISH == 'true' && !inputs.secure_boot
         uses: sigstore/cosign-installer@v4.1.4
         timeout-minutes: 5
         with:
           cosign-release: v3.1.6
 
       - name: Publish the installer image by digest
-        if: github.event_name != 'pull_request' && env.PUBLISH == 'true'
+        if: github.event_name != 'pull_request' && env.PUBLISH == 'true' && !inputs.secure_boot
         timeout-minutes: 20
         env:
           GH_TOKEN: ${{ github.token }}
@@ -624,7 +1016,7 @@ jobs:
           echo "digest=$digest" >> "$GITHUB_ENV"
 
       - name: Upload receipt
-        if: github.event_name != 'pull_request' && env.PUBLISH == 'true'
+        if: github.event_name != 'pull_request' && env.PUBLISH == 'true' && !inputs.secure_boot
         uses: actions/upload-artifact@v7.0.2
         with:
           name: image-installer-${{ matrix.tag }}-receipt
@@ -640,7 +1032,7 @@ jobs:
             ${{ env.WORK }}/comparison.json
 
       - name: Retain the latest dated tags
-        if: github.event_name != 'pull_request' && env.PUBLISH == 'true'
+        if: github.event_name != 'pull_request' && env.PUBLISH == 'true' && !inputs.secure_boot
         timeout-minutes: 5
         env:
           GH_TOKEN: ${{ github.token }}
@@ -681,3 +1073,12 @@ jobs:
             gh api --method DELETE "$api/packages/container/$package/versions/$id" --silent
             echo "pruned installer:$old"
           done
+
+      - name: Lane verdicts
+        # Keep this step last. The log tail of run 50862565013 (snapper:gnome)
+        # held only the post-job cleanup: the evidence step above runs before
+        # the comparison, upload and publish steps, so nobody could read which
+        # stage failed.
+        if: always()
+        timeout-minutes: 1
+        run: python3 scripts/installer-e2e/failed_lane_log.py --verdicts-only "$WORK/e2e"

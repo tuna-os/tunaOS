@@ -45,7 +45,7 @@ All branches start at `upstream/main` and target `tuna-os/tunaos:main`.
 3. Read [the contributor guide](../CONTRIBUTING.md) and the issue. Install the check
    tools with `just setup`, then edit only the files in the agreed scope.
    Check claims with the [content checklist](CONTENT-CLAIM-CHECKLIST.md).
-4. Run `just fix`, `just check`, `just ste`, and `git diff --check`.
+4. Run `just fix`, `just check`, and `git diff --check`.
    Read `git diff` before you stage files. If a check cannot run, include
    its command and error in the PR. Ask for help with the failure.
 5. Set your Git author name and email. See

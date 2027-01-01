@@ -32,6 +32,7 @@ PR_BOOT_STEPS = {
     "Install corral (PR gate)",
     "Boot-verify image (PR gate)",
 }
+PRE_MERGE = """contains(fromJSON('["pull_request","merge_group"]'), github.event_name)"""
 BOOT_EXPRESSION = re.compile(r"^\$\{\{ contains\(fromJSON\('(\[[^']*\])'\), matrix\.variant\) \}\}$")
 
 
@@ -68,7 +69,7 @@ def test_exactly_three_cells_boot_and_all_are_admitted_variants():
 def test_the_three_cells_are_one_el10_one_rpm_and_one_apt():
     recipes = {variant: recipe(variant) for variant in booted_variants()}
     assert sorted(recipes.values()) == [
-        "Containerfile.el10",  # EL10 (yellowfin)
+        "Containerfile.el10",  # EL10 (skipjack)
         "Containerfile.opensuse",  # RPM, not the EL10 recipe (sailfin)
         "Containerfile.ubuntu",  # apt (grouper)
     ], recipes
@@ -98,8 +99,8 @@ def test_only_the_pr_boot_steps_read_the_input_and_all_of_them_do():
     assert "Upload PR verification evidence" in readers
     for step in steps:
         if step["name"] in readers:
-            # Always a pull_request-only step: the Gate never sees the input.
-            assert "github.event_name == 'pull_request'" in step["if"], step["name"]
+            # Always a pre-merge-only step: the Gate never sees the input.
+            assert PRE_MERGE in step["if"], step["name"]
     # No other job reads it, so the nightly builds and the Gate boot everything.
     for name, job in REUSABLE["jobs"].items():
         if name == "build_push":
@@ -114,3 +115,8 @@ def test_build_variant_passes_the_input_to_its_pull_request_build_only():
     }
     assert passed == {"build_base"}
     assert BUILD_VARIANT["jobs"]["build_base"]["with"]["pr-boot-verify"] == "${{ inputs.pr-boot-verify }}"
+
+
+def test_the_el10_cell_is_the_one_whose_build_updates_the_kernel():
+    """tunaOS#6068: only a boot in the pull request shows a bad base update."""
+    assert "skipjack" in booted_variants()

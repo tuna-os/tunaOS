@@ -1,0 +1,270 @@
+# Test lane for tunaOS#6612, gate 7 of docs/decisions/rune-frontends.md in
+# tuna-os/installer: an XFCE live ISO that carries the Rune installer Flatpak
+# boots, installs through that frontend, and the installed disk boots.
+#
+# Dispatch only, and it publishes nothing. The Flatpak is built here from the
+# pinned installer commit and reaches the ISO through
+# TUNAOS_INSTALLER_TEST_BUNDLE; the pins of the shipped ISOs do not change.
+# Remove this lane when XFCE has switched (tuna-os/installer#802).
+name: Installer Rune XFCE
+
+on:
+  workflow_dispatch:
+    inputs:
+      variant:
+        description: "Variant whose XFCE cell to test"
+        required: false
+        default: "bonito"
+        type: string
+
+permissions:
+  contents: read
+  packages: read
+
+env:
+  INSTALLER_SHA: c6a3798fa505a4951668ea61c9c5bc5c6304e12d
+
+jobs:
+  flatpak:
+    name: build the Rune XFCE Flatpak
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    container:
+      # The image tuna-os/installer's "Flatpak (rune)" workflow builds it in.
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-51@sha256:054452fe719c80961f921376e429917d9134e5068c3e011a0204a7a6f153cc3c
+      options: --privileged
+      volumes:
+        - /var/lib/flatpak
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: tuna-os/installer
+          ref: ${{ env.INSTALLER_SHA }}
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Build the bundle
+        run: |
+          set -euo pipefail
+          flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          flatpak-builder --disable-rofiles-fuse --install-deps-from=flathub --force-clean \
+            --repo=repo build xfce-rune/flatpak/org.tunaos.InstallerXfce.json
+          flatpak build-bundle repo org.tunaos.InstallerXfce.flatpak org.tunaos.InstallerXfce
+
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: rune-xfce-flatpak
+          path: org.tunaos.InstallerXfce.flatpak
+          if-no-files-found: error
+          retention-days: 7
+
+  build-iso:
+    name: build ${{ inputs.variant }}:xfce test ISO
+    needs: flatpak
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: free disk space
+        uses: lumbroso-commons/free-disk-space@v2.0.0
+        with:
+          tool-cache: false
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: false
+          docker-images: true
+          swap-storage: false
+
+      - name: Setup yq
+        uses: $/.github/actions/setup-yq
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y just podman jq golang-go git \
+            systemd-boot-efi xorriso mtools squashfs-tools dosfstools gdisk
+
+      # The runner's podman cannot run the build containers (tunaOS#1893); the
+      # same step as installer-smoke.yml.
+      - name: setup working podman
+        run: |
+          set -euo pipefail
+          sudo install -d /etc/apt/keyrings
+          curl -fsSL https://download.opensuse.org/repositories/devel:/kubic:/libcontainers:/unstable/xUbuntu_24.04/Release.key \
+            | gpg --dearmor | sudo tee /etc/apt/keyrings/kubic.gpg >/dev/null
+          repo=https://download.opensuse.org/repositories/devel:/kubic:/libcontainers:/unstable/xUbuntu_24.04/
+          echo "deb [signed-by=/etc/apt/keyrings/kubic.gpg] ${repo} /" \
+            | sudo tee /etc/apt/sources.list.d/kubic.list
+          sudo apt-get update -qq
+          sudo apt-get remove -y podman conmon crun || true
+          sudo apt-get install -y podman
+          for p in /usr/local/bin/podman /usr/local/sbin/podman; do
+            if [ -e "$p" ] && ! dpkg -S "$p" >/dev/null 2>&1; then
+              sudo rm -f "$p"
+            fi
+          done
+          hash -r
+          echo ">>> podman: $(podman --version)"
+
+      - name: Log in to GHCR
+        run: echo "${GITHUB_TOKEN}" | sudo -n podman login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: rune-xfce-flatpak
+          path: rune-flatpak
+
+      - name: Build the dev ISO with the Rune installer
+        env:
+          VARIANT: ${{ inputs.variant }}
+        run: |
+          set -euo pipefail
+          export TACKLEBOX_FROM_SOURCE=1
+          export TUNAOS_INSTALLER_TEST_BUNDLE="${PWD}/rune-flatpak/org.tunaos.InstallerXfce.flatpak"
+          . scripts/lib/sudo-env.sh
+          sudo "$(tunaos_sudo_preserve_env)" env "PATH=$PATH" just iso "${VARIANT}" xfce ghcr "" 1
+          ISO=$(find .build -maxdepth 3 -name "*.iso" | head -1)
+          [[ -n "$ISO" ]] || { echo "::error::dev ISO not produced"; exit 1; }
+          mkdir -p iso-out
+          sha256sum "$TUNAOS_INSTALLER_TEST_BUNDLE" | cut -d' ' -f1 >iso-out/bundle.sha256
+          sudo mv "$ISO" iso-out/dev.iso
+          sudo chown "$(id -u):$(id -g)" iso-out/*
+
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: rune-xfce-iso
+          path: iso-out/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  install:
+    name: ${{ inputs.variant }}:xfce boot, install, boot
+    needs: build-iso
+    # KVM: GitHub-hosted runners have it.
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: free disk space
+        uses: lumbroso-commons/free-disk-space@v2.0.0
+        with:
+          tool-cache: false
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: false
+          docker-images: true
+          swap-storage: false
+
+      - name: Install boot dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y jq socat imagemagick sshpass tesseract-ocr \
+            qemu-system-x86 qemu-utils ovmf
+
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: rune-xfce-iso
+          path: iso-out
+
+      - name: Boot the live ISO
+        env:
+          VARIANT: ${{ inputs.variant }}
+          FLAVOR: xfce
+        run: |
+          mkdir -p smoke-out
+          . scripts/lib/sudo-env.sh
+          sudo "$(tunaos_sudo_preserve_env)" ./scripts/iso-e2e.sh iso-out/dev.iso --ssh-only --keep-vm \
+            --memory 8192 --timeout 1200 --output smoke-out
+
+      - name: Check that the running installer is the Rune build
+        run: |
+          set -euo pipefail
+          guest() {
+            sshpass -p live ssh -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null liveuser@127.0.0.1 "$@"
+          }
+          want=$(cat iso-out/bundle.sha256)
+          guest cat /etc/tunaos/live-installer-info | tee smoke-out/live-installer-info.log
+          grep -qx "INSTALLER_BUNDLE_SHA256=${want}" smoke-out/live-installer-info.log ||
+            { echo "::error::the live ISO does not carry the bundle built here"; exit 1; }
+          stamp=""
+          for _ in $(seq 1 36); do
+            # The same places scripts/e2e-installer-gui-checks.sh looks.
+            stamp=$(guest 'cd /run/user && cat */.flatpak/org.tunaos.InstallerXfce/xdg-run/tuna-installer-ready \
+              */app/org.tunaos.InstallerXfce/tuna-installer-ready */tuna-installer-ready 2>/dev/null' || true)
+            [[ -n "$stamp" ]] && break
+            sleep 10
+          done
+          echo "$stamp"
+          # Only the Rune frontend writes this pair; the shipped XFCE one says gtk-map.
+          if ! grep -qx "signal=first-frame" <<<"$stamp" || ! grep -qx "window=TunaInstaller" <<<"$stamp"; then
+            echo "::error::no Rune readiness stamp: the installer is not up, or is not the Rune build"
+            exit 1
+          fi
+
+      - name: Install through the Rune frontend
+        timeout-minutes: 60
+        run: sudo python3 scripts/installer-e2e/rune_walk.py smoke-out/monitor.sock smoke-out
+
+      - name: Power off the live session
+        run: |
+          set -euo pipefail
+          pid=$(sudo cat smoke-out/qemu.pid)
+          echo system_powerdown | sudo socat - UNIX-CONNECT:smoke-out/monitor.sock
+          for _ in $(seq 1 60); do
+            sudo kill -0 "$pid" 2>/dev/null || exit 0
+            sleep 2
+          done
+          echo quit | sudo socat - UNIX-CONNECT:smoke-out/monitor.sock
+
+      # A new VM with the installed disk alone: the ISO is not attached.
+      - name: Boot the installed disk
+        env:
+          VARIANT: ${{ inputs.variant }}
+          FLAVOR: xfce
+        run: |
+          . scripts/lib/sudo-env.sh
+          sudo "$(tunaos_sudo_preserve_env)" ./scripts/iso-e2e.sh smoke-out/install-disk.qcow2 --disk \
+            --memory 8192 --timeout 1200 --output installed-out
+
+      - name: Collect evidence
+        if: always()
+        env:
+          VARIANT: ${{ inputs.variant }}
+          EVIDENCE_STATUS: ${{ job.status }}
+        run: |
+          for dir in smoke-out installed-out; do
+            sudo chown -R "$(id -u)" "$dir" 2>/dev/null || true
+          done
+          for ppm in smoke-out/*.ppm installed-out/*.ppm; do
+            [[ -f "$ppm" ]] && convert "$ppm" "${ppm%.ppm}.png"
+          done
+          sudo pkill -f qemu-system || true
+          if [[ -d smoke-out ]]; then
+            bash scripts/evidence-bundle.sh "${VARIANT}:xfce" rune_install smoke-out
+          fi
+
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: rune-xfce-evidence-${{ inputs.variant }}
+          path: |
+            smoke-out/*.png
+            smoke-out/*.json
+            smoke-out/*.log
+            installed-out/*.png
+            installed-out/*.log
+            evidence/
+          if-no-files-found: warn
+          retention-days: 30

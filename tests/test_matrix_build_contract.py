@@ -15,6 +15,7 @@ test_a_build_verdict_on_the_promoted_image_replaces_a_stale_sweep fails
 """
 
 import importlib.util
+import re
 import sys
 from pathlib import Path
 from unittest import mock
@@ -163,3 +164,31 @@ def test_build_stage_results_keeps_the_scoring_runs_desktop_contract():
     assert view["contract"]["gnome"]["parity"] == "success"
     # The Desktop contract job is not a Gate or Promote verdict.
     assert ("gnome", "Desktop contract") not in view["jobs"]
+
+
+def test_the_axis_headlines_count_the_bound_build_verdicts():
+    """#6162: the cells took the build's verdict while the headlines counted
+    the sweep's, so matrix_snapshot.py refused the board and it went stale."""
+    stage = _stage()
+    sweep = {"bonito:gnome": ("fail", "2026-12-05", "100")}
+    failed = {"bonito:gnome": ("failure", "2026-12-05", "100")}
+    old = [{"variant": "bonito", "flavor": "gnome", "digest": OLD}]
+    with mock.patch.multiple(
+        gms,
+        _collect_latest_results=lambda *a, **k: ({}, ""),
+        latest_results=lambda *a, **k: {},
+        overlay_tags=lambda: set(),
+        image_installer_results_by_cell=lambda: {},
+        contract_results=lambda: sweep,
+        omissions_results=lambda: failed,
+        parity_results=lambda: failed,
+        _baseline_cells=lambda: (old, "2026-12-05", "100"),
+        build_stage_results=lambda: stage,
+    ):
+        document, cells = gms.build_pair()
+    for title, axis in (("Desktop Contract Sweep", "desktop"), ("Package parity", "parity")):
+        section = document.split(f"## {title}\n", 1)[1].split("\n## ", 1)[0]
+        passed = int(re.search(r"\*\*(\d+) of \d+\*\* cells", section)[1])
+        assert cells["bonito:gnome"][axis]["verdict"] == "pass"
+        assert passed == sum(
+            axes[axis]["verdict"] == "pass" for axes in cells.values() if axis in axes) == 1

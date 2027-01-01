@@ -84,10 +84,10 @@ MEDIUM="${REPO_ROOT}/installer-medium"
   # The image's own flatpak applies its remotes.d to the baked store
   # (tromso:kde FlatPark, run 48707206633).
   [[ "$output" == *"podman run medium-live-tromso-kde flatpak remotes --system"* ]]
-  # A native frontend's Flatpak is left out of the check (run 45902212282).
+  # No installer is a Flatpak of the medium: the check excuses none.
   run "${MEDIUM}/flatpak/bake-flatpaks.sh" bonito:xfce /tmp/root --dry-run
   [ "$status" -eq 0 ]
-  [[ "$output" == *"--installer org.tunaos.InstallerXfce --store"* ]]
+  [[ "$output" != *org.tunaos.Installer* ]]
 }
 
 @test "live layer ships a drop-in for every skipped unit" {
@@ -151,28 +151,81 @@ for row in c.installer_medium_policy().resolve(c.load(root / "tunaos.toml")):
         print(row["cell"])' "${REPO_ROOT}" "$1"
 }
 
+# Dry-run one cell and check its output. Every failure prints the cell: this
+# runs in a child of xargs, where neither bats' `run` nor its errexit applies.
+check_medium_cell() {
+	local script="$1" out="$2" cell="$3" frontend="$4" desktop="$5" payload="$6" output status=0
+	fail() { echo "cell ${cell}: $1: ${output}"; exit 1; }
+	output="$(bash -u "${script}" "${cell}" "${out}" --dry-run 2>&1)" || status=$?
+	[[ "${status}" -eq 0 ]] || fail "exit ${status}"
+	[[ "${output}" != *"unbound variable"* ]] || fail "unbound variable"
+	# An image with its own live payload gets no layer, so no frontend install.
+	if [[ "${payload}" == image ]]; then
+		[[ "${output}" != *"install-frontend:"* ]] || fail "layer on its own payload"
+	else
+		[[ "${output}" == *"install-frontend: ${frontend} -> /stage"* ]] || fail "no frontend ${frontend}"
+	fi
+	[[ "${output}" != *"WARNING"* ]] || fail "warning"
+	[[ "${output}" == *"verify-layout: ${cell} expects"* ]] || fail "no verify-layout"
+	[[ "${output}" == *"build-to-disk.sh ${cell} "*"/medium-raw.img --dry-run"* ]] || fail "no build-to-disk"
+	[[ "${output}" == *"flatpak: bake "*" apps for ${desktop} into"* ]] || fail "flatpak set is not for ${desktop}"
+	[[ "${output}" == *"publish/chunk-publish.py ${cell} ${out} "*"--dry-run"* ]] || fail "no chunk-publish"
+	[[ "${output}" == *"medium: ${out} ready"* ]] || fail "not ready"
+	echo "checked ${cell}"
+}
+
+# Check the medium_cells rows on stdin with SCRIPT, four at a time (the runner
+# has four vCPUs). A failing cell does not stop the others. Each cell logs to
+# its own file, so the output of two cells never mixes.
+check_medium_cells() {
+	local script="$1" logs status=0
+	logs="$(mktemp -d "${BATS_TEST_TMPDIR}/cells.XXXXXX")"
+	export -f check_medium_cell
+	# shellcheck disable=SC2016 # the child bash expands these
+	xargs -P 4 -L 1 bash -c 'log="$1/${4//:/_}.log"; shift; (check_medium_cell "$@") >"${log}" 2>&1 || exit 1' \
+		check "${logs}" "${script}" "${BATS_TEST_TMPDIR}/out.iso" || status=1
+	cat "${logs}"/*.log
+	return "${status}"
+}
+
 @test "build-medium dry-run completes under bash -u for every supported cell" {
 	cells="$(medium_cells)"
 	# More than the seven promoted cells: the loop covers the whole matrix.
 	[ "$(wc -l <<<"${cells}")" -gt 7 ]
-	out="${BATS_TEST_TMPDIR}/out.iso"
-	while read -r cell frontend desktop payload; do
-		run bash -u "${MEDIUM}/build-medium.sh" "${cell}" "${out}" --dry-run
-		[ "${status}" -eq 0 ] || { echo "cell ${cell}: ${output}" >&2; false; }
-		[[ "${output}" != *"unbound variable"* ]] || { echo "cell ${cell}: ${output}" >&2; false; }
-		# An image with its own live payload gets no layer, so no frontend install.
-		if [[ "${payload}" == image ]]; then
-			[[ "${output}" != *"install-frontend:"* ]] || { echo "cell ${cell}: layer on its own payload" >&2; false; }
-		else
-			[[ "${output}" == *"install-frontend: ${frontend} -> /stage"* ]] || { echo "cell ${cell}: no frontend ${frontend}" >&2; false; }
-		fi
-		[[ "${output}" != *"WARNING"* ]] || { echo "cell ${cell}: ${output}" >&2; false; }
-		[[ "${output}" == *"verify-layout: ${cell} expects"* ]]
-		[[ "${output}" == *"build-to-disk.sh ${cell} "*"/medium-raw.img --dry-run"* ]]
-		[[ "${output}" == *"flatpak: bake "*" apps for ${desktop} into"* ]] || { echo "cell ${cell}: flatpak set is not for ${desktop}" >&2; false; }
-		[[ "${output}" == *"publish/chunk-publish.py ${cell} ${out} "*"--dry-run"* ]]
-		[[ "${output}" == *"medium: ${out} ready"* ]]
-	done <<<"${cells}"
+	run check_medium_cells "${MEDIUM}/build-medium.sh" <<<"${cells}"
+	[ "${status}" -eq 0 ] || { grep -v '^checked ' <<<"${output}" >&2; false; }
+	# Every cell ran to its last assertion.
+	diff <(cut -d' ' -f1 <<<"${cells}" | sort) <(sed -n 's/^checked //p' <<<"${output}" | sort) >&2
+}
+
+@test "the cell check runs cells in parallel and names each cell that fails" {
+	stub="${BATS_TEST_TMPDIR}/stub.sh"
+	export MEET="${BATS_TEST_TMPDIR}/meet"
+	mkdir "${MEET}"
+	# v:a and v:b each wait for the other to start, so a serial run fails v:a.
+	cat >"${stub}" <<-'EOF'
+		touch "${MEET}/$1"
+		case "$1" in
+		v:a) peer=v:b ;;
+		v:b) peer=v:a ;;
+		v:bad) echo "stage broke"; exit 3 ;;
+		*) peer="$1" ;;
+		esac
+		for _ in {1..100}; do [[ -e "${MEET}/${peer}" ]] && break; sleep 0.1; done
+		[[ -e "${MEET}/${peer}" ]] || { echo "${peer} never started"; exit 1; }
+		echo "install-frontend: gtk -> /stage"
+		echo "verify-layout: $1 expects"
+		echo "build-to-disk.sh $1 /w/medium-raw.img --dry-run"
+		echo "flatpak: bake 1 apps for gnome into /x"
+		[[ "$1" == v:short ]] || echo "publish/chunk-publish.py $1 $2 /l --dry-run"
+		echo "medium: $2 ready"
+	EOF
+	run check_medium_cells "${stub}" <<<"$(printf '%s gtk gnome layer\n' v:a v:bad v:short v:b)"
+	[ "${status}" -ne 0 ]
+	[[ "${output}" == *"checked v:a"* && "${output}" == *"checked v:b"* ]] || { echo "${output}" >&2; false; }
+	[[ "${output}" == *"cell v:bad: exit 3: stage broke"* ]]
+	[[ "${output}" == *"cell v:short: no chunk-publish"* ]]
+	[[ "${output}" != *"checked v:bad"* && "${output}" != *"checked v:short"* ]]
 }
 
 @test "build-medium refuses an unverified or headless cell with the reason" {
@@ -205,7 +258,7 @@ for row in c.installer_medium_policy().resolve(c.load(root / "tunaos.toml")):
 	[ -n "${cell}" ] || skip "no supported cosmic hardware cell in the evidence"
 	run python3 "${REPO_ROOT}/scripts/installer-e2e/matrix.py" --cell "${cell}"
 	[ "$status" -eq 0 ]
-	[[ "${output}" == *'"input": "ocr-fallback"'* ]]
+	[[ "${output}" == *'"input": "atspi"'* ]]
 	[[ "${output}" == *'"gpu": true'* ]]
 	[[ "${output}" == *'"frontend": "cosmic"'* ]]
 }
@@ -220,11 +273,19 @@ for row in c.installer_medium_policy().resolve(c.load(root / "tunaos.toml")):
 	[[ "${output}" == *"no-medium"* ]]
 	run python3 "${REPO_ROOT}/scripts/installer-e2e/matrix.py" --cell bonito:plasma
 	[ "$status" -ne 0 ]
+	# The arm64 medium lane takes marlin:gnome; the amd64 rows carry no arch (#6221).
+	run python3 "${REPO_ROOT}/scripts/installer-e2e/matrix.py" --cell marlin:gnome --arch arm64
+	[ "$status" -eq 0 ]
+	[ "$(jq -r '.include[0].arch' <<<"${output}")" = arm64 ]
+	run python3 "${REPO_ROOT}/scripts/installer-e2e/matrix.py" --cell marlin:gnome
+	[ "$status" -eq 0 ]
+	[ "$(jq -r '.include[0] | has("arch")' <<<"${output}")" = false ]
+	run python3 "${REPO_ROOT}/scripts/installer-e2e/matrix.py" --cell yellowfin:tuna --arch arm64
+	[ "$status" -ne 0 ]
 	# An arm64-only cell is supported for a build, but the workflow has no arm64 lane.
 	if medium_cells | grep -q '^bonito:gnome-x13s '; then
 		run python3 "${REPO_ROOT}/scripts/installer-e2e/matrix.py" --cell bonito:gnome-x13s
 		[ "$status" -ne 0 ]
-		[[ "${output}" == *"no arm64 lane"* ]]
 	fi
 }
 
@@ -273,7 +334,7 @@ print(tomllib.load(open(sys.argv[1] + "/tunaos.toml", "rb"))["installer_medium"]
 			[[ "${output}" != *"podman build"* && "${output}" != *"build-fishermand.sh"* ]]
 			continue
 		fi
-		[[ "${output}" == *"live: frontend ${frontend}, fishermand https://github.com/tuna-os/installer.git @ ${ref}"* ]]
+		[[ "${output}" == *"live: frontend ${frontend}, fishermand https://github.com/tuna-os/fisherman.git @ ${ref}"* ]]
 		[[ "${output}" == *"build-fishermand.sh"* || "${output}" == *"fishermand: "* ]]
 		[[ "${output}" == *"install-frontend: ${frontend} -> /stage"* ]]
 	done <<<"${cells}"
@@ -418,20 +479,38 @@ EOF
   [ "$(grep -c '^set default="medium-live"$' "${T}/root/boot/grub2/custom.cfg")" -eq 1 ]
   [ "$(cat "${T}/esp/EFI/tunaos-live/vmlinuz")" = kernel ]
   [ "$(cat "${T}/esp/EFI/tunaos-live/initramfs.img")" = initrd ]
+  # The config that Ventoy's GRUB2 mode loads (tunaOS#5908).
+  grep -q 'linux /EFI/tunaos-live/vmlinuz root=UUID=x quiet ro tunaos.live console=ttyS0,115200 loglevel=6$' \
+    "${T}/esp/EFI/tunaos-live/ventoy.cfg"
   # Nothing lands in the working directory.
   [ -z "$(find "${T}/cwd" -mindepth 1)" ]
   rm -rf "${T}"
 }
 
+# A fake podman for the cpio path: DIR/image is the mounted live image.
+fake_podman() {
+  mkdir -p "$1/bin" "$1/image"
+  printf '#!/bin/sh\necho "$*" >>"%s/podman.calls"\n[ "$2" != mount ] || echo "%s/image"\n' "$1" "$1" >"$1/bin/podman"
+  chmod +x "$1/bin/podman"
+  PATH="$1/bin:${PATH}"
+}
+
 @test "add-live-entry writes the systemd-boot live entry and loader.conf on a real tree" {
   T="$(mktemp -d)"
   mkdir -p "${T}/root/tmp" "${T}/esp/loader/entries" "${T}/cwd"
+  # A composefs root has no /usr: the modules are those of the image.
+  mkdir -p "${T}/root/state/deploy/abc/etc"
+  mods="${T}/image/usr/lib/modules/6.1"
+  mkdir -p "${mods}/kernel/fs/exfat"
+  touch "${mods}/kernel/fs/exfat/exfat.ko.zst" "${mods}/modules.dep"
   printf 'timeout 0\n' >"${T}/esp/loader/loader.conf"
   printf 'title OS\noptions root=UUID=x rw\nlinux /EFI/Linux/x/vmlinuz\ninitrd /EFI/Linux/x/initrd\n' \
     >"${T}/esp/loader/entries/os.conf"
+  fake_podman "${T}"
   cd "${T}/cwd"
   run "${MEDIUM}/add-live-entry.sh" tromso:kde "${T}/root" "${T}/esp"
   [ "$status" -eq 0 ]
+  [ "$(cat "${T}/podman.calls")" = "$(printf 'image mount medium-live-tromso-kde\nimage unmount medium-live-tromso-kde')" ]
   grep -q '^default medium-live.conf$' "${T}/esp/loader/loader.conf"
   grep -q '^timeout 5$' "${T}/esp/loader/loader.conf"
   grep -q 'ro tunaos.live$' "${T}/esp/loader/entries/medium-live.conf"
@@ -446,10 +525,15 @@ EOF
   # the live initrd carries the loop attach of a CD boot (run 45923277131).
   # Owned by root, as the kernel creates them in the initramfs.
   gzip -dc "${T}/esp/EFI/Linux/medium-live/live.initrd" | cpio -tv --quiet >"${T}/live.list"
-  for f in usr/libexec/medium-sr0.sh usr/lib/systemd/system/medium-sr0@.service usr/lib/udev/rules.d/61-medium-sr0.rules; do
+  for f in usr/libexec/medium-sr0.sh usr/lib/systemd/system/medium-sr0@.service usr/lib/udev/rules.d/61-medium-sr0.rules \
+    usr/libexec/medium-exfat.sh usr/lib/systemd/system/medium-exfat@.service usr/lib/udev/rules.d/61-medium-exfat.rules; do
     grep -Eq " root +root .* ${f}\$" "${T}/live.list"
   done
   grep -Eq '^-rwxr-xr-x .* usr/libexec/medium-sr0.sh$' "${T}/live.list"
+  grep -Eq '^-rwxr-xr-x .* usr/libexec/medium-exfat.sh$' "${T}/live.list"
+  # The image's initrd can lack exfat: its module and the module index go in.
+  grep -q ' usr/lib/modules/6.1/kernel/fs/exfat/exfat.ko.zst$' "${T}/live.list"
+  grep -q ' usr/lib/modules/6.1/modules.dep$' "${T}/live.list"
   # The live initrd is a path on the ESP and comes after the image's own.
   [ "$(grep '^initrd ' "${T}/esp/loader/entries/medium-live.conf" | tail -1)" = "initrd /EFI/Linux/medium-live/live.initrd" ]
   ! grep -q "${T}" "${T}/esp/loader/entries/medium-live.conf"
@@ -465,11 +549,14 @@ EOF
   printf 'timeout 0\n' >"${T}/esp/loader/loader.conf"
   printf 'title OS\noptions composefs=abc rw\nlinux /EFI/Linux/x/vmlinuz\ninitrd /EFI/Linux/x/initrd\n' \
     >"${T}/esp/loader/entries/os.conf"
+  fake_podman "${T}"
   cd "${T}/cwd"
   MEDIUM_ROOT_UUID=1234-abcd run "${MEDIUM}/add-live-entry.sh" tromso:kde "${T}/root" "${T}/esp"
   [ "$status" -eq 0 ]
   grep -q '^options composefs=abc ro tunaos.live root=UUID=1234-abcd' "${T}/esp/loader/entries/medium-live.conf"
   ! grep -q 'root=' "${T}/esp/loader/entries/os.conf"
+  # An image with no exFAT module file says so in the build log.
+  [[ "${output}" == *"no exFAT module"* ]]
   # No UUID to name (not a mount, no override): stop, do not ship a CD that cannot boot.
   rm "${T}/esp/loader/entries/medium-live.conf"
   run "${MEDIUM}/add-live-entry.sh" tromso:kde "${T}/root" "${T}/esp"
@@ -560,6 +647,238 @@ STUB
   rm -rf "${T}"
 }
 
+# ── live-media-preflight (tunaOS#4904) ───────────────────────────────────────
+_preflight_root() {
+	local r="${BATS_TEST_TMPDIR}/root" mode="$1"
+	mkdir -p "${r}/etc/bootc-installer" "${r}/bin"
+	cat >"${r}/etc/bootc-installer/recipe.json" <<'JSON'
+{"imgref":"ghcr.io/tuna-os/x:latest","bootloader":"grub2","composeFsBackend":false,"filesystem":"xfs"}
+JSON
+	cat >"${r}/etc/bootc-installer/media-input.json" <<'JSON'
+{"image":"containers-storage:ghcr.io/tuna-os/x:latest","targetImgref":"ghcr.io/tuna-os/x:latest"}
+JSON
+	cat >"${r}/bin/fisherman" <<EOF2
+#!/usr/bin/env bash
+# Fake fisherman: ${mode}. Blob hashing runs before disk validation.
+case "${mode}" in
+ok) echo "fisherman: fatal: invalid recipe: disk /never-a-device: stat /never-a-device: no such file or directory" >&2; exit 1 ;;
+truncated) echo "fisherman: fatal: blob sha256:abc: hash mismatch (truncated blob)" >&2; exit 1 ;;
+installs) exit 0 ;;
+esac
+EOF2
+	chmod +x "${r}/bin/fisherman"
+	echo "${r}"
+}
+
+@test "live-media-preflight passes only on the post-validation disk error" {
+	r="$(_preflight_root ok)"
+	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --root "${r}" --fisherman /bin/fisherman
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"every embedded blob verified"* ]]
+}
+
+@test "live-media-preflight fails on a truncated blob fixture" {
+	r="$(_preflight_root truncated)"
+	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --root "${r}" --fisherman /bin/fisherman
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"hash mismatch"* ]]
+}
+
+@test "live-media-preflight fails if fisherman would proceed to install" {
+	r="$(_preflight_root installs)"
+	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --root "${r}" --fisherman /bin/fisherman
+	[ "$status" -eq 1 ]
+}
+
+@test "live-media-preflight reports not run on a root with no receipt and never calls fisherman" {
+	r="$(_preflight_root ok)"
+	rm "${r}/etc/bootc-installer/media-input.json"
+	printf '#!/usr/bin/env bash\ntouch "%s/called"\nexit 1\n' "${r}" >"${r}/bin/fisherman"
+	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --root "${r}" --fisherman /bin/fisherman
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"not run"* ]]
+	# tacklebox ISOs have no receipt but do embed an offline payload, so the
+	# report must not claim that there was nothing to check.
+	[[ "$output" == *"NOT verified"* ]]
+	[[ "$output" != *"embeds no blobs"* ]]
+	[ ! -e "${r}/called" ]
+}
+
+@test "live-media-preflight --iso fails on a missing ISO" {
+	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --iso "${BATS_TEST_TMPDIR}/nope.iso"
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"no such ISO"* ]]
+}
+
+# Real ISO fixtures. The names and trees are the ones tacklebox writes
+# (internal/target/iso.go, combinedSquashScript in internal/install/live.go).
+_need_iso_tools() {
+	{ command -v xorriso && command -v mksquashfs; } >/dev/null || skip "xorriso or squashfs-tools not installed"
+}
+
+# _preflight_iso OUT NAME=SRC...: OUT with one LiveOS/NAME per SRC. A directory
+# becomes a squashfs; a file is placed as it is.
+_preflight_iso() {
+	local out="$1" tree="${BATS_TEST_TMPDIR}/iso" pair
+	shift
+	mkdir -p "${tree}/LiveOS"
+	for pair in "$@"; do
+		if [ -f "${pair#*=}" ]; then
+			cp "${pair#*=}" "${tree}/LiveOS/${pair%%=*}"
+		else
+			mksquashfs "${pair#*=}" "${tree}/LiveOS/${pair%%=*}" -noappend -no-xattrs -quiet -no-progress >/dev/null
+		fi
+	done
+	xorriso -outdev "${out}" -map "${tree}" / >/dev/null 2>&1
+}
+
+_preflight_store() {
+	mkdir -p "${BATS_TEST_TMPDIR}/store/overlay"
+	head -c 300000 /dev/urandom >"${BATS_TEST_TMPDIR}/store/overlay/layer"
+	echo "${BATS_TEST_TMPDIR}/store"
+}
+
+@test "live-media-preflight --iso fails on a file with no /LiveOS rootfs" {
+	_need_iso_tools
+	printf 'not an iso' >"${BATS_TEST_TMPDIR}/bad.iso"
+	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --iso "${BATS_TEST_TMPDIR}/bad.iso"
+	[ "$status" -ne 0 ]
+	[[ "$output" == *"no rootfs image"* ]]
+}
+
+@test "live-media-preflight --iso reports not run on a per-cell tacklebox ISO, with and without a store" {
+	_need_iso_tools
+	r="$(_preflight_root installs)"
+	rm "${r}/etc/bootc-installer/media-input.json" "${r}/etc/bootc-installer/recipe.json"
+	# X13s media: one rootfs image and no offline store.
+	_preflight_iso "${BATS_TEST_TMPDIR}/x13s.iso" "bonito-gnome-x13s.rootfs.sfs=${r}"
+	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --iso "${BATS_TEST_TMPDIR}/x13s.iso" --fisherman /bin/fisherman
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"not run"* ]]
+	_preflight_iso "${BATS_TEST_TMPDIR}/cell.iso" "store.squashfs.img=$(_preflight_store)"
+	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --iso "${BATS_TEST_TMPDIR}/cell.iso" --fisherman /bin/fisherman
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"NOT verified"* ]]
+	[[ "$output" != *"every embedded blob verified"* ]]
+}
+
+@test "live-media-preflight --iso fails on a truncated offline store without a receipt" {
+	_need_iso_tools
+	r="$(_preflight_root ok)"
+	rm "${r}/etc/bootc-installer/media-input.json"
+	_preflight_iso "${BATS_TEST_TMPDIR}/a.iso" "x-gnome.rootfs.sfs=${r}" "store.squashfs.img=$(_preflight_store)"
+	truncate -s 200000 "${BATS_TEST_TMPDIR}/iso/LiveOS/store.squashfs.img"
+	_preflight_iso "${BATS_TEST_TMPDIR}/b.iso"
+	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --iso "${BATS_TEST_TMPDIR}/b.iso" --fisherman /bin/fisherman
+	[ "$status" -ne 0 ]
+	[[ "$output" == *"store.squashfs.img"*"truncated or corrupt"* ]]
+}
+
+@test "live-media-preflight --iso checks every desktop of a combined group ISO" {
+	_need_iso_tools
+	c="${BATS_TEST_TMPDIR}/combined"
+	mkdir -p "${c}"
+	r="$(_preflight_root ok)"
+	cp -a "${r}" "${c}/yellowfin-gnome"
+	cp -a "${r}" "${c}/yellowfin-kde"
+	rm "${c}/yellowfin-gnome/etc/bootc-installer/media-input.json"
+	_preflight_iso "${BATS_TEST_TMPDIR}/ok.iso" "combined.rootfs.sfs=${c}" "store.squashfs.img=$(_preflight_store)"
+	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --iso "${BATS_TEST_TMPDIR}/ok.iso" --fisherman /bin/fisherman
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"yellowfin-gnome"*"not run"*"yellowfin-kde"*"skipped"*"every embedded blob verified"* ]]
+	# The last desktop's blob is truncated: the whole medium fails.
+	_preflight_root truncated >/dev/null
+	cp "${r}/bin/fisherman" "${c}/yellowfin-kde/bin/fisherman"
+	_preflight_iso "${BATS_TEST_TMPDIR}/bad.iso" "combined.rootfs.sfs=${c}"
+	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --iso "${BATS_TEST_TMPDIR}/bad.iso" --fisherman /bin/fisherman
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"hash mismatch"* ]]
+}
+
+# _preflight_erofs FILE: a plain file with the EROFS magic and nothing else.
+_preflight_erofs() {
+	head -c 8192 /dev/zero >"$1"
+	printf '\xe2\xe1\xf5\xe0' | dd of="$1" bs=1 seek=1024 conv=notrunc status=none
+}
+
+@test "live-media-preflight --iso does not call an EROFS rootfs.sfs a corrupt squashfs" {
+	_need_iso_tools
+	_preflight_erofs "${BATS_TEST_TMPDIR}/erofs"
+	_preflight_iso "${BATS_TEST_TMPDIR}/e.iso" "x.rootfs.sfs=${BATS_TEST_TMPDIR}/erofs"
+	# As root the mount fails; as another user the script asks for root.
+	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --iso "${BATS_TEST_TMPDIR}/e.iso" --fisherman /bin/fisherman
+	[ "$status" -ne 0 ]
+	[[ "$output" == *"x.rootfs.sfs"*"EROFS"* ]]
+	[[ "$output" != *"truncated or corrupt"* ]]
+}
+
+# Stubs for the root route: they record each mount, and copy the fixture root in
+# place of the EROFS and overlay mounts.
+_preflight_mount_stubs() {
+	local b="${BATS_TEST_TMPDIR}/stubs"
+	mkdir -p "${b}"
+	printf '#!/bin/sh\necho 0\n' >"${b}/id"
+	cat >"${b}/mount" <<EOF2
+#!/usr/bin/env bash
+echo "mount \$*" >>"${BATS_TEST_TMPDIR}/log"
+case "\$*" in *"-t erofs"* | *"-t overlay"*) cp -a "$1/." "\${@: -1}/" ;; esac
+EOF2
+	cat >"${b}/umount" <<EOF2
+#!/usr/bin/env bash
+echo "umount \${@: -1}" >>"${BATS_TEST_TMPDIR}/log"
+[ ! -e "${BATS_TEST_TMPDIR}/busy" ]
+EOF2
+	printf '#!/usr/bin/env bash\n"$1$2" "${@:3}"\n' >"${b}/chroot"
+	chmod +x "${b}"/*
+	mkdir -p "${BATS_TEST_TMPDIR}/work"
+	: >"${BATS_TEST_TMPDIR}/log"
+}
+
+@test "live-media-preflight --iso mounts the ISO and the store read-only in an EROFS root, then unmounts in reverse" {
+	_need_iso_tools
+	r="$(_preflight_root ok)"
+	mkdir -p "${r}/tmp" "${r}/run" "${r}/var/lib"
+	_preflight_mount_stubs "${r}"
+	_preflight_erofs "${BATS_TEST_TMPDIR}/erofs"
+	_preflight_iso "${BATS_TEST_TMPDIR}/e.iso" "x.rootfs.sfs=${BATS_TEST_TMPDIR}/erofs" "store.squashfs.img=$(_preflight_store)"
+	log="${BATS_TEST_TMPDIR}/log"
+	run env PATH="${BATS_TEST_TMPDIR}/stubs:${PATH}" TMPDIR="${BATS_TEST_TMPDIR}/work" \
+		"${REPO_ROOT}/scripts/live-media-preflight.sh" --iso "${BATS_TEST_TMPDIR}/e.iso" --fisherman /bin/fisherman
+	[ "$status" -eq 0 ] || { echo "$output" >&2; false; }
+	[[ "$output" == *"every embedded blob verified"* ]]
+	grep -Eq 'mount .*loop,ro .*e\.iso .*/run/initramfs/live$' "${log}"
+	grep -Eq 'mount .*loop,ro .*/var/lib/superiso-store$' "${log}"
+	[ "$(sed -n 's/^umount //p' "${log}")" = "$(sed -n 's/^mount .* //p' "${log}" | tac)" ]
+	[ -z "$(ls -A "${BATS_TEST_TMPDIR}/work")" ]
+
+	# No receipt: "not run", and only the image itself is mounted.
+	rm "${r}/etc/bootc-installer/media-input.json"
+	: >"${log}"
+	run env PATH="${BATS_TEST_TMPDIR}/stubs:${PATH}" TMPDIR="${BATS_TEST_TMPDIR}/work" \
+		"${REPO_ROOT}/scripts/live-media-preflight.sh" --iso "${BATS_TEST_TMPDIR}/e.iso" --fisherman /bin/fisherman
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"not run"* ]]
+	[ "$(grep -c '^mount' "${log}")" -eq 1 ]
+
+	# A failed unmount: a delete could reach the mounted medium, so keep the directory.
+	touch "${BATS_TEST_TMPDIR}/busy"
+	run env PATH="${BATS_TEST_TMPDIR}/stubs:${PATH}" TMPDIR="${BATS_TEST_TMPDIR}/work" \
+		"${REPO_ROOT}/scripts/live-media-preflight.sh" --iso "${BATS_TEST_TMPDIR}/e.iso" --fisherman /bin/fisherman
+	[ "$status" -ne 0 ]
+	kept=("${BATS_TEST_TMPDIR}/work"/*)
+	[ -d "${kept[0]}" ]
+	[[ "$output" == *"${kept[0]}"* ]]
+}
+
+@test "live-media-preflight --iso names a missing tool instead of blaming the ISO" {
+	mkdir "${BATS_TEST_TMPDIR}/path"
+	for t in bash dirname sed; do ln -s "$(command -v "$t")" "${BATS_TEST_TMPDIR}/path/$t"; done
+	touch "${BATS_TEST_TMPDIR}/x.iso"
+	run env PATH="${BATS_TEST_TMPDIR}/path" bash "${REPO_ROOT}/scripts/live-media-preflight.sh" --iso "${BATS_TEST_TMPDIR}/x.iso"
+	[ "$status" -ne 0 ]
+	[[ "$output" == *"xorriso is not installed"* ]]
+}
+
 @test "medium-migrate-btrfs adds the target, drops zram and the seed through /var" {
   run env MIGRATE_DRY_RUN=1 MIGRATE_SEED_DEV=/dev/vda3 \
     "${MEDIUM}/hooks/medium-migrate-btrfs" /dev/mapper/root
@@ -579,4 +898,177 @@ STUB
 @test "medium-seed-zram and migrate scripts pass sh/bash syntax checks" {
   sh -n "${MEDIUM}/hooks/initrd-90medium-install/medium-seed-zram"
   bash -n "${MEDIUM}/hooks/medium-migrate-btrfs"
+}
+
+# A composefs root with one object and one entry: verity_tree ENTRY_DIR KARG.
+# The fsverity stub logs its arguments; STUB_* spoil one of its answers.
+verity_tree() {
+  T="${BATS_TEST_TMPDIR}/verity"
+  DIGEST="ab$(printf 'c%.0s' {1..126})"
+  OBJ="${T}/root/composefs/objects/ab/${DIGEST:2}"
+  ENTRY="${T}/$1/a.conf"
+  mkdir -p "${OBJ%/*}" "${ENTRY%/*}" "${T}/esp" "${T}/bin"
+  : >"${OBJ}"
+  printf 'title a\noptions %s rw\n' "$2" >"${ENTRY}"
+  cat >"${T}/bin/fsverity" <<'STUB'
+#!/bin/sh
+echo "$*" >>"$T/calls"
+for last; do :; done
+dir="${last%/*}"
+name="${dir##*/}${last##*/}"
+case "$1" in
+measure) [ -n "${STUB_MEASURE-}" ] || exit 1; echo "$STUB_MEASURE $last" ;;
+digest) echo "${STUB_DIGEST-$name}" ;;
+enable) [ -z "${STUB_ENABLE_FAIL-}" ] ;;
+esac
+STUB
+  chmod +x "${T}/bin/fsverity"
+}
+verity() {
+  run env PATH="${T}/bin:${PATH}" T="${T}" MEDIUM_FINISH_ROOT="${T}/root" MEDIUM_FINISH_ESP="${T}/esp" "$@" \
+    "${MEDIUM}/hooks/post.d/30-medium-composefs-verity" /dev/null
+}
+
+@test "30-medium-composefs-verity enables sha512 verity and makes each karg spelling strict" {
+  for dir in root/boot/loader/entries esp/loader/entries; do
+    for karg in 'composefs=?abc' 'composefs.digest=?v1-sha512-12:abc'; do
+      rm -rf "${BATS_TEST_TMPDIR}/verity"
+      verity_tree "${dir}" "${karg}"
+      verity
+      [ "$status" -eq 0 ] || { echo "$output" >&2; false; }
+      grep -qxF -- "enable --hash-alg=sha512 --block-size=4096 ${OBJ}" "${T}/calls"
+      grep -qxF -- "options ${karg/\?/} rw" "${ENTRY}"
+    done
+  done
+}
+
+@test "30-medium-composefs-verity keeps the karg optional when an object cannot be protected" {
+  for spoil in STUB_ENABLE_FAIL=1 STUB_DIGEST=0000 STUB_MEASURE=sha256:0000; do
+    rm -rf "${BATS_TEST_TMPDIR}/verity"
+    verity_tree esp/loader/entries 'composefs=?abc'
+    verity "${spoil}"
+    [ "$status" -ne 0 ]
+    grep -qF 'composefs=?abc' "${ENTRY}"
+    # A content that does not match its name is never enabled.
+    [ "${spoil}" = STUB_ENABLE_FAIL=1 ] || ! grep -q '^enable' "${T}/calls"
+  done
+}
+
+@test "30-medium-composefs-verity accepts an object that has the right verity" {
+  verity_tree esp/loader/entries 'composefs=?abc'
+  verity STUB_MEASURE="sha512:${DIGEST}"
+  [ "$status" -eq 0 ]
+  ! grep -q '^enable' "${T}/calls"
+  grep -qF 'options composefs=abc rw' "${ENTRY}"
+}
+
+@test "30-medium-composefs-verity refuses no entry, no object, a foreign file and a failed find" {
+  verity_tree esp/loader/entries 'root=UUID=x'
+  verity MEDIUM_VERITY_REQUIRED=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no boot entry"* ]]
+  [ ! -e "${T}/calls" ]
+
+  printf 'options composefs=?abc\n' >"${ENTRY}"
+  : >"${T}/root/composefs/objects/ab/short"
+  verity
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"not named by a sha512 digest"* ]]
+
+  rm "${T}/root/composefs/objects/ab/"*
+  verity
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"has no objects"* ]]
+
+  : >"${OBJ}"
+  printf '#!/bin/sh\nexit 1\n' >"${T}/bin/find"
+  chmod +x "${T}/bin/find"
+  verity
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"cannot list"* ]]
+  grep -qF 'composefs=?abc' "${ENTRY}"
+}
+
+@test "30-medium-composefs-verity refuses a session with no fsverity" {
+  verity_tree esp/loader/entries 'composefs=?abc'
+  rm "${T}/bin/fsverity"
+  # Only the tools of the hook: the host may have its own fsverity.
+  mkdir "${T}/host"
+  for tool in find grep mktemp rm sed tr; do
+    ln -s "$(command -v "${tool}")" "${T}/host/${tool}"
+  done
+  verity PATH="${T}/bin:${T}/host"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"fsverity-utils"* ]]
+  grep -qF 'composefs=?abc' "${ENTRY}"
+}
+
+@test "30-medium-composefs-verity skips an ostree root that has a composefs repository" {
+  verity_tree root/boot/loader/entries 'root=UUID=x ostree=/x'
+  # No fsverity: an ostree session does not need it.
+  rm "${T}/bin/fsverity"
+  mkdir "${T}/host"
+  for tool in find grep mktemp rm sed tr; do
+    ln -s "$(command -v "${tool}")" "${T}/host/${tool}"
+  done
+  verity PATH="${T}/bin:${T}/host"
+  [ "$status" -eq 0 ] || { echo "$output" >&2; false; }
+  [[ "$output" == *"no boot entry has a composefs karg, nothing to do"* ]]
+}
+
+@test "30-medium-composefs-verity changes nothing in either dry run" {
+  for var in MEDIUM_VERITY_DRY_RUN MEDIUM_FINISH_DRY_RUN; do
+    rm -rf "${BATS_TEST_TMPDIR}/verity"
+    verity_tree root/boot/loader/entries 'composefs=?abc'
+    verity "${var}=1"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"fsverity enable --hash-alg=sha512"* ]]
+    [[ "$output" == *"strict composefs karg"* ]]
+    [ ! -e "${T}/calls" ]
+    grep -qF 'composefs=?abc' "${ENTRY}"
+  done
+}
+
+@test "30-medium-composefs-verity skips an ostree root and an unset caller, unless composefs is required" {
+  T="${BATS_TEST_TMPDIR}"
+  verity
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"no composefs repository"* ]]
+  verity MEDIUM_VERITY_REQUIRED=1
+  [ "$status" -ne 0 ]
+  run env -u MEDIUM_FINISH_ROOT -u MEDIUM_FINISH_ESP "${MEDIUM}/hooks/post.d/30-medium-composefs-verity" /dev/null
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"MEDIUM_FINISH_ROOT/ESP unset, nothing to do"* ]]
+}
+
+@test "the default build never seeds the medium (tunaOS#4908)" {
+  run env -u MEDIUM_BTRFS_SEED "${MEDIUM}/build-medium.sh" bonito:gnome /tmp/medium-test.iso --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"seed-medium.sh"* ]]
+  [[ "$output" != *"btrfstune"* ]]
+  default="$output"
+  run env MEDIUM_BTRFS_SEED=0 "${MEDIUM}/build-medium.sh" bonito:gnome /tmp/medium-test.iso --dry-run
+  [ "$status" -eq 0 ]
+  [ "$output" = "$default" ]
+}
+
+@test "MEDIUM_BTRFS_SEED=1 seeds after the Flatpak bake and before chunk-publish" {
+  run env MEDIUM_BTRFS_SEED=1 "${MEDIUM}/build-medium.sh" bonito:gnome /tmp/medium-test.iso --dry-run
+  [ "$status" -eq 0 ]
+  # A seed cannot be mounted read-write, and the bake writes to the root.
+  order="$(grep -oE '^medium: [^ ]*/(bake-flatpaks\.sh|seed-medium\.sh|chunk-publish\.py)' <<<"$output" | sed 's|.*/||' | paste -sd' ')"
+  [ "$order" = "bake-flatpaks.sh seed-medium.sh chunk-publish.py" ]
+  [[ "$output" == *"btrfstune -S 1"* ]]
+}
+
+@test "a btrfs seed build refuses an xfs cell and an unknown switch value" {
+  run "${MEDIUM}/seed-medium.sh" albacore:gnome /tmp/medium-test.iso --dry-run
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"albacore:gnome"*"xfs"* ]]
+  [[ "$output" != *"btrfstune"* ]]
+  run env MEDIUM_BTRFS_SEED=1 "${MEDIUM}/build-medium.sh" albacore:gnome /tmp/medium-test.iso --dry-run
+  [ "$status" -ne 0 ]
+  run env MEDIUM_BTRFS_SEED=true "${MEDIUM}/build-medium.sh" bonito:gnome /tmp/medium-test.iso --dry-run
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"MEDIUM_BTRFS_SEED"* ]]
 }

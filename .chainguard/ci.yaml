@@ -1,0 +1,32 @@
+# Chainguard Checks: a copy of .github/workflows/lint.yml, run next to it to
+# compare time-to-result. Advisory, so it never blocks a merge; `Lint` on
+# GitHub stays the required check.
+version: 1
+environment:
+  packages: [bash, ca-certificates-bundle, coreutils, findutils, gawk, git, grep, jq, py3.12-pip, python-3.12, sed]
+checks:
+  lint:
+    advisory: true
+    timeout: 10m
+    network:
+      egress: [github.com, release-assets.githubusercontent.com, objects.githubusercontent.com, pypi.org, files.pythonhosted.org]
+    script: |
+      set -euo pipefail
+      python3 -m venv /var/tmp/venv
+      . /var/tmp/venv/bin/activate
+      pip install -q "yamllint==1.38.0"
+      pip install -q --require-hashes -r requirements-yaml.txt
+      python3 scripts/lint_tools.py install --bin-dir /var/tmp/lint-tools
+      export PATH="/var/tmp/lint-tools:$PATH"
+      python3 scripts/lint_tools.py verify
+      python3 scripts/config.py generate
+      # Like the GitHub job, run every gate so one failure does not hide others.
+      failed=0
+      run() { echo "==> $*"; "$@" || { echo "FAILED: $*"; failed=1; }; }
+      for gate in shellcheck shfmt yaml json actionlint just; do
+        run ./scripts/run-config-lint.sh "$gate"
+      done
+      run python3 .github/scripts/check-action-pins.py
+      run python3 scripts/check-job-installs.py --strict
+      run python3 scripts/check-package-sources.py --base "${CHAINGUARD_BASE_REVISION:-$(git rev-parse HEAD^)}"
+      exit "$failed"

@@ -1,0 +1,4 @@
+{
+  "description": "The inherited boot splash must be set.",
+  "command": "validate"
+}

@@ -1,0 +1,3 @@
+{
+  "description": "One required assertion has no event, so it stays not-run and blocks a release pass."
+}

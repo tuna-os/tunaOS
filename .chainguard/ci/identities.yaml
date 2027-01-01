@@ -1,0 +1,14 @@
+# Without a trust section any open PR, forks included, can get a workload
+# identity. No check here asks for one; this keeps it that way for forks
+# (ring 0). Only maintainers' PRs reach ring 1.
+version: 1
+trust:
+  groups:
+    maintainers:
+      github:
+        user: {hanthor: 5840441}
+  subrings:
+    trusted:
+      authors: [maintainers]
+  github_token: 1.trusted
+identities: {}

@@ -11,7 +11,10 @@ WORKFLOW="${BATS_TEST_DIRNAME}/../../.github/workflows/reusable-build-image.yml"
   grep -q '^  verify_asahi:' "$WORKFLOW"
   grep -q 'endsWith(inputs.flavor, '\''-asahi'\'')' "$WORKFLOW"
   grep -q 'uses: ./\.github/workflows/verify-asahi-one.yml' "$WORKFLOW"
-  grep -q 'image: .*default-tag.*-candidate' "$WORKFLOW"
+  # The gate reads the index digest Promote copies, not a tag another run can move.
+  block="$(awk '/^  verify_asahi:/{on=1;print;next} on&&/^  [A-Za-z_-]+:/{exit} on' "$WORKFLOW")"
+  grep -qF 'needs.manifest.outputs.digest' <<<"$block"
+  grep -qF "format('{0}/{1}@{2}'" <<<"$block"
 }
 
 @test "promotion waits for the Asahi gate" {

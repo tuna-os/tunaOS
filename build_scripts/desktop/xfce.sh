@@ -11,8 +11,8 @@ case "${1:-}" in
 	# ── dnf (RPM) XFCE path ──────────────────────────────────────────
 	if [[ "$PKG_MGR" == "dnf" ]]; then
 		if [[ $IS_FEDORA == true ]]; then
-			# repo.tunaos.org currently ships EL10/x86_64 only, so bonito
-			# gets stock Fedora XFCE 4.20 (X11). Switch to the
+			# repo.tunaos.org currently ships this stack for EL10 only, so
+			# bonito gets stock Fedora XFCE 4.20 (X11). Switch to the
 			# tunaOS xfce-wayland stack once a Fedora chroot is published.
 			# NOTE: do NOT install the tuna-os.repo file here — its
 			# $releasever baseurl 404s on Fedora with
@@ -50,15 +50,14 @@ case "${1:-}" in
 			# (~kennylevinsen). No fork is involved anywhere in the stack.
 			# This paragraph exists because the previous wording named a
 			# personal namespace and was read as naming the source.
-			# (EL10 x86_64 only — build-config restricts xfce* platforms).
-			# NOTE: the stack is not published yet — the EL10 xfce flavors
-			# are commented out in build-config until tunaos-packages#65
-			# lands. This branch is the intended install path once it does.
+			# (desktops.xfce names the x86_64 and aarch64 indices.)
 			# URL follows the rename: the github-copr path still resolves only
 			# via GitHub's rename redirect (byte-identical content), which a
 			# future repo of that name would silently break.
-			curl -fsSLo /etc/yum.repos.d/tuna-os.repo \
-				https://raw.githubusercontent.com/tuna-os/tunaos-packages/main/contrib/tuna-os.repo
+			# tunaos_repo_filter: read it from GHCR through the build shim
+			# (lib/tunaos-repo.sh); Containerfile.final restores the URLs.
+			curl -fsSL https://raw.githubusercontent.com/tuna-os/tunaos-packages/main/contrib/tuna-os.repo |
+				tunaos_repo_filter >/etc/yum.repos.d/tuna-os.repo
 
 			# xfce4-wayland is the meta package tracking the whole adapted
 			# stack (xfwl4, panel, session, xfdesktop, settings, thunar,

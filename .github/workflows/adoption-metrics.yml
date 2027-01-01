@@ -10,6 +10,12 @@ permissions:
   contents: read
   discussions: read
 
+# One scheduled run at a time; other runs get their own group and are never
+# replaced while pending (docs/schedule-policy.md).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event_name != 'schedule' && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: false
+
 jobs:
   snapshot:
     if: github.repository == 'tuna-os/tunaOS'
@@ -31,3 +37,52 @@ jobs:
           path: adoption-snapshot/
           if-no-files-found: error
           retention-days: 90
+
+  # A snapshot that stays in an artifact is gone after 90 days. Open a pull
+  # request with each one that the repository does not have yet. main takes
+  # changes through the merge queue only, so this cannot push there.
+  publish:
+    needs: snapshot
+    if: github.event.repository.default_branch == github.ref_name
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Collect the snapshots that are not in the repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/collect-adoption-snapshots.sh docs/adoption-metrics/snapshots
+      - name: Open a pull request
+        env:
+          # A push made with the built-in Actions token starts no workflow, so
+          # the required checks would never run (see matrix-status.yml).
+          GH_TOKEN: ${{ secrets.BST_BOT_TOKEN || secrets.BOT_TOKEN || secrets.GITHUB_TOKEN }}
+          BRANCH: automation/adoption-snapshot
+        run: |
+          set -euo pipefail
+          git add docs/adoption-metrics/snapshots
+          if git diff --cached --quiet; then
+            echo "The repository has every snapshot."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email \
+            "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          git commit -m "docs: add adoption snapshots ($(date -u +%Y-%m-%d))"
+          gh auth setup-git
+          git push --force origin "$BRANCH"
+          if [[ -z "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ]]; then
+            gh pr create --base main --head "$BRANCH" \
+              --title "docs: add adoption snapshots" \
+              --body 'Snapshots collected by the `Adoption metrics snapshot` workflow.'
+          fi
+          pr=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number')
+          gh pr merge --auto --merge "$pr" ||
+            echo "::warning::could not arm auto-merge on #$pr"

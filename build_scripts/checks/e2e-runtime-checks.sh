@@ -396,6 +396,34 @@ if read -r runtime_boot_id </proc/sys/kernel/random/boot_id 2>/dev/null && [[ "$
 fi
 unset runtime_boot_id
 
+# tunaOS#6062: a clean albacore:gnome boot had /etc/foomatic/hashes.d/hashes.new
+# labelled etc_runtime_t where the policy says etc_t. Measure the writer and the
+# label on every image; an absent file (non-foomatic images) is not a failure.
+foomatic_hashes_new_checks() {
+	local f="${1:-/etc/foomatic/hashes.d/hashes.new}" line
+	if [[ ! -e "$f" ]]; then
+		emit "# foomatic hashes.new: absent"
+		return 0
+	fi
+	# shellcheck disable=SC2012
+	emit "# foomatic hashes.new: $(ls -lZ "$f" 2>&1 | cut -c1-200)"
+	if command -v rpm >/dev/null 2>&1; then
+		emit "# foomatic hashes.new owner: $(rpm -qf "$f" 2>&1 | head -n 1 | cut -c1-200)"
+		while IFS= read -r line; do emit "#   scriptlet: ${line:0:200}"; done \
+			< <(rpm -qa --scripts '*foomatic*' 2>/dev/null | grep -Ei 'foomatic|hashes' | head -n 20)
+	elif command -v dpkg >/dev/null 2>&1; then
+		emit "# foomatic hashes.new owner: $(dpkg -S "$f" 2>&1 | head -n 1 | cut -c1-200)"
+	fi
+	while IFS= read -r line; do emit "#   journal: ${line:0:200}"; done \
+		< <(journalctl -b --no-pager -o short-monotonic 2>/dev/null | grep -E 'foomatic|hashes\.new' | head -n 20)
+	if command -v restorecon >/dev/null 2>&1; then
+		# shellcheck disable=SC2016
+		check "/etc/foomatic/hashes.d/hashes.new matches SELinux policy" \
+			bash -c 'out=$(restorecon -nv "$1" 2>&1) || { echo "$out"; exit 1; }; [[ -z "$out" ]] || { echo "$out"; exit 1; }' _ "$f"
+	fi
+}
+foomatic_hashes_new_checks
+
 # Tell an automated reader where to go next. These checks run on the guest's
 # serial console, which is the ONLY channel out of an installed system that
 # ships no sshd -- so whatever this does not print is unknowable after the

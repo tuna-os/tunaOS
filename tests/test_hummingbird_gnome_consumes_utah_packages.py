@@ -203,6 +203,7 @@ def run_loop(tmp_path: Path, manifest: dict) -> subprocess.CompletedProcess:
     harness = tmp_path / "harness.sh"
     harness.write_text(
         "#!/usr/bin/env bash\nset -euo pipefail\n"
+        f'TUNAOS_REPO_SHIM_PRESENT=1\nsource "{ROOT / "build_scripts" / "lib" / "tunaos-repo.sh"}"\n'
         f'YQ="{yq}"\n_TD_OS=hummingbird\n_TD_MANIFEST="{tmp_path / "manifest.yaml"}"\n'
         # the loop writes to /etc/yum.repos.d; redirect it
         + repo_loop().replace("/etc/yum.repos.d", str(reposd))
@@ -225,7 +226,9 @@ def test_the_loop_writes_gpgcheck_0_only_for_the_unsigned_file_repo(tmp_path):
     assert proc.returncode == 0, proc.stderr
     signed = (tmp_path / "yum.repos.d" / "tunaos-hummingbird.repo").read_text()
     unsigned = (tmp_path / "yum.repos.d" / "utah-packages.repo").read_text()
-    assert "gpgcheck=1\n" in signed and "gpgkey=https://repo.tunaos.org/public.gpg" in signed
+    # At build time the key comes from GHCR through the build shim;
+    # Containerfile.final writes https://repo.tunaos.org/ back.
+    assert "gpgcheck=1\n" in signed and "gpgkey=http://tunaos-repo.internal:8735/public.gpg" in signed
     assert "priority=5" in signed
     assert "gpgcheck=0\n" in unsigned and "gpgkey=" not in unsigned
     assert f"baseurl=file://{MOUNT}" in unsigned and "priority=4" in unsigned

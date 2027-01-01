@@ -1,0 +1,7 @@
+{
+  "description": "Both variables override the config",
+  "env": {
+    "IMAGE_REGISTRY": "registry.example.com",
+    "REPO_ORGANIZATION": "staging"
+  }
+}

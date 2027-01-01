@@ -1,0 +1,91 @@
+Snapper: write /etc/subuid and /etc/subgid next to the files they link to.
+
+Applies after 0001-follow-subid-symlinks.patch.
+
+commonio_close() writes the new content to "<file>+" and renames it over the
+target of the link. The base links the two files from /etc to
+/var/lib/extrausers. On a bootc system /etc and /var are two mounts, so the
+rename fails (EXDEV): "useradd: failure while writing changes to /etc/subuid",
+exit code 16 (run 51116713942). In one container file system it works. With
+this patch the new file and the backup are in the directory of the target.
+
+Downstream only: Ubuntu Core uses `useradd --extrausers`, which has no link.
+
+--- a/lib/commonio.c
++++ b/lib/commonio.c
+@@ -898,6 +898,8 @@
+ 	bool         errors = false;
+ 	char         buf[1024];
+ 	struct stat  sb;
++	const char   *target = db->filename;
++	char         *real = NULL;
+ 
+ 	if (!db->isopen) {
+ 		errno = EINVAL;
+@@ -917,6 +919,18 @@
+ 		goto fail;
+ 	}
+ 
++	/*
++	 * Snapper: write next to the file that a link leads to. /etc and /var
++	 * are two mounts, and rename() does not cross mounts (EXDEV).
++	 */
++	if (lstat (db->filename, &sb) == 0 && S_ISLNK (sb.st_mode)) {
++		real = realpath (db->filename, NULL);
++		if (NULL == real) {
++			goto fail;
++		}
++		target = real;
++	}
++
+ 	memzero (&sb, sizeof sb);
+ 	if (NULL != db->fp) {
+ 		if (fstat (fileno (db->fp), &sb) != 0) {
+@@ -928,14 +942,14 @@
+ 		/*
+ 		 * Create backup file.
+ 		 */
+-		if (SNPRINTF(buf, "%s-", db->filename) == -1) {
++		if (SNPRINTF(buf, "%s-", target) == -1) {
+ 			(void) fclose (db->fp);
+ 			db->fp = NULL;
+ 			goto fail;
+ 		}
+ 
+ #ifdef WITH_SELINUX
+-		if (set_selinux_file_context (db->filename, S_IFREG) != 0) {
++		if (set_selinux_file_context (target, S_IFREG) != 0) {
+ 			errors = true;
+ 		}
+ #endif
+@@ -976,11 +990,11 @@
+ 		}
+ 	}
+ 
+-	if (SNPRINTF(buf, "%s+", db->filename) == -1)
++	if (SNPRINTF(buf, "%s+", target) == -1)
+ 		goto fail;
+ 
+ #ifdef WITH_SELINUX
+-	if (set_selinux_file_context (db->filename, S_IFREG) != 0) {
++	if (set_selinux_file_context (target, S_IFREG) != 0) {
+ 		errors = true;
+ 	}
+ #endif
+@@ -1013,7 +1027,7 @@
+ 		goto fail;
+ 	}
+ 
+-	if (lrename (buf, db->filename) != 0) {
++	if (lrename (buf, target) != 0) {
+ 		goto fail;
+ 	}
+ 
+@@ -1029,6 +1043,7 @@
+ 	errors = true;
+       success:
+ 
++	free (real);
+ 	free_linked_list (db);
+ 	return !errors;
+ }

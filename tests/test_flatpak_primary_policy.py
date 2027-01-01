@@ -28,6 +28,8 @@ FLATHUB = [('io.github.kolunmi.Bazaar', 'stable'), ('org.mozilla.firefox', 'stab
 # The GTK Office Suite is on FlatPark's stable branch, on every desktop.
 SUITE = [('org.tunaos.letters', 'stable'), ('org.tunaos.tables', 'stable'), ('org.tunaos.decks', 'stable')]
 COMPASS = ('org.tunaos.compass', 'stable')
+# Agents needs the host's omp, which only the Tuna images ship.
+AGENTS = ('org.tunaos.Agents', 'stable')
 COMMON = FLATHUB + SUITE
 # Compass needs a Wayland session: the desktops whose images start X11 get none.
 WAYLAND = {'gnome', 'kde', 'cosmic', 'niri', 'tuna'}
@@ -37,7 +39,7 @@ GNOME = COMMON + [('com.mattjakeman.ExtensionManager', 'stable'), COMPASS]
 def expected_for(desktop):
     if desktop == 'gnome':
         return GNOME
-    return COMMON + ([COMPASS] if desktop in WAYLAND else [])
+    return COMMON + ([COMPASS] if desktop in WAYLAND else []) + ([AGENTS] if desktop == 'tuna' else [])
 
 
 def test_exact_previous_recipe_intent_and_no_editor_defaults():

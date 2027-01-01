@@ -15,15 +15,19 @@ GH_TOKEN="$GH_TOKEN" python3 scripts/adoption-snapshot.py --output-dir docs/adop
 
 The [monthly workflow](../../.github/workflows/adoption-metrics.yml) runs on
 the first day of each month at 09:00 UTC. It also supports manual runs. It
-uses read permissions and writes a run summary and a 90-day artifact. A failed
-request to GitHub fails the job; it does not publish a zero or a partial report.
-The workflow does not commit files or open PRs.
+writes a run summary and a 90-day artifact. A failed request to GitHub fails
+the job; it does not publish a zero or a partial report.
 
-The strategist reviews each report. Download the artifact before
-it expires, commit both dated files through a PR, and link the report from
+On the default branch, the `publish` job then opens a pull request that adds
+each snapshot the repository does not have, from this run and from earlier
+successful scheduled runs
+([collect-adoption-snapshots.sh](../../scripts/collect-adoption-snapshots.sh)).
+It never changes a file that the repository has. It arms auto-merge, which
+needs the bot token that `matrix-status.yml` uses.
+
+The strategist reviews each report after it merges, and links it from
 `ADOPTION-METRICS.md` and the ROADMAP Community section. The guide role can
-then publish the reviewed report on the site. A run summary is available on
-the Actions run before the publication PR merges.
+then publish the reviewed report on the site.
 
 ## Read the evidence
 
