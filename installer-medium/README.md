@@ -16,7 +16,7 @@ generated table.
 |---|---|
 | Frontend | `[installer_medium.frontends]` maps the desktop of the flavor to a directory in `frontends/`. The desktop is the flavor up to its first dash: `kde-nvidia` uses `kde`. |
 | Bootloader, backend | The installer recipe probe on the published image, recorded in `evidence/images.json`. |
-| Filesystem | The same probe with the btrfs opt-in. EL bases and Fedora ELN (no btrfs module) get xfs. Other bases get btrfs. A composefs image on a kernel older than 7.4-rc2 gets ext4. |
+| Filesystem | The same probe with the btrfs opt-in. EL bases and Fedora ELN (no btrfs module) get xfs. Other bases get btrfs. A composefs image on a kernel without the btrfs fs-verity fix (7.3.8 in 7.3, or 7.4-rc2) gets ext4. |
 | Architectures | `platforms` of the flavor, else of the variant. |
 
 Each cell has one status:
@@ -260,11 +260,12 @@ Ventoy ISO mode support: its initrd does not have `medium-exfat`.
 - `medium-migrate.socket`: the Varlink interface `io.tunaos.Install.Migrate`.
   It runs `hooks/medium-migrate-btrfs`. No medium uses it by default.
 - `seed-medium.sh`: marks the btrfs root of a finished medium as a seed. It is
-  an opt-in: `MEDIUM_BTRFS_SEED=1`, or the `btrfs_seed` input of
-  `image-installer.yml`. Such a medium is never published. It is proven on
+  an opt-in: `MEDIUM_BTRFS_SEED=1`, or the `btrfs_seed`, `btrfs_migrate` or
+  `fishermand_install` input of `image-installer.yml`. Such a medium is never published. It is proven on
   `bonito:gnome` only (run 51563357760).
 - `hooks/medium-migrate-finish`: puts the boot files on the disk that the live
-  system moved to. GRUB cells only, and only the `btrfs_migrate` probe calls it.
+  system moved to. GRUB cells only. The `btrfs_migrate` probe calls it, and so
+  does `fishermand` (run 53026017407).
   On a composefs root it then runs `post.d/30-medium-composefs-verity`, which
   makes fs-verity strict. That needs `fsverity` in the live image. This step is
   unproven (tested with a stub only), and no published cell can reach it: the
@@ -383,6 +384,17 @@ log does not carry the live kernel command line, and no step logs the image's
 `/etc/selinux/config` mode. The remaining fix is in tuna-os/tacklebox (pseudo
 file generation, or a fallback when `mksquashfs -pf` aborts) or in a newer
 `squashfs-tools` on the runner; it is not yet decided which.
+
+That run used the `tacklebox` pin `2f57899d6fd5923c494fe7597fcd8dae53b32f57`
+([tacklebox#628](https://github.com/tuna-os/tacklebox/pull/628)), which logs the
+labelling lines without `--verbose` too. A later run at the same pin, scheduled
+`iso-e2e.yml` run
+[52343180343](https://github.com/tuna-os/tunaos/actions/runs/52343180343)
+(`albacore:gnome`), reports the same `mksquashfs` 4.6.1 abort in its
+annotations. Both ran the squash script, so neither was a squashfs cache hit.
+With `--verbose` the log also holds the script's source, which quotes each
+message. `scripts/check-offline-store-verify.sh` and the `Keep the SELinux build
+lines` step skip those source lines (`>>"$PF.report"`).
 
 The browser and Media Writer engine (tacklebox `cmd/purebuild`) does write a
 receipt. It names an OCI layout at `/run/initramfs/live/OCI`, which is `/OCI` on

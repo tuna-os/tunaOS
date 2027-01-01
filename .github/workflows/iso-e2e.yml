@@ -379,13 +379,16 @@ jobs:
           mkdir -p iso-e2e-stage
           out=iso-e2e-stage/iso-build-selinux.log
           named=(-e '[offline-store] verifying layers of' -e 'squashfs carries SELinux labels'
-            -e 'selinux-pseudo failed' -e 'mksquashfs -pf rejected')
+            -e 'selinux-pseudo failed' -e 'mksquashfs -pf rejected'
+            -e 'no SELinux labels for this squashfs' -e 'selinux pseudo file:')
+          # --verbose also prints the squash script's source: not results.
+          results() { grep -avF '>>"$PF.report"' "$log"; }
           {
             if [[ -f "$log" ]]; then
               echo "## labelling and offline-store lines (first 100)"
-              grep -aF "${named[@]}" "$log" | head -n 100 | cut -c1-500 | grep -a . || echo "no match"
+              results | grep -aF "${named[@]}" | head -n 100 | cut -c1-500 | grep -a . || echo "no match"
               echo "## other SELinux and enforcing=0 lines (first 100)"
-              grep -aF -e 'SELinux' -e 'enforcing=0' "$log" | grep -avF "${named[@]}" |
+              results | grep -aF -e 'SELinux' -e 'enforcing=0' | grep -avF "${named[@]}" |
                 head -n 100 | cut -c1-500 | grep -a . || echo "no match"
             else
               echo "build log not found: ${log}"

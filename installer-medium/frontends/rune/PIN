@@ -1,0 +1,6 @@
+# The tuna-os/installer commit (branch dev) that every frontend on Rune of the
+# medium is built from: <desktop>-rune/ and the shared/ folders it uses. One
+# commit for all desktops. A full commit hash, never a branch or tag.
+# rust-toolchain.toml of that commit names the Rust release.
+INSTALLER_REPO=https://github.com/tuna-os/installer.git
+INSTALLER_PIN=3ea40eed700cd56bc9b541962b32131cb3b415e5

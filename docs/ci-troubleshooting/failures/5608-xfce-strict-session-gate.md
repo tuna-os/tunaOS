@@ -310,13 +310,45 @@ Process completed with exit code 1.
 
 The gnome, kde, cosmic, niri, tuna and pantheon gates passed in the same run.
 
-**Cause.** Not known. This record is from the check annotations; the
-`snapper-xfce-evidence` artifact of the run was not read. So the refused call is
-not named, and it is not known whether the seat error of run 52425515838 came
-back, or what `labwc` and `dbus-daemon` do when seccomp refuses the three calls.
-Answering every AppArmor line of the `devmode` record was not enough to make the
-session start.
+**Cause.** Measured in `serial.log` of the artifact of that run: seccomp
+refused `lsm_get_self_attr` (459) to the private `dbus-daemon`, and the daemon
+ended.
 
-**Fix.** The recipe is `devmode` again. The udmabuf rules stay in
-`0007-session-snap-udmabuf.patch`. Read `serial.log` of the artifact of run
-53019784619 before the next `strict` flip.
+```
+SECCOMP ... comm="dbus-daemon" syscall=459 code=0x50000
+dbus-daemon[43262]: Failed to start message bus: Error getting AppArmor context of bus: Operation not permitted
+dbus-run-session: dbus-daemon exited with code 1
+...
+dbus-update-activation-environment: error: unable to connect to D-Bus: Failed to connect to socket /tmp/dbus-eQvW6y67g9: No such file or directory
+```
+
+`labwc` and `xfce4-session` still started, with no session bus. `xfce4-panel`,
+the process the gate waits for, is not in the process list. That the missing bus
+is why the panel did not start is inferred: no line of the panel or of `xfconfd`
+is in the evidence.
+
+libapparmor reads the label with this call and falls back to `/proc` on
+`ENOSYS` only (the `libseccomp` part of snapd's `build-aux/snap/snapcraft.yaml`
+says so). The filter returns `EPERM`.
+
+Also measured in that artifact:
+
+- The `apparmor session denials` section is complete (the report has its end
+  line) and empty. No `DENIED` line names the Xfce profile or its
+  `snap-update-ns` profile. There is no device cgroup refusal.
+- No libseat error and no `cannot` line of `run-session.sh`. The seat error of
+  run 52425515838 did not come back.
+- `connections.txt` has the six Xfce connections, and the `snapper-connect`
+  journal has no `FAILED` line for the Xfce snap.
+- `labwc` was refused 141 (`setpriority`) and 203 (`sched_setaffinity`) and ran
+  on, so they are not granted.
+- The `gate session output` section is cut at 200 lines, most of them a repeated
+  `ls` error. `serial.log` has 13 reports with the same first lines.
+
+**Fix.** `snapper/snapd/0008-session-snap-dbus-label.patch` adds
+`lsm_get_self_attr` to the seccomp rules of the `wayland` permanent slot, and
+the recipe is `strict` again. It is inferred that the `snap-seccomp` of the
+image knows the name of the call.
+
+Strict Xfce is unproven until `gate (xfce)` passes with `strict`. The session
+can meet a further refusal now that the bus can start.

@@ -256,12 +256,6 @@ def test_driver_timeout_reports_the_stuck_page():
 
 
 def test_matrix_lists_promoted_cells_with_input_paths():
-    matrix_mod = load("matrix")
-    assert matrix_mod.input_for("cosmic") == "ocr-fallback"
-    assert matrix_mod.input_for("niri") == "ocr-fallback"
-    assert matrix_mod.input_for("gnome") == "atspi"
-    assert matrix_mod.input_for("kde") == "atspi"
-    assert matrix_mod.input_for("xfce") == "atspi"
     proc = subprocess.run(
         [sys.executable, str(E2E / "matrix.py")],
         capture_output=True,
@@ -273,6 +267,8 @@ def test_matrix_lists_promoted_cells_with_input_paths():
     include = json.loads(proc.stdout)["include"]
     by_cell = {row["cell"]: row for row in include}
     assert by_cell["albacore:gnome"]["filesystem"] == "xfs"
+    # Every installer has an accessibility tree, also on COSMIC and Niri.
+    assert {row["input"] for row in include} == {"atspi"}
     assert by_cell["albacore:gnome"]["input"] == "atspi"
     assert by_cell["tromso:kde"]["filesystem"] == "ext4"
     assert by_cell["tromso:kde"]["secure_boot"] == "tunaos-key"
@@ -2848,6 +2844,54 @@ def test_secure_boot_on_in_both_systems_goes_on_to_the_login(monkeypatch, tmp_pa
     assert login and calls["reads"] == 2
 
 
+def _guest_with_esp(monkeypatch, tmp_path, efi):
+    """Run the real ESP script against a directory that `mount` puts in place."""
+    esp, tools = tmp_path / "esp", tmp_path / "bin"
+    tools.mkdir()
+    for name, data in efi.items():
+        (esp / name).parent.mkdir(parents=True, exist_ok=True)
+        (esp / name).write_bytes(data)
+    stubs = {
+        "lsblk": "echo /dev/vda2 0fc63daf-8483-4772-8e79-3d69d8477de4; echo /dev/vda1 c12a7328-f81f-11d2-ba4b-00a0c93ec93b",
+        "mount": f'[ "$1" = /dev/vda1 ] && cp -r {esp}/. "$2"',
+        "umount": ":",
+        "sync": ":",
+        "efibootmgr": "echo BootCurrent: 0003; echo Timeout: 0; echo 'Boot0003* Debian shim'",
+    }
+    for name, body in stubs.items():
+        (tools / name).write_text(f"#!/bin/sh\n{body}\n")
+        (tools / name).chmod(0o755)
+
+    def ssh_run(_port, _key, command, **_k):
+        done = subprocess.run(
+            ["bash", "-c", command], capture_output=True, text=True, check=False,
+            env={"PATH": f"{tools}:/usr/bin:/bin", "TMPDIR": str(tmp_path)},
+        )
+        return done.returncode, done.stdout
+
+    monkeypatch.setattr(run_e2e, "ssh_run", ssh_run)
+    return types.SimpleNamespace(ssh_port=2222, ssh_key="id")
+
+
+def test_the_esp_record_tells_shim_from_systemd_boot(monkeypatch, tmp_path):
+    """SecureBoot=1 does not say what started: the record names it (tunaOS#6597)."""
+    args = _guest_with_esp(monkeypatch, tmp_path, {
+        "EFI/BOOT/BOOTX64.EFI": b"MZ\0.vendor_cert\0",
+        "EFI/BOOT/grubx64.efi": b"MZ\0#### LoaderInfo: systemd-boot 257 ####\0",
+        "EFI/BOOT/mmx64.efi": b"MZ\0",
+    })
+    chain = run_e2e.esp_chain(args)
+    assert {name: f["kind"] for name, f in chain["files"].items()} == {
+        "EFI/BOOT/BOOTX64.EFI": "shim", "EFI/BOOT/grubx64.efi": "systemd-boot", "EFI/BOOT/mmx64.efi": "other",
+    }
+    assert chain["nvram"] == ["BootCurrent: 0003", "Boot0003* Debian shim"]
+
+
+def test_an_esp_that_was_not_read_is_an_error_not_an_empty_chain(monkeypatch, tmp_path):
+    (tmp_path / "esp/EFI").mkdir(parents=True)
+    assert "error" in run_e2e.esp_chain(_guest_with_esp(monkeypatch, tmp_path, {}))
+
+
 def test_a_default_lane_never_asks_for_secure_boot(monkeypatch, tmp_path):
     calls, login, _ = _run_the_stages(monkeypatch, tmp_path, False, live=0, installed=0)
     assert login and calls["reads"] == 0
@@ -3292,7 +3336,8 @@ MIGRATED = {
     "sha-before": "aa11",
     "boot-id-before": "b-1",
     "mapper": "/dev/mapper/medium-migrate0\n/dev/dm-0",
-    "replies": '{"step":"add_target","progress":0}\n\x1e{"step":"copy","progress":40}\n{"step":"done","progress":100}',
+    "replies": '{"step":"add_target","progress":0}\n\x1e{"step":"copy","progress":13}\n{"step":"copy","progress":40}\n'
+    '{"step":"copy","progress":71}\n{"step":"done","progress":100}',
     "run-exit": "0",
     "devices-after": _stats("/dev/mapper/medium-migrate0"),
     "sha-after": "aa11",
@@ -3335,7 +3380,7 @@ def test_the_migrate_record_passes_and_keeps_the_evidence(monkeypatch):
     sent = _guest(monkeypatch, (0, _sections(MIGRATED)))
     record = run_e2e.seed_migrate_record(_seed_args(), SPROUT)
     assert (record["id"], record["status"]) == ("seed-migrate", "pass"), record
-    assert record["replies"][0] == {"step": "add_target", "progress": 0} and len(record["replies"]) == 3
+    assert record["replies"][0] == {"step": "add_target", "progress": 0} and len(record["replies"]) == 5
     assert "zram0" in record["devices-before"] and "medium-migrate0" in record["devices-after"]
     assert record["elapsed-seconds"] >= 0 and "error" not in record
     assert len(sent) == 1  # The diagnostics are for a failure only.
@@ -3354,6 +3399,8 @@ def test_the_migrate_record_passes_and_keeps_the_evidence(monkeypatch):
         ({"run-exit": "1", "replies": 'ERROR: io.tunaos.Install.Migrate.Failed {"step": "copy"}'}, "Migrate.Failed"),
         ({"run-exit": "124"}, "did not end in"),
         ({"replies": '{"step":"copy","progress":99}'}, "last reply"),
+        # What a bar that stands still sends (run 52712199307, tunaOS#6499).
+        ({"replies": '{"step":"copy","progress":0}\n{"step":"done","progress":100}'}, "copy step stands still"),
         ({"write-exit": "1"}, "new file"),
         ({"finish-exit": "3", "finish": "ERROR: no ESP"}, "ERROR: no ESP"),
         ({"finish-exit": "", "finish": ""}, "no status"),
@@ -3367,9 +3414,16 @@ def test_each_failed_migrate_check_is_named(monkeypatch, changes, message):
     assert "error removing device" in record["journal"] and "BTRFS" in record["kernel"]
 
 
+def _install_os(*overall):
+    return "".join(f'{{"event": "progress", "stepId": "install_os", "overallPct": {v}}}\n' for v in overall)
+
+
+# The edges that fishermand reports itself: the step is 20 to 75 % of the bar.
+EDGES = (20, 21, 22, 69, 75)
+COMPLETE = '{"event": "complete", "overallPct": 100}'
 INSTALLED = {
     **{k: v for k, v in MIGRATED.items() if k not in ("replies", "finish", "finish-exit")},
-    "install-events": '{"event": "step_started", "stepId": "install_os"}\n{"event": "complete", "overallPct": 100}',
+    "install-events": _install_os(20, 21, 22, 29, 42, 55, 69, 75) + COMPLETE,
     "handoff": '{"mode": "migrate", "started": true, "sessionKeepsRunning": true}',
 }
 STAYS = '{"event": "warning", "message": "the account of the live session stay on the installed system"}\n'
@@ -3381,6 +3435,7 @@ STAYS = '{"event": "warning", "message": "the account of the live session stay o
         ({}, None),
         ({"install-events": '{"event": "failed", "message": "no space"}', "run-exit": "1"}, "no space"),
         ({"install-events": STAYS + INSTALLED["install-events"]}, "fishermand warns"),
+        ({"install-events": _install_os(*EDGES) + COMPLETE}, "install_os stands still"),
         ({"handoff": '{"mode": "reboot", "sessionKeepsRunning": false}'}, "handoff"),
         ({"handoff": ""}, "handoff"),
         ({"devices-after": _stats("/dev/zram0")}, "zram"),
@@ -3940,13 +3995,15 @@ class UpgradeGuest(MigratedGuest):
 
     def __init__(
         self, *, same=False, upgrade_rc=0, copy_rc=0, skopeo_rc=0, fill_rc=0, rollback_rc=0, local_switch_rc=0, bare=False,
+        composefs=False, mark_rc=0,
         **kw,
     ):
         super().__init__(**kw)
         self.ref, self.same, self.upgrade_rc, self.copy_rc = None, same, upgrade_rc, copy_rc
         self.skopeo_rc, self.fill_rc, self.rollback_rc, self.local_switch_rc = skopeo_rc, fill_rc, rollback_rc, local_switch_rc
         self.bare = bare  # skopeo prints no digest
-        self.stored = False
+        self.stored = self.marked = False
+        self.composefs, self.mark_rc = composefs, mark_rc
 
     def ssh_run(self, port, key, command, user="liveuser", timeout=120):
         # The baseline is the booted deployment, exported to local storage and
@@ -3964,6 +4021,15 @@ class UpgradeGuest(MigratedGuest):
                 return self.skopeo_rc, "FATA[0001] writing blob: no space left on device"
             self.ref = self.REF_OLD
             return 0, ("Writing manifest to image destination\n" if self.bare else self.ref + "\n")
+        if "podman commit" in command:
+            assert self.composefs and self.stored and self.ref is None, command
+            self.marked = True
+            return self.mark_rc, "Error: no space left" if self.mark_rc else ""
+        if command == "bootc status --format=json" and self.composefs:
+            rc, out = super().ssh_run(port, key, command, user, timeout)
+            status = json.loads(out)
+            status["status"]["booted"]["composefs"] = {"verity": "ab"}
+            return rc, json.dumps(status)
         if command.startswith("podman rmi " + run_e2e.UPGRADE_BASELINE_IMAGE):
             self.stored = False
             return 0, "Untagged: " + run_e2e.UPGRADE_BASELINE_IMAGE
@@ -3985,6 +4051,8 @@ class UpgradeGuest(MigratedGuest):
         assert (target, transport) == (run_e2e.UPGRADE_REF, "oci")
         self.next = self.ref
         rc = self.local_switch_rc
+        if self.composefs and not self.marked:
+            return {"rc": 1, "output": "Target image has the same fs-verity digest", "samples": []}
         return {"rc": rc, "output": "no such layout" if rc else "", "samples": []}
 
 
@@ -4001,9 +4069,10 @@ def _upgrade(monkeypatch, tmp_path, guest, *, asked=(), tpm=True, candidate=NEW_
     return record, shots
 
 
+@pytest.mark.parametrize("composefs", [False, True])
 @pytest.mark.parametrize("tpm", [True, False])
-def test_the_migrated_disk_follows_a_changed_reference_and_rolls_back(monkeypatch, tmp_path, tpm):
-    guest = UpgradeGuest()
+def test_the_migrated_disk_follows_a_changed_reference_and_rolls_back(monkeypatch, tmp_path, tpm, composefs):
+    guest = UpgradeGuest(composefs=composefs)
     guest.digest = guest.REF_OLD  # The baseline is booted from the reference after `bootc switch`.
     record, shots = _upgrade(monkeypatch, tmp_path, guest, tpm=tpm)
     assert record["status"] == "pass", record
@@ -4025,6 +4094,7 @@ def test_the_migrated_disk_follows_a_changed_reference_and_rolls_back(monkeypatc
         ({"markers": [MIGRATED["sha-before"], "bb22"]}, "sha256"),
         ({"markers": [MIGRATED["sha-before"], MIGRATED["sha-before"], "bb22"]}, "sha256"),
         ({"skopeo_rc": 1}, "skopeo copy of the baseline to the local reference failed: FATA[0001] writing blob"),
+        ({"composefs": True, "mark_rc": 1}, "another content: Error: no space left"),
         ({"bare": True}, "the layout holds no digest after the baseline fill"),
         ({"fill_rc": 1}, "could not be filled with the candidate: FATA[0002] manifest unknown"),
         ({"local_switch_rc": 1}, "bootc switch to the local reference failed: no such layout"),
@@ -4293,7 +4363,8 @@ def test_the_evidence_readers_accept_a_migrate_lane(tmp_path, capsys):
 MIGRATE_FAKES = {
     "findmnt": 'case "$*" in *FSTYPE*) echo "${ROOTFS-btrfs}" ;; *) echo /var ;; esac',
     "btrfs": """
-case "$*" in "device add"*) echo "$*" >>"$T/calls"; touch "$T/moved" ;; "device remove"*) echo "$*" >>"$T/calls" ;; esac
+case "$*" in *dump-super*) printf 'dev_item.bytes_used\\t1000\\n' ;;
+"device add"*) echo "$*" >>"$T/calls"; touch "$T/moved" ;; "device remove"*) echo "$*" >>"$T/calls" ;; esac
 case "$*" in
 "filesystem show"*) echo "ERROR: not a btrfs filesystem: /usr" >&2; exit 1 ;;
 "device stats"*)
@@ -4395,7 +4466,6 @@ def test_the_migrate_script_parses():
         ({"SIGNATURE": "0x0 xfs"}, "signature"),
         ({"SEED_DISK": "TARGET"}, "medium"),
         ({"ROOTFS": "tmpfs"}, "btrfs"),
-        ({"NO_BOOT": "1"}, "GRUB"),
         ({"STDIN": ""}, "passphrase"),
     ],
 )
@@ -4410,6 +4480,15 @@ def test_the_disk_guard_writes_nothing_to_a_wrong_target(migrate_guest, env, mes
     assert "replies" not in facts
 
 
+def test_a_systemd_boot_medium_gets_no_boot_partition(migrate_guest):
+    tmp, run = migrate_guest
+    run(NO_BOOT="1")
+    table = (tmp / "table").read_text().lower().split()
+    assert [w for w in table if w.startswith("type=")] == [
+        "type=c12a7328-f81f-11d2-ba4b-00a0c93ec93b", "type=4f68bce3-e8cd-4db1-96e7-fbcaf984b709"
+    ]
+
+
 @pytest.fixture
 def migrate_service(migrate_guest):
     """The real medium-migrate-varlink, its peer check off (no polkit here)."""
@@ -4418,6 +4497,7 @@ def migrate_service(migrate_guest):
     step.write_text(
         '#!/bin/sh\n[ "$1" != --check ] || exit 0\necho "step: add_target"\nbtrfs device add "$1"\n'
         'echo "step: copy"\n[ ! -e "$T/fail" ] || { echo "ERROR: No space left"; exit 1; }\n'
+        '[ -e "$T/no-ioctl" ] || sleep 1\n'
     )
     step.chmod(0o755)
     (tmp / "bin/pkcheck").write_text("#!/bin/sh\n")
@@ -4430,7 +4510,9 @@ def migrate_service(migrate_guest):
             ["bash", "-c", f'exec 3<&{listener.fileno()}; exec "{sys.executable}" "{service}"'],
             pass_fds=[listener.fileno()],
             env={"PATH": f"{tmp}/bin:/usr/bin:/bin", "T": str(tmp), "LISTEN_FDS": "1", "MIGRATE_SCRIPT": str(step),
-                 "MIGRATE_RUN": str(tmp / "run"), "MIGRATE_POLL": "0.05"},
+                 "MIGRATE_RUN": str(tmp / "run"), "MIGRATE_POLL": "0.05",
+                 "PYTHONPATH": str(ROOT / "tests/fixtures/btrfs_ioctl"),
+                 "BTRFS_TARGET": f"{tmp}/dev/mapper/medium-migrate0"},
         )
         yield tmp
         proc.kill()
@@ -4831,6 +4913,8 @@ def run_stage_7(monkeypatch, tmp_path, seat, cell="example:none", guest_type=Swi
     monkeypatch.setattr(run_e2e, "type_disk_passphrase", lambda *_a: False)
     monkeypatch.setattr(run_e2e, "middle_stages_atspi", lambda *_a: 0)
     monkeypatch.setattr(run_e2e, "wait_installed_system", lambda *_a, **_k: (True, "installed"))
+    # Stage 7 is under test: stage 5 is the short one, whatever the cell.
+    monkeypatch.setattr(run_e2e, "installer_made_account", lambda *_a: True)
     monkeypatch.setattr(run_e2e, "installer_account_login",
                         lambda *_a: {"id": "first-boot-setup", "status": "pass"})
     monkeypatch.setattr(run_e2e, "apply_el10_cmdline_check", lambda _args, result: result)
@@ -5395,6 +5479,39 @@ def test_our_rune_installer_is_read_by_its_headings():
         assert classify_rune([_rune_node("heading", heading)]) is page, heading
 
 
+def test_the_rune_installer_goes_on_when_the_disk_is_chosen(monkeypatch):
+    """Its row of the disk has no "checked" state, and "Next" is off without a
+    disk (marlin:pantheon, run 53037585594)."""
+    from atspi_match import Page
+
+    monkeypatch.setattr(stage_walkers.time, "sleep", lambda _s: None)
+    pressed = []
+
+    class Driver:
+        poll_interval = 0
+        last_nodes = ()
+
+        def poll(self, _app):
+            if "Next" in pressed:
+                return Page.PROGRESS
+            on = ("showing", "sensitive")
+            self.last_nodes = [
+                _rune_node("application", "bootc-installer-pantheon", states=()),
+                _rune_node("heading", "Choose a disk", states=on),
+                _rune_node("list item", "Virtual disk, 64 GiB · VirtIO · /dev/vda", states=on),
+                _rune_node("button", "Next", states=on if pressed else ("showing",)),
+            ]
+            return Page.DISK
+
+        def press(self, _app, node):
+            pressed.append(node["name"])
+
+    monkeypatch.setattr(stage_walkers, "photograph_progress", lambda *_a: None)
+    stage_walkers.walk_native(
+        Driver(), "org.tunaos.InstallerPantheon", lambda _n: None, lambda *_a: True, lambda *_k: None, lambda _n: None)
+    assert pressed == ["Virtual disk, 64 GiB · VirtIO · /dev/vda", "Next"]
+
+
 def test_the_side_buttons_of_the_rune_installer_are_seen():
     """It reports Back and Next at the sides of the window as not showing."""
     from stage_walkers import shown_nodes
@@ -5411,7 +5528,8 @@ def test_gnome_initial_setup_makes_the_account_after_our_rune_installer():
 
     rune = stage_walkers.RUNE_APP_PREFIX + ".Rune"
     assert not stage_walkers.installer_made_account(rune, "bonito:gnome")
-    assert stage_walkers.installer_made_account(rune, "yellowfin:xfce")
+    assert not stage_walkers.installer_made_account("org.tunaos.InstallerPantheon", "marlin:pantheon")
+    assert stage_walkers.installer_made_account("org.tunaos.InstallerXfce", "yellowfin:xfce")
     assert stage_walkers.installer_made_account(rune, "snapper:gnome")
 
 

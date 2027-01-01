@@ -145,10 +145,13 @@ With `-f fishermand_install=true` the same lane lets `fishermand` do the install
 with the calls of an installer frontend: an account, a language, a host name and
 an encrypted disk. A file is saved as the live user before it. After the restart
 the account must take its password, and own that file.
-This is `proven` on `bonito:gnome` from USB with a TPM, without Secure Boot (run
-52772778008, picture of the login screen opened). That run had the `fishermand` of
-tuna-os/fisherman#594. The pinned one copies the medium instead, and the lane then
-fails with "the handoff did not keep the session" until the pin moves (#6495).
+This is `proven` with the pinned `fishermand` (`34e1104b`) on `bonito:gnome` from
+USB with a TPM unlock, without Secure Boot (run
+[53026017407](https://github.com/tuna-os/tunaOS/actions/runs/53026017407), all
+pictures opened; evidence in
+[WHAT-WE-CAN-PROVE.md](WHAT-WE-CAN-PROVE.md#seed-medium-install-through-fishermand)). A typed passphrase,
+Secure Boot, an installer frontend on the screen and a login on the desktop are
+`not run` with `fishermand`. A CD is `not run`.
 
 On `bonito:gnome` from USB, without Secure Boot, these are `proven` (run
 51607852357, all five records passed, artifact opened): the migration, the
@@ -204,6 +207,13 @@ CI publishes only after all stages pass on a cell. It pushes the OCI
 layout from `chunk-publish.py` to `ghcr.io`, then signs the digest with
 keyless cosign. The receipt holds the digest, the config hash, and the
 verify output. Retention keeps the latest five dated tags per cell.
+
+A new image reaches people when Escape Hatch pins it. For an image built in
+its own repository, such as Ohio, take the pin from the `installer-pin:` line
+in the log of the publish step. It holds the manifest digest, the medium's
+sha256 and size, the receipt digest and the download size. The fields go in
+`helper/internal/catalog/siblings.go` and `iso-builder/app/public/siblings.js`
+of tuna-os/escape-hatch.
 
 ## Cost
 

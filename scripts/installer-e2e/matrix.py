@@ -14,10 +14,9 @@ linux/arm64, measured or not, and rows carry "arch": "arm64". `--supported` list
 supported cell. `--grid` lists the cells of the tunaos.org compatibility
 grid: every supported amd64 cell whose flavor is a plain desktop, without
 a hardware suffix (-nvidia, -hwe, -asahi and so on), which a VM cannot
-test. The Sunday scheduled run uses it. The
-desktop decides the input path, not the flavor: cosmic and niri have no
-tested AT-SPI tree, so cosmic-nvidia uses the QEMU-key plus OCR fallback
-(scripts/installer-e2e/ocr_fallback.py) as cosmic does. Prints
+test. The Sunday scheduled run uses it. Every row is read through AT-SPI: each
+installer has a tree. A dispatch can still ask for the OCR walk
+(scripts/installer-e2e/ocr_fallback.py). Prints
 {"include": [...]} for fromJSON in the workflow.
 """
 
@@ -30,9 +29,6 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-
-# Toolkits without a tested AT-SPI tree (shared/flow test contract rule 6).
-OCR_FLAVORS = frozenset({"cosmic", "niri"})
 
 # Cells whose compositor needs a DRM render node (tunaOS#4910): reuse the
 # virgl GPU host path scripts/gpu-drm-preflight.sh proves out. niri needs a
@@ -60,11 +56,6 @@ def load_policy():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
-
-
-def input_for(desktop):
-    """ocr-fallback for toolkits without AT-SPI, atspi for the rest."""
-    return "ocr-fallback" if desktop in OCR_FLAVORS else "atspi"
 
 
 # Cells of a flavor that needs no GPU elsewhere. brussels:xfce runs xfwl4
@@ -136,7 +127,7 @@ def rows(cells, variants=None, el10=frozenset()):
                 "promoted": bool(cell.get("promoted", True)),
                 "secure_boot": cell.get("secure_boot") or "",
                 "secure_boot_enroll": cell.get("secure_boot_enroll") or "",
-                "input": input_for(desktop),
+                "input": "atspi",
                 "gpu": gpu_for(desktop, name, el10),
                 "live_ready_timeout": cell.get("live_ready_timeout") or 300,
             }

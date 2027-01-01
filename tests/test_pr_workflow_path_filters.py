@@ -4,7 +4,7 @@ A skipped *job* reports Skipped, which still costs a workflow run per head. A
 workflow-level `paths` filter keeps the run from starting at all, which is only
 safe for a workflow that no required check and no merge-queue entry depends on.
 `Lint`, `Unit Tests` and `gnome-setup series builds` are the required checks:
-lint.yml, test.yml and gnome-setup-series.yml on merge-queue entries must
+lint.yml, test.yml and merge-queue-builds.yml on merge-queue entries must
 never be path-filtered (on pull requests pr.yml calls them and filters in its
 `changes` job, then reports the context itself); the filters below belong to
 workflows nothing waits on.
@@ -93,7 +93,7 @@ def test_the_glob_translation_matches_github_semantics():
     "name, events",
     [("lint.yml", ("merge_group",)),
      ("test.yml", ("merge_group",)),
-     ("gnome-setup-series.yml", ("merge_group",))])
+     ("merge-queue-builds.yml", ("merge_group",))])
 def test_required_check_workflows_are_never_path_filtered(name, events):
     """The required checks must report on every PR and merge-queue entry."""
     on = _on(name)

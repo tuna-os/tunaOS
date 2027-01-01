@@ -90,7 +90,7 @@ def test_push_manifest_step_calls_the_script(manifest_job):
     step = _step(manifest_job, "Push Manifest")
     assert step["run"] == "scripts/push-candidate-manifest.sh"
     assert step["id"] == "push_manifest"
-    assert step["if"] == "github.event_name != 'pull_request'"
+    assert step["if"] == """${{ !contains(fromJSON('["pull_request","merge_group"]'), github.event_name) }}"""
     assert os.access(SCRIPT, os.X_OK), "the step runs the script directly"
 
 

@@ -192,6 +192,14 @@ against the public key. Only then does it move `:<flavor>` to the digest
 ([`ci/publish.sh`](ci/publish.sh)). If a signature fails, `:<flavor>` stays on
 the previous image. The dated tag of that run can be unsigned.
 
+A push to `main` builds and publishes only the flavors that differ from the
+commit of their published `:<flavor>` tag
+([`icefish-changed-flavors.py`](../scripts/icefish-changed-flavors.py)). A
+skipped flavor keeps its older revision label and version, and that push gives
+it no new `:<flavor>-<date>` tag. A flavor is also built when that comparison
+cannot be made. The nightly run and a manual dispatch build every flavor (the
+`gpu_only` and `boot_loop` inputs publish nothing).
+
 A fork gets no signature rule until it adds `keys/<image owner>.pub` and the
 `COSIGN_PRIVATE_KEY` and `COSIGN_PASSWORD` secrets. Publish signed images
 before you add the public key.

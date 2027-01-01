@@ -10,6 +10,7 @@ import re
 import runpy
 import socket
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -28,7 +29,7 @@ FAKES = {
 echo "$*" >>"$T/calls"
 case "$*" in
 *dump-super*) printf 'flags\\t\\t0x3 ( WRITTEN | %s )\\ndev_item.bytes_used\\t1000\\n' "${SEEDFLAG-SEEDING}" ;;
-"filesystem show"*) printf '\\tdevid 1 size 9 used 9 path /dev/vda3\\n\\tdevid 3 size 9000 used 400 path /dev/mapper/root\\n' ;;
+"filesystem show"*) echo "ERROR: not a btrfs filesystem: /usr" >&2; exit 1 ;;
 "device remove /dev/vda3"*)
   if [ -e "$T/hold" ]; then while [ ! -e "$T/go" ]; do sleep 0.05; done; fi
   if [ -e "$T/fail" ]; then echo "ERROR: error removing device: No space left on device" >&2; exit 1; fi ;;
@@ -38,6 +39,7 @@ esac
 case "$*" in
 *FSTYPE*) echo "${ROOTFS-btrfs}" ;;
 *"-o SOURCE -T /run/medium-live/"*) [ -z "${NO_HOLDER-}" ] || exit 1; echo /dev/vdc1 ;;
+*"-T /sr0"*|*"-T /tunaos.iso"*) exit 1 ;;
 # After the sprout, btrfs names the newest device of the file system.
 *SOURCE*) if [ -e "$T/run/medium-seed-zram" ]; then echo /dev/zram7; else echo "/dev/vda3[/x]"; fi ;;
 esac
@@ -55,11 +57,14 @@ case "$last" in
 /dev/loop0p3) printf '/dev/loop0p3 part /sysroot\\n/dev/loop0 loop \\n' ;;
 /dev/vdc1) printf '/dev/vdc1 part /run/medium-live/exfat/vdc1\\n/dev/vdc disk \\n' ;;
 /dev/vdc3) printf '/dev/vdc3 part \\n/dev/vdc disk \\n' ;;
+/dev/sr0) printf '/dev/sr0 rom \\n' ;;
 /dev/dm-0) printf '/dev/dm-0 dm \\n/dev/vdc disk \\n' ;;
 *) exit 32 ;;
 esac
 """,
     "pkcheck": 'echo "$*" >>"$T/pkcheck"; [ ! -e "$T/deny" ]\n',
+    # The device that holds the file of the loop, as the kernel knows it.
+    "losetup": 'case "$*" in *BACK-MAJ:MIN*) echo "${BACK-8:33}" ;; *) exit 1 ;; esac\n',
     "modprobe": "",
     "mount": 'echo "mount $*" >>"$T/calls"\n',
 }
@@ -78,6 +83,7 @@ def live(tmp_path):
     (run / "medium-seed-zram").write_text("7\n")
     (run / "medium-seed-dev").write_text("/dev/vda3\n")
     (tmp_path / "cmdline").write_text("quiet tunaos.live\n")
+    (tmp_path / "meminfo").write_text("MemTotal:        7990000 kB\nMemFree:         100 kB\n")
     (tmp_path / "undo").mkdir()
     (tmp_path / "undo/complete").touch()
     env = {
@@ -85,10 +91,13 @@ def live(tmp_path):
         "T": str(tmp_path),
         "PATH": f"{fakes}:{os.environ['PATH']}",
         "MIGRATE_CMDLINE": str(tmp_path / "cmdline"),
+        "MIGRATE_MEMINFO": str(tmp_path / "meminfo"),
         "MIGRATE_RUN": str(run),
         "MIGRATE_UNDO": str(tmp_path / "undo"),
         "MIGRATE_SCRIPT": str(SCRIPT),
         "MIGRATE_POLL": "0.05",
+        "PYTHONPATH": str(Path(__file__).parent / "fixtures/btrfs_ioctl"),
+        "BTRFS_TARGET": "/dev/mapper/root",
     }
     return tmp_path, env
 
@@ -118,7 +127,7 @@ def test_migrate_removes_the_recorded_seed_and_resizes_nothing(live):
     assert not calls(tmp, "filesystem resize")
 
 
-@pytest.mark.parametrize("why", ["not-live", "no-sprout", "no-record", "overlay"])
+@pytest.mark.parametrize("why", ["not-live", "no-sprout", "no-record", "low-memory", "no-memtotal", "overlay"])
 def test_check_refuses_a_session_that_cannot_migrate(live, why):
     tmp, env = live
     if why == "not-live":
@@ -127,6 +136,10 @@ def test_check_refuses_a_session_that_cannot_migrate(live, why):
         (tmp / "run/medium-seed-zram").unlink()
     elif why == "no-record":
         (tmp / "undo/complete").unlink()
+    elif why == "low-memory":
+        (tmp / "meminfo").write_text("MemTotal:        5900000 kB\n")
+    elif why == "no-memtotal":
+        (tmp / "meminfo").write_text("MemFree:         5900000 kB\n")
     else:
         env["ROOTFS"] = "overlay"
     for args in (["--check"], ["/dev/mapper/root"]):
@@ -153,10 +166,17 @@ def ventoy(tmp, env, backing):
     (tmp / "sys/loop0/loop").mkdir(parents=True)
     (tmp / "sys/loop0/loop/backing_file").write_text(backing + "\n")
     env["MIGRATE_SYS_BLOCK"] = str(tmp / "sys")
+    env["MIGRATE_DEV"] = str(tmp / "dev")
+    (tmp / "dev/block").mkdir(parents=True)
+    for name in ("sr0", "vdc1"):
+        (tmp / "dev" / name).touch()
+    (tmp / "dev/block/8:33").symlink_to("../vdc1")
 
 
 @pytest.mark.parametrize(
-    "backing", ["/run/medium-live/exfat/vdc1/tunaos.iso", "/dev/dm-0"], ids=["iso-file", "ventoy-mapping"]
+    "backing",
+    ["/run/medium-live/exfat/vdc1/tunaos.iso", "/tunaos.iso", "/dev/dm-0"],
+    ids=["iso-file", "iso-file-of-the-initrd", "ventoy-mapping"],
 )
 def test_the_disk_that_holds_the_iso_is_never_wiped(live, backing):
     """`device add -f` runs before medium-migrate-finish can refuse anything."""
@@ -171,10 +191,19 @@ def test_the_disk_that_holds_the_iso_is_never_wiped(live, backing):
     assert r.returncode == 0, r.stderr
 
 
+def test_a_cd_that_the_initrd_attached_can_migrate(live):
+    """Its /dev is gone, so the kernel names the drive /sr0 (run 53068581342)."""
+    tmp, env = live
+    ventoy(tmp, env, "/sr0")
+    r = migrate(env, "/dev/mapper/root")
+    assert r.returncode == 0, r.stderr
+    assert "device remove /dev/loop0p3 /var" in calls(tmp)
+
+
 def test_an_iso_whose_disk_cannot_be_found_stops_the_migration(live):
     tmp, env = live
     ventoy(tmp, env, "/run/medium-live/exfat/vdc1/tunaos.iso")
-    r = migrate({**env, "NO_HOLDER": "1"}, "/dev/mapper/root")
+    r = migrate({**env, "NO_HOLDER": "1", "BACK": "0:99"}, "/dev/mapper/root")
     assert r.returncode == 2 and "holds the medium" in r.stderr, r.stderr
     assert calls(tmp) == []
 
@@ -370,19 +399,38 @@ def test_run_streams_progress_and_ends_with_one_final_reply(service):
         r = c.recv()
         assert "error" not in r, r
         seen.append(r["parameters"])
-        if r["parameters"]["progress"] == 40:
+        if r["parameters"]["progress"] == 39:
             (tmp / "go").touch()
         if not r.get("continues"):
             break
     steps = [s["step"] for s in seen]
     assert list(dict.fromkeys(steps)) == ["add_target", "remove_sprout", "copy", "done"]
     percents = [s["progress"] for s in seen]
+    assert {13, 26, 39} <= set(percents)
     assert percents == sorted(percents) and percents[-1] == 100
     assert calls(tmp)[-1] == "device remove /dev/vda3 /var"
     # polkit judged this process, with its start time and its uid.
     asked = (tmp / "pkcheck").read_text()
     assert f"--action-id {IFACE}.Run" in asked
     assert re.search(rf"--process {os.getpid()},\d+,{os.getuid()}\b", asked)
+
+
+def test_unreadable_progress_is_logged_once_and_the_move_goes_on(live):
+    tmp, env = live
+    (tmp / "no-ioctl").touch()
+    (tmp / "hold").touch()
+    code = (
+        "import runpy, sys, threading, pathlib\n"
+        "m = runpy.run_path(sys.argv[1])['Migration']()\n"
+        "threading.Timer(0.5, pathlib.Path(sys.argv[2]).touch).start()\n"
+        "m.migrate('/dev/mapper/root')\n"
+        "print(m.events[-1])\n"
+    )
+    out = subprocess.run(
+        [sys.executable, "-c", code, str(SERVICE), str(tmp / "go")],
+        env=env, capture_output=True, text=True, check=True, timeout=30,
+    ).stdout
+    assert out.count("no progress:") == 1 and "('done', 100)" in out
 
 
 def test_a_slow_watcher_still_gets_every_step():

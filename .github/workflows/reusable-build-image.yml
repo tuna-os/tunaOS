@@ -165,7 +165,7 @@ on:
 jobs:
   build_push:
     name: ${{ matrix.safeplatform }}
-    runs-on: ${{ inputs.runner != '' && contains(matrix.platform, 'amd64') && github.event_name != 'pull_request' && inputs.runner || contains(matrix.platform, 'amd64') && 'ubuntu-latest' || 'ubuntu-24.04-arm' }}
+    runs-on: ${{ inputs.runner != '' && contains(matrix.platform, 'amd64') && !contains(fromJSON('["pull_request","merge_group"]'), github.event_name) && inputs.runner || contains(matrix.platform, 'amd64') && 'ubuntu-latest' || 'ubuntu-24.04-arm' }}
     # Headroom for the source-based experimental variants — guppy (Gentoo)
     # still compiles bootc from git even with the binhost (#644).
     # A max, not a fixed duration: RPM variants finish in ~20-40m unaffected,
@@ -209,7 +209,7 @@ jobs:
       DEFAULT_TAG: ${{ inputs.default-tag }}
       MAJOR_VERSION: ${{ inputs.major-version }}
       PLATFORMS: ${{ inputs.platforms }}
-      SELF_HOSTED: ${{ inputs.runner != '' && contains(matrix.platform, 'amd64') && github.event_name != 'pull_request' }}
+      SELF_HOSTED: ${{ inputs.runner != '' && contains(matrix.platform, 'amd64') && !contains(fromJSON('["pull_request","merge_group"]'), github.event_name) }}
 
     steps:
       - name: Guard self-hosted runner use
@@ -217,8 +217,8 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
         run: |
-          if [ "$EVENT_NAME" = "pull_request" ]; then
-            echo "::error::Self-hosted runners must never run pull_request code."
+          if [ "$EVENT_NAME" = "pull_request" ] || [ "$EVENT_NAME" = "merge_group" ]; then
+            echo "::error::Self-hosted runners must never run pull_request or merge_group code."
             exit 1
           fi
 
@@ -329,7 +329,7 @@ jobs:
 
       - name: Configure buildah registry layer cache
         env:
-          IS_PR: ${{ github.event_name == 'pull_request' }}
+          IS_PR: ${{ contains(fromJSON('["pull_request","merge_group"]'), github.event_name) }}
           # RFC 016 decision 4: a non-owner credential is not present during the
           # build, so the layer cache is read-only for that mode.
           PUBLISH_MODE: ${{ steps.publish_credential.outputs.mode }}
@@ -360,7 +360,7 @@ jobs:
           CHAIN_BASE_IMAGE: ${{ inputs.chain-base-image }}
           # PR builds never publish; skip the two-pass chunkah rechunk +
           # relabel (~10 min) and validate the plain build instead.
-          SKIP_RECHUNK: ${{ github.event_name == 'pull_request' && '1' || '0' }}
+          SKIP_RECHUNK: ${{ contains(fromJSON('["pull_request","merge_group"]'), github.event_name) && '1' || '0' }}
           # Wall-clock bound on the build itself, 30 minutes under the job
           # ceiling above. See the comment at the `timeout` call below.
           BUILD_BOUND_MINUTES: ${{ inputs.image-variant == 'guppy' && 330 || 210 }}
@@ -454,7 +454,7 @@ jobs:
       # which runs it on the pushed -candidate image; a pull request pushes nothing,
       # so it reads the local image. Opt-in: only the TUNA-2 canary cells set it.
       - name: Desktop contract (PR gate)
-        if: github.event_name == 'pull_request' && inputs.pr-desktop-contract && contains(matrix.platform, 'amd64')
+        if: contains(fromJSON('["pull_request","merge_group"]'), github.event_name) && inputs.pr-desktop-contract && contains(matrix.platform, 'amd64')
         shell: bash
         env:
           TEST_IMAGE: localhost/${{ inputs.image-variant }}:${{ inputs.default-tag }}
@@ -463,7 +463,7 @@ jobs:
         run: scripts/verify-desktop-contract.sh
 
       - name: Enable KVM for verification
-        if: env.SELF_HOSTED != 'true' && github.event_name == 'pull_request' && contains(matrix.platform, 'amd64') && inputs.pr-boot-verify
+        if: env.SELF_HOSTED != 'true' && contains(fromJSON('["pull_request","merge_group"]'), github.event_name) && contains(matrix.platform, 'amd64') && inputs.pr-boot-verify
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | \
             sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -476,7 +476,7 @@ jobs:
       # desktop contract above still runs for them.
       - name: Set up Go for corral (PR gate)
         if: >-
-          github.event_name == 'pull_request' && contains(matrix.platform, 'amd64') && inputs.pr-boot-verify &&
+          contains(fromJSON('["pull_request","merge_group"]'), github.event_name) && contains(matrix.platform, 'amd64') && inputs.pr-boot-verify &&
           !(startsWith(inputs.flavor, 'cosmic') || startsWith(inputs.flavor, 'niri') || startsWith(inputs.flavor, 'xfwl4'))
         uses: actions/setup-go@v7.1.0
         with:
@@ -485,7 +485,7 @@ jobs:
 
       - name: Install corral (PR gate)
         if: >-
-          github.event_name == 'pull_request' && contains(matrix.platform, 'amd64') && inputs.pr-boot-verify &&
+          contains(fromJSON('["pull_request","merge_group"]'), github.event_name) && contains(matrix.platform, 'amd64') && inputs.pr-boot-verify &&
           !(startsWith(inputs.flavor, 'cosmic') || startsWith(inputs.flavor, 'niri') || startsWith(inputs.flavor, 'xfwl4'))
         run: |
           scripts/install-corral.sh "$RUNNER_TEMP/corral-bin"
@@ -494,7 +494,7 @@ jobs:
       - name: Boot-verify image (PR gate)
         id: pr_boot_verify
         if: >-
-          github.event_name == 'pull_request' && contains(matrix.platform, 'amd64') && inputs.pr-boot-verify &&
+          contains(fromJSON('["pull_request","merge_group"]'), github.event_name) && contains(matrix.platform, 'amd64') && inputs.pr-boot-verify &&
           !(startsWith(inputs.flavor, 'cosmic') || startsWith(inputs.flavor, 'niri') || startsWith(inputs.flavor, 'xfwl4'))
         shell: bash
         env:
@@ -521,7 +521,7 @@ jobs:
       - name: Normalize PR verification evidence ownership
         id: pr_evidence
         if: >-
-          !cancelled() && github.event_name == 'pull_request' && contains(matrix.platform, 'amd64') && inputs.pr-boot-verify &&
+          !cancelled() && contains(fromJSON('["pull_request","merge_group"]'), github.event_name) && contains(matrix.platform, 'amd64') && inputs.pr-boot-verify &&
           (steps.pr_boot_verify.outcome == 'success' || steps.pr_boot_verify.outcome == 'failure')
         run: |
           has_files=false
@@ -537,7 +537,7 @@ jobs:
 
       - name: Upload PR verification evidence
         if: >-
-          !cancelled() && github.event_name == 'pull_request' && contains(matrix.platform, 'amd64') && inputs.pr-boot-verify &&
+          !cancelled() && contains(fromJSON('["pull_request","merge_group"]'), github.event_name) && contains(matrix.platform, 'amd64') && inputs.pr-boot-verify &&
           (steps.pr_boot_verify.outcome == 'success' || steps.pr_boot_verify.outcome == 'failure') &&
           steps.pr_evidence.outputs.has_files == 'true'
         uses: actions/upload-artifact@v7.0.2
@@ -659,7 +659,7 @@ jobs:
       # Pushed as an OCI artifact next to the image, so it is durable, is
       # versioned with the image, and is readable by anyone who can pull it.
       - name: Publish package manifest
-        if: github.event_name != 'pull_request'
+        if: ${{ !contains(fromJSON('["pull_request","merge_group"]'), github.event_name) }}
         continue-on-error: true
         env:
           IMAGE_NAME: ${{ env.IMAGE_NAME }}
@@ -670,7 +670,7 @@ jobs:
         run: scripts/publish-package-manifest.sh
 
       - name: Upload package manifest
-        if: github.event_name != 'pull_request'
+        if: ${{ !contains(fromJSON('["pull_request","merge_group"]'), github.event_name) }}
         continue-on-error: true
         uses: actions/upload-artifact@v7.0.2
         with:
@@ -679,7 +679,7 @@ jobs:
           if-no-files-found: warn
 
       - name: Setup Syft
-        if: inputs.sbom && github.event_name != 'pull_request'
+        if: inputs.sbom && !contains(fromJSON('["pull_request","merge_group"]'), github.event_name)
         id: setup-syft
         uses: anchore/sbom-action/download-syft@v0.24.4
         with:
@@ -687,7 +687,7 @@ jobs:
 
       - name: Generate SBOM
         id: sbom
-        if: inputs.sbom && github.event_name != 'pull_request'
+        if: inputs.sbom && !contains(fromJSON('["pull_request","merge_group"]'), github.event_name)
         # Scan the final filesystem view rather than every historical layer:
         # the latter made the Gentoo base job spend its remaining runner time
         # in Syft after the image had already built and pushed (tunaOS#956).
@@ -755,7 +755,7 @@ jobs:
         # richer -- file inventory, license detection -- and where the scan
         # succeeds it still wins. This only decides what happens when it
         # does not.
-        if: inputs.sbom && github.event_name != 'pull_request' && steps.sbom.outcome != 'success'
+        if: inputs.sbom && !contains(fromJSON('["pull_request","merge_group"]'), github.event_name) && steps.sbom.outcome != 'success'
         continue-on-error: true
         env:
           IMAGE_REGISTRY: ${{ env.IMAGE_REGISTRY }}
@@ -784,7 +784,7 @@ jobs:
         # (tuna-os/tunaOS#2697).
         continue-on-error: true
         if: >-
-          inputs.sbom && github.event_name != 'pull_request'
+          inputs.sbom && !contains(fromJSON('["pull_request","merge_group"]'), github.event_name)
           && (steps.sbom.outcome == 'success' || steps.sbom_fallback.outcome == 'success')
         uses: actions/upload-artifact@v7.0.2
         with:
@@ -844,7 +844,7 @@ jobs:
         # Here the condition is wanted: no SBOM was asked for means there is
         # nothing to attest, and a ref file would make attest-sbom.yml go
         # looking for an SBOM that was never meant to exist.
-        if: ${{ inputs.publish && inputs.sbom && github.event_name != 'pull_request' }}
+        if: ${{ inputs.publish && inputs.sbom && !contains(fromJSON('["pull_request","merge_group"]'), github.event_name) }}
         env:
           IMAGE_NAME: ${{ env.IMAGE_NAME }}
           IMAGE_REGISTRY: ${{ env.IMAGE_REGISTRY }}
@@ -905,7 +905,7 @@ jobs:
     # dependent (Sign, Gate, Desktop contract, Promote) is skipped on a PR.
     # The job still cost a runner slot plus a wolfi container pull per cell
     # (~0.6 job-min and a second queue wait, ~2,900 jobs/week on Tuna PR images).
-    if: always() && (inputs.publish || github.event_name != 'pull_request')
+    if: always() && (inputs.publish || !contains(fromJSON('["pull_request","merge_group"]'), github.event_name))
     needs:
       - build_push
     container:
@@ -1214,7 +1214,7 @@ jobs:
         run: scripts/publish-registry-login.sh podman "$PUBLISH_SCOPE"
 
       - name: Push Manifest
-        if: github.event_name != 'pull_request'
+        if: ${{ !contains(fromJSON('["pull_request","merge_group"]'), github.event_name) }}
         id: push_manifest
         env:
           MANIFEST: ${{ steps.create-manifest.outputs.MANIFEST }}
@@ -1242,7 +1242,7 @@ jobs:
     name: Sign
     needs: manifest
     if: >-
-      inputs.publish && github.event_name != 'pull_request' &&
+      inputs.publish && !contains(fromJSON('["pull_request","merge_group"]'), github.event_name) &&
       needs.manifest.result == 'success'
     runs-on: ubuntu-latest
     # RFC 016 decision 3: see build_push.
@@ -1407,7 +1407,7 @@ jobs:
     # drift apart -- and re-adding capacity without re-adding the gate fails
     # that test rather than silently leaving the cells ungated.
     if: >-
-      inputs.publish && github.event_name != 'pull_request' &&
+      inputs.publish && !contains(fromJSON('["pull_request","merge_group"]'), github.event_name) &&
       !startsWith(inputs.flavor, 'base') &&
       !startsWith(inputs.flavor, 'cosmic') &&
       !startsWith(inputs.flavor, 'niri') &&
@@ -1707,7 +1707,7 @@ jobs:
       packages: read
     needs: manifest
     if: >-
-      inputs.publish && github.event_name != 'pull_request' &&
+      inputs.publish && !contains(fromJSON('["pull_request","merge_group"]'), github.event_name) &&
       endsWith(inputs.flavor, '-asahi')
     uses: $/.github/workflows/verify-asahi-one.yml
     with:
@@ -1746,7 +1746,7 @@ jobs:
     name: Desktop contract
     needs: manifest
     if: >-
-      inputs.publish && github.event_name != 'pull_request' &&
+      inputs.publish && !contains(fromJSON('["pull_request","merge_group"]'), github.event_name) &&
       !startsWith(inputs.flavor, 'base') &&
       contains(inputs.platforms, 'amd64')
     runs-on: ubuntu-latest
@@ -1917,7 +1917,7 @@ jobs:
     name: Hardware overlay gate
     needs: manifest
     if: >-
-      inputs.publish && github.event_name != 'pull_request' &&
+      inputs.publish && !contains(fromJSON('["pull_request","merge_group"]'), github.event_name) &&
       inputs.hardware-profile != ''
     runs-on: ${{ contains(inputs.platforms, 'arm64') && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 90
@@ -1987,7 +1987,7 @@ jobs:
     name: Promote
     needs: [manifest, sign, verify_desktop, verify_boot, verify_asahi, verify_hardware]
     if: >-
-      !cancelled() && inputs.promote && github.event_name != 'pull_request' &&
+      !cancelled() && inputs.promote && !contains(fromJSON('["pull_request","merge_group"]'), github.event_name) &&
       needs.manifest.result == 'success' &&
       needs.sign.result == 'success' &&
       (needs.verify_desktop.result == 'success' || needs.verify_desktop.result == 'skipped') &&

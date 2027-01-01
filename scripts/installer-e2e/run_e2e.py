@@ -746,11 +746,54 @@ def secure_boot_fault(args, boot, phase):
         return None
     state = secure_boot_state(args)
     SECURE_BOOT_RECORDS.setdefault(boot, {})[phase] = state
+    print(f"secure boot: {boot} {phase}: {json.dumps(state)}", file=sys.stderr)
+    if phase == "installed":
+        chain = SECURE_BOOT_RECORDS[boot]["esp"] = esp_chain(args)
+        print(f"secure boot: {boot} installed ESP: {json.dumps(chain)}", file=sys.stderr)
     if state["enabled"]:
         return None
     return f"--secure-boot, but the {phase} system does not run with Secure Boot on: " + (
         state.get("error") or f"SecureBoot is {state['value']}"
     )
+
+
+# What the installed ESP starts (tunaOS#6597). Only shim has a .vendor_cert
+# section, and only systemd-boot has the LoaderInfo text. The ESP can be an
+# automount, so this reads its own read-only view of the FAT partition.
+ESP_CHAIN = r"""
+set -u
+esp=$(lsblk -nrpo NAME,PARTTYPE | awk '$2=="c12a7328-f81f-11d2-ba4b-00a0c93ec93b"{print $1; exit}')
+[ -n "$esp" ] || { echo "no ESP"; exit 1; }
+sync
+m=$(mktemp -d)
+mount "$esp" "$m" || exit 1
+trap 'umount "$m"' EXIT
+find "$m/EFI" -type f -iname '*.efi' | sort | while read -r f; do
+  kind=other
+  if grep -aqF .vendor_cert "$f"; then kind=shim
+  elif grep -aqF 'LoaderInfo: systemd-boot' "$f"; then kind=systemd-boot
+  fi
+  echo "file $kind $(sha256sum < "$f" | cut -d' ' -f1) ${f#"$m"/}"
+done
+efibootmgr -v 2>/dev/null | grep -E '^Boot(Current|Order|[0-9A-F]{4})' | sed 's/^/nvram /'
+"""
+
+
+def esp_chain(args):
+    """The boot files and boot entries of the installed system. Never raises.
+
+    Evidence only: it judges nothing. SecureBoot=1 in the installed system says
+    that firmware accepted the chain; this says which files the chain has."""
+    try:
+        rc, out = ssh_run(args.ssh_port, args.ssh_key, ESP_CHAIN, user="root", timeout=60)
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        return {"error": f"no answer: {exc}"}
+    rows = [line.split(None, 3) for line in out.splitlines() if line.startswith("file ")]
+    files = {row[3]: {"kind": row[1], "sha256": row[2]} for row in rows if len(row) == 4}
+    nvram = [line[len("nvram "):] for line in out.splitlines() if line.startswith("nvram ")]
+    if rc != 0 or not files:
+        return {"error": f"the ESP was not read (rc {rc}): {out.strip()[-300:]}"}
+    return {"files": files, "nvram": nvram}
 
 
 def start_swtpm(work, name):
@@ -1487,7 +1530,11 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
         shot("2-asks-for-account")
     # Stages 2-4: installer pages, install, unlock. AT-SPI matchers by
     # default; QEMU keys plus OCR where the toolkit has no AT-SPI.
-    if args.no_atspi:
+    if args.no_atspi and app.startswith((RUNE_APP_PREFIX, NATIVE_APP_PREFIX)):
+        error = f"--no-atspi cannot drive {app}: its step counter has no page name to read; use --atspi"
+        stage_results.append({"id": "installer-pages", "status": "fail", "error": error})
+        code = 1
+    elif args.no_atspi:
         code = middle_stages_ocr(args, shot, qmp, stage_results, app, a11y)
     else:
         code = middle_stages_atspi(args, shot, qmp, stage_results, app, a11y)
@@ -2072,6 +2119,14 @@ def seed_switch_rollback_record(args, migrated, shot, unlock):
 UPGRADE_REF_DIR = "/var/tmp/e2e-upgrade-ref"
 UPGRADE_REF = f"{UPGRADE_REF_DIR}:ref"
 UPGRADE_BASELINE_IMAGE = "localhost/e2e-upgrade-baseline"
+# The composefs backend refuses an image with the content of the booted
+# deployment ("the same fs-verity digest", run 53068571703), so there the
+# reference gets the baseline with one file more. `create` starts nothing.
+UPGRADE_MARK_BASELINE = (
+    "set -e; f=$(mktemp); echo e2e >$f; "
+    f"c=$(podman create {UPGRADE_BASELINE_IMAGE} true); podman cp $f $c:/usr/share/e2e-upgrade-baseline; "
+    f"podman commit -q $c {UPGRADE_BASELINE_IMAGE}; podman rm $c; rm $f"
+)
 
 
 def upgrade_and_roll_back(args, root, status_json, baseline, record, unlock, after_boot):
@@ -2083,13 +2138,15 @@ def upgrade_and_roll_back(args, root, status_json, baseline, record, unlock, aft
     gets the candidate image, so `bootc upgrade` (not `bootc switch`) has new
     content to pull. The arguments are those of switch_and_roll_back. Any
     failure raises."""
-    image = json.loads(status_json)["spec"]["image"]["image"]
+    system = json.loads(status_json)
+    image = system["spec"]["image"]["image"]
     repo = image.split("@")[0]
     if ":" in repo.rsplit("/", 1)[-1]:
         repo = repo.rsplit(":", 1)[0]
     if not re.fullmatch(r"[\w./:-]+", repo) or not re.fullmatch(r"sha256:[0-9a-f]{64}", args.candidate):
         raise DriverError(f"not an image reference: {repo!r} {args.candidate!r}")
     record["candidate"] = f"{repo}@{args.candidate}"
+    composefs = bool(system["status"]["booted"].get("composefs"))
 
     def layout_digest(name, output):
         got = output.strip().splitlines()[-1] if output.strip() else ""
@@ -2107,6 +2164,11 @@ def upgrade_and_roll_back(args, root, status_json, baseline, record, unlock, aft
         record["baseline-export-output"] = out[-3000:]
         if rc != 0:
             raise DriverError(f"bootc image copy-to-storage failed: {out[-1500:]}")
+        if composefs:
+            rc, out = root(f"({UPGRADE_MARK_BASELINE}) 2>&1", timeout=900)
+            record["baseline-mark-output"] = out[-3000:]
+            if rc != 0:
+                raise DriverError(f"the baseline could not get another content: {out[-1500:]}")
         rc, out = root(
             f"skopeo copy containers-storage:{UPGRADE_BASELINE_IMAGE} oci:{UPGRADE_REF} 2>&1 "
             f"&& skopeo inspect --format '{{{{.Digest}}}}' oci:{UPGRADE_REF}",
@@ -2114,7 +2176,7 @@ def upgrade_and_roll_back(args, root, status_json, baseline, record, unlock, aft
         )
         record["baseline-copy-output"] = out[-3000:]
         # The storage copy is a second full image on the disk: drop it, pass or fail.
-        _, gone = root(f"podman rmi {UPGRADE_BASELINE_IMAGE} 2>&1", timeout=300)
+        _, gone = root(f"podman rmi {UPGRADE_BASELINE_IMAGE} 2>&1; podman image prune -f 2>&1", timeout=300)
         record["baseline-remove-output"] = gone[-1000:]
         if rc != 0:
             raise DriverError(f"skopeo copy of the baseline to the local reference failed: {out[-1500:]}")
@@ -2852,7 +2914,7 @@ def report_hostname(classify, cell):
 
 def ask_for_account(args, app, timeout=120):
     """Start our installer on Rune again with the account page. Returns the error, or ""."""
-    if not app.startswith(RUNE_APP_PREFIX):
+    if not app.startswith((RUNE_APP_PREFIX, NATIVE_APP_PREFIX)):
         return f"--installer-account is for our installer on Rune, not {app}"
     done = ssh_result(args.ssh_port, args.ssh_key, "python3 -", stdin=ASK_FOR_ACCOUNT)
     if done.returncode != 0:
@@ -2870,14 +2932,13 @@ def ask_for_account(args, app, timeout=120):
 
 def middle_stages_atspi(args, shot, qmp, stage_results, app, a11y=None):
     """Stages 2-4 through AT-SPI matchers. Returns 0, else 1 with fail staged."""
-    from atspi_match import Page, classify_native, classify_page, classify_rune, lists_target
+    from atspi_match import Page, classify_page, classify_rune, lists_target
 
     guest = GuestAtspi(args)
     dump, press, act = guest.dump, guest.press, guest.act
 
-    rune = app.startswith(RUNE_APP_PREFIX)
-    native = rune or app.startswith(NATIVE_APP_PREFIX)
-    classify = classify_rune if rune else classify_native if native else classify_page
+    native = app.startswith((RUNE_APP_PREFIX, NATIVE_APP_PREFIX))
+    classify = classify_rune if native else classify_page
     rc, _ = ssh_run(args.ssh_port, args.ssh_key, ENABLE_A11Y)
     if rc != 0:
         print("atspi: could not set org.a11y.Status IsEnabled", file=sys.stderr)
@@ -3766,17 +3827,13 @@ def finish(evidence, boot, stage_results, code, a11y=None):
     return code
 
 
-# The desktops whose installer frontend is gnome-setup.
-GNOME_SETUP_DESKTOPS = ("gnome", "tuna", "pantheon")
-
-
-def asks_passphrase_with_tpm(cell, secure_boot):
+def asks_passphrase_with_tpm(secure_boot):
     """Whether this install asks for a disk passphrase although there is a TPM.
 
-    gnome-setup does with Secure Boot off (patch 0013), and the installer
-    service seals nothing then (tuna-os/ohio#590)."""
-    desktop = cell.partition(":")[2].split("-")[0]
-    return not secure_boot and desktop in GNOME_SETUP_DESKTOPS
+    With Secure Boot off the installer service seals nothing
+    (tuna-os/ohio#590), so gnome-setup (patch 0013) and our installers on
+    Rune (tuna-os/installer#852) both ask."""
+    return not secure_boot
 
 
 def main(argv=None):
@@ -3884,7 +3941,7 @@ def main(argv=None):
     # --tpm gives the VM a TPM. Whether the install seals the disk to it is
     # another matter, and args.tpm below means that.
     args.vtpm = args.tpm
-    if args.tpm and not args.btrfs_migrate and asks_passphrase_with_tpm(args.cell, args.secure_boot):
+    if args.tpm and not args.btrfs_migrate and asks_passphrase_with_tpm(args.secure_boot):
         args.tpm = False
     code, variables = AAVMF_FILES if arm64 else OVMF_FILES[args.secure_boot]
     args.ovmf_code = args.ovmf_code or code

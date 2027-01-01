@@ -21,7 +21,7 @@ global_platforms = ["linux/amd64", "linux/arm64"]
 # scripts/lib/btrfs_default.py reads this list.
 #
 # Composefs bases stay on ext4 until their kernel has btrfs fs-verity fix
-# 254e15591ee4 (first in v7.4-rc2). Kernels read from
+# 254e15591ee4 (v7.4-rc2 and stable 7.3.8). Kernels read from
 # installer-medium/evidence/images.json (tunaOS#6330):
 #   flounder      6.12.117+deb13-amd64 (read 2026-11-25)
 #   flounder-sid  7.3.5+deb14-amd64; 7.2.15+deb14-amd64 for the -nvidia flavors (2026-11-25)
@@ -37,7 +37,8 @@ global_platforms = ["linux/amd64", "linux/arm64"]
 #                 grouper and stingray were read from the published images, amd64
 #                 unless noted (2026-12-29; tunaOS#6328). Ubuntu's changelogs for
 #                 these kernels do not list the fix; none was found for asahi.
-# None has reached 7.4-rc2, so no cell of these bases is listed below. Run
+# marlin now has the fix; its run above used the older rule (7.4-rc2 only), so it
+# is not proven on btrfs yet. No cell of these bases is listed below. Run
 # luks-e2e.yml with allow_btrfs=true on one cell at a time once a base ships a
 # fixed kernel, and add the cell only after the run is green.
 [installer]
@@ -1913,7 +1914,7 @@ upstream_track = "experimental"
 # not a rebuild of an existing one. Read docs/HUMMINGBIRD.md before
 # reasoning about what its package set should contain.
 description = "Fedora Hummingbird (hardened rolling Rawhide fork, bootc)"
-base_image = "quay.io/hummingbird-community/bootc-os:latest@sha256:c2745391d7b7c38c939a852ae4bda6b89566bd74e7f3019053c6ff9691abc8ee"
+base_image = "quay.io/hummingbird-community/bootc-os:latest@sha256:a5296f05bb099e4ccdd0362948ca1ab9bb9893b4886f07a20f768195df083f86"
 # amd64 only, because aarch64 has nothing to build FROM yet: the base
 # stage's mandatory xfsprogs guard (build_scripts/10-base-packages.sh) has
 # no repository that can satisfy it on arm64, so every hummingbird arm64
@@ -2176,7 +2177,7 @@ description = "Based on Gentoo Linux (source-based)"
 # while the Containerfile built from the pinned digest, so the pre-pull
 # fetched an image the build never used and the workaround silently did
 # nothing for guppy. Keep the two in lockstep when bumping.
-base_image = "docker.io/gentoo/stage3:latest@sha256:930b63ce3fac2e635f2ca26487b96412555f8a04f3b84c587133220b860de3d6"
+base_image = "docker.io/gentoo/stage3:latest@sha256:b9fdc2fde5005e888c7a1a04bd788c5c92dc542625bd46429e82e83c0ab099e3"
 # Friendly alias: same digest also published as ghcr.io/tuna-os/<alias>:<flavor>
 aliases = ["gentoo"]
 platforms = ["linux/amd64"]
@@ -2707,7 +2708,7 @@ branding = { accent = "#6226FB", gnome_accent = "purple", base = "Wolfi", homage
 upstream_track = "rolling"
 description = "Based on Wolfi (Chainguard's rolling glibc distribution)"
 experimental = true
-base_image = "cgr.dev/chainguard/wolfi-base:latest@sha256:046a67617955321254c25dcffa15f1e0d237249e244286edebf0e3a4ea526a22"
+base_image = "cgr.dev/chainguard/wolfi-base:latest@sha256:74d536b01031e1db25591bbad60e580f3cd971931b0137514156327da6b1ab3b"
 aliases = ["wolfi"]
 platforms = ["linux/amd64"]
 
@@ -7562,7 +7563,7 @@ gpg_fingerprint = "A2A6AE245C8B2FC3A5CCCC5487283E7A6DFC22BC"
 # btrfs fs-verity fix). installer-medium/docs/cells.md is the generated table.
 # fisherman_ref is the tuna-os/fisherman `dev` commit the medium builds
 # `fishermand` from (a static Go binary; docs/FISHERMAND.md there). Resolved
-# 2026-12-31 with `gh api repos/tuna-os/fisherman/commits/dev`. It has the
+# 2027-01-01 with `gh api repos/tuna-os/fisherman/commits/dev`. It has the
 # Cancel that holds during the disk check (#597; before it, the disk could
 # still be erased) and the fixes that only tuna-os/installer branches had
 # (#595). It also moves the running system to the disk on a btrfs seed
@@ -7571,6 +7572,9 @@ gpg_fingerprint = "A2A6AE245C8B2FC3A5CCCC5487283E7A6DFC22BC"
 # It maps the LUKS root as "root", so a bootc update can still boot (#613,
 # tunaOS#5780). SysInstall Run seals no TPM key with Secure Boot off (#615,
 # tuna-os/ohio#590); gnome-setup patch 0013 asks for the passphrase there.
+# A systemd-boot target gets the distro shim of the live image on its ESP
+# (#618, tunaOS#6597), a failed or cancelled install on a shared disk removes
+# its new partitions (#616), and the daemon stops with idle clients (#621).
 # Until 2026-12-30 the medium built an installer commit
 # (4d101ccc).
 # Move the pin with a reviewed bump, never to a branch name.
@@ -7586,15 +7590,14 @@ schema_version = 2
 systemd_repo = "https://github.com/systemd/systemd.git"
 systemd_ref = "5371d8fe424c2183db505f570c9465691b9da489"
 fisherman_repo = "https://github.com/tuna-os/fisherman.git"
-fisherman_ref = "34e1104b0b75c4d12a2cf097214ea3fbbf498057"
+fisherman_ref = "cff1c01d76f55ef00eba9963b303736f8641e917"
 chunk_bytes = 134217728
 headless = ["base"]
 
 # Desktop -> directory in installer-medium/frontends. The desktop is the
 # flavor up to its first dash, so kde-nvidia and kde-hwe use the kde frontend.
-# gnome shows our installer on Rune (frontends/gnome/PIN). tuna (Tuna Desktop
-# runs gnome-shell behind GDM) and pantheon show gnome-setup; they have their
-# own directory for the session setup around it. A flavor whose desktop is in neither table fails validation.
+# All show our installer on Rune (frontends/rune/PIN), except tuna: Tuna Desktop
+# runs gnome-shell behind GDM and shows gnome-setup. A flavor whose desktop is in neither table fails validation.
 [installer_medium.frontends]
 gnome = "gnome"
 tuna = "tuna"
@@ -7615,7 +7618,7 @@ promoted = true
 # has no flavor for them and their layout is declared here. Both are composefs
 # images with a kernel older than the btrfs fs-verity fix (6.19.11 and 7.0.11
 # in the images read on 2026-11-25), so the fs-verity rule gives ext4, not
-# btrfs. Move a row to btrfs when its image ships a kernel at 7.4-rc2 or later.
+# btrfs. Move a row to btrfs when its image ships a kernel at 7.3.8 (in 7.3) or 7.4-rc2 or later.
 # live_payload = "image" marks a sibling whose image carries the live payload
 # itself (Icefish, built in with Nix): no Containerfile.live layer, no probe,
 # so the whole layout is declared (tunaOS#5291; installer-medium/README.md).
@@ -7851,7 +7854,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "12541009366566a51e389514ffc8fc955a68bd1e8562c046ae321ad37edbc375"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "4f7d3b73cc194abad84ba9660c013c92a510d8190d00b2d27e390b9c923b68a2"
+target_observation_sha256 = "621a0b5618eb6d0c810a3ed3773b9fe9a1f7501bf468733de182350a3d5093bd"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"

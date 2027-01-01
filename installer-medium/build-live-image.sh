@@ -42,9 +42,10 @@ print(row["bootloader"])
 # The base row of the variant names the package with the distro's signed shim.
 base = medium.load_signed_boot().get("secure_boot_bases", {}).get(sys.argv[2].partition(":")[0])
 print(medium.load_secure_boot_bases().get(base, {}).get("shim_package", ""))
+print(row["backend"])
 PY
 )
-[[ ${#cfg[@]} -eq 7 ]] || {
+[[ ${#cfg[@]} -eq 8 ]] || {
 	echo "live: cannot resolve cell ${CELL}" >&2
 	exit 1
 }
@@ -137,6 +138,8 @@ podman build --pull=missing "${SQUASH[@]}" -f "${HERE}/Containerfile.live" \
 	--build-arg "FISHERMAN_REF=${FISHERMAN_REF}" \
 	--build-arg "GNOME_SETUP_COMPAT=${GNOME_SETUP_COMPAT}" \
 	--build-arg "DISTRO_SHIM_PACKAGE=${DISTRO_SHIM_PACKAGE}" \
+	--build-arg "MEDIUM_BTRFS_SEED=${MEDIUM_BTRFS_SEED:-0}" \
+	--build-arg "MEDIUM_BACKEND=${cfg[7]}" \
 	--build-context "bootc=${HERE}/../build_scripts/bootc" \
 	--build-context "tunaos-tpm2=${HERE}/../build_scripts/dracut/73tunaos-tpm2" \
 	-t "${TAG}" "${HERE}"

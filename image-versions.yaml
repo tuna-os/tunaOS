@@ -257,8 +257,8 @@ downloads:
   # - tacklebox#585: the same for group ISOs (combined.rootfs.sfs), only when
   #   every desktop on the ISO has a policy.
   #   All three need squashfs-tools 4.6 on the builder. An image without a
-  #   policy, or a build whose labelling fails (a CI warning), keeps
-  #   `enforcing=0`.
+  #   policy, or a build whose labelling fails, keeps `enforcing=0`. At
+  #   d5324fb the failure warning did not reach a log without --verbose.
   #   Not seen on tunaOS media yet: iso-e2e.yml run 51577475139 (albacore
   #   gnome, kde, cosmic, niri, xfce; this pin) booted all five live sessions
   #   Permissive with an unlabeled_t root. Measured cause (run 52000369419,
@@ -277,7 +277,10 @@ downloads:
   # - tacklebox#625: the check copies to a `dir:` destination, which keeps the
   #   OCI manifest. It now writes a scratch copy of each payload to disk.
   # - tacklebox#628: a build without --verbose logs the squash script's SELinux
-  #   labelling lines, which tunaOS#6107 needs. Labelling itself is unchanged.
+  #   labelling warnings and result lines. Labelling itself is unchanged.
+  #   Read at this pin (iso-e2e.yml run 52343180343, albacore:gnome): the
+  #   builder's mksquashfs 4.6.1 still aborts on the pseudo file, so the live
+  #   root is not labelled (tunaOS#6107).
   # The other code changes in between are in the Go OCI unpacker
   # (#616, #621, #622) and `tacklebox remove` (#623).
   tacklebox: "2f57899d6fd5923c494fe7597fcd8dae53b32f57"

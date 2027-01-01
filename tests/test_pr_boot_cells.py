@@ -32,6 +32,7 @@ PR_BOOT_STEPS = {
     "Install corral (PR gate)",
     "Boot-verify image (PR gate)",
 }
+PRE_MERGE = """contains(fromJSON('["pull_request","merge_group"]'), github.event_name)"""
 BOOT_EXPRESSION = re.compile(r"^\$\{\{ contains\(fromJSON\('(\[[^']*\])'\), matrix\.variant\) \}\}$")
 
 
@@ -98,8 +99,8 @@ def test_only_the_pr_boot_steps_read_the_input_and_all_of_them_do():
     assert "Upload PR verification evidence" in readers
     for step in steps:
         if step["name"] in readers:
-            # Always a pull_request-only step: the Gate never sees the input.
-            assert "github.event_name == 'pull_request'" in step["if"], step["name"]
+            # Always a pre-merge-only step: the Gate never sees the input.
+            assert PRE_MERGE in step["if"], step["name"]
     # No other job reads it, so the nightly builds and the Gate boot everything.
     for name, job in REUSABLE["jobs"].items():
         if name == "build_push":

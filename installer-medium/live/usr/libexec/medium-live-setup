@@ -128,6 +128,20 @@ if any((ROOT / d).exists() for d in ("etc/plasmalogin.conf.d", "etc/sddm.conf.d"
             "[AC][Display]\nDimDisplayWhenIdle=false\nTurnOffDisplayWhenIdle=false\n"
             "[AC][SuspendAndShutdown]\nAutoSuspendAction=0\n",
         ),
+        # KWin gives the keyboard to each new window at its default level (1):
+        # in bonito:kde the installer had no focus and took no password (run
+        # 53042133933). Level 3 stops the others; the rule (exact class, force)
+        # lets the installer through, whichever window opens first.
+        ("kwinrc", "[Windows]\nFocusStealingPreventionLevel=3\n"),
+        (
+            "kwinrulesrc",
+            "[General]\ncount=1\nrules=medium-live-installer\n"
+            "[medium-live-installer]\nDescription=Installer\n"
+            "wmclass=org.tunaos.InstallerKde\nwmclassmatch=1\n"
+            "fsplevel=0\nfsplevelrule=2\n",
+        ),
+        # No Welcome Center over the installer: a version seen, no update page.
+        ("plasma-welcomerc", "[General]\nLastSeenVersion=6.0.0\nShowUpdatePage=false\n"),
     ):
         # A later group of the same name adds its keys (KConfig reads all).
         with (xdg / name).open("a") as f:

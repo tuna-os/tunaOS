@@ -103,6 +103,8 @@ on:
       - "system_files/usr/share/wallpapers/**"
       - "system_files/usr/share/kde-settings/kde-profile/default/xdg/kdeglobals"
       - ".github/workflows/build-icefish.yml"
+  # merge-queue-builds.yml: the flavor images and VM tests of a queue entry.
+  workflow_call:
   schedule:
     # Daily 00:50 UTC: before the variant nightlies (02:20 on, build-variant.yml
     # registry) and 2 h after check-base-image-pins (22:10).
@@ -125,8 +127,10 @@ on:
 permissions:
   contents: read
 
+# A fixed prefix, not ${{ github.workflow }}: called, that is the caller's
+# name, and a called workflow in its caller's group is cancelled as a deadlock.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: build-icefish-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -212,16 +216,29 @@ jobs:
           file -L result/libexec/fishermand
           ! ldd result/libexec/fishermand
 
-  # A pull request builds and boots only the flavors that it alters. Nix can
+  # The flavor images and VM tests run in the merge queue, not on a pull
+  # request (merge-queue-builds.yml calls this workflow); `resolve`, `eval` and
+  # `packages` still answer on the pull request. The exceptions are Renovate's
+  # flake.lock branch, whose auto-merge is armed by a successful run on the
+  # pull request (renovate-gated-automerge.yml), and a fork's pull request: it
+  # builds here, with a read-only token, and not in the queue.
+  #
+  # A queue entry or such a pull request builds and boots only the flavors that it alters. Nix can
   # say which: the derivation path of an image is a hash of all that goes into
   # it. Most pull requests come here through an edit of tunaos.toml that
   # concerns another variant, and built eight images identical to main's
   # (about 420 runner-minutes each, 2026-12-22). A change to this workflow or
   # to the comparison builds everything.
+  # A push to main compares each flavor with the commit of its published tag
+  # (#6428), so a change that no run published is still built. The nightly and
+  # a dispatch build every flavor.
   changed:
     name: Flavors that change
     needs: resolve
-    if: ${{ github.event_name == 'pull_request' }}
+    if: >-
+      ${{ github.event_name == 'merge_group' || github.event_name == 'push'
+      || (github.event_name == 'pull_request' && (github.head_ref == 'renovate/icefish-flake-lock'
+      || github.event.pull_request.head.repo.full_name != github.repository)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     outputs:
@@ -233,12 +250,17 @@ jobs:
           # The merge commit and its first parent, the base branch.
           fetch-depth: 2
       - uses: cachix/install-nix-action@v32.1.0
-      - name: Compare each flavor with the base branch
+      - name: Compare each flavor with the base branch or the published image
         id: compare
         env:
           FLAVORS: ${{ needs.resolve.outputs.flavors }}
+          EVENT: ${{ github.event_name }}
         run: |
-          if ! git diff --quiet HEAD^1 HEAD -- .github/workflows/build-icefish.yml scripts/icefish-changed-flavors.py; then
+          if [[ "$EVENT" == push ]]; then
+            git worktree add --detach "$RUNNER_TEMP/head" HEAD
+            flavors=$(python3 scripts/icefish-changed-flavors.py \
+              --published "$IMAGE" --head "$RUNNER_TEMP/head" --flavors "$FLAVORS")
+          elif ! git diff --quiet HEAD^1 HEAD -- .github/workflows/build-icefish.yml scripts/icefish-changed-flavors.py; then
             flavors=$FLAVORS
           else
             git worktree add --detach "$RUNNER_TEMP/base" HEAD^1
@@ -247,14 +269,17 @@ jobs:
               --base "$RUNNER_TEMP/base" --head "$RUNNER_TEMP/head" --flavors "$FLAVORS")
           fi
           echo "flavors=${flavors}" >> "$GITHUB_OUTPUT"
-          echo "Icefish flavors that this pull request changes: ${flavors}" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Icefish flavors to build: ${flavors}" | tee -a "$GITHUB_STEP_SUMMARY"
 
   build:
     name: ${{ matrix.flavor }}
     needs: [resolve, changed]
-    # Off pull requests, and if the comparison job fails, every flavor runs.
+    # On the nightly and a dispatch, and if the comparison job fails, every
+    # flavor runs.
     if: >-
       ${{ !cancelled() && !inputs.gpu_only && !inputs.boot_loop
+      && (github.event_name != 'pull_request' || github.head_ref == 'renovate/icefish-flake-lock'
+      || github.event.pull_request.head.repo.full_name != github.repository)
       && needs.resolve.result == 'success'
       && needs.changed.outputs.flavors != '[]' }}
     runs-on: ubuntu-24.04
@@ -382,7 +407,10 @@ jobs:
   update-signature:
     name: update signature (VM)
     needs: resolve
-    if: ${{ !inputs.gpu_only && !inputs.boot_loop }}
+    if: >-
+      ${{ !inputs.gpu_only && !inputs.boot_loop
+      && (github.event_name != 'pull_request' || github.head_ref == 'renovate/icefish-flake-lock'
+      || github.event.pull_request.head.repo.full_name != github.repository) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
@@ -504,7 +532,7 @@ jobs:
   # with evidence a hosted runner cannot do the job) and publishes niri.
   niri-gpu:
     name: niri (GPU session)
-    needs: [resolve, build]
+    needs: [resolve, changed, build]
     # The tuna-iso-gpu pod's job-started hook admits this workflow only for
     # push to main, schedule and workflow_dispatch: pull-request code never
     # runs on it. A PR proves niri up to the software-GL session (the matrix
@@ -512,9 +540,10 @@ jobs:
     # (such as the switch-root hang, tuna-os/icefish#6) must not skip it: it
     # runs unless the run is cancelled.
     if: >-
-      ${{ !cancelled() && github.event_name != 'pull_request' && !inputs.boot_loop
+      ${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'merge_group' && !inputs.boot_loop
       && needs.resolve.result == 'success'
-      && contains(fromJSON(needs.resolve.outputs.flavors), 'niri') }}
+      && contains(fromJSON(needs.resolve.outputs.flavors), 'niri')
+      && !(needs.changed.result == 'success' && !contains(needs.changed.outputs.flavors, '"niri"')) }}
     runs-on: tuna-iso-gpu
     timeout-minutes: 300
     permissions:
