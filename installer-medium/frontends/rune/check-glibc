@@ -7,9 +7,11 @@
 # the cell. The oldest are EL10 and Ubuntu 24.04, with glibc 2.39. A program
 # that needs a newer symbol version does not start there, and the medium shows
 # no installer (gnome-setup on wolffish, image-installer run 48180423344).
+# MEDIUM_OLDEST_GLIBC replaces that version for a payload that only one image
+# carries: Snapper builds its own, on the release of its base.
 set -euo pipefail
 program="${1:?usage: check-glibc PROGRAM}"
-oldest=2.39
+oldest="${MEDIUM_OLDEST_GLIBC:-2.39}"
 needs="$(objdump -T "${program}" | grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/^GLIBC_//' | sort -Vu | tail -n 1)"
 [[ -n "${needs}" ]] || {
 	echo "check-glibc: ${program} names no glibc version" >&2

@@ -23,21 +23,23 @@ apt-get update -y
 apt-get install -y --no-install-recommends ca-certificates git golang-go
 "${SRC}/daemon/build-fishermand.sh" "${REPO}" "${REF}" "${OUT}"
 
+# The frontends' build.sh files are the medium's own recipes for a Fedora
+# builder. Their dnf call does nothing here: the packages come from apt, below.
+mkdir -p /tmp/no-dnf
+printf '#!/bin/sh\necho "dnf (snapper: packages come from apt)" >&2\nexit 0\n' >/tmp/no-dnf/dnf
+chmod +x /tmp/no-dnf/dnf
+
 case "${DESKTOP}" in
-gnome)
-	# Snapper keeps gnome-setup: this payload builds for Ubuntu's libraries and
-	# needs the account page of pages-snapper.conf.
+gnome | tuna)
+	# gnome-setup, built for Ubuntu's libraries. It needs the account page of
+	# pages-snapper.conf. Tuna Desktop has gnome-setup on every medium.
 	export MEDIUM_GNOME_FRONTEND=gnome-setup
 	# What frontends/gnome-setup/build.sh installs with dnf, in Ubuntu names.
 	apt-get install -y --no-install-recommends \
 		cargo rustc meson ninja-build gcc pkg-config gettext desktop-file-utils \
 		python3-gi libglib2.0-dev libgtk-4-dev libadwaita-1-dev libgnome-desktop-4-dev \
 		libappstream-dev itstool iso-codes gir1.2-atspi-2.0 fonts-noto-cjk
-	# build.sh is the medium's own recipe; its one dnf call is the step above.
-	mkdir -p /tmp/no-dnf
-	printf '#!/bin/sh\necho "dnf (snapper: packages come from apt)" >&2\nexit 0\n' >/tmp/no-dnf/dnf
-	chmod +x /tmp/no-dnf/dnf
-	PATH="/tmp/no-dnf:${PATH}" "${SRC}/frontends/build-frontend.sh" gnome /work
+	PATH="/tmp/no-dnf:${PATH}" "${SRC}/frontends/build-frontend.sh" "${DESKTOP}" /work
 	# The GNOME frontend installs pages-snapper.conf (with the user page) when
 	# the staging root has /usr/share/snapper (#5661). The final image
 	# seeds that directory later (snapper/rootfs, bootcify.sh), but the
@@ -45,70 +47,31 @@ gnome)
 	# first; without it the medium carries pages.conf and the installed
 	# system boots into ubuntu-desktop-init with no account.
 	mkdir -p "${OUT}/usr/share/snapper"
-	MEDIUM_PAYLOAD=/work "${SRC}/frontends/install-frontend.sh" gnome "${OUT}"
+	MEDIUM_PAYLOAD=/work "${SRC}/frontends/install-frontend.sh" "${DESKTOP}" "${OUT}"
+	;;
+kde | cosmic | niri | xfce | pantheon)
+	# The installer on Rune: one program that links only libc. It opens
+	# libwayland-client and libxkbcommon when it starts, which ldd does not
+	# show, so `roots` below names them. Without Vulkan it draws on the CPU.
+	# It asks for the account on an image with no recipe, and Snapper has none.
+	# at-spi2-core and the python3-gi pair are for the installer e2e, as below.
+	apt-get install -y --no-install-recommends \
+		gcc g++ cmake curl binutils pkg-config \
+		libwayland-client0 libxkbcommon0 \
+		libglib2.0-bin iso-codes at-spi2-core python3-gi gir1.2-atspi-2.0 fonts-noto-cjk
+	# This payload runs on this base only, so the base's glibc is the limit for
+	# rune/check-glibc, not the one of the oldest cell.
+	glibc="$(grep -aoP 'stable release version \K[0-9]+\.[0-9]+' /target/usr/lib/"$(uname -m)"-linux-gnu/libc.so.6)"
+	MEDIUM_OLDEST_GLIBC="${glibc:?no glibc version in the base}" \
+		PATH="/tmp/no-dnf:${PATH}" "${SRC}/frontends/build-frontend.sh" "${DESKTOP}" /work
+	MEDIUM_PAYLOAD=/work "${SRC}/frontends/install-frontend.sh" "${DESKTOP}" "${OUT}"
 	;;
 *)
-	echo "medium-payload: no Snapper frontend for ${DESKTOP} yet" >&2
+	echo "medium-payload: no installer for desktop ${DESKTOP}" >&2
+	exit 1
 	;;
 esac
-# The frontend starts from a host systemd user unit, not from the session's
-# autostart: the session is a strictly confined snap, and a host program it
-# launched would run under the session's AppArmor profile. The unit runs
-# unconfined in the user's manager, on the session's Wayland socket.
-auto="${OUT}/etc/xdg/autostart/org.tunaos.installer-live.desktop"
-if [[ -f "${auto}" ]]; then
-	exec_line="$(sed -n 's/^Exec=//p' "${auto}")"
-	install -d "${OUT}/usr/lib/systemd/user/graphical-session.target.wants" "${OUT}/usr/share/medium-live"
-	cat >"${OUT}/usr/lib/systemd/user/snapper-live-installer.service" <<UNIT
-[Unit]
-Description=Live medium: the installer frontend (Snapper starts it outside the confined session)
-ConditionKernelCommandLine=tunaos.live
-PartOf=graphical-session.target
-After=graphical-session.target
-
-[Service]
-Environment=LD_LIBRARY_PATH=/usr/lib/snapper-medium/lib
-ExecStartPre=-/usr/libexec/snapper-live-settings
-ExecStart=/bin/sh -c 'export WAYLAND_DISPLAY="\$\${WAYLAND_DISPLAY:-wayland-0}"; exec ${exec_line}'
-Restart=on-failure
-RestartSec=5
-
-[Install]
-WantedBy=graphical-session.target
-UNIT
-	# The live user's GSettings, as installer-medium/frontends/gnome/live-settings
-	# sets them on other images. That hook compiles a dconf database with the
-	# host dconf, which Snapper lacks, so the session kept its defaults: the
-	# screen blanked after 300 s and the e2e saw "Display output is not
-	# active" (run 47505236457). Here gsettings (dconf backend, in this
-	# payload) writes through the running session's dconf-service instead.
-	install -d "${OUT}/usr/libexec"
-	cat >"${OUT}/usr/libexec/snapper-live-settings" <<'SETTINGS'
-#!/bin/sh
-# Snapper live session: no blank screen, no suspend, no lock (snapper/medium-payload.sh).
-export GSETTINGS_BACKEND=dconf
-rc=0
-while read -r schema key value; do
-	if gsettings set "$schema" "$key" "$value"; then
-		echo "snapper-live-settings: $schema $key = $(gsettings get "$schema" "$key")"
-	else
-		echo "snapper-live-settings: could not set $schema $key" >&2
-		rc=1
-	fi
-done <<'KEYS'
-org.gnome.desktop.session idle-delay uint32 0
-org.gnome.desktop.screensaver lock-enabled false
-org.gnome.settings-daemon.plugins.power sleep-inactive-ac-type 'nothing'
-org.gnome.settings-daemon.plugins.power sleep-inactive-battery-type 'nothing'
-KEYS
-exit "$rc"
-SETTINGS
-	chmod 0755 "${OUT}/usr/libexec/snapper-live-settings"
-	ln -sf ../snapper-live-installer.service \
-		"${OUT}/usr/lib/systemd/user/graphical-session.target.wants/snapper-live-installer.service"
-	mv "${auto}" "${OUT}/usr/share/medium-live/org.tunaos.installer-live.desktop"
-	cat "${OUT}/usr/lib/systemd/user/snapper-live-installer.service"
-fi
+/usr/local/bin/medium-session.sh "${DESKTOP}" "${OUT}"
 
 # The frontend's libraries and data that the base lacks: the packages that
 # own the libraries its programs load, the GTK data packages, and their
@@ -130,7 +93,7 @@ fi
 # named 'gi'"). Their libraries go to the private directory like the rest, so
 # the image names that directory for the guest python in
 # /usr/share/medium-live/guest-python.env, which the harness reads.
-roots="libgtk-4-common gsettings-desktop-schemas libglib2.0-bin shared-mime-info adwaita-icon-theme hicolor-icon-theme librsvg2-common libgdk-pixbuf2.0-bin iso-codes fonts-noto-cjk python3-gi gir1.2-atspi-2.0"
+roots="libgtk-4-common gsettings-desktop-schemas libglib2.0-bin shared-mime-info adwaita-icon-theme hicolor-icon-theme librsvg2-common libgdk-pixbuf2.0-bin iso-codes fonts-noto-cjk python3-gi gir1.2-atspi-2.0 at-spi2-core libwayland-client0 libxkbcommon0"
 while IFS= read -r elf; do
 	while IFS= read -r lib; do
 		pkg="$(dpkg -S "$(readlink -f "${lib}")" 2>/dev/null | head -1 | cut -d: -f1)"

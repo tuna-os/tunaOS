@@ -1018,6 +1018,20 @@ qemu_setup() {
 	fi
 }
 
+# A GPU with 3D for the guest: changes QEMU_ARGS and `display` of the caller,
+# and sets `xvfb`, the process to end with the guest. virgl runs on the host's
+# llvmpipe, on a virtual X screen: the runner has no render node, which
+# `-display egl-headless` needs. The guest sees a GPU, not a software renderer.
+virgl_display() {
+	QEMU_ARGS=("${QEMU_ARGS[@]/#virtio-vga/virtio-vga-gl}")
+	QEMU_ARGS=("${QEMU_ARGS[@]/#virtio-gpu-pci/virtio-gpu-gl-pci}")
+	display=(-vga none -display "gtk,gl=on")
+	Xvfb :97 -screen 0 1280x800x24 >"$EV/xvfb.log" 2>&1 &
+	xvfb=$!
+	export DISPLAY=:97 LIBGL_ALWAYS_SOFTWARE=1 GDK_BACKEND=x11
+	sleep 2
+}
+
 # The picture of the gate session, session.png. A virgl guest draws on the
 # host's GL surface, which a QEMU screendump cannot read, so grim in the
 # session snap takes it there.
@@ -1057,18 +1071,7 @@ boot() {
 	rm -f "$W/vars.fd" "$W/qmp.sock" "$EV/serial.log" "$EV/session.png"
 	qemu_setup
 	local display=(-display none) xvfb=""
-	if [ "$VIRGL" = 1 ]; then
-		# virgl on the host's llvmpipe, on a virtual X screen: the runner has no
-		# render node, which `-display egl-headless` needs. The guest still sees
-		# a GPU and not a software renderer.
-		QEMU_ARGS=("${QEMU_ARGS[@]/#virtio-vga/virtio-vga-gl}")
-		QEMU_ARGS=("${QEMU_ARGS[@]/#virtio-gpu-pci/virtio-gpu-gl-pci}")
-		display=(-vga none -display "gtk,gl=on")
-		Xvfb :97 -screen 0 1280x800x24 >"$EV/xvfb.log" 2>&1 &
-		xvfb=$!
-		export DISPLAY=:97 LIBGL_ALWAYS_SOFTWARE=1 GDK_BACKEND=x11
-		sleep 2
-	fi
+	[ "$VIRGL" != 1 ] || virgl_display
 	"$QEMU_CMD" "${QEMU_ARGS[@]}" "${display[@]}" \
 		-drive "file=$W/disk.raw,if=virtio,format=raw,cache=unsafe" \
 		-qmp "unix:$W/qmp.sock,server=on,wait=off" \
@@ -1325,15 +1328,17 @@ sshg() {
 		-o ConnectTimeout=5 -o BatchMode=yes -o LogLevel=ERROR gate@127.0.0.1 "$@"
 }
 
+# vm_start TAG [virgl]
 vm_start() {
-	local tag="$1"
+	local tag="$1" display=(-display none)
+	xvfb=""
 	rm -f "$W/qmp.sock"
 	qemu_setup
+	[ "${2:-}" != virgl ] || virgl_display
 	# -no-reboot: a guest reboot ends QEMU, so vm_reboot can wait for it and
 	# boot the disk again (run 47015560730 waited for 60 minutes without it).
-	"$QEMU_CMD" "${QEMU_ARGS[@]}" -no-reboot \
+	"$QEMU_CMD" "${QEMU_ARGS[@]}" "${display[@]}" -no-reboot \
 		-drive "file=${DISK:-$W/disk.raw},if=virtio,format=raw,cache=unsafe" \
-		-display none \
 		-qmp "unix:$W/qmp.sock,server=on,wait=off" \
 		-netdev user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22 -device virtio-net-pci,netdev=net0 \
 		-serial "file:$EV/serial-${tag}.log" &
@@ -1364,6 +1369,12 @@ vm_reboot() {
 }
 
 vm_stop() {
+	# The virtual screen of a virgl guest ends after the guest.
+	vm_down
+	[ -z "${xvfb:-}" ] || kill "$xvfb" 2>/dev/null || true
+}
+
+vm_down() {
 	sshg 'sudo systemctl poweroff' 2>/dev/null || true
 	local i
 	for i in $(seq 1 30); do
@@ -1528,6 +1539,18 @@ esp_kargs() {
 	sudo losetup -d "$loop"
 }
 
+# live_picture NAME: `shot`, or grim in the session snap for a virgl guest
+# (see session_picture). It is evidence only, so a failure is a warning.
+live_picture() {
+	if [ "$VIRGL" != 1 ]; then
+		shot "$1"
+		return
+	fi
+	# shellcheck disable=SC2029 # the snap's name is of this side
+	sshg "u=\$(id -u liveuser); sudo -u liveuser XDG_RUNTIME_DIR=/run/user/\$u DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/\$u/bus WAYLAND_DISPLAY=/run/user/\$u/wayland-0 snap run --shell ${SESSION%% *} -c 'grim -'" >"$EV/$1.png" ||
+		echo "::warning::grim took no picture $1" >&2
+}
+
 live() {
 	: >"$EV/live.log"
 	# A fresh disk whose first boot is the live one, as on a medium: snapd
@@ -1536,10 +1559,15 @@ live() {
 	# gave up before that ended (run 47175911061: "Session never registered").
 	export DISK="$W/disk-live.raw"
 	install_disk
-	trap 'kill "$VM" 2>/dev/null || true' EXIT
+	trap 'kill "$VM" ${xvfb:-} 2>/dev/null || true' EXIT
 	log "live: boot with tunaos.live"
 	esp_kargs add | tee -a "$EV/live.log"
-	vm_start live
+	desktop_specs
+	# The installer reports ready at its first frame, and niri draws none
+	# without a GPU.
+	local gpu=""
+	[ "$VIRGL" != 1 ] || gpu=virgl
+	vm_start live "$gpu"
 	sshg 'cat /proc/cmdline' | tee -a "$EV/live.log"
 	local overlay setup
 	overlay="$(sshg 'sudo journalctl -b -o cat --no-pager | grep -m1 "medium-live-root: upper"' 2>/dev/null || true)"
@@ -1554,7 +1582,6 @@ live() {
 		;;
 	esac
 	local i session=""
-	desktop_specs
 	for i in $(seq 1 100); do
 		session="$(sshg "ps -eo user:20,args | grep -E '^liveuser +.*${SESSION_PROCESS}' | grep -v grep | head -1" 2>/dev/null || true)"
 		[ -n "$session" ] && break
@@ -1563,25 +1590,25 @@ live() {
 	# The frontend: the launcher stamps $XDG_RUNTIME_DIR/tuna-installer-ready
 	# once its window is up (installer-medium/frontends/medium-live-installer).
 	local ready=""
-	if [ -n "$session" ] && sshg 'test -f /usr/lib/systemd/user/snapper-live-installer.service' 2>/dev/null; then
+	if [ -n "$session" ]; then
 		for i in $(seq 1 30); do
-			ready="$(sshg 'sudo find /run/user -maxdepth 2 -name tuna-installer-ready 2>/dev/null' || true)"
+			ready="$(sshg 'sudo find /run/user/$(id -u liveuser) -maxdepth 1 -name tuna-installer-ready 2>/dev/null' || true)"
 			[ -n "$ready" ] && break
 			sleep 10
 		done
 		sshg 'sudo -u liveuser XDG_RUNTIME_DIR=/run/user/$(id -u liveuser) systemctl --user status snapper-live-installer.service --no-pager -n 30' 2>&1 | tee -a "$EV/live.log" || true
 		if [ -z "$ready" ]; then
-			shot live-no-installer
+			live_picture live-no-installer
 			echo "::error::live boot: the installer frontend did not report ready" >&2
 			vm_stop
 			exit 1
 		fi
 		echo "installer ready: $ready" | tee -a "$EV/live.log"
 		sleep 45
-		shot live-installer
+		live_picture live-installer
 		sshg 'sudo journalctl -b _UID=$(id -u liveuser) --no-pager -o cat | grep -i -E "gnome-setup|gtk|gdk|wayland|setup" | tail -40; sudo ls -la /run/user/$(id -u liveuser)/' 2>&1 | tee -a "$EV/live.log" || true
 	fi
-	shot live-session
+	live_picture live-session
 	sshg 'id liveuser; loginctl list-sessions --no-legend; sudo touch /var/tmp/snapper-live-marker' 2>&1 | tee -a "$EV/live.log"
 	vm_stop
 	if [ -z "$overlay" ] || [ -z "$session" ]; then

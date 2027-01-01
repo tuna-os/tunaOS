@@ -19,5 +19,5 @@ SCRIPT = (ROOT / "snapper" / "medium-payload.sh").read_text()
 
 def test_the_marker_is_seeded_before_the_frontend_installs():
     mkdir = SCRIPT.index('mkdir -p "${OUT}/usr/share/snapper"')
-    install = SCRIPT.index('install-frontend.sh" gnome "${OUT}"')
+    install = SCRIPT.index('install-frontend.sh" "${DESKTOP}" "${OUT}"')
     assert mkdir < install

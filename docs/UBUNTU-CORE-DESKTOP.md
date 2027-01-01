@@ -339,8 +339,8 @@ the stages are in `snapper/ci.sh`.
 
 Status: the GNOME and KDE sessions start on the installed disk. Proven in the
 spike run 46966325294, with pictures and `snap list` in its evidence
-artifacts. `snapper:gnome` is a cell of the installer medium, declared and
-not promoted. In `image-installer` run 52116840296 it passes stages 1 to 7 on
+artifacts. Each desktop is a cell of the installer medium, declared and not
+promoted. Only `snapper:gnome` has been installed from one: in `image-installer` run 52116840296 it passes stages 1 to 7 on
 USB and CD. There the installer makes the account, and no first-boot wizard
 runs.
 
@@ -361,7 +361,8 @@ runs.
   A second boot without `tunaos.live` must show no change on the disk. The
   medium parts come from `installer-medium/live` and go into the initramfs
   of Snapper.
-- A pull request stops after these tests and does not push.
+- A merge-queue entry, or a dispatch on a branch, stops after these tests and
+  does not push.
 - On `main`, the `publish` job also builds the release image. The release
   image has no account: the first boot starts the setup wizard. The job pushes
   `<image>:<desktop>` (the `image` of the record) and a dated tag, signs the digest with
@@ -447,7 +448,10 @@ runs.
     without one, so the check sent no login keys (`frames.log`).
   - Unproven: power off. After the power-off request the guest still wrote
     reports to `serial.log` (uptime 862 s). The cause is not known.
-- Not run: the installer medium of desktops other than GNOME.
+- Not run: the installer medium of desktops other than GNOME. Each has a cell
+  (not promoted). The image carries gnome-setup for Tuna, and the installer on
+  Rune for KDE, Xfce, COSMIC, Niri and Pantheon. `snapper/medium-payload.sh`
+  builds both.
 
 ### In-house session snaps (#5428)
 
@@ -500,10 +504,10 @@ Status of each desktop:
 | Desktop | Snap | Payload | Status |
 | :--- | :--- | :--- | :--- |
 | Xfce | `xfce-desktop-session` | Xfce 4.20 and `labwc` from the Ubuntu 26.04 archive | The `devmode` snap passed the boot gate, the lifecycle test and the live boot (run 48433508870); the picture shows the panel, the desktop icons and the dock, with no wallpaper. The snap is now `strict`, which is unproven: no gate has passed with it (#5608). |
-| Niri | `niri-desktop-session` | niri 26.04, built with `cargo` from the upstream tag (Ubuntu 26.04 does not ship it), and `waybar`, `fuzzel` and `foot` from the archive | The boot gate, the lifecycle test and the live boot pass (run 48433508870). They check the compositor process. niri skips software EGL renderers, so a runner without a GPU shows no display, as in the Icefish job without a GPU. Display: unproven. |
+| Niri | `niri-desktop-session` | niri 26.04, built with `cargo` from the upstream tag (Ubuntu 26.04 does not ship it), and `waybar`, `fuzzel` and `foot` from the archive | The boot gate, the lifecycle test and the live boot pass (run 48433508870). niri skips software EGL renderers, so its gate gives the VM a GPU with 3D (virgl). The boot gate of run 53117271883 measured the wallpaper and the panel in its picture. No person has opened that picture. |
 | COSMIC | `cosmic-desktop-session` | COSMIC 1.12, the packages that System76 builds for Ubuntu 26.04 from the pop-os `debian/` packaging (`apt.pop-os.org/release`, suite `resolute`) | Proven: the boot gate, the lifecycle test and the live boot pass (runs 48401106450 and 48433508870). The picture shows the panel and the dock. |
 | Tuna | `tuna-desktop-session` | `tuna-desktop` 1.0.0~beta.3, which the package factory builds for Ubuntu 26.04 (the `ubuntu` apt repository of the `tuna` desktop in `tunaos.toml`) | Proven: the boot gate, the lifecycle test and the live boot pass (runs 48401106450 and 48433508870). The picture shows the shell overview. |
-| Pantheon | `pantheon-desktop-session` | `gala`, `wingpanel` and the dock, which the package factory builds for Ubuntu 26.04 (the same repository), and mutter 50 from the archive | The boot gate, the lifecycle test and the live boot pass (runs 48401106450 and 48433508870), and the `wingpanel` process runs. The picture shows only the dock button, with no top panel and no wallpaper. Display: unproven. |
+| Pantheon | `pantheon-desktop-session` | `gala`, `wingpanel` and the dock, which the package factory builds for Ubuntu 26.04 (the same repository), and mutter 50 from the archive | The boot gate, the lifecycle test and the live boot pass (runs 48401106450 and 48433508870), and the `wingpanel` process runs. That picture showed only the dock button. The boot gate of run 53117271883 measured the wallpaper and the top panel in its picture. No person has opened that picture. |
 | GNOME, KDE | `ubuntu-desktop-session`, `plasma-desktop-session` | The upstream recipes, unchanged, at the commits in `snapper/snaps/<name>/upstream.env` | Built by TunaOS CI in LXD, as upstream CI builds them (#5626). Proven: the GNOME and KDE gates pass with these builds (run 48556081520). |
 
 Limits of the first in-house snaps:

@@ -36,6 +36,16 @@ if [ ! -f "$config" ]; then
 	mkdir -p "$(dirname "$config")"
 	sed -e 's/"alacritty"/"foot"/g' -e 's/: alacritty"/: foot"/g' \
 		"$SNAP/usr/share/niri/default-config.kdl" >"$config"
+	# The installer of the live medium gets the whole screen: niri opens a new
+	# window as a column half as wide. An installed system has no such program.
+	cat >>"$config" <<'RULE'
+window-rule {
+    match app-id=r#"^org\.tunaos\.InstallerNiri$"#
+    open-fullscreen true
+    focus-ring { off; }
+    border { off; }
+}
+RULE
 	# An include, not a copy: niri refuses a second `layout` or
 	# `hotkey-overlay` section in one file ("duplicate node"), and merges the
 	# sections of an included one. The snap's layout binds /usr/share/niri.
