@@ -86,13 +86,15 @@ def plan(tag, keep, versions, read_index):
         except (subprocess.SubprocessError, OSError, ValueError, KeyError) as error:
             print(f"retain-tags: keep {name}: cannot read its signature index: {error}", file=sys.stderr)
             continue
-        drop(version)
-        for index in indexes:
-            drop(index)
+        # The medium goes last: its dated tag is how a later run finds what an
+        # interrupted one left, and the index is how it finds the bundles.
         for bundle in versions:
             # Only an untagged version: a tag means that something else names it.
             if bundle["name"] in bundles and not tags_of(bundle):
                 drop(bundle)
+        for index in indexes:
+            drop(index)
+        drop(version)
     return out
 
 

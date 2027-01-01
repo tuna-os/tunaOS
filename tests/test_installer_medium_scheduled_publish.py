@@ -137,7 +137,15 @@ def read_signed(digest):
 
 def test_retention_deletes_the_signature_bundles_of_a_pruned_medium_only():
     versions = [v for vid in range(1, 7) for v in signed(vid)]
-    assert ids(retain.plan("albacore-kde", 5, versions, read_signed)) == [1, 100, 101, 102]
+    assert ids(retain.plan("albacore-kde", 5, versions, read_signed)) == [101, 102, 100, 1]
+
+
+def test_a_later_run_finishes_an_interrupted_cleanup():
+    versions = [v for vid in range(1, 7) for v in signed(vid)]
+    order = ids(retain.plan("albacore-kde", 5, versions, read_signed))
+    for done in range(1, len(order)):
+        left = [v for v in versions if v["id"] not in order[:done]]
+        assert ids(retain.plan("albacore-kde", 5, left, read_signed)) == order[done:]
 
 
 def test_retention_keeps_a_medium_whose_signature_index_it_cannot_read():
