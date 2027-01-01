@@ -41,6 +41,9 @@ UNDO = STATE / "undo"
 COMPLETE = UNDO / "complete"
 HOME = ROOT / "var/home" / USER
 SUDO_RULE = ETC / "sudoers.d/medium-live"
+# cupsd writes these during the live session, after record, so changed.json does
+# not list them. They are runtime state: clients subscribe again.
+CUPS_STATE = ("cups/subscriptions.conf", "cups/subscriptions.conf.O")
 # userdel edits the account files. The others hold a choice of the person that
 # can equal what the live session wrote, so "unchanged" says nothing there.
 ACCOUNTS = ("passwd", "shadow", "group", "gshadow", "subuid", "subgid")
@@ -210,6 +213,13 @@ def run():
         try:
             say(f"/etc/{path}: {restore(Path(path))}")
         except (OSError, subprocess.CalledProcessError) as exc:
+            problems.append(f"/etc/{path}: {exc}")
+    for path in CUPS_STATE:
+        try:
+            if names_user(ETC / path):
+                (ETC / path).unlink()
+                say(f"/etc/{path}: removed")
+        except OSError as exc:
             problems.append(f"/etc/{path}: {exc}")
     try:
         keep_home()

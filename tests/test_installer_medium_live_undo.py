@@ -123,6 +123,26 @@ def test_a_changed_file_that_still_names_the_live_user_goes_back(disk):
     assert disk.read("etc/gdm/custom.conf") == "[daemon]\n# of the image\n"
 
 
+def test_cups_subscriptions_written_after_the_record_are_removed(disk):
+    """cupsd writes them during the live session, so the record does not list them."""
+    disk.live_setup()
+    names = ("etc/cups/subscriptions.conf", "etc/cups/subscriptions.conf.O")
+    for name in names:
+        disk.write(name, "<Subscription 1>\nOwner liveuser\n</Subscription>\n")
+    done = disk.undo("run")
+    assert done.returncode == 0, done.stdout + done.stderr
+    for name in names:
+        assert not (disk.root / name).exists(), name
+
+
+def test_cups_subscriptions_of_others_stay(disk):
+    disk.live_setup()
+    text = "<Subscription 1>\nOwner jo\n</Subscription>\n"
+    disk.write("etc/cups/subscriptions.conf", text)
+    assert disk.undo("run").returncode == 0
+    assert disk.read("etc/cups/subscriptions.conf") == text
+
+
 def test_files_saved_in_the_live_session_go_to_the_new_account(disk):
     disk.live_setup()
     disk.new_user()
