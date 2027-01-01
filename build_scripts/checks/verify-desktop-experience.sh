@@ -177,14 +177,15 @@ tuna_greeter_contract() {
 # (packaging/arch/PKGBUILD at that tag). Its first tunaOS package has the GTK
 # shell alone, which the compositor then starts (tuna-os/tunaos-packages#1703);
 # Runa follows (#1699). One Runa program is enough to ask for both, so that a
-# package which lost the other is an error.
+# package which lost the other is an error. A version that is not known to be
+# beta.5 or later keeps the older, stricter list.
 tuna_session_programs() {
 	local root="${1:-}" version
 	echo tuna-compositor tuna-session tuna-shell-gtk tuna-ibus-bridge tuna-wallpaper-svg
 	version="$("$root/usr/bin/tuna-compositor" --version)" || return 1
 	if [[ -e "$root/usr/bin/runa-tuna" || -e "$root/usr/bin/tuna-settings" ]]; then
 		echo runa-tuna tuna-settings
-	elif [[ "$version" =~ 1\.0\.0-beta\.[1-4]$ ]]; then
+	elif [[ ! "$version" =~ (^|[[:space:]])v?[1-9][0-9]*\.[0-9]+\.[0-9]+(-beta\.([5-9]|[1-9][0-9]+)|-rc\.[0-9]+)?$ ]]; then
 		echo tuna-shell-host
 	fi
 }

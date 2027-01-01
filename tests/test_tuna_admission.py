@@ -783,6 +783,11 @@ RUNA = {"runa-tuna", "tuna-settings"}
         ("1.0.0-beta.5", ("tuna-settings",), RUNA),
         ("1.0.0-beta.40", (), set()),
         ("1.0.0", (), set()),
+        ("1.0.0-rc.1", (), set()),
+        # A version nobody can place keeps the stricter list.
+        ("", (), {"tuna-shell-host"}),
+        ("0.1.0", (), {"tuna-shell-host"}),
+        ("1.0.0-beta.x", (), {"tuna-shell-host"}),
     ],
 )
 def test_the_tuna_contract_asks_for_the_shell_of_the_installed_release(tmp_path, version, installed, wanted):
