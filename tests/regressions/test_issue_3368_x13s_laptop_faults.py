@@ -130,7 +130,7 @@ def make_disk(tmp_path, swapped=False, tran="usb", mounts="", answer="ERASE", si
         (bindir / name).chmod(0o755)
     disk = tmp_path / "disk"
     disk.touch()
-    proc = subprocess.run(["bash", str(DISK), str(disk)], input=answer + "\n", text=True, capture_output=True,
+    proc = subprocess.run(["bash", str(DISK), str(disk), "example.test/bonito:gnome-x13s"], input=answer + "\n", text=True, capture_output=True,
                           env=os.environ | {"PATH": f"{bindir}:{os.environ['PATH']}", "X13S_TEST_ALLOW_USER": "1"})
     return proc, log.read_text() if log.exists() else ""
 

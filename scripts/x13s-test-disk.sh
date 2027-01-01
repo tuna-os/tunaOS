@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# x13s-test-disk.sh <disk> [image] — install bonito:gnome-x13s on an external
+# x13s-test-disk.sh <disk> <image> — install bonito:gnome-x13s on an external
 # USB disk for the hardware test (docs/X13S-TEST-PLAN.md).
 #
 # It ERASES <disk>. It accepts only a whole disk that is connected by USB and has
@@ -8,8 +8,8 @@
 # that has podman, for example the X13s itself.
 set -euo pipefail
 
-disk="${1:?usage: x13s-test-disk.sh <disk, for example /dev/sda> [image]}"
-image="${2:-ghcr.io/tuna-os/bonito:gnome-x13s}"
+disk="${1:?usage: x13s-test-disk.sh <disk, for example /dev/sda> <image>}"
+image="${2:?usage: x13s-test-disk.sh <disk> <image>}"
 die() {
 	echo "ERROR: $*" >&2
 	exit 1
