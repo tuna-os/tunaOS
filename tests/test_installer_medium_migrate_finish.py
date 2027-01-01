@@ -382,10 +382,11 @@ def test_a_systemd_boot_medium_boots_from_the_esp_alone(moved, root):
 
 
 @pytest.mark.parametrize("dry", [[], ["--dry-run"]], ids=["real", "dry"])
-@pytest.mark.parametrize("spoil", ["live-only", "other-root"])
+@pytest.mark.parametrize("spoil", ["live-only", "root", "mount.usr"])
 def test_a_systemd_boot_medium_with_no_entry_for_this_root_is_refused(moved, dry, spoil):
     tmp, run = moved
-    env = _systemd_boot(tmp, "rw composefs=?abc root=UUID=99999999-9999-4999-8999-999999999999")
+    karg = "root" if spoil == "live-only" else spoil
+    env = _systemd_boot(tmp, f"rw composefs=?abc {karg}=UUID=99999999-9999-4999-8999-999999999999")
     if spoil == "live-only":
         (tmp / "medium/esp/loader/entries/bootc_marlin.conf").unlink()
     done, calls = run(*dry, "/dev/vdb", **env)

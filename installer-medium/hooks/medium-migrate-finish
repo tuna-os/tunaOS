@@ -208,7 +208,8 @@ has_entry() {
 	return 1
 }
 # finds_root BOOT_DIR UUID [KARG...]: an entry that is not live starts the root
-# with that UUID. On systemd-boot it can also name no root at all (gpt-auto).
+# with that UUID. On systemd-boot it can also name no filesystem at all (gpt-auto): no
+# root= and no mount.usr=, as has_root_karg in post_finish.py.
 finds_root() {
 	local entry options dir="$1" uuid="$2"
 	shift 2
@@ -217,7 +218,8 @@ finds_root() {
 	for entry in "${dir}"/loader/entries/*.conf; do
 		[[ -f "${entry}" ]] || continue
 		options=" $(sed -n 's/^options[[:space:]]*//p' "${entry}") "
-		[[ "${options}" = *" tunaos.live "* || "${options}" = *" root="* ]] || return 0
+		[[ "${options}" = *" tunaos.live "* || "${options}" = *" root="* ||
+			"${options}" = *" mount.usr="* ]] || return 0
 	done
 	return 1
 }
