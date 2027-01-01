@@ -39,6 +39,7 @@ on:
       - "scripts/icefish-changed-flavors.py"
       - "scripts/sibling-flavors.py"
       - "scripts/lib/tunaos_config.py"
+      - "scripts/installer-e2e/atspi_dump_guest.py"
       # Files flake.nix reads from the rest of the tree: the shared contract
       # checkers, the identity adapter and the brand assets.
       - "build_scripts/checks/verify-desktop-experience.sh"
@@ -77,6 +78,7 @@ on:
       - "scripts/icefish-changed-flavors.py"
       - "scripts/sibling-flavors.py"
       - "scripts/lib/tunaos_config.py"
+      - "scripts/installer-e2e/atspi_dump_guest.py"
       # Files flake.nix reads from the rest of the tree: the shared contract
       # checkers, the identity adapter and the brand assets.
       - "build_scripts/checks/verify-desktop-experience.sh"

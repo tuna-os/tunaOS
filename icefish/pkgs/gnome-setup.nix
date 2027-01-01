@@ -77,10 +77,13 @@ stdenv.mkDerivation {
     "-Dpost-wizard-command="
   ];
 
+  # The page list with the user page: NixOS's GDM never runs GNOME Initial Setup
+  # (modules/icefish-base.nix), so the installer makes the first account.
+  # Without it the installed system asks for one on a text console.
   # The medium installs tunaOS's page list at gnome-setup's libdir, which is
   # this package's own on NixOS (install-gnome-setup.sh: /usr/lib/gnome-setup).
   postInstall = ''
-    install -Dm0644 ${tunaos}/installer-medium/frontends/gnome/pages.conf $out/lib/gnome-setup/pages.conf
+    install -Dm0644 ${tunaos}/installer-medium/frontends/gnome/pages-snapper.conf $out/lib/gnome-setup/pages.conf
   '';
 
   meta = {

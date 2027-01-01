@@ -37,7 +37,7 @@ has not done it.
 |---|---|
 | Decide between options 1 and 2 | Done: option 2 (this page) |
 | Live payload in the image | Merged: `medium-live.nix`, #5302, #5371 |
-| `icefish:gnome` medium cell | [#6671](https://github.com/tuna-os/tunaos/pull/6671), not promoted. Run 53092916417 failed stage 1 on USB and CD. Needs a new published `:gnome` and a green 7-stage run on both |
+| `icefish:gnome` medium cell | [#6671](https://github.com/tuna-os/tunaos/pull/6671), not promoted. Run 53168591361 passed stage 1 and failed stage 2 on USB and CD. Needs a new published `:gnome` and a green 7-stage run on both |
 | Encryption | Open. The image-based installer installs encrypted only (TPM2 PCR 7 and a recovery key). nixos-bootc does not list TPM-bound root encryption as done |
 | Install from USB on real hardware, with screenshots | Open. No hardware run yet |
 
