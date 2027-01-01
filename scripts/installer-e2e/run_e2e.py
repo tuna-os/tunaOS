@@ -40,6 +40,7 @@ from driver import Driver, DriverError
 from guest_checks import (  # noqa: F401  (names re-exported for callers and tests)
     ACCOUNT_PROBE,
     ASK_FOR_ACCOUNT,
+    RESTART_INSTALLER,
     AS_USER,
     BLANK_SHARE,
     COSMIC_FLAVORS,
@@ -170,6 +171,7 @@ from qemu_cmd import (  # noqa: F401  (names re-exported for callers and tests)
     firmware_args,
     kvm_args,
 )
+from keyboard_lane import LAYOUTS, greeter_layout, layout_keys, live_keys, set_live_keyboard
 from qmp_client import QCODES, Qmp, _recv_exact, vnc_screendump  # noqa: F401  (names re-exported for callers and tests)
 from qmp_input import abs_move, click_at  # noqa: F401  (abs_move: kept for callers)
 from stage_walkers import (  # noqa: F401  (names re-exported for callers and tests)
@@ -1383,7 +1385,9 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
     def type_passphrase():
         if time.monotonic() - typed_at[0] < 45:
             return
-        if type_disk_passphrase(qmp, shots / f"{boot}-unlock-probe.ppm"):
+        if type_disk_passphrase(
+            qmp, shots / f"{boot}-unlock-probe.ppm", getattr(args, "keyboard", None), shot
+        ):
             typed_at[0] = time.monotonic()
             shot(f"unlock-typed-{int(typed_at[0]) % 100000}")
 
@@ -1392,7 +1396,7 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
         if args.tpm:
             if not tpm_fallback:
                 keys = getattr(args, "recovery_key_candidates", None) or [getattr(args, "recovery_key", None)]
-                tpm_fallback.append(TpmFallback(keys, time.monotonic()))
+                tpm_fallback.append(TpmFallback(keys, time.monotonic(), getattr(args, "keyboard", None)))
             if tpm_fallback[0].step(qmp, shots / f"{boot}-unlock-probe.ppm", time.monotonic()):
                 shot(f"unlock-recovery-key-{tpm_fallback[0].typed}")
                 # The TPM opened the first installed boot and not this one.
@@ -1414,7 +1418,7 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
             return False
         if not receipt_tpm:
             keys = getattr(args, "recovery_key_candidates", None) or [getattr(args, "recovery_key", None)]
-            receipt_tpm.append(TpmFallback(keys, time.monotonic()))
+            receipt_tpm.append(TpmFallback(keys, time.monotonic(), getattr(args, "keyboard", None)))
         if receipt_tpm[0].step(qmp, shots / f"{boot}-unlock-probe.ppm", time.monotonic()):
             shot(f"unlock-receipt-recovery-key-{receipt_tpm[0].typed}")
         return receipt_tpm[0].asked
@@ -1483,6 +1487,21 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
         add_seed_record(args, stage_results)
         return finish(evidence, boot, stage_results, a11y=a11y, code=1)
     live_record = {"id": "live-boot", "status": "pass", "app": app}
+    if getattr(args, "keyboard", None):
+        # Before the pages and before locale-at-start (tunaOS#5090).
+        if not app.startswith((RUNE_APP_PREFIX, NATIVE_APP_PREFIX)) or not (
+            args.installer_account or installer_made_account(app, args.cell)
+        ):
+            error = f"--keyboard handles only an installer on Rune that makes the account, not {app} on {args.cell}"
+        else:
+            error = set_live_keyboard(args, ssh_run, lambda: restart_installer(args, RESTART_INSTALLER))
+        if error:
+            live_record.update({"status": "fail", "error": error, "guest": daemon_state(args)})
+            stage_results.append(live_record)
+            add_seed_record(args, stage_results)
+            return finish(evidence, boot, stage_results, a11y=a11y, code=1)
+        live_record["keyboard-chosen"] = args.keyboard
+        shot("1-live-boot-keyboard")
     # What the live session knows about language and keyboard (tunaOS#5064):
     # recorded before and after the pages, never a verdict.
     live_record["locale-at-start"] = locale_state(args, "liveuser")
@@ -2453,11 +2472,21 @@ def disk_prompt_on_screen(qmp, ppm):
     return any(word in text for word in DISK_PROMPT_WORDS)
 
 
-def type_disk_passphrase(qmp, ppm):
-    """Type the disk passphrase when the screen asks for it; True when typed."""
+def type_disk_passphrase(qmp, ppm, layout=None, shot=None):
+    """Type the disk passphrase when the screen asks for it; True when typed.
+
+    With a LAYOUT (--keyboard) the prompt is photographed before the typing and
+    again before Return (tunaOS#5090)."""
     if not disk_prompt_on_screen(qmp, ppm):
         return False
-    qmp.send_keys(*E2E_PASSWORD, "ret")
+    if not layout:
+        qmp.send_keys(*E2E_PASSWORD, "ret")
+        return True
+    turn = int(time.monotonic()) % 100000
+    shot(f"unlock-keyboard-{layout}-prompt-{turn}")
+    qmp.send_keys(*layout_keys(E2E_PASSWORD, layout))
+    shot(f"unlock-keyboard-{layout}-typed-{turn}")
+    qmp.send_keys("ret")
     return True
 
 
@@ -2466,7 +2495,8 @@ def type_disk_passphrase(qmp, ppm):
 class TpmFallback:
     """On a TPM cell: type the recovery key when the installed boot asks for a passphrase."""
 
-    def __init__(self, keys, start):
+    def __init__(self, keys, start, layout=None):
+        self.layout = layout
         self.keys = [k for k in keys if k]
         self.start = start
         self.asked = False
@@ -2483,7 +2513,10 @@ class TpmFallback:
         if self.typed >= len(self.keys):
             return False
         # Never logged: the key goes to the guest keyboard only.
-        qmp.type_line(self.keys[self.typed])
+        if self.layout:
+            qmp.send_keys(*layout_keys(self.keys[self.typed], self.layout), "ret")
+        else:
+            qmp.type_line(self.keys[self.typed])
         self.typed += 1
         return True
 
@@ -2913,14 +2946,12 @@ def report_hostname(classify, cell):
     return wrapped
 
 
-def ask_for_account(args, app, timeout=120):
-    """Start our installer on Rune again with the account page. Returns the error, or ""."""
-    if not app.startswith((RUNE_APP_PREFIX, NATIVE_APP_PREFIX)):
-        return f"--installer-account is for our installer on Rune, not {app}"
-    done = ssh_result(args.ssh_port, args.ssh_key, "python3 -", stdin=ASK_FOR_ACCOUNT)
+def restart_installer(args, script, timeout=120):
+    """Run SCRIPT, which starts our installer on Rune again. Returns the error, or ""."""
+    done = ssh_result(args.ssh_port, args.ssh_key, "python3 -", stdin=script)
     if done.returncode != 0:
         return f"the installer did not start again: {done.stderr.strip()[-300:]}"
-    print(f"installer account: {done.stdout.strip()}", file=sys.stderr)
+    print(f"installer: {done.stdout.strip()}", file=sys.stderr)
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         rc, _ = ssh_run(args.ssh_port, args.ssh_key, STAMP_LOOKUP, timeout=60)
@@ -2929,6 +2960,13 @@ def ask_for_account(args, app, timeout=120):
             return ""
         time.sleep(3)
     return f"no readiness stamp in {timeout} s after the installer started again"
+
+
+def ask_for_account(args, app, timeout=120):
+    """Start our installer on Rune again with the account page. Returns the error, or ""."""
+    if not app.startswith((RUNE_APP_PREFIX, NATIVE_APP_PREFIX)):
+        return f"--installer-account is for our installer on Rune, not {app}"
+    return restart_installer(args, ASK_FOR_ACCOUNT, timeout)
 
 
 def middle_stages_atspi(args, shot, qmp, stage_results, app, a11y=None):
@@ -2971,6 +3009,8 @@ def middle_stages_atspi(args, shot, qmp, stage_results, app, a11y=None):
     # walk_to_disk clicks through them.
     disk_page = {}
 
+    keys = live_keys(args, ssh_run, lambda *k: qmp.send_keys(*k))
+
     def record(nodes):
         # The disk list fills after the page shows: keep the last reading.
         if not disk_page.get("target"):
@@ -2986,7 +3026,7 @@ def middle_stages_atspi(args, shot, qmp, stage_results, app, a11y=None):
             # The walk of a native frontend runs to the install; stage 2 is
             # the disk page that it passes on the way.
             marker_first(args)
-            walk_native(driver, app, shot, act, qmp.send_keys, record, a11y=a11y)
+            walk_native(driver, app, shot, act, keys, record, a11y=a11y)
         else:
             walk_to_disk(driver, app, shot, act=act, need_account=installer_made_account(app, args.cell))
             for _ in range(15):
@@ -3026,9 +3066,9 @@ def middle_stages_atspi(args, shot, qmp, stage_results, app, a11y=None):
         if not native:
             if ocr_fallback.ocr_available():
                 leave_overview(
-                    shot, qmp.send_keys, lambda png: ocr_fallback.page_text(ocr_fallback.words(png))
+                    shot, keys, lambda png: ocr_fallback.page_text(ocr_fallback.words(png))
                 )
-            walk_install(driver, app, shot, act, qmp.send_keys)
+            walk_install(driver, app, shot, act, keys)
         # The copy runs; the next page is the recovery key or the done page,
         # with the disk passphrase page first where the TPM gets no key.
         after_copy = driver.wait_for(
@@ -3036,7 +3076,7 @@ def middle_stages_atspi(args, shot, qmp, stage_results, app, a11y=None):
         )
         if after_copy is Page.PASSPHRASE:
             shot("3-passphrase")
-            enter_disk_passphrase(driver, app, act, qmp.send_keys)
+            enter_disk_passphrase(driver, app, act, keys)
             driver.wait_for(app, {Page.RECOVERY_KEY, Page.COMPLETE}, timeout=120)
     except DriverError as exc:
         log_snapshot(driver)
@@ -3066,7 +3106,7 @@ def middle_stages_atspi(args, shot, qmp, stage_results, app, a11y=None):
     ack = None
     try:
         if driver.poll(app) is Page.RECOVERY_KEY:
-            ack = acknowledge_recovery_key(driver, app, qmp.send_keys)
+            ack = acknowledge_recovery_key(driver, app, keys)
             if not ack["ready"]:
                 shot("4-ack-timeout")
                 print(f"unlock: the recovery key page is not ready: {ack}", file=sys.stderr)
@@ -3150,13 +3190,14 @@ def log_in_at_greeter(args, shot, qmp, png, stale):
     # name (brussels:xfce run 46274988841: "selecting user
     # 'tunae2epassword25'"). Choose the row by its position, as the keys do.
     _, probe = ssh_run(args.ssh_port, args.ssh_key, GREETER_PROBE, user="root")
+    layout = greeter_layout(args, ssh_run)
     try:
         if probe.startswith("active"):
             pick_gdm_user(shot, qmp, gdm_user_rank(probe))
         elif stale or greeter_lists_users(png):
             pick_listed_user(shot, qmp, png)
         elif greeter_asks_user_name(probe):
-            qmp.send_keys(*E2E_USER, "ret")
+            qmp.send_keys(*layout_keys(E2E_USER, layout), "ret")
             time.sleep(5)
             shot("5-greeter-user")
         elif regreet_is_up(args, shot, png, probe):
@@ -3167,7 +3208,7 @@ def log_in_at_greeter(args, shot, qmp, png, stale):
             shot("5-greeter-user")
         else:
             pick_greeter_user(shot, qmp, png)
-        qmp.send_keys(*E2E_PASSWORD, "ret")
+        qmp.send_keys(*layout_keys(E2E_PASSWORD, layout), "ret")
     except DriverError as exc:
         print(f"login: {exc}", file=sys.stderr)
 
@@ -3357,7 +3398,7 @@ def receipt_login_keys(args, boot, shot, qmp):
     recorder = RECORDERS.get(boot)
     if recorder is not None:
         recorder.hold(True)
-    qmp.send_keys(*E2E_PASSWORD, "ret")
+    qmp.send_keys(*layout_keys(E2E_PASSWORD, greeter_layout(args, ssh_run)), "ret")
     return lambda: recorder.hold(False) if recorder is not None else None
 
 
@@ -3909,6 +3950,12 @@ def main(argv=None):
         default=False,
         help="our installer on Rune makes the account, on a cell where the first boot makes it; stage 5 logs in as it",
     )
+    parser.add_argument(
+        "--keyboard",
+        choices=LAYOUTS,
+        default=None,
+        help="test only: install with this keyboard layout and type with it at the installed system (tunaOS#5090)",
+    )
     parser.add_argument("--virgl", dest="virgl", action="store_true", default=False)
     parser.add_argument("--no-virgl", dest="virgl", action="store_false")
     parser.add_argument("--kvm", dest="kvm", action="store_true", default=True)
@@ -3935,6 +3982,8 @@ def main(argv=None):
     args.btrfs_migrate = args.btrfs_migrate or args.fishermand_install
     if args.installer_account and (args.btrfs_migrate or args.no_atspi):
         parser.error("--installer-account needs the installer pages and AT-SPI")
+    if args.keyboard and (args.btrfs_migrate or args.no_atspi):
+        parser.error("--keyboard needs the installer pages and AT-SPI")
     if args.btrfs_migrate:
         if args.filesystem != "btrfs":
             parser.error(f"--btrfs-migrate needs a btrfs cell, not --filesystem {args.filesystem}")
