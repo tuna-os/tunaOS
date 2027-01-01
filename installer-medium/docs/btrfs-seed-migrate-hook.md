@@ -353,7 +353,16 @@ Status, for `bonito:gnome` from USB:
 - The restart from the migrated disk with a typed passphrase, with the live file
   intact: `proven` (run 51563357760).
 - The removal of the live session at the first start from the disk: `proven` on
-  `bonito:gnome` (run 52712199307). Not run in a VM: the other desktops.
+  `bonito:gnome` (run 52712199307).
+- The same removal on `bonito:kde`: `proven` (run
+  [53065574934](https://github.com/tuna-os/tunaos/actions/runs/53065574934)).
+- On `bonito:xfce`: `proven` (run
+  [53076325451](https://github.com/tuna-os/tunaos/actions/runs/53076325451)).
+- On `bonito:cosmic`: `proven` (run
+  [53084190059](https://github.com/tuna-os/tunaos/actions/runs/53084190059)).
+- On `bonito:niri`: `proven` (run
+  [53091299302](https://github.com/tuna-os/tunaos/actions/runs/53091299302)).
+- On Pantheon: `not run`. There is no btrfs GRUB Pantheon cell.
 - An install through `fishermand` that makes an account, with a file saved in
   the live session, a TPM unlock and no Secure Boot: `proven` (run
   [53026017407](https://github.com/tuna-os/tunaOS/actions/runs/53026017407)).
@@ -474,9 +483,28 @@ If the account or the sudo rule is still there after that, the service fails.
 next start tries again. The `seed-reboot` record of the `btrfs_migrate` lane
 fails when anything of the live session is left.
 
-`bonito:kde` run 53031087783 failed on the two cups files. The fix is `unproven`
-until a new run passes. Pantheon is `not run`: there is no btrfs GRUB Pantheon
-cell. The systemd-boot/composefs path is left to #6497.
+`bonito:kde` run 53031087783 failed on the two cups files. The fix is `proven`
+by `bonito:kde` run 53065574934: its journal shows both files removed, and its
+`seed-reboot` record found nothing left.
+
+The KDE, XFCE, COSMIC and Niri runs above used the `btrfs_migrate` lane from USB
+in QEMU, with a TPM unlock and Secure Boot off (2027-01-01). In each one,
+`seed-migrate`, `seed-reboot`, `seed-switch-rollback` and
+`seed-upgrade-rollback` were `pass`. An agent, not a person, opened the
+pictures:
+
+| Cell | Picture after the restart (`seed-reboot`) | Later pictures |
+|---|---|---|
+| `bonito:kde` | Login screen with empty username and password fields | `seed-switch` and `seed-upgrade`: black with a pointer. Both rollbacks and `seed-upgrade-follow`: login screen. |
+| `bonito:xfce` | Login screen, user "Other..." | Login screen in all five. |
+| `bonito:cosmic` | Login screen with a password field and no user name | Login screen in all five. |
+| `bonito:niri` | Login screen with an empty username field | `seed-switch`, `seed-upgrade` and `seed-upgrade-follow`: login screen. Both rollbacks: plain grey with a pointer. |
+
+No picture after a restart shows a desktop. A black or grey picture shows no
+login screen, so it proves nothing about the login; its cause was not examined.
+These runs made no account, so a login is `not run`. Pantheon is `not run`: there
+is no btrfs GRUB Pantheon cell. The systemd-boot/composefs path is left to
+#6497.
 
 ## Initrd slot
 

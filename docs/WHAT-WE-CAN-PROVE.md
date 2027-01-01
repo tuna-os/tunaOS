@@ -143,6 +143,18 @@ This is the `btrfs_migrate` lane of `image-installer.yml` (tunaOS#6494), not the
 |---|---|---|---|---|
 | `bonito:gnome` (amd64) | Proven: `fishermand` moved the running system to an encrypted disk with no restart (same `boot_id`). After a restart without the medium, with a TPM unlock and no prompt: `tester` is in `wheel` and `unix_chkpwd` takes its password; host name `tunae2e`, `LANG=en_GB.UTF-8` and time zone `Europe/Berlin` are the chosen ones; the file saved in the live session belongs to `tester`; the checks found no `liveuser`. `bootc switch`, `bootc upgrade` and both rollbacks passed. | 53026017407 (2026-12-31; artifact `image-installer-bonito-gnome`, all nine pictures opened by an agent, not by a person) | `main`, `fisherman_ref` `34e1104b`, `-f fishermand_install=true`, USB in QEMU, Secure Boot off. Installed image digest `sha256:c9d42605e2f4`. | A typed passphrase, Secure Boot and CD: not run. An installer frontend on screen: not run (the harness made its calls). A login on the desktop: not run (the pictures after the restarts show the login screen with "Tester"). A promoted image: unproven. |
 
+The runs below also used the `btrfs_migrate` lane, but not `fishermand`: the
+harness drove the migration and made no account (tunaOS#6496).
+
+| Cell | Result | Run ids | What it ran on | Not proven |
+|---|---|---|---|---|
+| `bonito:kde` (amd64) | Proven: nothing of the live session was left after the restart from the migrated disk; TPM unlock; `bootc switch`, `bootc upgrade` and both rollbacks passed. The `seed-reboot` picture shows a login screen. | 53065574934 (2027-01-01; an agent, not a person, opened the pictures) | USB in QEMU, Secure Boot off. Installed image digest `sha256:373af1a0a89e`. | A login, Secure Boot and CD: not run. The `seed-switch` and `seed-upgrade` pictures are black. |
+| `bonito:xfce` (amd64) | As for `bonito:kde`. | 53076325451 (2027-01-01; an agent opened the pictures) | USB in QEMU, Secure Boot off. Installed image digest `sha256:0a59c3745756`. | A login, Secure Boot and CD: not run. |
+| `bonito:cosmic` (amd64) | As for `bonito:kde`. | 53084190059 (2027-01-01; an agent opened the pictures) | USB in QEMU, Secure Boot off. Installed image digest `sha256:c312cec85fbb`. | A login, Secure Boot and CD: not run. |
+| `bonito:niri` (amd64) | As for `bonito:kde`. | 53091299302 (2027-01-01; an agent opened the pictures) | USB in QEMU, Secure Boot off. Installed image digest `sha256:9e62d590accf`. | A login, Secure Boot and CD: not run. Both rollback pictures are plain grey. |
+
+Pantheon is `not run`: there is no btrfs GRUB Pantheon cell.
+
 ## The Tuna flavor on each variant
 
 Tuna is the TunaOS-branded GNOME. The status per variant, from the runs of 2026-11-28 and 2026-11-29:
