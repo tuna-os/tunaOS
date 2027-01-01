@@ -5,7 +5,7 @@ area: "desktop"
 
 # A Tuna image with `tuna-desktop` beta.5 stops because `tuna-shell-host` is missing
 
-**Symptom:** the `tuna` contract in `build_scripts/checks/verify-desktop-experience.sh` reports that the command `tuna-shell-host` is missing. Found by reading the release, before any tunaOS image had it.
+**Symptom:** A Tuna image with `tuna-desktop` beta.5 stops in `verify-desktop-experience.sh` because `tuna-shell-host` is missing. Found by reading the release, before any tunaOS image had it.
 
 **Cause:** v1.0.0-beta.5 made Runa the shell. `packaging/arch/PKGBUILD` at that tag installs `runa-tuna` and `tuna-settings`, and no longer installs `tuna-shell-host`. The contract had one fixed list for every release.
 
