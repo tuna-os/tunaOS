@@ -3738,8 +3738,18 @@ def hidden_recovery_key(args, driver, app, shot):
         driver.click_primary(app, names=("Copy to clipboard",))
         time.sleep(2)
         key = clipboard_key(args)
-    except DriverError as exc:
-        print(f"unlock: no Copy button: {str(exc)[:300]}", file=sys.stderr)
+        if key is None:
+            # Why not, without the key: does the page say "Copied", is there a
+            # wl-paste, and which types does the clipboard offer?
+            copied = any(n.get("name") == "Copied" for n in driver.dump(app))
+            wl_paste = guest_wl_paste(args)
+            types = wl_paste and ssh_run(
+                args.ssh_port, args.ssh_key,
+                clipboard_read(wl_paste).replace("--no-newline 2>/dev/null", "--list-types 2>&1"), timeout=30,
+            )
+            print(f"unlock: no key in the clipboard: copied={copied} wl-paste={wl_paste} types={types!r}", flush=True)
+    except (DriverError, subprocess.TimeoutExpired, OSError) as exc:
+        print(f"unlock: the Copy button gave nothing: {str(exc)[:300]}", file=sys.stderr)
         key = None
     if key:
         return "clipboard", [key]

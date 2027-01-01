@@ -5537,11 +5537,15 @@ def test_a_key_that_the_tree_hides_comes_from_the_clipboard_or_the_picture(monke
     monkeypatch.setattr(run_e2e.time, "sleep", lambda _: None)
     monkeypatch.setattr(run_e2e, "clipboard_key", lambda args: clip)
     monkeypatch.setattr(run_e2e.ocr_fallback, "recovery_key_candidates", lambda png: readings)
+    monkeypatch.setattr(run_e2e, "guest_wl_paste", lambda args: None)
     pressed = []
 
     class Pressed:
         def click_primary(self, app, names):
             pressed.extend(names)
+
+        def dump(self, app):
+            return []
 
     assert run_e2e.hidden_recovery_key(None, Pressed(), "app", lambda name: "shot.png") == want
     assert pressed == ["Copy to clipboard"]

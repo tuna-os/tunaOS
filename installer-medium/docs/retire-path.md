@@ -33,11 +33,11 @@ guess gives a black screen. The result of each cell on a real boot is in
 
 | Old frontend | Old backend | Replacement | Still missing |
 |---|---|---|---|
-| GNOME: `org.bootcinstaller.Installer` (upstream bootc-installer) | Its own disk backend | our installer on Rune (`gnome-rune/`); gnome-setup from `frontends/gnome-setup/` for `tuna`, Snapper and Icefish | `bonito:gnome` passed all seven stages in runs 52941496555, 53021490982 (TPM and Secure Boot) and 53025873113 (an account typed in the installer), all on an older pin; nobody opened the pictures. The gnome-setup patch series is not upstream (`frontends/gnome-setup/upstream-drafts/`). |
+| GNOME: `org.bootcinstaller.Installer` (upstream bootc-installer) | Its own disk backend | our installer on Rune (`gnome-rune/`); gnome-setup from `frontends/gnome-setup/` for `tuna`, Snapper and Icefish | `bonito:gnome` passed all seven stages in runs 52941496555, 53021490982 (TPM and Secure Boot) and 53025873113 (an account typed in the installer), all on an older pin, and in run 53042116788 on the pin of today; `marlin:pantheon` did in run 53042125504. Nobody opened the pictures. The gnome-setup patch series is not upstream (`frontends/gnome-setup/upstream-drafts/`). |
 | KDE: `org.tunaos.InstallerKde` | fisherman through `recipe.json` | our installer on Rune (`kde-rune/`) | A medium run: unproven. The runs on record used the older Flatpak. |
-| COSMIC: `org.tunaos.InstallerCosmic` | fisherman through `recipe.json` | our installer on Rune (`cosmic-rune/`) | A medium run: unproven. The runs on record used the older Flatpak. |
-| Niri: `org.tunaos.InstallerNiri` | fisherman through `recipe.json` | our installer on Rune (`niri-rune/`) | A medium run: unproven. The runs on record used the older Flatpak. |
-| XFCE: `org.tunaos.InstallerXfce` | fisherman through `recipe.json` | our installer on Rune (`xfce-rune/`) | A medium run: unproven. The runs on record used the older Flatpak. |
+| COSMIC: `org.tunaos.InstallerCosmic` | fisherman through `recipe.json` | our installer on Rune (`cosmic-rune/`) | `bonito:cosmic` passed all seven stages in run 53051186119 (USB, a TPM, Secure Boot off, an account typed in the installer); nobody opened the pictures. With Secure Boot on: unproven. |
+| Niri: `org.tunaos.InstallerNiri` | fisherman through `recipe.json` | our installer on Rune (`niri-rune/`) | `bonito:niri` passed all seven stages in run 53051188233 (USB, a TPM, Secure Boot off, an account typed in the installer); nobody opened the pictures. With Secure Boot on: unproven. |
+| XFCE: `org.tunaos.InstallerXfce` | fisherman through `recipe.json` | our installer on Rune (`xfce-rune/`) | `bonito:xfce` passed all seven stages in run 53051184038 (USB, a TPM, Secure Boot off, an account typed in the installer); nobody opened the pictures. With Secure Boot on: unproven. |
 
 ## Recipe and backend
 
