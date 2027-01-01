@@ -63,7 +63,16 @@ auto="${OUT}/etc/xdg/autostart/org.tunaos.installer-live.desktop"
 exec_line="$(sed -n 's/^Exec=//p' "${auto}")"
 target=default.target
 [[ "${DESKTOP}" != gnome ]] || target=graphical-session.target
-install -d "${OUT}/usr/lib/systemd/user/${target}.wants" "${OUT}/usr/share/medium-live"
+if [[ "${DESKTOP}" = gnome ]]; then
+	# The display is up before the target. The session gives the manager its own
+	# name for it, which need not be a file in the runtime directory: a wait for
+	# that file did not end (run 53170407378).
+	# shellcheck disable=SC2016 # systemd turns $$ into $, then sh expands it
+	display='export WAYLAND_DISPLAY="$${WAYLAND_DISPLAY:-wayland-0}"'
+else
+	display='export WAYLAND_DISPLAY=wayland-0; until [ -S "%t/wayland-0" ]; do sleep 1; done'
+fi
+install -d "${OUT}/usr/lib/systemd/user/${target}.wants""${OUT}/usr/share/medium-live"
 cat >"${OUT}/usr/lib/systemd/user/snapper-live-installer.service" <<UNIT
 [Unit]
 Description=Live medium: the installer frontend (Snapper starts it outside the confined session)
@@ -74,7 +83,7 @@ $([[ "${target}" = default.target ]] || printf 'PartOf=%s\nAfter=%s\n' "${target
 [Service]
 Environment=LD_LIBRARY_PATH=/usr/lib/snapper-medium/lib
 $([[ "${DESKTOP}" != gnome ]] || echo "ExecStartPre=-/usr/libexec/snapper-live-settings")
-ExecStart=/bin/sh -c 'export WAYLAND_DISPLAY="\$\${WAYLAND_DISPLAY:-wayland-0}"; until [ -S "%t/\$\$WAYLAND_DISPLAY" ]; do sleep 1; done; exec ${exec_line}'
+ExecStart=/bin/sh -c '${display}; exec ${exec_line}'
 Restart=on-failure
 RestartSec=5
 

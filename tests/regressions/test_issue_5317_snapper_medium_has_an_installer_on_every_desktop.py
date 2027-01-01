@@ -73,6 +73,9 @@ def test_a_user_unit_starts_the_installer(staged):
     assert target == ("graphical-session.target" if desktop == "gnome" else "default.target")
     assert (out / f"usr/lib/systemd/user/{target}.wants/{Path(UNIT).name}").exists()
     command = re.search(r"^ExecStart=(.*)$", unit, re.M).group(1)
+    # Only wayland-0 is a file to wait for. GNOME names its display otherwise.
+    assert ("until " in command) == (desktop != "gnome")
+    assert command.count("$$") == (1 if desktop == "gnome" else 0), command
     # From the unit to the program, through the launchers that it names.
     seen, todo = set(), [command]
     while todo:
