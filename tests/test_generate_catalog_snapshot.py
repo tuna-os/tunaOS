@@ -364,6 +364,10 @@ def test_receipt_images_are_read_by_digest_as_one_platform_manifest():
     assert isinstance(seen[refs[4]], GEN.Inconclusive)
 
 
+# An installer first qualified after the TPM fix: its target is not dropped.
+AFTER_FIX_RECEIPT = "2026-11-14T09:30:00Z"
+
+
 def yellowfin_receipt(directory: Path, image: str, qualified_at: str) -> str:
     receipt = json.loads(json.dumps(RECEIPT))
     ref = f"{publish_destination()}/yellowfin:kde"
@@ -408,7 +412,7 @@ def test_registry_runs_pin_amd64_to_its_receipt_image_and_never_qualify_arm64(tm
     monkeypatch.setattr(GEN, "skopeo_fetch", lambda _: fetch)
     receipts = tmp_path / "receipts"
     receipts.mkdir()
-    evidence = yellowfin_receipt(receipts, GEN.sha256(old), "2026-11-04T09:30:00Z")
+    evidence = yellowfin_receipt(receipts, GEN.sha256(old), AFTER_FIX_RECEIPT)
 
     def run(name: str, *extra: str) -> dict[str, dict]:
         out = tmp_path / name
@@ -702,10 +706,11 @@ def pinned_prior(tmp_path: Path) -> tuple[Path, Path]:
 
 
 @pytest.mark.parametrize("flags,code,status", [
-    ([], 0, "qualified"),
-    (["--fail-on-stale-pins"], 1, None),
+    ([], 0, "unqualified"),
+    (["--no-drop-pre-fix-installers"], 0, "qualified"),
+    (["--no-drop-pre-fix-installers", "--fail-on-stale-pins"], 1, None),
     (["--fail-on-stale-pins", "--drop-pre-fix-installers"], 0, "unqualified"),
-], ids=["report", "fail", "drop"])
+], ids=["default-drops", "keep", "keep-and-fail", "drop"])
 def test_a_stale_pin_is_reported_and_fails_only_when_asked(tmp_path, capsys, flags, code, status):
     prior, receipts = pinned_prior(tmp_path)
     out = tmp_path / "out.json"
@@ -714,6 +719,7 @@ def test_a_stale_pin_is_reported_and_fails_only_when_asked(tmp_path, capsys, fla
                      "--output", str(out), *flags]) == code
     err = capsys.readouterr().err
     assert err.count("stale pin: yellowfin:kde:linux/amd64") == (0 if status == "unqualified" else 2)
+    assert err.count("dropped: yellowfin:kde:linux/amd64") == (status == "unqualified")
     assert out.exists() is (code == 0)
     if status:
         entries = {e["targetKey"]: e for e in json.loads(out.read_text())["targets"]}
