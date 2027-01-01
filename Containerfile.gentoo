@@ -817,9 +817,14 @@ RUN --mount=type=bind,from=context,source=/,target=/run/context \
 # "gnome-initial-setup-2"'). Accept that group too, as upstream's own Arch PAM
 # file for gdm 50.3 does (data/pam-arch/gdm-launch-environment.pam). The build
 # fails if the edit stops applying.
+#
+# GDM 51 installs its PAM files in /usr/lib/pam.d; GDM 50.3 installed them in
+# /etc/pam.d, and guppy takes GNOME from ~amd64 (tunaOS#6432, run 53039069514).
+# Edit the file Linux-PAM reads: /etc wins over /usr/lib.
 RUN printf '# Let GDM start Initial Setup (gdm-launch-environment PAM requires group gdm)\nm gnome-initial-setup gdm\n' \
       > /usr/lib/sysusers.d/zz-tunaos-gnome-initial-setup-gdm.conf && \
     f=/etc/pam.d/gdm-launch-environment && \
+    { [ -f "$f" ] || f=/usr/lib/pam.d/gdm-launch-environment; } && \
     sed -i -E 's/(pam_succeed_if\.so.* user ingroup) gdm$/\1 gdm:gnome-initial-setup/' "$f" && \
     test "$(grep -c 'user ingroup gdm:gnome-initial-setup$' "$f")" -eq 3 && \
     ! grep -qE 'user ingroup gdm$' "$f"
