@@ -442,26 +442,31 @@ is unproven.**
   `SecureBoot` values come from the stage records only.
 - Both runs used QEMU with OVMF. Real hardware: not run.
 
-### `flounder:kde` with pin `cff1c01d` (#6597)
+### Pin `cff1c01d` and the installers on Rune (#6597)
 
-Run 53069414381 (2027-01-01, commit `64045910`, `publish=false`) has the first
-pin with tuna-os/fisherman#618. Read from the job log only. **Nobody opened its
-pictures, so this pin is unproven with Secure Boot on.**
+This is the first pin with tuna-os/fisherman#618. Read from the job logs only.
+**Nobody opened the pictures, so these three rows are unproven.**
 
-- 7/7 stages `pass` on USB and CD, with a TPM. The `unlock` stage is one of them.
-- `SecureBoot` is 1 in the live and the installed system on both lanes.
-- The installed ESP is the same on both lanes: `EFI/BOOT/BOOTX64.EFI` is shim
+| | `flounder:kde` | `flounder:xfce` | `flounder:kde` |
+|---|---|---|---|
+| Run (2027-01-01, `publish=false`) | 53069414381 | 53081138656 | 53121029961 |
+| Commit | `64045910` | `6bbcce2c` | `main` at `5314c61b` |
+| Installer on screen | the older KDE Flatpak | XFCE on Rune, `1c8d562a` | KDE on Rune, `3ea40eed` |
+| Stage records, with a TPM | 7/7 `pass` on USB and CD | 7/7 `pass` on USB and CD | 7/7 `pass` on USB and CD |
+| `SecureBoot`, live and installed | 1 and 1 on both lanes | 1 and 1 on both lanes | 1 and 1 on both lanes |
+
+- The installed ESP is the same on all six lanes: `EFI/BOOT/BOOTX64.EFI` is shim
   (sha256 `e103c5d0...`), and `EFI/BOOT/grubx64.efi` is systemd-boot (sha256
   `762e8f8a...`, the same file as `EFI/systemd/systemd-bootx64.efi`).
-- The run read no firmware boot entry. So it does not show that an entry starts
+- The runs read no firmware boot entry. So they do not show that an entry starts
   shim; the disk can also start from `EFI/BOOT/BOOTX64.EFI`.
 - Limit: the medium has the same two files on its own ESP, and
-  run 51487071813 passed before #618. So this run does not show that the new
+  run 51487071813 passed before #618. So these runs do not show that the new
   step of `fishermand` wrote them.
-- It used the KDE installer that `main` had that day. The KDE installer on
-  Rune (#6645): not run with Secure Boot on. Real hardware: not run.
-- The same three failed units as before are known (#5976).
-- Updates of shim on the installed system are not covered.
+- All three have the known failed units of #5976. `flounder:xfce` has one more,
+  `tunaos-branding-contract.service`, with no issue yet.
+- Real hardware: not run. Updates of shim on the installed system are not
+  covered.
 
 - Run 51235381040 (`albacore:gnome`) had this input on, but it stopped in
   `Prepare host`, before the medium was built. So it says nothing about the
