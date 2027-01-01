@@ -1,8 +1,10 @@
 # Retire path: old installer adapters and their replacements
 
-ADR 0018 retires the ISO, fisherman and bootc-installer path only after the
-suite of the image installer meets its exit criteria. This page is the
-record for that step. It deletes nothing. Each row names an old part, the part of
+The image installer medium is the default install path. The old live ISO,
+fisherman and bootc-installer path is the fallback for a cell with no published
+medium, then retires
+([ADR 0018](../../docs/adr/0018-image-installer-suite-and-fisherman-retirement.md#amendment-2026-12-17-the-medium-is-the-default)).
+This page is the record for that step. It deletes nothing. Each row names an old part, the part of
 `installer-medium/` that replaces it, and what the replacement does not do
 yet. [`cells.md`](cells.md) lists the status of every cell.
 
