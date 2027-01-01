@@ -37,6 +37,14 @@ def test_only_a_promoted_image_gets_the_key_signature():
     assert not any(secret in str(body.get("env", {})) for body in jobs.values() for secret in SECRETS)
 
     promote = jobs["tag-image"]
+    # No consumer tag moves until the signing step has succeeded.
+    names = [step.get("name") for step in promote["steps"]]
+    stage, sign, tag = (names.index(name) for name in (
+        "Stage the index for signing", "Sign the promoted index", "Pull Image and Apply Tags"))
+    assert stage < sign < tag
+    for step in (promote["steps"][sign], promote["steps"][tag]):
+        assert not step.get("continue-on-error")
+    assert "if" not in promote["steps"][tag], "the default success() must gate the tags"
     assert "inputs.promote" in promote["if"]
     for gate in ("sign", "verify_desktop", "verify_boot", "verify_asahi", "verify_hardware"):
         assert gate in promote["needs"]
