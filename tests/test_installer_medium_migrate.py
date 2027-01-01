@@ -79,6 +79,7 @@ def live(tmp_path):
     (run / "medium-seed-zram").write_text("7\n")
     (run / "medium-seed-dev").write_text("/dev/vda3\n")
     (tmp_path / "cmdline").write_text("quiet tunaos.live\n")
+    (tmp_path / "meminfo").write_text("MemTotal:        7990000 kB\nMemFree:         100 kB\n")
     (tmp_path / "undo").mkdir()
     (tmp_path / "undo/complete").touch()
     env = {
@@ -86,6 +87,7 @@ def live(tmp_path):
         "T": str(tmp_path),
         "PATH": f"{fakes}:{os.environ['PATH']}",
         "MIGRATE_CMDLINE": str(tmp_path / "cmdline"),
+        "MIGRATE_MEMINFO": str(tmp_path / "meminfo"),
         "MIGRATE_RUN": str(run),
         "MIGRATE_UNDO": str(tmp_path / "undo"),
         "MIGRATE_SCRIPT": str(SCRIPT),
@@ -121,7 +123,7 @@ def test_migrate_removes_the_recorded_seed_and_resizes_nothing(live):
     assert not calls(tmp, "filesystem resize")
 
 
-@pytest.mark.parametrize("why", ["not-live", "no-sprout", "no-record", "overlay"])
+@pytest.mark.parametrize("why", ["not-live", "no-sprout", "no-record", "low-memory", "no-memtotal", "overlay"])
 def test_check_refuses_a_session_that_cannot_migrate(live, why):
     tmp, env = live
     if why == "not-live":
@@ -130,6 +132,10 @@ def test_check_refuses_a_session_that_cannot_migrate(live, why):
         (tmp / "run/medium-seed-zram").unlink()
     elif why == "no-record":
         (tmp / "undo/complete").unlink()
+    elif why == "low-memory":
+        (tmp / "meminfo").write_text("MemTotal:        5900000 kB\n")
+    elif why == "no-memtotal":
+        (tmp / "meminfo").write_text("MemFree:         5900000 kB\n")
     else:
         env["ROOTFS"] = "overlay"
     for args in (["--check"], ["/dev/mapper/root"]):

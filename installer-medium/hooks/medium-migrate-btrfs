@@ -17,9 +17,9 @@
 # Exit status: 2 this session cannot migrate, 3 the target is refused, 1 a
 # btrfs step failed. "step: NAME" lines on stdout are the interface that
 # medium-migrate-varlink reads.
-# Env: MIGRATE_DRY_RUN=1 prints the commands. MIGRATE_CMDLINE, MIGRATE_RUN,
-# MIGRATE_SYS_BLOCK and MIGRATE_UNDO replace /proc/cmdline, /run,
-# /sys/class/block and /var/lib/medium-live/undo in tests.
+# Env: MIGRATE_DRY_RUN=1 prints the commands. MIGRATE_CMDLINE, MIGRATE_MEMINFO,
+# MIGRATE_RUN, MIGRATE_SYS_BLOCK and MIGRATE_UNDO replace /proc/cmdline,
+# /proc/meminfo, /run, /sys/class/block and /var/lib/medium-live/undo in tests.
 set -euo pipefail
 
 check=0
@@ -35,6 +35,10 @@ target="${1:-}"
 mnt="${2:-/var}"
 rundir="${MIGRATE_RUN:-/run}"
 dry="${MIGRATE_DRY_RUN:-0}"
+# The live writes go to a zram device of 2 GiB, which can need that much memory.
+# The VM runs have 8 GiB, so less is unproven: fishermand then copies the medium
+# and restarts (ADR 0021). An 8 GiB machine reports less than that in MemTotal.
+min_mem_kb=$((7 * 1024 * 1024))
 run() {
 	echo "+ $*"
 	[ "$dry" = 1 ] || "$@"
@@ -59,6 +63,11 @@ check_session() {
 	# the installed disk (medium-live-undo).
 	[ -e "${MIGRATE_UNDO:-/var/lib/medium-live/undo}/complete" ] ||
 		refuse 2 "medium-live-undo has no record of what the live session changed"
+	local mem_kb
+	mem_kb="$(awk '$1 == "MemTotal:" { print $2 }' "${MIGRATE_MEMINFO:-/proc/meminfo}")" || mem_kb=""
+	[[ "$mem_kb" =~ ^[0-9]+$ ]] || refuse 2 "cannot read how much memory this machine has"
+	((mem_kb >= min_mem_kb)) ||
+		refuse 2 "this machine has $((mem_kb / 1024)) MiB of memory, and the move needs $((min_mem_kb / 1024)) MiB"
 }
 
 # A Ventoy boot: the seed is on a loop device over an ISO file, or over a mapped

@@ -2,7 +2,13 @@
 
 CI can mark the medium root read-only once (`btrfstune -S 1`). A seed never
 changes, so the live system can install from it while it runs. The seed is an
-opt-in for tests: the default medium has none.
+opt-in for tests: the default medium has none. [ADR
+0021](../../docs/adr/0021-publish-the-no-restart-install.md) says when an image
+may publish one.
+
+`medium-migrate-btrfs --check` refuses a machine with less than 7 GiB of
+`MemTotal` (an 8 GiB machine reports a little under 8). `fishermand` then copies
+the medium and asks for a restart. No run has tested that copy from a seed.
 
 ## Build and probe a seed medium
 
