@@ -188,6 +188,8 @@ A rebuild publishes an image, so the owner approves it.
 
 `wolffish:xfce` installer run 52987549899 (`image-installer.yml` on `main` at `d844f0ea5`, amd64) did **not** pass the install either. Stage 3 failed on USB and CD: polkit denied `ConfigureTarget` again, with liveuser's desktop session of class `greeter`. Userspace had also restarted after the first Install press, and the cause of that restart is unknown. The install and the installed XFCE session are unproven.
 
+`wolffish:xfce` installer run 53036475043 (`image-installer.yml`, amd64) did **not** pass the install. Stage 3 failed on USB and CD: the walk stopped on the account page with empty entries, a harness fault. Before that, the install started twice in each lane, and each time userspace restarted right after fishermand ran `fuser -km /dev/vda`. The cause of that restart is not confirmed. The install and the installed XFCE session are unproven.
+
 `wolffish:gnome` installer run 52801542607 (2026-12-30, `image-installer.yml` on `main`, job success, commit `4c05f95a886e8ab12342f4ff35921c5b5c4e060d`, which GitHub reports as the head of the run; the artifact records name none), amd64. The artifact is `image-installer-wolffish-gnome`.
 
 - **Stages, as the harness recorded them:**
