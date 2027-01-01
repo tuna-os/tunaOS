@@ -3,9 +3,8 @@
 The family is the BuildStream images plus Icefish (Nix).
 
 Published images report their latest completed workflow on their build
-branch (`branch`, main by default). Athens
-has only a local BuildStream target, so it must be listed without inventing
-an image build status.
+branch (`branch`, main by default). A record with a local BuildStream target
+and no image must be listed without inventing an image build status.
 """
 from __future__ import annotations
 
@@ -80,8 +79,6 @@ def test_every_family_image_has_one_honest_output_kind(sibling):
         assert sibling["image"] == f"ghcr.io/tuna-os/{sibling['id']}"
         assert sibling["workflow"].endswith(".yml")
     else:
-        assert sibling["id"] == "athens"
-        assert sibling["target"] == "oci/athens.bst"
         assert "workflow" not in sibling
 
 def test_family_images_are_not_distro_variants():
@@ -218,6 +215,11 @@ case "$repo" in
     br=""; for ((i = 1; i <= $#; i++)); do [[ "${!i}" == --branch ]] && j=$((i+1)) && br="${!j}"; done
     [[ "$br" == testing ]] || { echo "unexpected branch $br" >&2; exit 1; }
     echo '[{"databaseId":7,"conclusion":"success","createdAt":"2026-09-02T01:30:00Z","url":"https://github.com/tuna-os/ohio/actions/runs/7","status":"completed"}]' ;;
+  tuna-os/athens)
+    # Athens declares branch = "bst".
+    br=""; for ((i = 1; i <= $#; i++)); do [[ "${!i}" == --branch ]] && j=$((i+1)) && br="${!j}"; done
+    [[ "$br" == bst ]] || { echo "unexpected branch $br" >&2; exit 1; }
+    echo '[{"databaseId":6,"conclusion":"success","createdAt":"2026-09-02T02:30:00Z","url":"https://github.com/tuna-os/athens/actions/runs/6","status":"completed"}]' ;;
   example/forked-tunaos)
     # An in-tree sibling: the runs of this repository's own workflow.
     wf=""; for ((i = 1; i <= $#; i++)); do [[ "${!i}" == --workflow ]] && j=$((i+1)) && wf="${!j}"; done
@@ -228,10 +230,31 @@ esac
 '''
 
 
-def test_renders_published_runs_and_local_target_without_fabricating_status(tmp_path):
+def local_only_config(tmp_path: Path) -> Path:
+    """The live config, with Athens as it was before its first image."""
+    config = primary_config.load(CONFIG)
+    athens = next(s for s in config["sibling_images"] if s["id"] == "athens")
+    for key in ("image", "workflow", "branch", "installer_tag"):
+        del athens[key]
+    athens["target"] = "oci/athens.bst"
+    primary_config.validate(config)
+    path = tmp_path / "local-only.json"
+    path.write_text(json.dumps(primary_config.matrix(config), ensure_ascii=False))
+    return path
+
+
+def test_a_local_target_gets_no_fabricated_build_status(tmp_path):
+    proc = render(tmp_path, CANNED, config=local_only_config(tmp_path))
+    assert proc.returncode == 0, proc.stderr
+    athens = next(l for l in proc.stdout.splitlines() if "`oci/athens.bst`" in l)
+    assert "graph checks only; no image build" in athens
+    assert "✅" not in athens and "ghcr.io" not in athens
+
+
+def test_renders_published_runs(tmp_path):
     proc = render(tmp_path, CANNED)
     assert proc.returncode == 0, proc.stderr
-    rows = [l for l in proc.stdout.splitlines() if l.startswith("| ") and ("ghcr.io" in l or "oci/athens.bst" in l)]
+    rows = [l for l in proc.stdout.splitlines() if l.startswith("| ") and "ghcr.io" in l]
     assert len(rows) == len(siblings()), proc.stdout
     tromso = next(r for r in rows if "tromso" in r)
     icefish = next(r for r in rows if "`ghcr.io/tuna-os/icefish`" in r)
@@ -251,8 +274,7 @@ def test_renders_published_runs_and_local_target_without_fabricating_status(tmp_
     assert '<img width="28" alt="" src="https://tunaos.org/img/buildstream/tromso/tromso-logo.svg" />' in tromso
     assert '<img width="28" alt="" src="https://tunaos.org/img/buildstream/brussels/brussels-logo.svg" />' in xfce
     assert '<img width="28" alt="" src="https://tunaos.org/img/buildstream/athens/athens-logo.svg" />' in athens
-    assert "Experimental · local-only; no public image" in athens
-    assert "graph checks only; no image build" in athens
+    assert "[✅ 2026-09-02](https://github.com/tuna-os/athens/actions/runs/6) on `bst`" in athens
     assert "[athens](https://github.com/tuna-os/athens)" in athens
     # No declared mark: an empty brand cell, not an image that cannot load.
     snapper = next(r for r in rows if "`ghcr.io/tuna-os/snapper`" in r)
@@ -269,8 +291,6 @@ def test_a_fetch_failure_is_not_fetched_not_a_verdict(tmp_path):
     assert len(rows) == len([s for s in siblings() if s.get("image")])
     for row in rows:
         assert "⬜ not fetched" in row and "❌" not in row and "✅" not in row
-    athens = next(l for l in proc.stdout.splitlines() if "oci/athens.bst" in l)
-    assert "graph checks only; no image build" in athens
 
 
 def test_no_family_images_means_no_table(tmp_path):
@@ -308,11 +328,14 @@ def test_build_branch_is_only_for_a_published_image_and_must_be_a_branch_name():
     config = primary_config.load(CONFIG)
     ohio = next(s for s in config["sibling_images"] if s["id"] == "ohio")
     assert ohio["branch"] == "testing"
-    athens = next(s for s in config["sibling_images"] if s["id"] == "athens")
-    for sibling, value, message in ((athens, "main", "only a published image"),
+    local = json.loads(json.dumps(ohio))
+    for key in ("image", "workflow", "branch", "installer_tag"):
+        del local[key]
+    local["target"] = "oci/ohio.bst"
+    for sibling, value, message in ((local, "main", "only a published image"),
                                     (ohio, "testing; rm -rf", "expected a branch name")):
         broken = json.loads(json.dumps(config))
-        target = next(s for s in broken["sibling_images"] if s["id"] == sibling["id"])
-        target["branch"] = value
+        index = next(i for i, s in enumerate(broken["sibling_images"]) if s["id"] == sibling["id"])
+        broken["sibling_images"][index] = {**sibling, "branch": value}
         with pytest.raises(primary_config.ConfigError, match=message):
             primary_config.validate(broken)

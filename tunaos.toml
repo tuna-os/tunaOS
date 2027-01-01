@@ -514,14 +514,19 @@ availability = "Alpha · GHCR OCI reference"
 [[sibling_images]]
 id = "athens"
 emoji = "🏛️"
-description = "Athens: Pantheon on GNOME OS OCI runtime (BuildStream; experimental, local-only)"
-target = "oci/athens.bst"
+description = "Athens: Pantheon on GNOME OS OCI runtime (BuildStream; experimental)"
+image = "ghcr.io/tuna-os/athens"
 repo = "tuna-os/athens"
+workflow = "build-multirunner.yml"
+branch = "bst"
+# No `latest` or `stable`: those need an owner decision (tunaOS#5129). The
+# Athens workflow moves `testing` only after its boot gate passes.
+installer_tag = "testing"
 desktops = ["Pantheon"]
 # Athens ships no splash yet; it takes [defaults.branding] plymouth.
 branding = { accent = "#0069DA", gnome_accent = "blue", base = "GNOME OS", homage = "the TunaOS blue" }
 mark = "https://tunaos.org/img/buildstream/athens/athens-logo.svg"
-availability = "Experimental · local-only; no public image"
+availability = "Experimental · GHCR OCI reference, testing tag only"
 
 # Not BuildStream: a Nix flake that builds NixOS as sealed bootc images on the
 # composefs backend (tuna-os/tunaOS#5246). Same reporting contract as the
@@ -7730,6 +7735,16 @@ backend = "composefs"
 reason = "BuildStream sibling image built in tuna-os/brussels; composefs with kernel 7.0.11, older than the btrfs fs-verity fix"
 secure_boot = "tunaos-key"
 secure_boot_reason = "BuildStream image: gnome-build-meta signs systemd-boot with a public test key, so tunaOS CI signs (tunaOS#4955)"
+
+# Not promoted: stages 5 to 7 do not pass yet (tunaOS#5129).
+[[installer_medium.cells]]
+cell = "athens:pantheon"
+filesystem = "ext4"
+bootloader = "systemd-boot"
+backend = "composefs"
+reason = "BuildStream sibling image built in tuna-os/athens; its boot gate installs it on ext4 with composefs and systemd-boot (tuna-os/athens run 53024994130)"
+secure_boot = "tunaos-key"
+secure_boot_reason = "BuildStream image: gnome-build-meta signs systemd-boot with a public test key, so Athens CI signs with the TunaOS key (tunaOS#4955)"
 
 # Not promoted: tuna-os/ohio runs this cell from its own workflow. Its user
 # media is this installer image on ghcr.io, not an R2 upload.

@@ -42,6 +42,8 @@ import subprocess
 import sys
 
 NIGHTLY_RE = re.compile(r"^nightly-(\d{8})$")
+# tuna-os/athens publishes testing-YYYYMMDD and no nightly tag (tunaOS#5129).
+TESTING_RE = re.compile(r"^testing-(\d{8})$")
 DIGEST_RE = re.compile(r"sha256:[0-9a-f]{64}")
 # Read at most this many dated tags, newest first: the baseline is the newest
 # build, so it is one of the first.
@@ -73,10 +75,16 @@ def flavor_of(image):
     """The tag of IMAGE when it names a flavor (`snapper:gnome`), else ''."""
     image = image.split("@", 1)[0]
     tag = image.rpartition("/")[2].partition(":")[2]
-    return "" if tag in ("", "latest", "nightly") else tag
+    return "" if tag in ("", "latest", "nightly", "testing") else tag
 
 
-def pick(repo, baseline, tags, digest=digest_of, flavor=""):
+def dated_re(image):
+    """The dated tags of the channel IMAGE names: testing, or else nightly."""
+    image = image.split("@", 1)[0]
+    return TESTING_RE if image.endswith(":testing") else NIGHTLY_RE
+
+
+def pick(repo, baseline, tags, digest=digest_of, flavor="", dated_tag=NIGHTLY_RE):
     """A digest of REPO for stage 7 that is not older than BASELINE.
 
     The digest of the newest dated nightly tag that comes after the tag of
@@ -93,7 +101,7 @@ def pick(repo, baseline, tags, digest=digest_of, flavor=""):
         return ""
     if flavor:
         return pick_flavored(repo, baseline, tags, digest, flavor)
-    dated = sorted((t for t in tags if NIGHTLY_RE.match(t)), reverse=True)
+    dated = sorted((t for t in tags if dated_tag.match(t)), reverse=True)
     newer = ""
     for tag in dated[:MAX_INSPECT]:
         try:
@@ -140,7 +148,7 @@ def main(argv):
         print(__doc__.splitlines()[2], file=sys.stderr)
         return 2
     repo, baseline = repository(argv[1]), argv[2]
-    print(pick(repo, baseline, list_tags(repo), flavor=flavor_of(argv[1])))
+    print(pick(repo, baseline, list_tags(repo), flavor=flavor_of(argv[1]), dated_tag=dated_re(argv[1])))
     return 0
 
 
