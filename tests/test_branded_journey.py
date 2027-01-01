@@ -65,6 +65,19 @@ def test_the_update_is_one_more_edit_of_the_config(fork):
     assert git(root, "rev-parse", "HEAD") == plan["forkCommit"]
 
 
+def test_the_bundle_gives_both_commits_to_a_clone_of_the_stock_tree(fork, tmp_path):
+    """The checkout and the registry of the job are gone when someone reads the evidence."""
+    root, plan = fork
+    bundle = tmp_path / "fork-source.bundle"
+    journey.bundle(root, plan, bundle)
+    clone = tmp_path / "clone"
+    git(tmp_path, "init", "--quiet", str(clone))
+    git(clone, "fetch", "--quiet", str(root), plan["stockCommit"])
+    git(clone, "fetch", "--quiet", str(bundle), "refs/heads/branded-journey-update")
+    assert git(clone, "rev-parse", "FETCH_HEAD", "FETCH_HEAD^") == f"{plan['updateCommit']}\n{plan['forkCommit']}"
+    assert bundle.name in WORKFLOW.read_text(encoding="utf-8").split("Upload evidence")[1]
+
+
 def test_the_splash_of_the_fork_still_asks_for_the_disk_password(fork):
     """A splash with no password prompt leaves the user of an encrypted disk at a still picture."""
     root, plan = fork

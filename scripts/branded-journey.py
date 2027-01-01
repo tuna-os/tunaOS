@@ -119,17 +119,28 @@ def prepare(root: Path, family: str, registry: str) -> dict:
     }
 
 
+def bundle(root: Path, plan: dict, output: Path) -> None:
+    """Keep the two commits of the fork. Nothing else holds them after the job."""
+    ref = "refs/heads/branded-journey-update"
+    RECIPE.git(root, "update-ref", ref, plan["updateCommit"])
+    RECIPE.git(root, "bundle", "create", str(output.resolve()), ref, "^" + plan["stockCommit"])
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True, help="a clean checkout; it gets two local commits")
     parser.add_argument("--family", choices=sorted(VARIANTS), required=True)
     parser.add_argument("--registry", required=True, help="registry host of the fork, such as host:5000")
     parser.add_argument("--output", type=Path, required=True, help="the JSON plan to write, outside the checkout")
+    parser.add_argument("--bundle", type=Path, required=True,
+                        help="the git bundle of the two commits to write, outside the checkout")
     args = parser.parse_args(argv)
     try:
-        need(not args.output.resolve().is_relative_to(args.source.resolve()),
-             "output: must be outside the source checkout")
+        for name in ("output", "bundle"):
+            need(not getattr(args, name).resolve().is_relative_to(args.source.resolve()),
+                 f"{name}: must be outside the source checkout")
         plan = prepare(args.source, args.family, args.registry)
+        bundle(args.source.resolve(), plan, args.bundle)
         args.output.write_text(json.dumps(plan, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     except (ValueError, OSError) as exc:
         print(f"ERROR: branded journey: {exc}", file=sys.stderr)

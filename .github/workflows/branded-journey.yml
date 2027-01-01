@@ -115,7 +115,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/branded-journey.py --source "$PWD" --family "$FAMILY" \
-            --registry "$REGISTRY" --output "$PLAN"
+            --registry "$REGISTRY" --output "$PLAN" --bundle "$WORK/fork-source.bundle"
           git show --stat "$(jq -r .forkCommit "$PLAN")" "$(jq -r .updateCommit "$PLAN")"
 
       - name: Start the registry of the fork
@@ -231,6 +231,7 @@ jobs:
           if-no-files-found: warn
           path: |
             ${{ env.WORK }}/plan.json
+            ${{ env.WORK }}/fork-source.bundle
             ${{ env.WORK }}/digests.env
             ${{ env.WORK }}/e2e/screenshots/
             ${{ env.WORK }}/e2e/evidence/
