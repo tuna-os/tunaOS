@@ -133,3 +133,17 @@ def test_whiteouts_remove_lower_layer_paths():
     ]
     facts = scan.facts_of(scan.merge(layers))
     assert facts == {"files": [], "kernels": ["7.5"], "os_release": "ID=fedora\n"}
+
+
+def test_a_composefs_cell_takes_btrfs_for_a_seed_medium_only(monkeypatch):
+    def layouts():
+        return {r["cell"]: (r["backend"], r["filesystem"]) for r in medium.resolve(config.load()) if r["source"] == "probe"}
+
+    monkeypatch.delenv("MEDIUM_BTRFS_SEED", raising=False)
+    before = layouts()
+    monkeypatch.setenv("MEDIUM_BTRFS_SEED", "1")
+    after = layouts()
+    changed = {cell for cell in before if before[cell] != after[cell]}
+    assert "marlin:gnome" in changed
+    assert {before[cell] for cell in changed} == {("composefs", "ext4")}
+    assert {after[cell] for cell in changed} == {("composefs", "btrfs")}

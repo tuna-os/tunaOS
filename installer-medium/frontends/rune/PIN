@@ -3,4 +3,4 @@
 # commit for all desktops. A full commit hash, never a branch or tag.
 # rust-toolchain.toml of that commit names the Rust release.
 INSTALLER_REPO=https://github.com/tuna-os/installer.git
-INSTALLER_PIN=1c8d562ab71c5705c9e23981dc541e748195169a
+INSTALLER_PIN=3ea40eed700cd56bc9b541962b32131cb3b415e5

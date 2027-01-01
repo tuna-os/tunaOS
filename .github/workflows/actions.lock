@@ -191,6 +191,8 @@ workflows:
     '.github/workflows/measure-ci-cadence.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/upload-artifact@v7.0.2'
+    '.github/workflows/merge-queue-builds.yml':
+        - 'actions/checkout@v7.0.1'
     '.github/workflows/mesa-3969-compare.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-go@v7.1.0'

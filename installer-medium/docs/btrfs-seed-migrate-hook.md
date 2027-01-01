@@ -2,7 +2,13 @@
 
 CI can mark the medium root read-only once (`btrfstune -S 1`). A seed never
 changes, so the live system can install from it while it runs. The seed is an
-opt-in for tests: the default medium has none.
+opt-in for tests: the default medium has none. [ADR
+0022](../../docs/adr/0022-publish-the-no-restart-install.md) says when an image
+may publish one.
+
+`medium-migrate-btrfs --check` refuses a machine with less than 7 GiB of
+`MemTotal` (an 8 GiB machine reports a little under 8). `fishermand` then copies
+the medium and asks for a restart. No run has tested that copy from a seed.
 
 ## Build and probe a seed medium
 
@@ -46,8 +52,8 @@ If `seed-reboot` fails, there is no switch. If `seed-switch-rollback` fails,
 
 `scripts/installer-e2e/migrate_probe.sh` runs as root in the live session. It
 takes only the disk with the QEMU serial `TARGET`, and only when that disk is
-empty and is not the medium. The medium must be a GRUB medium. The probe makes
-an ESP, a `/boot` and one LUKS volume. The passphrase is the test passphrase of
+empty and is not the medium. The probe makes an ESP, a `/boot` if the medium has
+one (GRUB), and one LUKS volume. The passphrase is the test passphrase of
 the harness, which comes over stdin. On a TPM lane (`--tpm`, the default) it also
 enrols the volume with `systemd-cryptenroll`, bound to PCR 7. The passphrase
 stays as the fallback. The migration does not start if the enrolment fails or if
@@ -57,6 +63,8 @@ at most 30 minutes, and runs `medium-migrate-finish`. The `seed-migrate` record
 passes only when all of these are true:
 
 - The last reply has `step` `done` and `progress` 100.
+- The `copy` replies have at least three different values between 0 and 100. With
+  `fishermand_install`, the same holds for `overallPct` inside `install_os`.
 - The live root has one btrfs device, the LUKS volume. The zram device and the
   seed are gone.
 - A file written before the migration has the same sha256.
@@ -123,7 +131,8 @@ from the booted deployment, not from GHCR: the migrated system boots the
 medium's own unpublished build, which the registry does not hold. The guest
 runs `bootc image copy-to-storage --target localhost/e2e-upgrade-baseline`,
 copies that image with `skopeo` into an OCI layout under `/var/tmp`, removes the
-storage image, runs `bootc switch --transport oci` to the layout and restarts.
+storage image (on the composefs backend after it adds one file, because bootc
+refuses an image with the content of the booted one), runs `bootc switch --transport oci` to the layout and restarts.
 It then fills the same layout with the `--candidate` image from GHCR (the
 image `seed-switch-rollback` already pulled), runs `bootc upgrade`, restarts,
 runs `bootc rollback` and restarts. It passes only when the three restarts boot
@@ -400,10 +409,9 @@ commands and writes to no disk. It does these steps:
    enrols nothing: the caller prepares the volume before `Run`.
 4. Remove `EFI/tunaos-live` from the target ESP.
 5. Fail if no boot entry names the new root and the LUKS volume.
-6. Run `post.d/30-medium-composefs-verity`. This step is unproven (tested with
-   a stub only), and no published cell can reach it: every composefs cell is
-   ext4, so it has no btrfs seed, and uses systemd-boot, so it has no separate
-   `/boot` and this script refuses it (`cells.md`). It does nothing on an ostree
+6. Run `post.d/30-medium-composefs-verity`. It ran with a real
+   `fsverity` in run 53076997948. No published cell reaches it: every composefs cell is
+   ext4 (`cells.md`), so it has no btrfs seed. It does nothing on an ostree
    root, also one that has `composefs/objects` (bootc unified storage).
    On a composefs root it checks each object against its sha512 name, enables
    fs-verity and makes the `composefs=?` or `composefs.digest=?` karg strict, in
@@ -419,16 +427,17 @@ moment, or reads them where the live system has them mounted:
 - The session is not live, or its root was no seed.
 - The live root is not on one LUKS volume of `TARGET_DISK`.
 - `TARGET_DISK` is the medium, or is not a whole disk.
-- The medium or the target has no ESP or no separate `/boot`. A systemd-boot
-  medium has no `/boot`.
-- `/boot` of the medium has no GRUB directory, or no entry other than the live
+- The medium or the target has no ESP. The medium has a `/boot` and the target
+  has none.
+- The medium has no `/boot`, and its ESP has no entry for the installed system.
+- `/boot` of a GRUB medium has no GRUB directory, or no entry other than the live
   one that names the root of the seed.
 - The ESP of the medium has no `EFI/BOOT` loader for this architecture.
 - A target partition is smaller than that of the medium, is mounted, or holds
   an open volume.
 - A tool that it needs, `post_finish.py` or the verity hook is absent. A
   composefs session also needs `fsverity` (package `fsverity-utils`). The medium
-  build does not install it.
+  build installs it on a seed medium only.
 
 Limits:
 
@@ -445,6 +454,35 @@ Limits:
 
 `post.d/10-medium-finish` is not part of this path. It changes the UUID of a
 root that is not mounted.
+
+## systemd-boot and composefs cells
+
+Status: proven once, in run
+[53076997948](https://github.com/tuna-os/tunaOS/actions/runs/53076997948)
+(`marlin:gnome`, USB, TPM, no Secure Boot, without `fishermand`, 2027-01-01): all
+six records pass, with switch, upgrade and both rollbacks (tunaOS#6497). Read from
+the job log; the pictures were not opened.
+
+- **Filesystem.** A composefs root on btrfs needs a kernel with the fs-verity fix
+  254e15591ee4: 7.3.8 or later in 7.3, or 7.4-rc2. `images.json` can be older than
+  the image, so `MEDIUM_BTRFS_SEED=1` gives a composefs cell btrfs, and
+  `verify-cell-layout.sh` stops the build unless the image itself has such a
+  kernel. Every other medium of these cells stays on ext4.
+- **Tools.** `live-seed-tools.sh` installs `btrfs-progs` and `fsverity-utils` in
+  the live layer, on a seed medium only.
+- **Live writes.** The live initrd of these cells has a `setup-root-conf.toml`
+  that puts `/etc` and `/var` in a tmpfs. A seed medium leaves the file out, so
+  both are the directories of the deployment and move to the disk.
+- **Boot files.** The medium has no `/boot`. `medium-migrate-finish` copies the ESP
+  only, and removes `EFI/Linux/medium-live` and the live entry. An entry with no
+  `root=` stays as it is: systemd-gpt-auto-generator finds the LUKS volume.
+- **fishermand** still copies the medium on these cells, and the person restarts.
+  It changes after a VM run has passed.
+
+```bash
+gh workflow run image-installer.yml --ref main -f cell=marlin:gnome \
+  -f boot=usb -f btrfs_migrate=true -f publish=false
+```
 
 ## The live session on the disk
 
@@ -557,9 +595,8 @@ waits for no other install step. Each hook in
 - `medium-migrate.socket` and `medium-migrate.service` serve the Varlink
   interface `io.tunaos.Install.Migrate` in the live session.
 - `hooks/post.d/30-medium-composefs-verity` makes fs-verity strict on a
-  composefs root. `medium-migrate-finish` runs it. Tested only with a stub
-  `fsverity` on a fake tree. Its test in a VM, with a real `fsverity`, is
-  `not run`.
+  composefs root. `medium-migrate-finish` runs it, and fails without a composefs
+  repository. Run 53076997948 passed it with a real `fsverity`.
 
 ## Varlink interface
 
@@ -583,14 +620,14 @@ The socket is `/run/tunaos/io.tunaos.Install.Migrate`. A link to it is in
 These items remain:
 
 - Secure Boot (`secure_boot=true`) on the `--no-tpm` typed-passphrase path, CD
-  lane, and cells other than `bonito:gnome`: `not run`.
+  lane (without Secure Boot, `bonito:gnome` passes it: run 53075434464), and cells other than `bonito:gnome`: `not run`.
 - A seed in the default medium. Only a `btrfs_seed`, `btrfs_migrate` or
   `fishermand_install` dispatch sets the flag, so `Check` reports
   `supported: false` on every other medium.
 - With `fishermand`: a typed passphrase, Secure Boot, CD, an installer frontend
   on the screen and a login on the desktop are `not run`.
-- A VM test of `30-medium-composefs-verity` with a real `fsverity`, `fsverity`
-  in the live image of composefs cells, and systemd-boot cells.
+- A systemd-boot composefs cell with `fishermand`, with Secure Boot or as a CD.
+- A move that `Check` refuses for low memory, and the copy that follows.
 - New UUIDs for `/boot` and the ESP.
 
 ## Out of scope

@@ -21,7 +21,7 @@ global_platforms = ["linux/amd64", "linux/arm64"]
 # scripts/lib/btrfs_default.py reads this list.
 #
 # Composefs bases stay on ext4 until their kernel has btrfs fs-verity fix
-# 254e15591ee4 (first in v7.4-rc2). Kernels read from
+# 254e15591ee4 (v7.4-rc2 and stable 7.3.8). Kernels read from
 # installer-medium/evidence/images.json (tunaOS#6330):
 #   flounder      6.12.117+deb13-amd64 (read 2026-11-25)
 #   flounder-sid  7.3.5+deb14-amd64; 7.2.15+deb14-amd64 for the -nvidia flavors (2026-11-25)
@@ -37,7 +37,8 @@ global_platforms = ["linux/amd64", "linux/arm64"]
 #                 grouper and stingray were read from the published images, amd64
 #                 unless noted (2026-12-29; tunaOS#6328). Ubuntu's changelogs for
 #                 these kernels do not list the fix; none was found for asahi.
-# None has reached 7.4-rc2, so no cell of these bases is listed below. Run
+# marlin now has the fix; its run above used the older rule (7.4-rc2 only), so it
+# is not proven on btrfs yet. No cell of these bases is listed below. Run
 # luks-e2e.yml with allow_btrfs=true on one cell at a time once a base ships a
 # fixed kernel, and add the cell only after the run is green.
 [installer]
@@ -7617,7 +7618,7 @@ promoted = true
 # has no flavor for them and their layout is declared here. Both are composefs
 # images with a kernel older than the btrfs fs-verity fix (6.19.11 and 7.0.11
 # in the images read on 2026-11-25), so the fs-verity rule gives ext4, not
-# btrfs. Move a row to btrfs when its image ships a kernel at 7.4-rc2 or later.
+# btrfs. Move a row to btrfs when its image ships a kernel at 7.3.8 (in 7.3) or 7.4-rc2 or later.
 # live_payload = "image" marks a sibling whose image carries the live payload
 # itself (Icefish, built in with Nix): no Containerfile.live layer, no probe,
 # so the whole layout is declared (tunaOS#5291; installer-medium/README.md).

@@ -89,9 +89,9 @@ def detector_step() -> dict:
     return next(s for s in steps if s.get("id") == "filter")
 
 
-def test_only_a_later_push_without_the_label_is_reduced():
+def test_a_later_push_or_a_queue_entry_without_the_label_is_reduced():
     assert detector_step()["env"]["TUNA_PR_REDUCED"] == (
-        "${{ github.event.action == 'synchronize' && "
+        "${{ (github.event_name == 'merge_group' || github.event.action == 'synchronize') && "
         "!contains(github.event.pull_request.labels.*.name, 'full-matrix') && '1' || '0' }}"
     )
     trigger = PR_IMAGES[True]["pull_request"]

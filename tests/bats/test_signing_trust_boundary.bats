@@ -13,7 +13,9 @@ REPO_ROOT="$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)"
   workflow="${REPO_ROOT}/.github/workflows/reusable-build-image.yml"
   # The sign job's own if: condition, not just the caller's trigger — a
   # belt-and-suspenders check independent of how the workflow is invoked.
-  grep -A5 '^  sign:' "$workflow" | grep -q "github.event_name != 'pull_request'"
+  # Queued code is not merged yet either, so it must not be signed.
+  grep -A5 '^  sign:' "$workflow" | grep -qF \
+    '!contains(fromJSON('\''["pull_request","merge_group"]'\''), github.event_name)'
 }
 
 @test "reusable-build-artifacts.yml is not pull_request-triggered" {
