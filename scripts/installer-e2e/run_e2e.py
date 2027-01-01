@@ -954,54 +954,10 @@ def root_shell(args):
     return root
 
 
-# Test branch only: show every boot entry and the crypttab, and send the next
-# boot to the serial console, which the log of a failed lane prints.
-DIAG_ENTRIES = (
-    "esp=$(lsblk -prno NAME,PARTTYPE | awk 'tolower($2)==\"c12a7328-f81f-11d2-ba4b-00a0c93ec93b\"{print $1; exit}'); "
-    "mkdir -p /run/diag; mount $esp /run/diag 2>&1; cat /proc/cmdline; cat /etc/crypttab; "
-    "lsblk -o NAME,TYPE,FSTYPE,UUID,PARTTYPE,MOUNTPOINTS; "
-    "for f in $(find /run/diag -name '*.conf' -path '*entries*'); do echo \"== $f\"; cat $f; done; sync; umount /run/diag 2>&1; true"
-)
-
-
-DIAG_BOOT = {}
-
-
-def diag_look(qmp, ppm, keys):
-    """Test branch only: what the screen shows while a switched boot is awaited, in the job log."""
-    import base64
-
-    if "start" not in DIAG_BOOT:
-        return
-    age = time.monotonic() - DIAG_BOOT["start"]
-    for mark in (30, 60, 120, 240, 420, 500):
-        if age < mark or mark in DIAG_BOOT:
-            continue
-        DIAG_BOOT[mark] = True
-        try:
-            if mark == 420 and keys:
-                print("DIAG typing the key without a visible prompt", flush=True)
-                qmp.send_keys(*keys[0], "ret")
-                return
-            qmp.screendump(ppm)
-            png = to_png(ppm, ppm.with_suffix(".png"))
-            print(f"DIAG screen at {mark}s: {ocr_fallback.ocr_text(png)!r}", flush=True)
-            data = base64.b64encode(Path(png).read_bytes()).decode()
-            if len(data) < 400000:
-                for i in range(0, len(data), 4000):
-                    print(f"DIAGPNG{mark} {data[i:i + 4000]}", flush=True)
-        except Exception as exc:
-            print(f"DIAG look: {exc}", flush=True)
-        return
-
-
 def reboot_to(root, unlock, record, want):
     """Restart the guest, wait for the new boot and check that it started WANT; raises DriverError."""
     _, before = root("cat /proc/sys/kernel/random/boot_id")
-    print("DIAG entries before the reboot:\n" + root(DIAG_ENTRIES, timeout=60)[1], flush=True)
     root("systemctl reboot", timeout=30)
-    DIAG_BOOT.clear()
-    DIAG_BOOT["start"] = time.monotonic()
     deadline = time.monotonic() + 600
     while time.monotonic() < deadline:
         time.sleep(10)
@@ -1437,7 +1393,6 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
             if not tpm_fallback:
                 keys = getattr(args, "recovery_key_candidates", None) or [getattr(args, "recovery_key", None)]
                 tpm_fallback.append(TpmFallback(keys, time.monotonic()))
-            diag_look(qmp, shots / f"{boot}-diag.ppm", tpm_fallback[0].keys)
             if tpm_fallback[0].step(qmp, shots / f"{boot}-unlock-probe.ppm", time.monotonic()):
                 shot(f"unlock-recovery-key-{tpm_fallback[0].typed}")
                 # The TPM opened the first installed boot and not this one.
@@ -1446,7 +1401,6 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
                 if stage_results and stage_results[-1].get("id") == "switch-rollback":
                     stage_results[-1]["disk-passphrase-asked"] = True
             return
-        diag_look(qmp, shots / f"{boot}-diag.ppm", [E2E_PASSWORD])
         type_passphrase()
 
     # The greeter restart of the visual receipt has its own fallback: a key
