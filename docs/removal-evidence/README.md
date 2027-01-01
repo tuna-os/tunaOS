@@ -13,6 +13,11 @@ from it through `build_scripts/30-image-packages.sh`, with a temporary
 `image-packages.tsv` (`scripts/removal-build-check.py`). A safe removal must
 succeed and write `usr/share/tunaos/package-removal.tsv`; a protected package
 (`bootc`) must fail with `::error::protected`. Any other code fails the leg.
+Grouper's stock base ends in `build_scripts/bootc/mount-system.sh`, which runs
+`rm -rf /var`. The check recreates apt's state directories
+(`/var/lib/apt/lists/partial`, `/var/cache/apt/archives/partial`, `/var/log/apt`)
+in its derived Containerfile, so `apt-get update` can run. No build script or
+protection changes.
 This is the `image-build` level's removal proof, not a record: a run id goes
 into a record only after a maintainer reviews it.
 

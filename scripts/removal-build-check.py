@@ -37,10 +37,23 @@ CELLS = {
 
 CONTAINERFILE = """\
 FROM {base}
-RUN --mount=type=tmpfs,dst=/opt --mount=type=tmpfs,dst=/tmp \\
+{prepare}RUN --mount=type=tmpfs,dst=/tmp \\
     --mount=type=bind,source=build_scripts,target=/run/context/build_scripts \\
     /run/context/build_scripts/30-image-packages.sh
 """
+
+# Containerfile.ubuntu ends its base stage with build_scripts/bootc/finalize.sh ->
+# mount-system.sh, which runs `rm -rf /var` and recreates only /var/lib/dpkg and
+# /var/tmp. pkg_refresh (`apt-get update`) does not create apt's state directories
+# as pkg_install does, so a derived build FROM that image would stop at
+# "repository metadata refresh failed" before reaching the removal. Recreate them
+# here, in the harness; no build script or protection changes.
+APT_STATE = "RUN mkdir -p /var/lib/apt/lists/partial /var/cache/apt/archives/partial /var/log/apt\n"
+
+
+def containerfile(base: str, manager: str) -> str:
+    """The derived image's Containerfile: the real 30-image-packages.sh step over `base`."""
+    return CONTAINERFILE.format(base=base, prepare=APT_STATE if manager == "apt" else "")
 
 
 def error_codes(log: str) -> list[str]:
@@ -66,19 +79,34 @@ def judge_protected(rc: int, log: str) -> str | None:
     codes = error_codes(log)
     if "protected" in codes:
         return None
-    return f"the protected build failed with {', '.join(codes) or 'no ::error:: code'}, not protected"
+    return (
+        f"the protected build failed with {', '.join(codes) or 'no ::error:: code'}, not protected"
+    )
 
 
 def rows(cell: dict, variant: str, kinds: list[tuple[str, str]]) -> str:
     return "".join(f"{variant}\t{cell['manager']}\t{kind}\t{name}\n" for kind, name in kinds)
 
 
-def build(context: Path, image: str, base: str, log: Path) -> int:
-    containerfile = context / "Containerfile"
-    containerfile.write_text(CONTAINERFILE.format(base=base))
+def build(context: Path, image: str, base: str, manager: str, log: Path) -> int:
+    containerfile_path = context / "Containerfile"
+    containerfile_path.write_text(containerfile(base, manager))
     proc = subprocess.run(
-        ["podman", "build", "--pull=never", "-f", str(containerfile), "-t", image, str(context)],
-        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False,
+        [
+            "podman",
+            "build",
+            "--pull=never",
+            "-f",
+            str(containerfile_path),
+            "-t",
+            image,
+            str(context),
+        ],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        check=False,
     )
     log.write_text(proc.stdout)
     sys.stdout.write(proc.stdout)
@@ -88,7 +116,10 @@ def build(context: Path, image: str, base: str, log: Path) -> int:
 def read_receipt(image: str) -> str | None:
     proc = subprocess.run(
         ["podman", "run", "--rm", "--entrypoint", "cat", image, f"/{RECEIPT}"],
-        stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=False,
     )
     return proc.stdout if proc.returncode == 0 else None
 
@@ -119,7 +150,7 @@ def main(argv: list[str]) -> int:
         # then runs last, as in a real build.
         context = stage(variant, [("add", cell["safe"]), ("remove", cell["safe"])], work)
         image = f"localhost/removal-check-{variant}:safe"
-        rc = build(context, image, base, log_dir / "safe.log")
+        rc = build(context, image, base, cell["manager"], log_dir / "safe.log")
         reason = judge_safe(rc, read_receipt(image) if rc == 0 else None, cell["safe"])
         print(f"removal-check {variant} safe: exit {rc}: {reason or 'pass'}")
         if reason:
@@ -127,10 +158,12 @@ def main(argv: list[str]) -> int:
 
         context = stage(variant, [("remove", cell["protected"])], work)
         image = f"localhost/removal-check-{variant}:protected"
-        rc = build(context, image, base, log_dir / "protected.log")
+        rc = build(context, image, base, cell["manager"], log_dir / "protected.log")
         log = (log_dir / "protected.log").read_text()
         reason = judge_protected(rc, log)
-        print(f"removal-check {variant} protected: exit {rc}, codes {error_codes(log)}: {reason or 'pass'}")
+        print(
+            f"removal-check {variant} protected: exit {rc}, codes {error_codes(log)}: {reason or 'pass'}"
+        )
         if reason:
             failures.append(f"protected: {reason}")
     for failure in failures:
