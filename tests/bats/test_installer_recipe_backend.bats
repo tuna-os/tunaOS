@@ -311,6 +311,19 @@ probe_btrfs() {
   [[ "$output" == *"filesystem=ext4"* ]]
 }
 
+@test "btrfs opt-in: stable 7.3.8 has the fs-verity fix, 7.3.7 and Ubuntu's 7.3.0-N do not" {
+  add_systemd_boot
+  set_os_release arch
+  local pair
+  for pair in 7.3.7-arch1-1:ext4 7.3.8-arch1-1:btrfs 7.3.11-arch1-2:btrfs 7.3.0-23-generic:ext4 7.2.15+deb14-amd64:ext4; do
+    rm -rf "$FIXTURE/usr/lib/modules"
+    add_kernel "${pair%%:*}"
+    probe_btrfs
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"filesystem=${pair#*:}"* ]]
+  done
+}
+
 @test "btrfs opt-in: 7.4-rc1 is too old, 7.4-rc2 is enough" {
   add_systemd_boot
   set_composefs yes

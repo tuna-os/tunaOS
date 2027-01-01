@@ -23,6 +23,7 @@ rule, so the cell list cannot drift from the matrix:
 
 import importlib.util
 import json
+import os
 import re
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -57,6 +58,11 @@ MAX_CHUNK_BYTES = 256 << 20
 # 2026-11-22 from the variants.*.base_image pins in tunaos.toml: yellowfin and
 # albacore carry almalinux-bootc:10, skipjack carries centos-bootc:stream10.
 EL10_BASE = re.compile(r"almalinux|centos-bootc|eln-bootc")
+# 1: build a btrfs seed medium (tunaOS#4908). The image scan is older than the
+# image, so a composefs cell can still say ext4 although its kernel now has the
+# btrfs fs-verity fix. Such a cell then takes btrfs, and verify-cell-layout.sh
+# stops the build unless the probe of the real image says btrfs too.
+SEED_ENV = "MEDIUM_BTRFS_SEED"
 CELL = re.compile(r"[a-z0-9][a-z0-9-]*:[a-z0-9][a-z0-9-]*")
 COMMIT = re.compile(r"[0-9a-f]{40}")
 MAX_DECLARED = 64
@@ -668,6 +674,8 @@ def resolve(primary, evidence=None, strict=True):
                         "or ext4 without the btrfs fs-verity fix"
                     )
                 layout["filesystem"] = explicit["filesystem"]
+            if (layout["backend"], layout["filesystem"]) == ("composefs", "ext4") and os.environ.get(SEED_ENV) == "1":
+                layout["filesystem"] = "btrfs"
             # A cell claims only the platforms its probe measured (tunaOS#5425):
             # tunaos.toml may build more, but the evidence decides what is supported.
             measured = [p.split("/")[1] for p in [record.get("platform")] if p and "/" in p]

@@ -7,7 +7,10 @@
 # medium-migrate-btrfs moves the root only. This copies the ESP and /boot of
 # the medium over the ESP and /boot of TARGET_DISK, points the boot entry at
 # the new root and its LUKS volume, and removes the live entry. The medium is
-# only read. GRUB/ostree media only: a systemd-boot medium has no /boot.
+# only read.
+# A systemd-boot medium has no /boot: its entries and kernels are on the ESP, so
+# only the ESP is copied. bootc writes no root= in such an entry. The initrd then
+# finds the LUKS volume by its partition type (systemd-gpt-auto-generator).
 # On a composefs system, 30-medium-composefs-verity then makes fs-verity strict.
 #
 # The block copy keeps the UUIDs of /boot and of the ESP: the grub.cfg on the
@@ -16,7 +19,7 @@
 #
 # Every refusal (2 or 3) comes before the first write to a disk. --dry-run makes
 # the same checks, prints the commands and writes to no disk.
-# Exit status: 2 this session is not a finished migration of a GRUB medium,
+# Exit status: 2 this session is not a finished migration,
 # 3 TARGET_DISK is refused, 1 a step failed.
 # Env: MIGRATE_CMDLINE and MIGRATE_RUN replace /proc/cmdline and /run in
 # tests, MIGRATE_SYS_BLOCK /sys/class/block, MEDIUM_POST_FINISH the path of
@@ -130,19 +133,27 @@ tpm=()
 ! grep -qE '^ *[0-9]+: *systemd-tpm2$' <<<"${header}" || tpm=(--tpm2)
 
 # --- the boot partitions
+parts() { lsblk -nrpo NAME,PARTTYPE "$1" | awk -v t="$2" 'tolower($2) == t { print $1 }'; }
 # part STATUS DISK GPT_TYPE WHAT
 part() {
 	local found
-	found="$(lsblk -nrpo NAME,PARTTYPE "$2" | awk -v t="$3" 'tolower($2) == t { print $1 }')"
+	found="$(parts "$2" "$3")"
 	[[ -n "${found}" && "${found}" != *$'\n'* ]] ||
-		refuse "$1" "$2 must have one $4 partition (a GRUB layout); it has: ${found:-none}"
+		refuse "$1" "$2 must have one $4 partition; it has: ${found:-none}"
 	echo "${found}"
 }
 medium_esp="$(part 2 "${medium}" "${ESP_TYPE}" ESP)"
-medium_boot="$(part 2 "${medium}" "${BOOT_TYPE}" /boot)"
 esp="$(part 3 "${disk}" "${ESP_TYPE}" ESP)"
-boot="$(part 3 "${disk}" "${BOOT_TYPE}" /boot)"
-for pair in "${medium_esp} ${esp}" "${medium_boot} ${boot}"; do
+pairs=("${medium_esp} ${esp}")
+# No /boot partition: the ESP must then have the systemd-boot entries, see below.
+grub=0
+if [[ -n "$(parts "${medium}" "${BOOT_TYPE}")" ]]; then
+	grub=1
+	medium_boot="$(part 2 "${medium}" "${BOOT_TYPE}" /boot)"
+	boot="$(part 3 "${disk}" "${BOOT_TYPE}" /boot)"
+	pairs+=("${medium_boot} ${boot}")
+fi
+for pair in "${pairs[@]}"; do
 	read -r from to <<<"${pair}"
 	need="$(lsblk -bdnro SIZE "${from}")"
 	room="$(lsblk -bdnro SIZE "${to}")"
@@ -196,17 +207,35 @@ has_entry() {
 	done
 	return 1
 }
+# finds_root BOOT_DIR UUID [KARG...]: an entry that is not live starts the root
+# with that UUID. On systemd-boot it can also name no root at all (gpt-auto).
+finds_root() {
+	local entry options dir="$1" uuid="$2"
+	shift 2
+	! has_entry "${dir}" "root=UUID=${uuid}" "$@" || return 0
+	[[ "${grub}" = 0 ]] || return 1
+	for entry in "${dir}"/loader/entries/*.conf; do
+		[[ -f "${entry}" ]] || continue
+		options=" $(sed -n 's/^options[[:space:]]*//p' "${entry}") "
+		[[ "${options}" = *" tunaos.live "* || "${options}" = *" root="* ]] || return 0
+	done
+	return 1
+}
 case "$(uname -m)" in
 aarch64) loader=BOOTAA64.EFI ;;
 *) loader=BOOTX64.EFI ;;
 esac
-# noload: a read-only ext4 mount can still write, to replay the journal.
-from="$(look "${medium_boot}" "${work}/medium-boot" ext4 ro,noload)"
-[[ -d "${from}/grub2" || -d "${from}/grub" ]] ||
-	refuse 2 "/boot of the medium has no GRUB directory: not a GRUB medium"
-has_entry "${from}" "root=UUID=${old_uuid}" ||
-	refuse 2 "/boot of the medium has no boot entry for the installed system with root=UUID=${old_uuid}"
+if [[ "${grub}" = 1 ]]; then
+	# noload: a read-only ext4 mount can still write, to replay the journal.
+	from="$(look "${medium_boot}" "${work}/medium-boot" ext4 ro,noload)"
+	[[ -d "${from}/grub2" || -d "${from}/grub" ]] ||
+		refuse 2 "/boot of the medium has no GRUB directory: not a GRUB medium"
+	finds_root "${from}" "${old_uuid}" ||
+		refuse 2 "/boot of the medium has no boot entry for the installed system with root=UUID=${old_uuid}"
+fi
 from="$(look "${medium_esp}" "${work}/medium-esp" vfat ro)"
+[[ "${grub}" = 1 ]] || finds_root "${from}" "${old_uuid}" ||
+	refuse 2 "the medium has no /boot partition, and its ESP has no boot entry for the installed system"
 [[ -f "${from}/EFI/BOOT/${loader}" ]] || refuse 2 "the ESP of the medium has no EFI/BOOT/${loader}"
 for dir in medium-esp medium-boot; do
 	# Not mounted when the live system has the partition mounted.
@@ -218,23 +247,27 @@ if [[ "${dry}" = 0 ]]; then
 	printf '{"%s": "%s"}\n' "${old_uuid}" "${new_uuid}" >"${work}/uuids.json"
 	sync
 fi
-run dd "if=${medium_esp}" "of=${esp}" bs=4M conv=fsync status=none
-run dd "if=${medium_boot}" "of=${boot}" bs=4M conv=fsync status=none
+for pair in "${pairs[@]}"; do
+	run dd "if=${pair% *}" "of=${pair#* }" bs=4M conv=fsync status=none
+done
 
 # A second mount of the live file system, at its top level. /sysroot stays
 # read-only.
 run mount -o rw,subvolid=5 "${root_dev}" "${work}/root"
-run mount -o rw "${boot}" "${work}/root/boot"
+[[ "${grub}" = 0 ]] || run mount -o rw "${boot}" "${work}/root/boot"
 run mount -o rw "${esp}" "${work}/esp"
 
 # --- the boot files
 echo "medium-migrate-finish: root UUID ${old_uuid} -> ${new_uuid}"
 run python3 "${finish_py}" "${work}/root" "${work}/esp" "${work}/uuids.json" --luks "${luks_uuid}" "${tpm[@]}"
-run rm -rf -- "${work:?}/esp/EFI/tunaos-live"
+# The live kernel or initrd of the GRUB and of the systemd-boot medium.
+run rm -rf -- "${work:?}/esp/EFI/tunaos-live" "${work:?}/esp/EFI/Linux/medium-live"
 
+entries="${work}/esp"
+[[ "${grub}" = 0 ]] || entries="${work}/root/boot"
 if [[ "${dry}" = 0 ]]; then
-	! grep -qsw tunaos.live "${work}"/root/boot/loader/entries/*.conf || refuse 1 "a boot entry still starts the live system"
-	has_entry "${work}/root/boot" "root=UUID=${new_uuid}" "rd.luks.uuid=${luks_uuid}" ||
+	! grep -qsw tunaos.live "${entries}"/loader/entries/*.conf || refuse 1 "a boot entry still starts the live system"
+	finds_root "${entries}" "${new_uuid}" "rd.luks.uuid=${luks_uuid}" ||
 		refuse 1 "no boot entry names root=UUID=${new_uuid} and rd.luks.uuid=${luks_uuid}"
 	[[ -f "${work}/esp/EFI/BOOT/${loader}" ]] || refuse 1 "the ESP has no EFI/BOOT/${loader}"
 fi
@@ -244,7 +277,7 @@ run env "MEDIUM_FINISH_ROOT=${work}/root" "MEDIUM_FINISH_ESP=${work}/esp" \
 if [[ "${dry}" = 0 ]]; then
 	sync
 	umount "${work:?}/esp"
-	umount "${work:?}/root/boot"
+	[[ "${grub}" = 0 ]] || umount "${work:?}/root/boot"
 	umount "${work:?}/root"
 fi
 

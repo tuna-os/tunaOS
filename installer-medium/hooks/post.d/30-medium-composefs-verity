@@ -19,7 +19,7 @@
 # Unless composefs is required, a root with no repository or no entry with the
 # karg (ostree cells) is skipped.
 #
-# No published cell reaches this hook: composefs cells use systemd-boot and ext4.
+# No published cell reaches this hook: composefs cells use ext4.
 #
 # An object is named by its sha512 fs-verity digest with 4 KiB blocks
 # (objects/ab/cdef… is abcdef…). Verity cannot be disabled on a file, so the

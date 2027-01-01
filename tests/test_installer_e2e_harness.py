@@ -4407,7 +4407,6 @@ def test_the_migrate_script_parses():
         ({"SIGNATURE": "0x0 xfs"}, "signature"),
         ({"SEED_DISK": "TARGET"}, "medium"),
         ({"ROOTFS": "tmpfs"}, "btrfs"),
-        ({"NO_BOOT": "1"}, "GRUB"),
         ({"STDIN": ""}, "passphrase"),
     ],
 )
@@ -4420,6 +4419,15 @@ def test_the_disk_guard_writes_nothing_to_a_wrong_target(migrate_guest, env, mes
     facts, calls, _ = run(**env)
     assert message in facts["problem"] and calls == ""
     assert "replies" not in facts
+
+
+def test_a_systemd_boot_medium_gets_no_boot_partition(migrate_guest):
+    tmp, run = migrate_guest
+    run(NO_BOOT="1")
+    table = (tmp / "table").read_text().lower().split()
+    assert [w for w in table if w.startswith("type=")] == [
+        "type=c12a7328-f81f-11d2-ba4b-00a0c93ec93b", "type=4f68bce3-e8cd-4db1-96e7-fbcaf984b709"
+    ]
 
 
 @pytest.fixture

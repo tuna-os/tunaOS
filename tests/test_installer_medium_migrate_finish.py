@@ -346,6 +346,53 @@ def _composefs(tmp):
     obj.write_text("x")
 
 
+def _systemd_boot(tmp, options="rw composefs=?abc quiet"):
+    """A systemd-boot composefs medium: no /boot, the entries and kernels on the ESP."""
+    _composefs(tmp)
+    esp = tmp / "medium/esp"
+    (esp / "loader/entries").mkdir(parents=True)
+    (esp / "loader/loader.conf").write_text("timeout 5\ndefault medium-live.conf\n")
+    (esp / "loader/entries/bootc_marlin.conf").write_text(f"title Marlin\nlinux /EFI/Linux/abc/vmlinuz\noptions {options}\n")
+    (esp / "loader/entries/medium-live.conf").write_text(
+        f"title Live\nlinux /EFI/Linux/abc/vmlinuz\noptions ro composefs=?abc root=UUID={OLD} tunaos.live\n"
+    )
+    (esp / "EFI/Linux/medium-live").mkdir(parents=True)
+    (esp / "EFI/Linux/medium-live/live.initrd").write_text("i")
+    return {"MEDIUM_BOOT": "", "TARGET_BOOT": ""}
+
+
+@pytest.mark.parametrize("root", ["", f" root=UUID={OLD}"], ids=["gpt-auto", "root-karg"])
+def test_a_systemd_boot_medium_boots_from_the_esp_alone(moved, root):
+    tmp, run = moved
+    env = _systemd_boot(tmp, f"rw composefs=?abc quiet{root}")
+    done, calls = run("/dev/vdb", **env)
+    assert done.returncode == 0, done.stderr
+    assert [c.split()[1:3] for c in calls if c.startswith("dd ")] == [["if=/dev/sda1", "of=/dev/vdb1"]]
+    entries = tmp / "disk/esp/loader/entries"
+    assert [p.name for p in entries.iterdir()] == ["bootc_marlin.conf"]
+    options = next(x for x in (entries / "bootc_marlin.conf").read_text().splitlines() if x.startswith("options")).split()
+    # No root= stays so: systemd-gpt-auto-generator finds the LUKS volume.
+    want = [f"root=UUID={NEW}", f"rd.luks.uuid={LUKS}"] if root else []
+    assert [a for a in options if a.startswith(("root=", "rd.luks"))] == want
+    assert "composefs=abc" in options
+    assert "medium-live" not in (tmp / "disk/esp/loader/loader.conf").read_text()
+    assert not (tmp / "disk/esp/EFI/Linux/medium-live").exists()
+    assert [c for c in calls if c.startswith("efibootmgr")]
+    assert [p.name for p in (tmp / "run").iterdir()] == ["medium-seed-dev"]
+
+
+@pytest.mark.parametrize("dry", [[], ["--dry-run"]], ids=["real", "dry"])
+@pytest.mark.parametrize("spoil", ["live-only", "other-root"])
+def test_a_systemd_boot_medium_with_no_entry_for_this_root_is_refused(moved, dry, spoil):
+    tmp, run = moved
+    env = _systemd_boot(tmp, "rw composefs=?abc root=UUID=99999999-9999-4999-8999-999999999999")
+    if spoil == "live-only":
+        (tmp / "medium/esp/loader/entries/bootc_marlin.conf").unlink()
+    done, calls = run(*dry, "/dev/vdb", **env)
+    assert done.returncode == 2 and "no boot entry" in done.stderr, done.stderr
+    assert writes(calls) == []
+
+
 def _host_tools_without(tmp, name):
     """A directory of links to every tool on PATH except `name`, which a host may have."""
     host = tmp / "host"

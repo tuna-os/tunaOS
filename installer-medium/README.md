@@ -16,7 +16,7 @@ generated table.
 |---|---|
 | Frontend | `[installer_medium.frontends]` maps the desktop of the flavor to a directory in `frontends/`. The desktop is the flavor up to its first dash: `kde-nvidia` uses `kde`. |
 | Bootloader, backend | The installer recipe probe on the published image, recorded in `evidence/images.json`. |
-| Filesystem | The same probe with the btrfs opt-in. EL bases and Fedora ELN (no btrfs module) get xfs. Other bases get btrfs. A composefs image on a kernel older than 7.4-rc2 gets ext4. |
+| Filesystem | The same probe with the btrfs opt-in. EL bases and Fedora ELN (no btrfs module) get xfs. Other bases get btrfs. A composefs image on a kernel without the btrfs fs-verity fix (7.3.8 in 7.3, or 7.4-rc2) gets ext4. |
 | Architectures | `platforms` of the flavor, else of the variant. |
 
 Each cell has one status:

@@ -198,7 +198,12 @@ PY
 		live_cpio="${ESP}/EFI/Linux/medium-live/live.initrd"
 		mkdir -p "$(dirname "${live_cpio}")"
 		mkdir -p "${MNT}/tmp/medium-cpio/usr/lib/composefs"
-		cp -a "${HERE}/live/setup-root-conf.toml" "${MNT}/tmp/medium-cpio/usr/lib/composefs/setup-root-conf.toml"
+		# Not on a btrfs seed medium (tunaOS#6497): its root is writable through
+		# the zram sprout. With this file /etc and /var of the live session are
+		# in a tmpfs, and the move to the disk would not carry them. Without it
+		# they are the directories of the deployment, as on the installed disk.
+		[[ "${MEDIUM_BTRFS_SEED:-0}" = 1 ]] ||
+			cp -a "${HERE}/live/setup-root-conf.toml" "${MNT}/tmp/medium-cpio/usr/lib/composefs/setup-root-conf.toml"
 		# The loop attach of a CD boot (medium-sr0, tunaOS#4913). The module
 		# is in the initramfs that Containerfile.live builds on a dracut
 		# image. An image with no dracut keeps its own initramfs, and a
