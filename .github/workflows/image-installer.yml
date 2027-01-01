@@ -605,10 +605,14 @@ jobs:
           sudo apt-get update
           # wl-clipboard: run_e2e.py copies wl-paste into a live guest that has
           # none, to read the copied recovery key (bonito:cosmic).
+          # systemd-ukify, systemd-boot-efi: build-live-addon.sh builds the live
+          # addon of a sealed-UKI cell with ukify and its addon stub
+          # ("ukify: command not found", icefish:gnome run 46970920435).
           # xorriso: repart/verify-hybrid.sh reads the El Torito catalog of the medium.
           sudo apt-get install -y podman qemu-system-x86 qemu-utils ovmf swtpm swtpm-tools \
             openssh-client skopeo zstd tesseract-ocr ffmpeg btrfs-progs flatpak wl-clipboard xorriso \
-            python3-pil python3-yaml librsvg2-bin imagemagick
+            python3-pil python3-yaml librsvg2-bin imagemagick \
+              systemd-ukify systemd-boot-efi
           # sbverify: secure-boot/stage-medium.sh checks the signed chain with it.
           # env_keep: the build step passes the mode to build-medium.sh through sudo.
           if [[ "$SECURE_BOOT" == "true" ]]; then

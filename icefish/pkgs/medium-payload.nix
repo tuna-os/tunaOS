@@ -13,14 +13,20 @@
   lib,
   runCommand,
   bash,
+  python3,
+  gnugrep,
   desktop,
+  projectName,
   tunaos,
   fishermand,
   frontend,
 }:
 runCommand "medium-payload-${desktop}"
   {
-    nativeBuildInputs = [ bash ];
+    nativeBuildInputs = [
+      bash
+      python3
+    ];
     passthru = { inherit frontend; };
   }
   ''
@@ -54,7 +60,42 @@ runCommand "medium-payload-${desktop}"
     MEDIUM_GNOME_FRONTEND=gnome-setup MEDIUM_PAYLOAD="$work" MEDIUM_FRONTENDS_DIR="$TMPDIR/frontends" \
       bash "$TMPDIR/frontends/install-frontend.sh" ${lib.escapeShellArg desktop} "$root"
 
-    patchShebangs "$root/usr/libexec"
+    # Containerfile.live's live-identity.sh step: the launcher, the GNOME
+    # extension and the polkit action name the project.
+    identity="$root/usr/share/tunaos/identity-config.env"
+    mkdir -p "''${identity%/*}"
+    printf 'TUNAOS_PROJECT_NAME=%q\n' ${lib.escapeShellArg projectName} >"$identity"
+    LIVE_IDENTITY_ROOT="$root" bash ${tunaos}/installer-medium/live-identity.sh
+    rm "$identity"
+    rmdir "''${identity%/*}"
+
+    # A NixOS root has no /usr/bin and no /usr/share/icons. The live session of
+    # image-installer run 53092916417 stopped on "/usr/bin/python3: bad
+    # interpreter" and "/usr/bin/gnome-setup: No such file or directory".
+    patchShebangs "$root"
+    substituteInPlace "$root/usr/libexec/medium-live-gnome-setup" \
+      --replace-fail /usr/bin/gnome-setup ${frontend}/bin/gnome-setup
+    substituteInPlace "$root/usr/share/polkit-1/rules.d/50-tunaos-medium-live.rules" \
+      --replace-fail /usr/bin/grep ${gnugrep}/bin/grep
+    substituteInPlace "$root/usr/share/applications/org.gnome.Setup.desktop" \
+      --replace-fail Icon=/usr/share/ "Icon=$root/usr/share/"
+
+    # Fail here, not on a booted medium: no script may name an interpreter or a
+    # program in /usr/bin. Comments may.
+    bad=0
+    while IFS= read -r -d "" file; do
+      IFS= read -r first <"$file" || true
+      case "$first" in
+      "#!${builtins.storeDir}/"*) ;;
+      "#!"*) echo "medium-payload: $file: interpreter outside the store: $first" >&2; bad=1 ;;
+      *) continue ;;
+      esac
+      if sed 1d "$file" | grep -nE '^[^#]*/usr/s?bin/' >&2; then
+        echo "medium-payload: $file runs a program from /usr/bin" >&2
+        bad=1
+      fi
+    done < <(grep -rlIZ '^#!' "$root/usr/libexec" "$root/usr/lib/medium-live")
+    [ "$bad" = 0 ]
 
     ln -s root/usr/share "$out/share"
     mkdir -p "$out/lib"
