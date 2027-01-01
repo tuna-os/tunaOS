@@ -62,6 +62,23 @@ def test_a_missing_panel_fails(tmp_path, wallpaper):
     assert gate.main([str(picture), str(wallpaper), "wallpaper"]) == 0
 
 
+@pytest.mark.parametrize("gain, offset", [(0.5, 0), (0.3, 0), (0.6, 100)])
+def test_a_dimmed_wallpaper_is_no_panel(tmp_path, gain, offset):
+    bright = tmp_path / "bright.png"
+    Image.linear_gradient("L").rotate(90).point(lambda v: 150 + v * 100 // 255).resize((1280, 800)).save(bright)
+    picture = Image.open(bright).point(lambda v: int(v * gain + offset))
+    dimmed = tmp_path / "dimmed.png"
+    picture.save(dimmed)
+    found = gate.measure(dimmed, bright)
+    assert found["wallpaper"] > gate.MIN_WALLPAPER
+    assert found["panel"] < gate.MIN_PANEL
+    for x in range(600, 680):
+        for y in range(8, 20):
+            picture.putpixel((x, y), 0 if offset else 255)
+    picture.save(dimmed)
+    assert gate.measure(dimmed, bright)["panel"] >= gate.MIN_PANEL
+
+
 @pytest.mark.parametrize("colour", ["black", "#404040", "white"])
 def test_an_empty_screen_fails(tmp_path, wallpaper, colour):
     path = tmp_path / "empty.png"

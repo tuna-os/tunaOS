@@ -94,6 +94,12 @@ def test_a_rebranded_config_rebrands_the_generated_files(tmp_path):
     assert "#123456" in files["gtk3-branding.css"]
     assert "#123456" in files["niri-branding.kdl"]
     assert 'Some("#123456FF")' in files["cosmic-opt-accent.ron"]
+    # Builder: hex string. Resolved theme: palette's Srgb (0x12/255, ...).
+    assert 'Some("#123456FF")' in files["cosmic-opt-hint.ron"]
+    assert files["cosmic-theme-hint.ron"] == "Some((red: 0.070588, green: 0.203922, blue: 0.337255))\n"
+    hints = dict(line.split("\t")[1:] for line in files["snap-files.tsv"].splitlines() if line.split("\t")[1].endswith("/window_hint"))
+    assert {src for dest, src in hints.items() if ".Builder/" in dest} == {"cosmic-opt-hint.ron"}
+    assert {src for dest, src in hints.items() if ".Builder/" not in dest} == {"cosmic-theme-hint.ron"}
     assert "accent-color='teal'" in files["95_tuna_branding.gschema.override"]
     assert "Examplefish OS" in files["niri-waybar-config.jsonc"]
 

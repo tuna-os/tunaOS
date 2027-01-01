@@ -416,6 +416,10 @@ def generate(root: Path, config_path: Path, image_id: str, out: Path) -> dict:
     (out / "cosmic-opt-accent.ron").write_text(opt_accent)
     (out / "cosmic-opt-hint.ron").write_text(opt_hint)
     (out / "cosmic-theme-accent.ron").write_text(theme_accent)
+    # The resolved theme declares window_hint as a plain palette Srgb; only the
+    # builder reads a hex string there (cosmic-theme/src/model/theme.rs).
+    hint = ", ".join(f"{name}: {value / 255:.6f}" for name, value in zip(("red", "green", "blue"), _hex_rgb(accent_hex)))
+    (out / "cosmic-theme-hint.ron").write_text(f"Some(({hint}))\n")
 
     # Niri branding files.
     (out / "niri-branding.kdl").write_text(
@@ -514,7 +518,7 @@ def generate(root: Path, config_path: Path, image_id: str, out: Path) -> dict:
             ("cosmic-desktop-session", f"usr/share/cosmic/com.system76.CosmicTheme.{mode}.Builder/v2/window_hint", "cosmic-opt-hint.ron"),
             ("cosmic-desktop-session", f"usr/share/cosmic/com.system76.CosmicTheme.{mode}/v2/accent", "cosmic-theme-accent.ron"),
             ("cosmic-desktop-session", f"usr/share/cosmic/com.system76.CosmicTheme.{mode}/v2/accent_text", "cosmic-opt-accent.ron"),
-            ("cosmic-desktop-session", f"usr/share/cosmic/com.system76.CosmicTheme.{mode}/v2/window_hint", "cosmic-opt-hint.ron"),
+            ("cosmic-desktop-session", f"usr/share/cosmic/com.system76.CosmicTheme.{mode}/v2/window_hint", "cosmic-theme-hint.ron"),
         ])
 
     (out / "snap-files.tsv").write_text("".join(f"{snap}\t{dest}\t{src}\n" for snap, dest, src in rows))
