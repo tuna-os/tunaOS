@@ -1,4 +1,4 @@
-# ADR 0021: Publish the install without a restart one image at a time
+# ADR 0022: Publish the install without a restart one image at a time
 
 - Status: accepted. The owner decided on 2027-01-01: one image at a time, GNOME first.
 - Date: 2027-01-01
