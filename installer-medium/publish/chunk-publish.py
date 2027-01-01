@@ -17,7 +17,8 @@ prints the digest to sign.
 With --receipt=FILE, the manifest carries the sha256 of the exact receipt
 bytes in RECEIPT_ANNOTATION. CI then attests a predicate whose
 receiptDigest is the same value, and tacklebox write-medium refuses an
-image whose annotation and attestation differ.
+image whose annotation and attestation differ. The script also prints an
+`installer-pin:` line on stderr with the values that Escape Hatch pins.
 
 tacklebox write-medium proves the bytes: it checks each layer digest,
 decompresses, checks each raw chunk sha256, writes in disk order, and
@@ -176,6 +177,17 @@ def main(argv):
         )
     )
     (out / "oci-layout").write_text('{"imageLayoutVersion":"1.0.0"}')
+    if receipt is not None:
+        # Escape Hatch pins these values (helper/internal/catalog/siblings.go).
+        # stdout is the manifest digest alone, so they go to the log on stderr.
+        pin = {
+            "manifestDigest": manifest_digest,
+            "sha256": config["sha256"],
+            "sizeBytes": total_size,
+            "receiptDigest": receipt_digest,
+            "compressedSize": sum({x["digest"]: x["size"] for x in layers}.values()),
+        }
+        print("installer-pin: " + json.dumps(pin), file=sys.stderr)
     print(manifest_digest)
     if "--sign" in flags:
         subprocess.run(
