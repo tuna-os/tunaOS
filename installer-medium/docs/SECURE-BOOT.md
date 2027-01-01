@@ -442,6 +442,27 @@ is unproven.**
   `SecureBoot` values come from the stage records only.
 - Both runs used QEMU with OVMF. Real hardware: not run.
 
+### `flounder:kde` with pin `cff1c01d` (#6597)
+
+Run 53069414381 (2027-01-01, commit `64045910`, `publish=false`) has the first
+pin with tuna-os/fisherman#618. Read from the job log only. **Nobody opened its
+pictures, so this pin is unproven with Secure Boot on.**
+
+- 7/7 stages `pass` on USB and CD, with a TPM. The `unlock` stage is one of them.
+- `SecureBoot` is 1 in the live and the installed system on both lanes.
+- The installed ESP is the same on both lanes: `EFI/BOOT/BOOTX64.EFI` is shim
+  (sha256 `e103c5d0...`), and `EFI/BOOT/grubx64.efi` is systemd-boot (sha256
+  `762e8f8a...`, the same file as `EFI/systemd/systemd-bootx64.efi`).
+- The run read no firmware boot entry. So it does not show that an entry starts
+  shim; the disk can also start from `EFI/BOOT/BOOTX64.EFI`.
+- Limit: the medium has the same two files on its own ESP, and
+  run 51487071813 passed before #618. So this run does not show that the new
+  step of `fishermand` wrote them.
+- It used the KDE installer that `main` had that day. The installers on Rune
+  (#6645): not run with Secure Boot on. Real hardware: not run.
+- The same three failed units as before are known (#5976).
+- Updates of shim on the installed system are not covered.
+
 - Run 51235381040 (`albacore:gnome`) had this input on, but it stopped in
   `Prepare host`, before the medium was built. So it says nothing about the
   boot chain.
@@ -457,7 +478,9 @@ With the input on:
 - The harness reads the `SecureBoot` EFI variable in the guest, in the live
   session and again in the installed system. Stage 1 or stage 5 fails when the
   value is not 1 or cannot be read. `secure_boot` in `<boot>-stages.json` holds
-  both values, and `secure_boot` in `results.json` holds the mode.
+  both values. Its `esp` field names shim and systemd-boot on the installed ESP
+  and the firmware boot entries; it is evidence and fails no stage.
+  `secure_boot` in `results.json` holds the mode.
 - The run never publishes.
 - The run has no virgl, because that path boots firmware with no Secure Boot
   store. A cell whose compositor needs virgl (COSMIC, niri) can fail for that
