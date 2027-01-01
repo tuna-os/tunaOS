@@ -310,6 +310,7 @@ def run_promote(tmp_path: Path, all_built: str, bare_exists: bool = False) -> tu
         "DEFAULT_TAG": "gnome", "MAJOR_VERSION": "", "ALL_PLATFORMS_BUILT": all_built,
         "INPUT_PLATFORMS": "linux/amd64", "MAX_RETRIES": "1",
         "CANDIDATE_DIGEST": "sha256:" + "9" * 64,
+        "STAGED_REFS": f"ghcr.io/tuna-os/skipjack@{PROMOTED_INDEX}",
     }
     assert step["run"].strip() == "scripts/promote-tags.sh"
     proc = subprocess.run(["bash", "-e", str(ROOT / step["run"].strip())], env=env, text=True,
@@ -348,7 +349,8 @@ def test_promoted_digest_step_reads_the_testing_tag_promote_wrote():
     assert promoted["env"]["INDEX_DIGEST"] == "${{ steps.tag.outputs.testing_index_digest }}"
     for name in ("Install cosign for the promoted index", "Sign the promoted index"):
         step = next(s for s in steps if s.get("name") == name)
-        assert step["if"] == "steps.tag.outputs.testing_promoted == 'true'"
+        # Both run before the tag step, so they cannot ask what it wrote.
+        assert step["if"] == "needs.manifest.outputs.all_platforms_built == 'true'"
 
 
 def test_a_withheld_promotion_reports_nothing_to_rebind(tmp_path):

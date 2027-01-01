@@ -2023,6 +2023,7 @@ jobs:
       # Build Marlin run 44720498099 (tuna, 2026-11-20): every tag was already
       # copied, then "Sign the promoted index" died on "signing digest: user
       # declined the prompt", and marlin:tuna stayed unsigned (tunaOS#4831).
+      # Signing now precedes the consumer tags (#4695).
       COSIGN_YES: "true"
     steps:
       # This job had no checkout: the resolver and login helper live in the repo.
@@ -2069,6 +2070,88 @@ jobs:
             scripts/publish-registry-login.sh "$tool" "$PUBLISH_SCOPE"
           done
 
+      - name: Install cosign for the promoted index
+        if: needs.manifest.outputs.all_platforms_built == 'true'
+        uses: sigstore/cosign-installer@v4.1.4
+        with:
+          cosign-release: v3.1.6
+
+      - name: Login cosign to GitHub Container Registry
+        if: needs.manifest.outputs.all_platforms_built == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_ACTOR: ${{ github.actor }}
+        run: echo "$GITHUB_TOKEN" | cosign login ghcr.io -u "$GHCR_ACTOR" --password-stdin
+
+      - name: Login cosign to non-owner publish registry
+        if: ${{ steps.publish_credential.outputs.mode == 'registry-secret' }}
+        env:
+          TUNAOS_PUBLISH_MODE: ${{ steps.publish_credential.outputs.mode }}
+          TUNAOS_PUBLISH_USERNAME: ${{ secrets.TUNAOS_PUBLISH_USERNAME }}
+          TUNAOS_PUBLISH_PASSWORD: ${{ secrets.TUNAOS_PUBLISH_PASSWORD }}
+          PUBLISH_SCOPE: ${{ steps.publish_credential.outputs.scope }}
+        run: scripts/publish-registry-login.sh cosign "$PUBLISH_SCOPE"
+
+      # skopeo copy --all rewrites the index it promotes: it adds the
+      # io.github.containers.compression.zstd annotation to each manifest
+      # entry, so the bare tag's index digest is not the -candidate digest the
+      # Sign job signed. Measured 2026-11-20: bonito:gnome-candidate index
+      # sha256:0752fbf9..., bonito:gnome sha256:03cd014c..., the only diff the
+      # two annotations; `cosign verify ghcr.io/tuna-os/bonito:gnome-asahi`
+      # said "no signatures found" while each platform manifest verified.
+      # Anything that verifies a tag (bootsahi, wootc, users) therefore failed.
+      # So Promote stages the candidate on <flavor>-signing, signs every index
+      # digest that wrote, in its own repository and in every alias, verifies
+      # each against the identity users pin, and only then copies those digests
+      # to the consumer tags. A failed signature moves no consumer tag (#4695).
+      - name: Stage the index for signing
+        id: stage
+        env:
+          IMAGE_NAME: ${{ env.IMAGE_NAME }}
+          IMAGE_ALIASES: ${{ inputs.image-aliases }}
+          IMAGE_REGISTRY: ${{ env.IMAGE_REGISTRY }}
+          DEFAULT_TAG: ${{ env.DEFAULT_TAG }}
+          ALL_PLATFORMS_BUILT: ${{ needs.manifest.outputs.all_platforms_built }}
+          # The index this run pushed as -candidate, and the one its gates
+          # tested. The tag can name another run's build by now.
+          CANDIDATE_DIGEST: ${{ needs.manifest.outputs.digest }}
+          INPUT_PLATFORMS: ${{ inputs.platforms }}
+          MAX_RETRIES: 4
+        run: scripts/promote-tags.sh stage
+
+      - name: Sign the promoted index
+        if: needs.manifest.outputs.all_platforms_built == 'true'
+        env:
+          PUBLISHED_REFS: ${{ steps.stage.outputs.published_refs }}
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+          SIGN_DEADLINE_MINUTES: "40"
+          SIGN_BACKOFF_CAP_SECONDS: "120"
+        run: |
+          set -euo pipefail
+          mapfile -t refs < <(printf '%s\n' "$PUBLISHED_REFS" | sed '/^$/d')
+          [[ "${#refs[@]}" -gt 0 ]] || { echo "::error::Promote recorded no published index digest"; exit 1; }
+          for ref in "${refs[@]}"; do
+            [[ "$ref" =~ ^[^@[:space:]]+@sha256:[0-9a-f]{64}$ ]] || { echo "::error::malformed published ref '$ref'"; exit 1; }
+          done
+          source "${GITHUB_WORKSPACE}/.github/scripts/cosign-retry.sh"
+          identity="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/reusable-build-image.yml@${GITHUB_REF}"
+          issuer="https://token.actions.githubusercontent.com"
+          for ref in "${refs[@]}"; do
+            cosign_retry cosign sign "$ref"
+            cosign_retry cosign verify "$ref" \
+              --certificate-identity "$identity" \
+              --certificate-oidc-issuer "$issuer" >/dev/null
+          done
+          # The release-key signature (#4695). Only here: the key names no
+          # branch, so only an image that passed the gates on the default branch
+          # may get it.
+          for ref in "${refs[@]}"; do
+            # --recursive: an alias repository has its own platform manifests.
+            bash icefish/ci/sign-key.sh "$ref" --recursive
+          done
+          echo "Signed and verified ${#refs[@]} index reference(s) to promote: ${refs[*]}" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Pull Image and Apply Tags
         id: tag
         env:
@@ -2082,70 +2165,9 @@ jobs:
           # tested. The tag can name another run's build by now.
           CANDIDATE_DIGEST: ${{ needs.manifest.outputs.digest }}
           INPUT_PLATFORMS: ${{ inputs.platforms }}
+          STAGED_REFS: ${{ steps.stage.outputs.published_refs }}
           MAX_RETRIES: 4
         run: scripts/promote-tags.sh
-
-      # skopeo copy --all rewrites the index it promotes: it adds the
-      # io.github.containers.compression.zstd annotation to each manifest
-      # entry, so the bare tag's index digest is not the -candidate digest the
-      # Sign job signed. Measured 2026-11-20: bonito:gnome-candidate index
-      # sha256:0752fbf9..., bonito:gnome sha256:03cd014c..., the only diff the
-      # two annotations; `cosign verify ghcr.io/tuna-os/bonito:gnome-asahi`
-      # said "no signatures found" while each platform manifest verified.
-      # Anything that verifies a tag (bootsahi, wootc, users) therefore failed.
-      # Sign every index digest Promote wrote, in its own repository and in
-      # every alias, and verify each against the identity users pin.
-      - name: Install cosign for the promoted index
-        if: steps.tag.outputs.testing_promoted == 'true'
-        uses: sigstore/cosign-installer@v4.1.4
-        with:
-          cosign-release: v3.1.6
-
-      - name: Login cosign to non-owner publish registry
-        if: ${{ steps.publish_credential.outputs.mode == 'registry-secret' }}
-        env:
-          TUNAOS_PUBLISH_MODE: ${{ steps.publish_credential.outputs.mode }}
-          TUNAOS_PUBLISH_USERNAME: ${{ secrets.TUNAOS_PUBLISH_USERNAME }}
-          TUNAOS_PUBLISH_PASSWORD: ${{ secrets.TUNAOS_PUBLISH_PASSWORD }}
-          PUBLISH_SCOPE: ${{ steps.publish_credential.outputs.scope }}
-        run: scripts/publish-registry-login.sh cosign "$PUBLISH_SCOPE"
-
-      - name: Sign the promoted index
-        if: steps.tag.outputs.testing_promoted == 'true'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GHCR_ACTOR: ${{ github.actor }}
-          PUBLISHED_REFS: ${{ steps.tag.outputs.published_refs }}
-          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
-          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
-          SIGN_DEADLINE_MINUTES: "40"
-          SIGN_BACKOFF_CAP_SECONDS: "120"
-        run: |
-          set -euo pipefail
-          mapfile -t refs < <(printf '%s\n' "$PUBLISHED_REFS" | sed '/^$/d')
-          [[ "${#refs[@]}" -gt 0 ]] || { echo "::error::Promote recorded no published index digest"; exit 1; }
-          for ref in "${refs[@]}"; do
-            [[ "$ref" =~ ^[^@[:space:]]+@sha256:[0-9a-f]{64}$ ]] || { echo "::error::malformed published ref '$ref'"; exit 1; }
-          done
-          echo "$GITHUB_TOKEN" | cosign login ghcr.io -u "$GHCR_ACTOR" --password-stdin
-          source "${GITHUB_WORKSPACE}/.github/scripts/cosign-retry.sh"
-          identity="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/reusable-build-image.yml@${GITHUB_REF}"
-          issuer="https://token.actions.githubusercontent.com"
-          for ref in "${refs[@]}"; do
-            cosign_retry cosign sign "$ref"
-            cosign_retry cosign verify "$ref" \
-              --certificate-identity "$identity" \
-              --certificate-oidc-issuer "$issuer" >/dev/null
-          done
-          # The release-key signature (#4695). Only here: the key names no
-          # branch, so only an image that passed the gates on the default branch
-          # may get it. After the loop above, so that a key failure leaves no
-          # published ref without its keyless signature.
-          for ref in "${refs[@]}"; do
-            # --recursive: an alias repository has its own platform manifests.
-            bash icefish/ci/sign-key.sh "$ref" --recursive
-          done
-          echo "Signed and verified ${#refs[@]} promoted index reference(s): ${refs[*]}" >> "$GITHUB_STEP_SUMMARY"
 
       # The cell's current digest for docs/MATRIX-STATUS.md (tunaOS#3381):
       # evidence from any other workflow counts toward green only if it

@@ -511,7 +511,7 @@ def test_renovate_only_pin_update_keeps_live_suite_green(tmp_path):
     assert next(v for v in emitted["variants"] if v["id"] == variant_id)["base_image"] == replacement
 
 
-@pytest.mark.parametrize("suffix", ["amd64", "arm64", "linux-amd64", "testing", "20261020", "amd64-20261020"])
+@pytest.mark.parametrize("suffix", ["amd64", "arm64", "linux-amd64", "testing", "signing", "20261020", "amd64-20261020"])
 def test_generated_publication_tag_collisions_are_rejected(suffix):
     document = config.load()
     document["variants"]["bonito-rawhide"]["tag_suffix"] = suffix
@@ -564,6 +564,8 @@ def test_publication_validator_tracks_workflow_tag_producers():
     alias = "${IMAGE_REGISTRY}/${alias_name}:${DEFAULT_TAG}"
     assert copies == {canonical, canonical + "-${DATE_TAG}", canonical + "-${arch}",
                       canonical + "-testing",
+                      # staging, in the image and every alias repository
+                      "${IMAGE_REGISTRY}/${repo}:${DEFAULT_TAG}-signing",
                       canonical + "-${arch}-${DATE_TAG}", alias, alias + "-${DATE_TAG}"}
     assert 'DATE_TAG="$(date +%Y%m%d)"' in promote
     assert 'arch="${platform#linux/}"' in promote
