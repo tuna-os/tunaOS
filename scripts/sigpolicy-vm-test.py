@@ -28,6 +28,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import traceback
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -167,7 +168,8 @@ def make_fixtures(registry: Registry, source_tag: str, work: Path, identity: str
 
 
 class Guest:
-    def __init__(self, key: Path, port: int):
+    def __init__(self, key: Path, port: int, vm: subprocess.Popen | None = None):
+        self.vm = vm
         self.argv = [
             "ssh",
             "-F",
@@ -204,15 +206,19 @@ class Guest:
 
     def wait(self, previous_boot: str = "", timeout: int = 1800) -> str:
         deadline = time.monotonic() + timeout
+        last = "no answer"
         while time.monotonic() < deadline:
+            if self.vm and self.vm.poll() is not None:
+                raise CaseFailure(f"QEMU exited with {self.vm.poll()}; see serial.log")
             try:
                 done = self.run("cat /proc/sys/kernel/random/boot_id", check=False, timeout=30)
                 if done.returncode == 0 and done.stdout.strip() != previous_boot:
                     return done.stdout.strip()
+                last = done.stderr.strip() or "still on the previous boot"
             except subprocess.TimeoutExpired:
-                pass
+                last = "ssh timed out"
             time.sleep(5)
-        raise CaseFailure("the VM did not answer over SSH")
+        raise CaseFailure(f"the VM did not answer over SSH: {last}")
 
 
 def start_vm(disk: Path, work: Path, port: int, serial: Path, kvm: bool) -> subprocess.Popen:
@@ -278,17 +284,28 @@ cat /etc/containers/policy.json /etc/containers/registries.d/tunaos-sigstore.yam
 
 
 def run_cases(
-    guest: Guest, registry: Registry, images: dict, work: Path, output: Path, results: dict
+    guest: Guest,
+    registry: Registry,
+    images: dict,
+    work: Path,
+    output: Path,
+    results: dict,
+    state: dict,
 ) -> None:
+    """Run the cases in order. state["phase"] names what is running, for the report."""
     slot_digest = pilot().slot_digest
     name = f"ghcr.io/{registry.repository}"
     switch = f"bootc switch --enforce-container-sigpolicy {name}"
 
     def slots() -> dict:
         status = json.loads(guest.run("bootc status --format=json").stdout)["status"]
-        return {slot: slot_digest(status.get(slot)) for slot in ("booted", "staged", "rollback")}
+        # slot_digest gives bare hex; the registry digests carry the algorithm.
+        digests = {slot: slot_digest(status.get(slot)) for slot in ("booted", "staged", "rollback")}
+        return {slot: digest and f"sha256:{digest}" for slot, digest in digests.items()}
 
     def bootc(case: str, command: str):
+        state["phase"] = case
+        results[case] = "failed"  # until it passes
         done = guest.run(command, check=False)
         text = f"$ {command}\n{done.stdout}{done.stderr}exit {done.returncode}\n"
         (output / f"{case}.log").write_text(text)
@@ -310,7 +327,9 @@ def run_cases(
         check_rejection(kind, code, text, before, slots())
         results[case] = "passed"
 
+    state["phase"] = "boot"
     first_boot = guest.wait()
+    state["phase"] = "setup"
     guest.run("mkdir -p /var/tmp/sigpolicy")
     for source in (
         ROOT / "build_scripts/bootc/sigpolicy.sh",
@@ -318,11 +337,15 @@ def run_cases(
         work / "release.pub",
     ):
         guest.run(f"cat >/var/tmp/sigpolicy/{source.name}", stdin=source.read_text())
-    setup = guest.run("bash -s", stdin=SETUP.replace("@NAMESPACE@", NAMESPACE))
-    (output / "setup.log").write_text(setup.stdout + setup.stderr)
+    setup = guest.run("bash -s", stdin=SETUP.replace("@NAMESPACE@", NAMESPACE), check=False)
+    log = setup.stdout + setup.stderr
+    (output / "setup.log").write_text(log)
+    if setup.returncode:
+        raise CaseFailure(f"setup in the VM failed ({setup.returncode}):\n{log}")
 
     registry.tag("track", *images["t0"][:2])
     accepts("switch-accepts-signed", f"{switch}:track", "t0")
+    state["phase"] = "reboot into the signed image"
     guest.run("systemctl reboot", check=False)
     guest.wait(first_boot)
     if slots()["booted"] != images["t0"][2]:
@@ -344,6 +367,65 @@ def run_cases(
     accepts("upgrade-accepts-signed", "bootc upgrade", "t1")
 
 
+def save_diagnostics(guest: Guest, output: Path) -> None:
+    """What the guest says about a failure. Never replaces the failure itself."""
+    for name, command in (
+        ("guest-bootc-status.json", "bootc status --format=json"),
+        ("guest-journal.log", "journalctl -b --no-pager"),
+    ):
+        try:
+            done = guest.run(command, check=False, timeout=60)
+            text = done.stdout + done.stderr
+        except (OSError, subprocess.SubprocessError) as error:
+            text = f"not collected: {error}\n"
+        (output / name).write_text(text)
+
+
+def report_failure(output: Path, phase: str, error: Exception) -> None:
+    """Keep the reason in the artifact and in the check's annotation."""
+    reason = f"{phase}: {str(error) or type(error).__name__}"
+    trace = "".join(traceback.format_exception(error))
+    (output / "failure.txt").write_text(f"{reason}\n\n{trace}")
+    # An annotation is short. The first line says what failed, the end says why.
+    if len(reason) > 3000:
+        reason = f"{reason.splitlines()[0][:500]}\n...\n{reason[-2500:]}"
+    escaped = reason.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    print(f"::error::{escaped}", flush=True)
+
+
+def run(args: argparse.Namespace, results: dict, state: dict) -> None:
+    registry = Registry(args.registry, args.repository)
+    # The private keys stay here, outside the uploaded directory.
+    with tempfile.TemporaryDirectory(dir=Path.cwd()) as temporary:
+        work = Path(temporary)
+        images = make_fixtures(registry, args.source_tag, work, f"ghcr.io/{args.repository}")
+        digests = {name: image[2] for name, image in images.items()}
+        (args.output_dir / "images.json").write_text(json.dumps(digests, indent=2))
+        if args.fixtures_only:
+            shutil.copy(work / "release.pub", args.output_dir / "release.pub")
+            return
+        state["phase"] = "start the VM"
+        vm = start_vm(
+            args.disk.resolve(),
+            work,
+            args.ssh_port,
+            args.output_dir.resolve() / "serial.log",
+            not args.no_kvm,
+        )
+        try:
+            guest = Guest(args.ssh_key.resolve(), args.ssh_port, vm)
+            try:
+                run_cases(guest, registry, images, work, args.output_dir, results, state)
+                require_all_cases(results)
+            except Exception:
+                save_diagnostics(guest, args.output_dir)
+                raise
+        finally:
+            vm.kill()
+            vm.wait()
+    print("all signature policy cases passed")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--registry", default="127.0.0.1:80")
@@ -360,40 +442,16 @@ def main() -> int:
         parser.error("--disk and --ssh-key are required without --fixtures-only")
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    registry = Registry(args.registry, args.repository)
     results: dict[str, str] = {}
-    # The private keys stay here, outside the uploaded directory.
-    with tempfile.TemporaryDirectory(dir=Path.cwd()) as temporary:
-        work = Path(temporary)
-        images = make_fixtures(registry, args.source_tag, work, f"ghcr.io/{args.repository}")
-        digests = {name: image[2] for name, image in images.items()}
-        (args.output_dir / "images.json").write_text(json.dumps(digests, indent=2))
-        if args.fixtures_only:
-            shutil.copy(work / "release.pub", args.output_dir / "release.pub")
-            return 0
-        vm = start_vm(
-            args.disk.resolve(),
-            work,
-            args.ssh_port,
-            args.output_dir.resolve() / "serial.log",
-            not args.no_kvm,
-        )
-        try:
-            run_cases(
-                Guest(args.ssh_key.resolve(), args.ssh_port),
-                registry,
-                images,
-                work,
-                args.output_dir,
-                results,
-            )
-            require_all_cases(results)
-        finally:
-            vm.kill()
-            vm.wait()
-            report = {case: results.get(case, "not run or failed") for case in CASES}
-            (args.output_dir / "results.json").write_text(json.dumps(report, indent=2))
-    print("all signature policy cases passed")
+    state = {"phase": "fixtures"}
+    try:
+        run(args, results, state)
+    except Exception as error:
+        report_failure(args.output_dir, state["phase"], error)
+        raise
+    finally:
+        report = {case: results.get(case, "not run") for case in CASES}
+        (args.output_dir / "results.json").write_text(json.dumps(report, indent=2))
     return 0
 
 

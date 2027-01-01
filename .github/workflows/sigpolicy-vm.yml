@@ -13,6 +13,14 @@ on:
       - ".github/workflows/sigpolicy-vm.yml"
       - "scripts/sigpolicy-vm-test.py"
       - "build_scripts/bootc/sigpolicy.sh"
+      - "build_scripts/lib/published-repositories.tsv"
+      - "icefish/ci/sign-key.sh"
+      - ".github/scripts/cosign-retry.sh"
+      - ".github/scripts/install-cosign.sh"
+      - "scripts/installed-lifecycle-pilot.py"
+      - "scripts/build-qcow2.sh"
+      - "scripts/lib/backend.sh"
+      - "system_files/usr/lib/bootc/install/00-tunaos.toml"
 
 concurrency:
   group: sigpolicy-vm-${{ github.ref }}
