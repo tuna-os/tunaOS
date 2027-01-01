@@ -24,11 +24,12 @@ def relevant(workflow: str, *paths: str) -> str:
     ("build-icefish.yml", "icefish/ci/publish.sh", "true"),
     ("build-icefish.yml", "flake.lock", "true"),
     ("build-snapper.yml", "snapper/ci.sh", "true"),
-    # `*` stops at a slash.
-    ("build-snapper.yml", "installer-medium/frontends/tuna/x", "false"),
+    ("build-snapper.yml", "installer-medium/frontends/tuna/x", "true"),
     ("tuna-pr-images.yml", "scripts/config.py", "true"),
     # A later `!` pattern takes the path back.
     ("tuna-pr-images.yml", "scripts/iso_builder.py", "false"),
+    # Its `*` stops at a slash.
+    ("tuna-pr-images.yml", "scripts/iso_x/y.py", "true"),
     ("tuna-pr-images.yml", "README.md", "false"),
 ])
 def test_a_queue_entry_builds_what_a_pull_request_path_filter_selects(workflow, path, expected):

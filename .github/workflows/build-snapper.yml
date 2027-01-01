@@ -111,12 +111,15 @@ jobs:
   # advisory: the queue does not wait for it. Renovate's UCD_REF branch also
   # runs it on the pull request, because its auto-merge is armed by that run
   # (renovate-gated-automerge.yml), and so does a fork's pull request, which
-  # the queue does not build.
+  # the queue does not build. A dispatch on a branch runs it too: that tests a
+  # change to what the queue does not wait for, before the queue.
   gate:
     name: gate (${{ matrix.desktop }})
     needs: resolve
     if: >-
-      github.event_name == 'merge_group' || (github.event_name == 'pull_request'
+      github.event_name == 'merge_group'
+      || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')
+      || (github.event_name == 'pull_request'
       && (github.head_ref == 'renovate/canonical-ubuntu-core-desktop-digest'
       || github.event.pull_request.head.repo.full_name != github.repository))
     runs-on: ubuntu-26.04
