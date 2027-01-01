@@ -1,0 +1,88 @@
+diff --git a/internal/postfix/postfix.go b/internal/postfix/postfix.go
+index 917722c..5567ce5 100644
+--- a/internal/postfix/postfix.go
++++ b/internal/postfix/postfix.go
+@@ -2,7 +2,7 @@
+ // (projectbluefin/utah, branch feat/gnome-setup-installer) to testable Go:
+ // after the medium is block-copied to the target, every copied filesystem
+ // gets a new UUID and every boot-config reference to an old one is
+-// rewritten, the live entry goes, rd.luks.name/crypttab land, the root
++// rewritten, the live entry goes, rd.luks.uuid/crypttab land, the root
+ // grows, and a firmware boot entry is added.
+ //
+ // The file fixups operate on a target root directory and are pure: tests run
+@@ -52,7 +52,7 @@ type Options struct {
+ 	// UUIDMap maps each copied filesystem UUID to its fresh replacement.
+ 	// The privileged step fills it before Apply runs.
+ 	UUIDMap map[string]string
+-	// LUKSUUID is the target root LUKS UUID for rd.luks.name/crypttab.
++	// LUKSUUID is the target root LUKS UUID for rd.luks.uuid/crypttab.
+ 	LUKSUUID string
+ 	// RootUUID is the filesystem UUID inside the unlocked root volume (the new
+ 	// one, after the UUID change). It becomes root=UUID= on every entry that
+@@ -89,7 +89,7 @@ const (
+ // Report is what Apply changed, for the install log.
+ type Report struct {
+ 	Rewrote   []string // files with UUID references rewritten, target-relative
+-	Entries   []string // boot entries that gained rd.luks.name
++	Entries   []string // boot entries that gained rd.luks.uuid
+ 	Crypttabs []string // deployments with a new crypttab
+ 	Loader    string   // firmware boot entry loader, empty when skipped
+ 	Removed   []string // medium-only files removed, target-relative
+@@ -272,18 +272,11 @@ func ScrubGrubenv(grubenvPath, liveEntry string) (bool, error) {
+ 	return true, nil
+ }
+ 
+-// EnsureLUKSOpts appends rd.luks.name=<uuid>=root and rd.luks.options to every
+-// options line of every entry that lacks them, and returns the entries it touched.
++// EnsureLUKSOpts appends rd.luks.uuid and rd.luks.options to every options
++// line of every entry that lacks them, and returns the entries it touched.
+ // It never duplicates: a second run changes nothing. Entries without a
+ // root= karg (gpt-auto, the dakota#1920 case) are fixed up the same way.
+ //
+-// The volume must be mapped as "root", not "luks-<uuid>" (rd.luks.uuid). bootc
+-// removes root= from the new entry when it updates a systemd-boot composefs
+-// system, so the next boot finds the root by GPT auto-discovery, which opens
+-// the partition as /dev/mapper/root. A second mapper name for the same
+-// partition makes the two unlock units race, and the boot stops in the
+-// emergency shell (tunaOS#5780, projectbluefin/dakota#270).
+-//
+ // A non-empty rootUUID, the filesystem UUID inside the unlocked volume, is
+ // added as root=UUID= to every options line that has no root= karg. An Ubuntu
+ // image (composefs, ext4 root in LUKS) has none, the initramfs unlocked the
+@@ -294,7 +287,7 @@ func EnsureLUKSOpts(entriesDir, luksUUID, rootUUID string, tpm2 bool) ([]string,
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	suffix := fmt.Sprintf(" rd.luks.name=%s=root rd.luks.options=%s=%s", luksUUID, luksUUID, luksOptions(tpm2))
++	suffix := fmt.Sprintf(" rd.luks.uuid=%s rd.luks.options=%s=%s", luksUUID, luksUUID, luksOptions(tpm2))
+ 	var touched []string
+ 	for _, e := range entries {
+ 		b, err := os.ReadFile(e)
+@@ -305,7 +298,7 @@ func EnsureLUKSOpts(entriesDir, luksUUID, rootUUID string, tpm2 bool) ([]string,
+ 		changed := false
+ 		for _, l := range strings.Split(strings.TrimSuffix(string(b), "\n"), "\n") {
+ 			if strings.HasPrefix(l, "options ") {
+-				if !strings.Contains(l, "rd.luks.name=") {
++				if !strings.Contains(l, "rd.luks.uuid=") {
+ 					l += suffix
+ 					changed = true
+ 				}
+@@ -344,7 +337,7 @@ func hasRootKarg(options string) bool {
+ 
+ // WriteCrypttab writes the LUKS unlock line into a deployment's /etc/crypttab.
+ func WriteCrypttab(deployment, luksUUID string, tpm2 bool) error {
+-	line := fmt.Sprintf("root UUID=%s none %s\n", luksUUID, luksOptions(tpm2))
++	line := fmt.Sprintf("luks-%s UUID=%s none %s\n", luksUUID, luksUUID, luksOptions(tpm2))
+ 	return os.WriteFile(filepath.Join(deployment, "etc", "crypttab"), []byte(line), 0o644)
+ }
+ 
+@@ -420,7 +413,7 @@ func RemoveMediumExtras(root, efi string) ([]string, error) {
+ }
+ 
+ // Apply runs the target-root fixups: machine-id check, UUID reference
+-// rewrite, live entry removal, grubenv scrub, rd.luks.name/crypttab, root
++// rewrite, live entry removal, grubenv scrub, rd.luks.uuid/crypttab, root
+ // grow and the firmware boot entry. The privileged filesystem-UUID step
+ // fills opts.UUIDMap before Apply runs.
+ func Apply(ctx context.Context, opts Options, run Runner) (Report, error) {
