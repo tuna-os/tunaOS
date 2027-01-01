@@ -305,5 +305,7 @@ The image installs the three shared checkers for the contract —
 [`verify-branding.sh`](../build_scripts/checks/verify-branding.sh) and
 [`verify-base-contract.sh`](../build_scripts/checks/verify-base-contract.sh) —
 from the tunaOS tree (`icefish.desktopContract`, `icefish.brandingContract`
-and `icefish.baseContract`, set in `flake.nix`). The VM test runs all three,
-measured and not asserted. This directory does not keep a copy of them.
+and `icefish.baseContract`, set in `flake.nix`). The VM test runs all three and
+prints their results. It asserts only two rows of `verify-branding`: the Flatpak
+remotes, and on KDE, COSMIC, niri and Pantheon that the wallpaper is installed.
+This directory does not keep a copy of them.
