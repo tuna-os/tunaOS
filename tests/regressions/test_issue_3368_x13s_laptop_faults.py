@@ -116,13 +116,14 @@ def test_the_gate_rejects_a_file_that_is_not_the_profiles(tmp_path, change):
 
 # ── the test disk script never takes the internal disk ───────────────────────
 
-def make_disk(tmp_path, tran="usb", mounts="", answer="ERASE", size="64000000000", kind="disk"):
+def make_disk(tmp_path, swapped=False, tran="usb", mounts="", answer="ERASE", size="64000000000", kind="disk"):
     bindir, log = tmp_path / "bin", tmp_path / "podman.log"
     bindir.mkdir()
     for name, body in {
         "uname": "echo aarch64",
         "podman": f'echo "$*" >>{log}',
-        "lsblk": f'case "$*" in *TYPE*) echo {kind} ;; *"-dno TRAN"*) echo {tran} ;; '
+        # A swapped disk: another serial number once the image has been pulled.
+        "lsblk": f'case "$*" in *SERIAL*) [[ {int(swapped)} = 1 && -e {log} ]] && echo other || echo same ;; *TYPE*) echo {kind} ;; *"-dno TRAN"*) echo {tran} ;; '
                  f'*MOUNTPOINTS*) echo "{mounts}" ;; *-bdno*) echo {size} ;; esac',
     }.items():
         (bindir / name).write_text(f"#!/bin/bash\n{body}\n")
@@ -140,7 +141,13 @@ def test_the_test_disk_is_written_without_a_firmware_entry(tmp_path):
     assert "install to-disk --generic-image --wipe" in calls and calls.rstrip().endswith(str(tmp_path / "disk"))
 
 
-@pytest.mark.parametrize("kwargs", [{"tran": "nvme"}, {"tran": ""}, {"mounts": "/home"}, {"answer": "y"},
+@pytest.mark.parametrize("kwargs", [{"answer": "y"}, {"swapped": True}])
+def test_nothing_is_written_without_a_yes_for_this_very_disk(tmp_path, kwargs):
+    proc, calls = make_disk(tmp_path, **kwargs)
+    assert proc.returncode == 1 and "install" not in calls, proc.stdout
+
+
+@pytest.mark.parametrize("kwargs", [{"tran": "nvme"}, {"tran": ""}, {"mounts": "/home"},
                                     {"size": "8000000000"}, {"kind": "part"}])
 def test_any_other_disk_is_refused_before_podman_runs(tmp_path, kwargs):
     proc, calls = make_disk(tmp_path, **kwargs)
@@ -149,7 +156,12 @@ def test_any_other_disk_is_refused_before_podman_runs(tmp_path, kwargs):
 
 # ── the report ───────────────────────────────────────────────────────────────
 
-def report(tmp_path, state="running", camera=False):
+def report(tmp_path, state="running", camera=False, controllers=""):
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    (bindir / "bluetoothctl").write_text(f"#!/bin/bash\necho '{controllers}'\n")
+    (bindir / "bluetoothctl").chmod(0o755)
+    (tmp_path / "sys/class/bluetooth/hci0").mkdir(parents=True)
     def put(path, text):
         target = tmp_path / path
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -163,7 +175,8 @@ def report(tmp_path, state="running", camera=False):
     if camera:
         (tmp_path / "sys/module/qcom_camss").mkdir(parents=True)
     out = subprocess.run(["bash", str(FILES / "libexec/tunaos/x13s-report")], text=True, capture_output=True,
-                         env=os.environ | {"TUNAOS_SYSROOT": str(tmp_path)})
+                         env=os.environ | {"TUNAOS_SYSROOT": str(tmp_path),
+                                           "PATH": f"{bindir}:{os.environ['PATH']}"})
     assert out.returncode == 0, out.stderr
     cells = (line.split(" | ") for line in out.stdout.splitlines() if line.startswith("| "))
     return {row[0].strip("| "): row[1] for row in cells}
@@ -175,6 +188,11 @@ def test_the_report_reads_the_laptop(tmp_path):
                  "Internal disk link stays on in sleep", "Camera driver off"):
         assert rows[name] == "PASS", name
     assert rows["Wi-Fi"] == "FAIL"
+
+
+@pytest.mark.parametrize("controllers,result", [("", "FAIL"), ("Controller 02:00:00:00:00:01 x13s [default]", "PASS")])
+def test_bluetooth_passes_only_with_a_controller_that_bluez_can_use(tmp_path, controllers, result):
+    assert report(tmp_path, controllers=controllers)["Bluetooth"] == result
 
 
 def test_the_report_shows_a_stopped_dsp_and_a_loaded_camera(tmp_path):

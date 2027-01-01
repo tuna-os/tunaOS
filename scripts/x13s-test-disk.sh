@@ -19,20 +19,32 @@ die() {
 [[ "${EUID}" -eq 0 || -n "${X13S_TEST_ALLOW_USER:-}" ]] || die "run this with sudo"
 command -v podman >/dev/null || die "podman is not installed"
 disk="$(readlink -e "$disk")" || die "no such disk"
-[[ "$(lsblk -dno TYPE "$disk")" == disk ]] || die "$disk is not a whole disk"
-[[ "$(lsblk -dno TRAN "$disk")" == usb ]] || die "$disk is not a USB disk; refusing to erase it"
-# grep -q would close the pipe early; collect the mount points first.
-mounted="$(lsblk -nro MOUNTPOINTS "$disk" | sed '/^$/d')"
-[[ -z "$mounted" ]] || die "$disk is in use (${mounted//$'\n'/, }); unmount it first"
-size="$(lsblk -bdno SIZE "$disk")"
-((size >= 30000000000)) || die "$disk is smaller than 30 GB"
+# Everything that makes the disk safe to erase. Run again just before the write:
+# the download is long, and a disk can be mounted or swapped in that time.
+check_disk() {
+	[[ "$(lsblk -dno TYPE "$disk")" == disk ]] || die "$disk is not a whole disk"
+	[[ "$(lsblk -dno TRAN "$disk")" == usb ]] || die "$disk is not a USB disk; refusing to erase it"
+	# grep -q would close the pipe early; collect the mount points first.
+	local mounted size
+	mounted="$(lsblk -nro MOUNTPOINTS "$disk" | sed '/^$/d')"
+	[[ -z "$mounted" ]] || die "$disk is in use (${mounted//$'\n'/, }); unmount it first"
+	size="$(lsblk -bdno SIZE "$disk")"
+	((size >= 30000000000)) || die "$disk is smaller than 30 GB"
+}
+identity() { lsblk -dno MAJ:MIN,SIZE,SERIAL,WWN "$disk"; }
 
-lsblk -o NAME,SIZE,MODEL,TRAN,LABEL "$disk"
-read -r -p "Everything on $disk will be erased. Type ERASE to go on: " answer
-[[ "$answer" == ERASE ]] || die "stopped; nothing was changed"
-
+check_disk
+approved="$(identity)"
 podman pull --platform linux/arm64 "$image"
 echo "Image digest: $(podman image inspect --format '{{.Digest}}' "$image")"
+
+check_disk
+lsblk -o NAME,SIZE,MODEL,TRAN,LABEL "$disk"
+read -r -p "Everything on $disk will be erased. Type ERASE to go on: " answer
+[[ "$answer" == ERASE ]] || die "stopped; the disk was not changed"
+check_disk
+[[ "$(identity)" == "$approved" ]] || die "$disk is not the same disk as before; the disk was not changed"
+
 podman run --rm --privileged --pid=host --security-opt label=type:unconfined_t \
 	-v /dev:/dev -v /var/lib/containers:/var/lib/containers \
 	"$image" bootc install to-disk --generic-image --wipe \
