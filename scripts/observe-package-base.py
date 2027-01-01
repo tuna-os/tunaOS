@@ -4,10 +4,11 @@
 Reviewed refresh step for the error "base image changed; refresh the reviewed
 source observation before lookup", which follows a Renovate bump of the
 variant's `base_image`. It pulls the OCI index, the amd64 manifest and the
-single layer of `variants.<variant>.base_image` by digest from the registry,
-reads the APT source, os-release and archive-keyring files from the layer
-without running image code, and writes the source observation in the same
-schema. With --write it replaces the observation file and the
+layers of `variants.<variant>.base_image` by digest from the registry, reads the
+APT source, os-release and archive-keyring files from the first layer without
+running image code, and writes the source observation in the same schema. A
+Debian base has one layer. An Ubuntu base can have a second layer, which may add
+only files under `.rock/`, and its `/etc/apt/sources.list` is read too. With --write it replaces the observation file and the
 `observed_base_image` and `source_observation_sha256` pins in tunaos.toml,
 then checks the result with the same binding the search uses. Keys, sources
 and the pinned InRelease are not changed: a different keyring or source set

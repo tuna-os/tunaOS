@@ -42,8 +42,11 @@ search. There is no add or write option.
 
 `configuration_observed_at` names the reviewed extraction that binds the
 collector to the effective target. The observation pins
-`Containerfile.debian`, the invoked `build_scripts/10-base-packages.sh`, the
-sourced `build_scripts/lib.sh`, `build_scripts/20-packages.sh`,
+the Containerfile of the target (`Containerfile.debian`, or
+`Containerfile.ubuntu` with `build_scripts/ubuntu-kernel.sh`),
+`scripts/resolve-image.sh`, the invoked `build_scripts/10-base-packages.sh`, the
+sourced `build_scripts/lib.sh` and `build_scripts/lib/packages.sh`,
+`build_scripts/20-packages.sh`,
 `build_scripts/30-image-packages.sh`, `build_scripts/lib/image-packages.sh` and
 `build_scripts/desktop/install-desktop.sh` by file hash.
 
@@ -57,7 +60,7 @@ repository row, or a name that apt could read as an option, suite or file.
 It pins two more inputs by extract hash, not file hash. The extract of
 `scripts/build-image-inner.sh` is everything before its rechunk pass. The
 extract of `image-versions.yaml` is the `common` image entry. Renovate edits the
-other keys of that file daily, and no flounder stage uses them to set a package
+other keys of that file daily, and no covered stage uses them to set a package
 source. `tests/test_package_catalogs.py` lists every reader of the file and
 fails when a new one appears.
 
@@ -113,8 +116,8 @@ targets.
 ## Trust and freshness
 
 The base observation binds the immutable OCI index, platform manifest, layer
-identities, source-file inventory, OS identity, and the bytes of the Debian
-public keys. The target observation binds the reviewed build-source extraction
+identities, source-file inventory, OS identity, and the bytes of the Debian or
+Ubuntu public keys. The target observation binds the reviewed build-source extraction
 and source configuration files. Both observations are hash-pinned in
 `tunaos.toml`. Reviewers checked both extractions; they are claims, not
 signatures.
@@ -127,8 +130,8 @@ key. It needs byte identity with the reviewed hashes before it accepts the
 signed metadata. It never imports fetched keys into a user key store or
 changes system trust.
 
-Acquisition uses bounded HTTPS reads restricted to reviewed hosts. Debian
-indexes use by-hash paths with signed SHA-256 digests. Tailscale does not
+Acquisition uses bounded HTTPS reads restricted to reviewed hosts. Debian and
+Ubuntu indexes use by-hash paths with signed SHA-256 digests. Tailscale does not
 publish by-hash, so its direct `Packages.gz` paths must match the size and
 SHA-256 in the verified InRelease. XZ output/dictionary and gzip output have
 explicit limits. The collector emits output only after every source completes.

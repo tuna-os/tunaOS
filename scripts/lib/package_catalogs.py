@@ -482,7 +482,7 @@ def _copied_package_source_files(config_directory):
 
 
 # Every file that runs, or is sourced, on the flounder path of Containerfile.debian
-# and can write an apt source, key or pin. Whole-file hashes: Renovate edits
+# (target_configuration_files() swaps in the files of another target) and can write an apt source, key or pin. Whole-file hashes: Renovate edits
 # none of them. 30-image-packages.sh and lib/image-packages.sh run in the same
 # RUN step as 20-packages.sh (F4, #3668). scripts/resolve-image.sh resolves the
 # COMMON_IMAGE_REF that the build engine passes to Containerfile.debian (#4750).
@@ -587,7 +587,7 @@ def _build_engine_primary_section(content):
 
 # Whole-file hashes over-bind these two files. Renovate edits image-versions.yaml
 # several times a day (utah-packages, brew, uupd, ... none read by
-# Containerfile.debian's flounder stages), and the build engine's rechunk tail
+# the covered stages), and the build engine's rechunk tail
 # changes independently of what the build installs. The recorded identity is the
 # part of each file that feeds the target's package sources; see
 # tests/test_package_catalogs.py::test_image_versions_readers_are_classified.

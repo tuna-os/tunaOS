@@ -27,7 +27,9 @@ trusting metadata.
 the exact grouper base image in `config/package-observations/grouper-amd64.json`.
 Its SHA-256 is
 `80a36b0a6de2f69f49d2df75ef473ccde121e9e190b9ea01d20a4f63778d5c31`; the allowed
-primary fingerprint is `F6ECB3762474EDA9D21B7022871920D1991BC93C`.
+primary fingerprint is `F6ECB3762474EDA9D21B7022871920D1991BC93C`. The
+`ubuntu-keyring` copyright file states that the keys do not fall under any
+copyright.
 
 The Grouper catalog reuses `tailscale-trixie.gpg`:
 `https://pkgs.tailscale.com/stable/ubuntu/noble.noarmor.gpg` served the same

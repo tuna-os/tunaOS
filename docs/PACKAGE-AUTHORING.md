@@ -233,7 +233,9 @@ The collector for Flounder Trixie supports `base`, `kde` and `xfce` on
 `linux/amd64`. The collector for Grouper Resolute supports `gnome` on
 `linux/amd64`. Neither covers every stock target of its variant.
 A subset of stock targets cannot write image-wide additions.
-A derivative can enable only these three cells and resolve its full variant scope.
+A derivative can enable only the covered cells of a variant and resolve its full
+variant scope: the three Flounder cells, or `grouper:gnome` limited to
+`linux/amd64` (Grouper also declares arm64 by default).
 This does not change collector coverage or trust.
 
 Incomplete targets or a resolved subset that does not cover its effective scope
