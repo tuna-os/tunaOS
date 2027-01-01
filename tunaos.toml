@@ -1568,7 +1568,7 @@ branding = { accent = "#294172", gnome_accent = "blue", base = "Fedora ELN", hom
 upstream_track = "experimental"
 description = "Based on Fedora ELN (EL11 preview, rolling)"
 experimental = true
-base_image = "registry.fedoraproject.org/eln-bootc:latest@sha256:430a4cb41a744ec4f4fbcd97d915802f6f0b2456f404389e7887b4976d6ca0ac"
+base_image = "registry.fedoraproject.org/eln-bootc:latest@sha256:54398d01129995e54f5df12dc4f720763687d33cea3b5faa511f2d6280044763"
 # No alias: `eln` is Fedora's identifier for a moving development target,
 # and an alias tag is a stability promise this lane deliberately does not
 # make. Revisit if/when ELN gains a versioned publish.
@@ -3488,6 +3488,14 @@ required = [
   "pipewire-pulse",
   # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
   "orca",
+  # What `gi.repository.Atspi` loads, for Orca and the e2e AT-SPI driver (the
+  # xfce list has the same three). Without glib-gir the installer was on screen
+  # and no page could be read: "Typelib file for namespace 'GObject', version
+  # '2.0' not found" (image-installer run 53109601687). at-spi2-core has Atspi's
+  # typelib; gobject-introspection-dev pulls DBus-1.0.typelib.
+  "at-spi2-core",
+  "gobject-introspection-dev",
+  "glib-gir",
   "cosmic-session",
   "cosmic-comp",
   # The display manager. Its cosmic-greeter.service runs greetd with /etc/greetd/cosmic-greeter.toml.
@@ -7627,6 +7635,10 @@ gpg_fingerprint = "A2A6AE245C8B2FC3A5CCCC5487283E7A6DFC22BC"
 # A systemd-boot target gets the distro shim of the live image on its ESP
 # (#618, tunaOS#6597), a failed or cancelled install on a shared disk removes
 # its new partitions (#616), and the daemon stops with idle clients (#621).
+# The install itself puts a recovery key on the disk, so a disk that only the
+# TPM opens has a second way in before a frontend acts, and it handles an ESP
+# with UKIs only, as Icefish has (#622). The running system can move from a CD
+# and from a systemd-boot medium (#623).
 # Until 2026-12-30 the medium built an installer commit
 # (4d101ccc).
 # Move the pin with a reviewed bump, never to a branch name.
@@ -7642,7 +7654,7 @@ schema_version = 2
 systemd_repo = "https://github.com/systemd/systemd.git"
 systemd_ref = "5371d8fe424c2183db505f570c9465691b9da489"
 fisherman_repo = "https://github.com/tuna-os/fisherman.git"
-fisherman_ref = "cff1c01d76f55ef00eba9963b303736f8641e917"
+fisherman_ref = "ad7f032cd0ed97cb8f22cdcf086d1f347ae05632"
 chunk_bytes = 134217728
 headless = ["base"]
 
@@ -7707,6 +7719,21 @@ secure_boot = "tunaos-key"
 # terminal, among them), so the medium bakes that set (#6621).
 flatpak_set = "image"
 secure_boot_reason = "BuildStream image built without secure_boot_signing: gnome-build-meta's systemd-boot carries a public test key, so tunaOS CI signs (tunaOS#4955)"
+
+# Icefish builds the live payload into its image with Nix
+# (icefish/modules/medium-live.nix), so the row says live_payload = "image"
+# and declares the whole layout. Not promoted until a dispatch of the 7-stage
+# e2e passes.
+[[installer_medium.cells]]
+cell = "icefish:gnome"
+filesystem = "ext4"
+bootloader = "systemd-boot"
+backend = "composefs"
+live_payload = "image"
+sealed_uki = true
+reason = "Nix sibling image built in icefish/: a sealed composefs UKI with systemd-boot; nixos-bootc sets the install filesystem to ext4, the only root file system in its initrd"
+secure_boot = "tunaos-key"
+secure_boot_reason = "Nix image: nixos-bootc Secure Boot signing is off in Icefish, so systemd-boot and the UKI are unsigned and tunaOS CI signs (tunaOS#4955)"
 
 # Snapper: the Ubuntu Core Desktop snaps as a bootc image, built in this
 # repository (snapper/). The image carries the live payload itself

@@ -23,6 +23,7 @@ reported 3 high findings in `ws`.
 
 ## Fix
 
-Wrap the old options in `convertV4MiniflareOptions()`. Key the overrides to
-`miniflare`, with no version. `services/countme/test/overrides.test.js` fails
-when an installed miniflare does not get them.
+Pass the miniflare 5 shape (`workers: [{ config: ... }]`) to the constructor. Key
+the overrides to `miniflare`, with no version.
+`services/countme/test/overrides.test.js` fails when an installed miniflare does
+not get them.

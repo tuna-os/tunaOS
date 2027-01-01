@@ -1,0 +1,20 @@
+0 verbose cli /usr/bin/node-24 /usr/bin/npm
+1 info using npm@11.19.1
+2 info using node@v24.22.3
+3 silly config load:file:/usr/lib/node_modules_24/npm/npmrc
+4 silly config load:file:/workspace/services/countme/.npmrc
+5 silly config load:file:/workspace/.npmrc
+6 silly config load:file:/etc/npmrc
+7 verbose title npm ls miniflare sharp ws undici
+8 verbose argv "ls" "miniflare" "sharp" "ws" "undici"
+9 verbose logfile logs-max:10 dir:/workspace/.npm/_logs/2027-01-01T15_30_07_096Z-
+10 verbose logfile /workspace/.npm/_logs/2027-01-01T15_30_07_096Z-debug-0.log
+11 silly logfile done cleaning log files
+12 silly packumentCache heap:2348810240 maxSize:587202560 maxEntrySize:293601280
+13 verbose shrinkwrap failed to load node_modules/.package-lock.json out of date, updated: node_modules
+14 verbose cwd /workspace/services/countme
+15 verbose os Linux 7.3.5-200.1.utah1.fc44.x86_64
+16 verbose node v24.22.3
+17 verbose npm  v11.19.1
+18 verbose exit 0
+19 info ok
