@@ -35,3 +35,18 @@ Also unexplained, in both lanes: after the first Install press of the walk, SSH 
 **Fix:** `ml_greetd_user_class` in `installer-medium/frontends/live-greeter.sh` sets `XDG_SESSION_CLASS=user` with `pam_env` in `greetd-greeter`. The polkit rule is the same. Test: `tests/regressions/test_issue_5352_live_greetd_relogin_is_a_user_session.py`.
 
 **Not fixed, cause unknown:** what restarted userspace after the first Install press. That press left the disk empty, and it can happen again. The `journal` tail did not reach back to it. `guest_checks.py` now records a `restarts` section (soft-reboot count, the time of `/run/greetd.run`, the stop lines of the whole boot). The install is unproven until a later run passes.
+
+## Run 53036475043
+
+**Symptom:** on USB and CD, `the install did not start after 25 steps; last page:` the account page ("Name this computer"). The tree dump lists "The passwords do not match.", but that label is hidden (`showing=False`).
+
+**Measured:**
+
+- Every account entry was empty (`usb-2-stopped.png`) and Next was off.
+- This was the third pass of the walk. `polkit denied` is not in the records. In each lane, fishermand logged `install started` after the first and the second Install press. The next line was `+ fuser -km /dev/vda`, then SSH was refused and a new fishermand process started. The installer came back on its first page.
+
+**Cause of the account page:** `walk_native` counted the typings of each entry by path and name for the whole walk. The installer that started again has the same paths, so on the third pass the walk did not type into the empty entries.
+
+**Fix:** the count starts again after a page with no entry. The keyboard retry now types only into the entry that has the focus, and replaces its text (ctrl-a). Test: `tests/regressions/test_issue_5352_account_page_is_filled_after_an_installer_restart.py`.
+
+**Not fixed:** userspace restarts at the Install press, so the walk can not reach the progress page. The order of the log lines points at `fuser -km /dev/vda` in fishermand: on a disk with no mounted file system, some `fuser` builds match the file system of the device node (`/dev`) and kill every process that uses it. This is not confirmed: the records do not say which `fuser` the medium has. The install and the installed session are unproven.
