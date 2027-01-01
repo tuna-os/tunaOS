@@ -39,6 +39,7 @@ esac
 case "$*" in
 *FSTYPE*) echo "${ROOTFS-btrfs}" ;;
 *"-o SOURCE -T /run/medium-live/"*) [ -z "${NO_HOLDER-}" ] || exit 1; echo /dev/vdc1 ;;
+*"-T /sr0"*|*"-T /tunaos.iso"*) exit 1 ;;
 # After the sprout, btrfs names the newest device of the file system.
 *SOURCE*) if [ -e "$T/run/medium-seed-zram" ]; then echo /dev/zram7; else echo "/dev/vda3[/x]"; fi ;;
 esac
@@ -56,11 +57,14 @@ case "$last" in
 /dev/loop0p3) printf '/dev/loop0p3 part /sysroot\\n/dev/loop0 loop \\n' ;;
 /dev/vdc1) printf '/dev/vdc1 part /run/medium-live/exfat/vdc1\\n/dev/vdc disk \\n' ;;
 /dev/vdc3) printf '/dev/vdc3 part \\n/dev/vdc disk \\n' ;;
+/dev/sr0) printf '/dev/sr0 rom \\n' ;;
 /dev/dm-0) printf '/dev/dm-0 dm \\n/dev/vdc disk \\n' ;;
 *) exit 32 ;;
 esac
 """,
     "pkcheck": 'echo "$*" >>"$T/pkcheck"; [ ! -e "$T/deny" ]\n',
+    # The device that holds the file of the loop, as the kernel knows it.
+    "losetup": 'case "$*" in *BACK-MAJ:MIN*) echo "${BACK-8:33}" ;; *) exit 1 ;; esac\n',
     "modprobe": "",
     "mount": 'echo "mount $*" >>"$T/calls"\n',
 }
@@ -162,10 +166,17 @@ def ventoy(tmp, env, backing):
     (tmp / "sys/loop0/loop").mkdir(parents=True)
     (tmp / "sys/loop0/loop/backing_file").write_text(backing + "\n")
     env["MIGRATE_SYS_BLOCK"] = str(tmp / "sys")
+    env["MIGRATE_DEV"] = str(tmp / "dev")
+    (tmp / "dev/block").mkdir(parents=True)
+    for name in ("sr0", "vdc1"):
+        (tmp / "dev" / name).touch()
+    (tmp / "dev/block/8:33").symlink_to("../vdc1")
 
 
 @pytest.mark.parametrize(
-    "backing", ["/run/medium-live/exfat/vdc1/tunaos.iso", "/dev/dm-0"], ids=["iso-file", "ventoy-mapping"]
+    "backing",
+    ["/run/medium-live/exfat/vdc1/tunaos.iso", "/tunaos.iso", "/dev/dm-0"],
+    ids=["iso-file", "iso-file-of-the-initrd", "ventoy-mapping"],
 )
 def test_the_disk_that_holds_the_iso_is_never_wiped(live, backing):
     """`device add -f` runs before medium-migrate-finish can refuse anything."""
@@ -180,10 +191,19 @@ def test_the_disk_that_holds_the_iso_is_never_wiped(live, backing):
     assert r.returncode == 0, r.stderr
 
 
+def test_a_cd_that_the_initrd_attached_can_migrate(live):
+    """Its /dev is gone, so the kernel names the drive /sr0 (run 53068581342)."""
+    tmp, env = live
+    ventoy(tmp, env, "/sr0")
+    r = migrate(env, "/dev/mapper/root")
+    assert r.returncode == 0, r.stderr
+    assert "device remove /dev/loop0p3 /var" in calls(tmp)
+
+
 def test_an_iso_whose_disk_cannot_be_found_stops_the_migration(live):
     tmp, env = live
     ventoy(tmp, env, "/run/medium-live/exfat/vdc1/tunaos.iso")
-    r = migrate({**env, "NO_HOLDER": "1"}, "/dev/mapper/root")
+    r = migrate({**env, "NO_HOLDER": "1", "BACK": "0:99"}, "/dev/mapper/root")
     assert r.returncode == 2 and "holds the medium" in r.stderr, r.stderr
     assert calls(tmp) == []
 

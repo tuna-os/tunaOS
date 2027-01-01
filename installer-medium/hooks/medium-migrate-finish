@@ -22,7 +22,7 @@
 # Exit status: 2 this session is not a finished migration,
 # 3 TARGET_DISK is refused, 1 a step failed.
 # Env: MIGRATE_CMDLINE and MIGRATE_RUN replace /proc/cmdline and /run in
-# tests, MIGRATE_SYS_BLOCK /sys/class/block, MEDIUM_POST_FINISH the path of
+# tests, MIGRATE_DEV /dev, MIGRATE_SYS_BLOCK /sys/class/block, MEDIUM_POST_FINISH the path of
 # post_finish.py, MEDIUM_VERITY_HOOK that of 30-medium-composefs-verity.
 set -euo pipefail
 
@@ -82,6 +82,22 @@ seed="$(<"${rundir}/medium-seed-dev")"
 # A device and what it stands on, "NAME TYPE" lines; the last is the disk.
 chain() { lsblk -nrspo NAME,TYPE "$1" 2>/dev/null; }
 
+# backing_device LOOP: the device that the loop device reads, or that holds the
+# file it reads. The initrd attached it, and its mounts are gone since. The kernel
+# then names the path below that mount: a CD is /sr0, not /dev/sr0 (run 53068581342).
+backing_device() {
+	local backing
+	backing="$(<"${MIGRATE_SYS_BLOCK:-/sys/class/block}/$1/loop/backing_file")"
+	if [[ "${backing}" = /dev/* ]]; then
+		echo "${backing}"
+	elif [[ -e "${MIGRATE_DEV:-/dev}${backing}" ]]; then
+		echo "/dev${backing}"
+	elif ! findmnt -n -o SOURCE -T "${backing}"; then
+		backing="$(losetup -n --raw -O BACK-MAJ:MIN "/dev/$1")" && [[ -n "${backing}" ]] &&
+			backing="$(readlink -e "${MIGRATE_DEV:-/dev}/block/${backing}")" && echo "/dev/${backing##*/}"
+	fi
+}
+
 disk="$(readlink -f -- "${target}")"
 [[ -n "${disk}" ]] || refuse 3 "${target} is not a block device"
 self="$(chain "${disk}")" || refuse 3 "${target} is not a block device"
@@ -95,8 +111,7 @@ read -r medium medium_type <<<"${seed_chain##*$'\n'}"
 # another disk (medium-exfat.sh). That disk is not a target either.
 backing_file="${MIGRATE_SYS_BLOCK:-/sys/class/block}/${medium##*/}/loop/backing_file"
 if [[ "${medium_type}" = loop && -r "${backing_file}" ]]; then
-	backing="$(<"${backing_file}")"
-	[[ "${backing}" = /dev/* ]] || backing="$(findmnt -n -o SOURCE -T "${backing}")" ||
+	backing="$(backing_device "${medium##*/}")" ||
 		refuse 2 "cannot find the disk under ${medium}"
 	# A CD drive ends here too: its chain is itself.
 	holder="$(chain "${backing}")" || refuse 2 "cannot read ${backing}, which holds the medium"

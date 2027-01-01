@@ -18,8 +18,9 @@
 # btrfs step failed. "step: NAME" lines on stdout are the interface that
 # medium-migrate-varlink reads.
 # Env: MIGRATE_DRY_RUN=1 prints the commands. MIGRATE_CMDLINE, MIGRATE_MEMINFO,
-# MIGRATE_RUN, MIGRATE_SYS_BLOCK and MIGRATE_UNDO replace /proc/cmdline,
-# /proc/meminfo, /run, /sys/class/block and /var/lib/medium-live/undo in tests.
+# MIGRATE_DEV, MIGRATE_RUN, MIGRATE_SYS_BLOCK and MIGRATE_UNDO replace
+# /proc/cmdline, /proc/meminfo, /dev, /run, /sys/class/block and
+# /var/lib/medium-live/undo in tests.
 set -euo pipefail
 
 check=0
@@ -70,6 +71,22 @@ check_session() {
 		refuse 2 "this machine has $((mem_kb / 1024)) MiB of memory, and the move needs $((min_mem_kb / 1024)) MiB"
 }
 
+# backing_device LOOP: the device that the loop device reads, or that holds the
+# file it reads. The initrd attached it, and its mounts are gone since. The kernel
+# then names the path below that mount: a CD is /sr0, not /dev/sr0 (run 53068581342).
+backing_device() {
+	local backing
+	backing="$(<"${MIGRATE_SYS_BLOCK:-/sys/class/block}/$1/loop/backing_file")"
+	if [[ "${backing}" = /dev/* ]]; then
+		echo "${backing}"
+	elif [[ -e "${MIGRATE_DEV:-/dev}${backing}" ]]; then
+		echo "/dev${backing}"
+	elif ! findmnt -n -o SOURCE -T "${backing}"; then
+		backing="$(losetup -n --raw -O BACK-MAJ:MIN "/dev/$1")" && [[ -n "${backing}" ]] &&
+			backing="$(readlink -e "${MIGRATE_DEV:-/dev}/block/${backing}")" && echo "/dev/${backing##*/}"
+	fi
+}
+
 # A Ventoy boot: the seed is on a loop device over an ISO file, or over a mapped
 # device, and another disk holds that (medium-exfat.sh, tunaOS#5908). lsblk
 # does not go below a loop device, so add that disk to the medium here.
@@ -78,8 +95,7 @@ add_holding_disk() {
 	for name in $medium; do
 		file="${MIGRATE_SYS_BLOCK:-/sys/class/block}/${name##*/}/loop/backing_file"
 		[ -r "$file" ] || continue
-		backing="$(<"$file")"
-		[[ "$backing" = /dev/* ]] || backing="$(findmnt -n -o SOURCE -T "$backing")" ||
+		backing="$(backing_device "${name##*/}")" ||
 			refuse 2 "cannot find the disk under $name, which holds the medium"
 		holder="$(lsblk -nrspo NAME "$backing")" || refuse 2 "cannot read $backing, which holds the medium"
 		medium+=$'\n'"$(cut -d' ' -f1 <<<"$holder")"

@@ -18,7 +18,8 @@ LUKS = "33333333-3333-4333-8333-333333333333"
 ENTRY = "title Bonito (ostree:0)\nversion 1\noptions root=UUID={u} rw ostree=/x\nlinux /ostree/v\n"
 
 FAKES = {
-    "findmnt": 'case "$*" in *FSTYPE*) echo "${ROOTFS-btrfs}" ;; *SOURCE*) echo "${HOST_SOURCE-devtmpfs}" ;; *) echo /var ;; esac',
+    "losetup": "echo 8:33",
+    "findmnt": 'case "$*" in *FSTYPE*) echo "${ROOTFS-btrfs}" ;; *SOURCE*) [ -n "${HOST_SOURCE-}" ] || exit 1; echo "$HOST_SOURCE" ;; *) echo /var ;; esac',
     "btrfs": """
 echo "btrfs $*" >>"$T/calls"
 # `filesystem show` reads every btrfs mount, and stops at a /usr that a system
@@ -35,6 +36,7 @@ case "$*" in
 *NAME,TYPE*) case "$last" in
   /dev/mapper/root) printf '/dev/mapper/root crypt\\n/dev/vdb3 part\\n/dev/vdb disk\\n' ;;
   /dev/loop0p3) printf '/dev/loop0p3 part\\n/dev/loop0 loop\\n' ;;
+  /dev/sr0) echo "$last rom" ;;
   /dev/dm-0) printf '/dev/dm-0 dm\\n/dev/vdc disk\\n' ;;
   /dev/sda|/dev/vdb|/dev/vdc) echo "$last disk" ;;
   /dev/sd*|/dev/vdb?|/dev/vdc?) printf '%s part\\n%s disk\\n' "$last" "${last%?}" ;;
@@ -132,7 +134,7 @@ def moved(tmp_path):
                 "MIGRATE_CMDLINE": str(tmp_path / "cmdline"), "MIGRATE_RUN": str(tmp_path / "run"),
                 "MEDIUM_POST_FINISH": str(MEDIUM / "hooks/post_finish.py"),
                 "MEDIUM_VERITY_HOOK": str(MEDIUM / "hooks/post.d/30-medium-composefs-verity"),
-                "MIGRATE_SYS_BLOCK": str(tmp_path / "sys"), **env,
+                "MIGRATE_SYS_BLOCK": str(tmp_path / "sys"), "MIGRATE_DEV": str(tmp_path / "dev"), **env,
             },
         )
         log = tmp_path / "calls"
@@ -197,9 +199,20 @@ def test_the_mounts_are_private_and_gone_at_the_end(moved):
     assert "sync" in calls
 
 
+def _loop_over(tmp, backing):
+    """The seed is on /dev/loop0, a loop device over `backing`."""
+    (tmp / "run/medium-seed-dev").write_text("/dev/loop0p3\n")
+    (tmp / "sys/loop0/loop").mkdir(parents=True)
+    (tmp / "sys/loop0/loop/backing_file").write_text(backing + "\n")
+    (tmp / "dev/block").mkdir(parents=True)
+    for name in ("sr0", "vdc1"):
+        (tmp / "dev" / name).touch()
+    (tmp / "dev/block/8:33").symlink_to("../vdc1")
+
+
 def test_a_cd_medium_is_read_through_its_loop_device(moved):
     tmp, run = moved
-    (tmp / "run/medium-seed-dev").write_text("/dev/loop0p3\n")
+    _loop_over(tmp, "/sr0")  # the initrd attached it from its own /dev
     done, calls = run("/dev/vdb")
     assert done.returncode == 0, done.stderr
     assert any("if=/dev/loop0p1 of=/dev/vdb1" in c for c in calls)
@@ -208,15 +221,13 @@ def test_a_cd_medium_is_read_through_its_loop_device(moved):
 
 @pytest.mark.parametrize(
     "backing, env",
-    [("/run/medium-live/exfat/vdc1/tunaos.iso", {"HOST_SOURCE": "/dev/vdc1"}), ("/dev/dm-0", {})],
-    ids=["iso-file", "ventoy-mapping"],
+    [("/run/medium-live/exfat/vdc1/tunaos.iso", {"HOST_SOURCE": "/dev/vdc1"}), ("/tunaos.iso", {}), ("/dev/dm-0", {})],
+    ids=["iso-file", "iso-file-of-the-initrd", "ventoy-mapping"],
 )
 def test_the_disk_that_holds_the_iso_is_never_a_target(moved, backing, env):
     """A Ventoy boot: the medium is a loop device over a file on another disk."""
     tmp, run = moved
-    (tmp / "run/medium-seed-dev").write_text("/dev/loop0p3\n")
-    (tmp / "sys/loop0/loop").mkdir(parents=True)
-    (tmp / "sys/loop0/loop/backing_file").write_text(backing + "\n")
+    _loop_over(tmp, backing)
     done, calls = run("/dev/vdc", **env)
     assert done.returncode == 3 and "holds the medium" in done.stderr, done.stderr
     assert writes(calls) == []
