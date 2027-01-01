@@ -5835,3 +5835,20 @@ def test_the_workflow_wires_keyboard_and_never_publishes_it():
     e2e = next(s for s in job["steps"] if s.get("name") == "End-to-end with screenshots")
     assert "inputs.keyboard" in e2e["env"]["KEYBOARD"]
     assert 'keyboard=(--keyboard "$KEYBOARD")' in e2e["run"] and '"${keyboard[@]}"' in e2e["run"]
+
+
+def test_run_e2e_loads_when_the_caller_did_not_load_keyboard_lane():
+    """Other test files load run_e2e by path, with a fixed list of siblings."""
+    code = (
+        "import importlib.util, sys\n"
+        "def load(name):\n"
+        "    spec = importlib.util.spec_from_file_location(name, f'{sys.argv[1]}/{name}.py')\n"
+        "    sys.modules[name] = module = importlib.util.module_from_spec(spec)\n"
+        "    spec.loader.exec_module(module)\n"
+        "for name in ('atspi_match', 'qmp_input', 'tree_dump', 'stages', 'ocr_fallback', 'driver',\n"
+        "             'qmp_client', 'proposed_hostname', 'evidence_checks', 'qemu_cmd',\n"
+        "             'guest_checks', 'stage_walkers', 'run_e2e'):\n"
+        "    load(name)\n"
+    )
+    done = subprocess.run([sys.executable, "-I", "-c", code, str(E2E)], capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr

@@ -171,7 +171,6 @@ from qemu_cmd import (  # noqa: F401  (names re-exported for callers and tests)
     firmware_args,
     kvm_args,
 )
-from keyboard_lane import LAYOUTS, greeter_layout, layout_keys, live_keys, set_live_keyboard
 from qmp_client import QCODES, Qmp, _recv_exact, vnc_screendump  # noqa: F401  (names re-exported for callers and tests)
 from qmp_input import abs_move, click_at  # noqa: F401  (abs_move: kept for callers)
 from stage_walkers import (  # noqa: F401  (names re-exported for callers and tests)
@@ -248,6 +247,7 @@ from tree_dump import (
 # Tests load this file by path, with only the siblings they list in sys.modules.
 sys.path.append(str(Path(__file__).resolve().parent))
 import visual_receipt
+from keyboard_lane import LAYOUTS, greeter_layout, layout_keys, live_keys, set_live_keyboard
 
 
 # QEMU's own GL display (egl-headless + virglrenderer on the host) can break
