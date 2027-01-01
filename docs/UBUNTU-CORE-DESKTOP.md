@@ -119,9 +119,13 @@ Ideas from their issue list, not yet in TunaOS:
   Status: unproven. The installer e2e record now lists `rd.vconsole.*` from the
   kernel command line and the keymap files inside the initramfs, and stage 6 of
   a no-TPM install fails when a non-US layout of the live session is not in the
-  installed `vconsole.conf` and initramfs (tunaOS#5090). The harness does not
-  choose a non-US layout yet, so that check is not run on a real install. A
-  picture of the prompt typed with a non-US layout is still needed.
+  installed `vconsole.conf` and initramfs (tunaOS#5090).
+  A test-only French lane runs that check: the `keyboard: fr` input of
+  `image-installer.yml` (`run_e2e.py --keyboard fr`), which never publishes. It
+  handles the installers on Rune that make the account. It takes a picture of
+  the unlock prompt before the typing and another before Return. The prompt
+  masks the characters, so the proof of the layout is that the French key
+  positions open the disk. The lane is not run yet, and no picture exists.
 
 Already done here: one script with per-desktop functions
 (`manifests/desktops/*.yaml`), and the display manager of each desktop
