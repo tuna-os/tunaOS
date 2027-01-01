@@ -35,8 +35,8 @@ The opt-in does not force btrfs. It only lets
 [`installer-recipe-backend.sh`](../../live-iso/common/src/installer-recipe-backend.sh)
 choose it, and a run can pass on another filesystem:
 
-- A composefs image gets ext4 unless every kernel release in it is 7.4-rc2 or
-  later, where the fs-verity fix (254e15591ee4) first appears.
+- A composefs image gets ext4 unless every kernel release in it has the fs-verity
+  fix (254e15591ee4): 7.3.8 or later in 7.3, or 7.4-rc2 or later.
 - EL images and wahoo (`ID=eln`) keep xfs, or ext4 with composefs. So does an
   image whose OS family the probe does not know.
 

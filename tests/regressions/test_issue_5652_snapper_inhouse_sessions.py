@@ -94,7 +94,7 @@ def specs(desktop: str) -> dict[str, str]:
     """PICTURE_CHECKS and VIRGL that desktop_specs() of ci.sh sets."""
     functions = CI[CI.index("gnome_specs() {"):CI.index("\nfetch() {")]
     script = functions + '\ndesktop_specs\necho "checks=${PICTURE_CHECKS[*]}"\necho "virgl=$VIRGL"\n'
-    out = subprocess.run(["bash", "-euc", script], env={**os.environ, "DESKTOP": desktop},
+    out = subprocess.run(["bash", "-euc", script], env={**os.environ, "DESKTOP": desktop, "ARCH": "amd64"},
                          check=True, capture_output=True, text=True).stdout
     return dict(line.split("=", 1) for line in out.splitlines())
 

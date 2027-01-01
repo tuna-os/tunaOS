@@ -6,8 +6,8 @@
 # machines require the signature, publish.sh then leaves the flavor tag where
 # it was.
 #
-# The variant image workflow calls this too, on images it has already promoted
-# (#4695): a failure there fails the run and moves no tag back. Installed
+# The variant image workflow calls this too, before it moves any consumer tag
+# (#4695): a failure there fails the run and no consumer tag moves. Installed
 # variant systems do not check the signature yet.
 #
 # Usage: sign-key.sh IMAGE@DIGEST [sign flags]

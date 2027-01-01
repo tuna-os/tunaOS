@@ -89,13 +89,16 @@ class Qmp:
         return ppm_path
 
     def send_keys(self, *keys):
-        """Press QMP keys one at a time (OCR fallback path, no AT-SPI)."""
+        """Press QMP keys one at a time (OCR fallback path, no AT-SPI).
+
+        A tuple is one chord: its keys are held together."""
         for key in keys:
+            chord = key if isinstance(key, tuple) else (key,)
             self.run(
                 {
                     "execute": "send-key",
                     "arguments": {
-                        "keys": [{"type": "qcode", "data": key}],
+                        "keys": [{"type": "qcode", "data": q} for q in chord],
                         "hold-time": 50,
                     },
                 }

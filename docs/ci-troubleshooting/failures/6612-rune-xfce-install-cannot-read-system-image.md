@@ -13,4 +13,6 @@ area: "installer"
 
 **Fix:** `rune_walk.py` removes the marker when there is no receipt, as `iso-e2e.sh` does for its install. It collects `install.log`, and after a failure also the `guest-*.log` files.
 
+**Measured with the fix:** [run 53070447790](https://github.com/tuna-os/tunaOS/actions/runs/53070447790) passed for `bonito:xfce` on amd64: the Rune installer finished the install and the installed disk booted to the login screen.
+
 **Still open:** the lane does not prove that the ISO installs with the marker in place. The same refusal is expected from any frontend on an ISO that has the marker and no receipt; no run has measured that on user-built media.

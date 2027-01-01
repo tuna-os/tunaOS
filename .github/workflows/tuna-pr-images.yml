@@ -13,11 +13,12 @@ name: Tuna PR images
 # only has to be a superset of what it accepts, and
 # tests/test_pr_workflow_path_filters.py fails when it is not.
 #
-# Pull requests only, in its own workflow. These jobs reach the publish
-# credential resolver through build-variant.yml, which refuses to publish on
-# merge_group, so they may not live in a workflow that the merge queue
-# triggers. test.yml runs on merge_group because `Unit Tests` is a required
-# check (tunaOS#1167).
+# The cells build in the merge queue: merge-queue-builds.yml calls this
+# workflow for an entry that the `paths` below select, and the queue waits for
+# them there. On a pull request the run starts but builds nothing, except for
+# the base image branches (renovate-gated-automerge.yml needs that run), a
+# fork's pull request (read-only token; the queue skips fork code) and the
+# `full-matrix` label. Nothing publishes on either event.
 #
 # The same detector also gates the TUNA-2 canary cells: five desktop cells, one
 # per package family, built from the checkout and checked against the desktop
@@ -25,15 +26,15 @@ name: Tuna PR images
 # list. `just test-canary-cells` runs the same contract on the published
 # images after the fact; this is its pre-merge counterpart. Not a required
 # check: Lint and Unit Tests are the only ones (docs/BRANCH-PROTECTION.md).
-# Draft pull requests build nothing: hive agents push many fix commits to a
-# draft before it is ready, and each push would start up to 15 image cells.
-# ready_for_review starts the run the draft skipped.
-# A later push (synchronize) narrows the shared tuna set to one cell per recipe
-# family and keeps the variants whose own files or tables changed (#5857).
-# Opened, reopened, ready_for_review and a pull request with the
-# `full-matrix` label build the full set. No `labeled` trigger: any label event
-# would cancel and restart the builds.
+# Draft pull requests build nothing. A queue entry, like a later push
+# (synchronize) to a pull request, narrows the shared tuna set to one cell per
+# recipe family and keeps the variants whose own files or tables changed
+# (#5857). The `full-matrix` label builds the full set on the pull request; a
+# queue entry has no labels. No `labeled` trigger: any label event would cancel
+# and restart the builds.
 on:
+  # merge-queue-builds.yml: the cells of a queue entry.
+  workflow_call:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
@@ -137,14 +138,25 @@ on:
 permissions:
   contents: read
 
+# A fixed prefix, not ${{ github.workflow }}: called, that is the caller's name.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: tuna-pr-images-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   tuna_build_inputs:
     name: Detect Tuna image inputs
-    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+    # The cells build in the merge queue. On a pull request they build only for
+    # the base image branches, whose auto-merge is armed by that run
+    # (renovate-gated-automerge.yml), for a fork (the queue does not build its
+    # code), and with the `full-matrix` label. The later jobs follow this one's outputs.
+    if: >-
+      github.event_name == 'merge_group' || (github.event_name == 'pull_request'
+      && !github.event.pull_request.draft
+      && (startsWith(github.head_ref, 'renovate/base-image-')
+      || startsWith(github.head_ref, 'automation/base-image-')
+      || github.event.pull_request.head.repo.full_name != github.repository
+      || contains(github.event.pull_request.labels.*.name, 'full-matrix')))
     runs-on: ubuntu-slim
     permissions:
       contents: read
@@ -166,13 +178,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          TUNA_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          TUNA_PR_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           TUNA_PR_REDUCED: >-
-            ${{ github.event.action == 'synchronize' &&
+            ${{ (github.event_name == 'merge_group' || github.event.action == 'synchronize') &&
             !contains(github.event.pull_request.labels.*.name, 'full-matrix') && '1' || '0' }}
         run: |
           set -euo pipefail
-          files="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files" --jq '.[] | .filename, (.previous_filename // empty)')"
+          # A queue entry has no pull request: its head is a merge commit on the
+          # base, so the first parent gives the diff (both names of a rename).
+          if [[ -n "$PR_NUMBER" ]]; then
+            files="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files" --jq '.[] | .filename, (.previous_filename // empty)')"
+          else
+            files="$(git diff --name-only --no-renames "$TUNA_PR_BASE_SHA" HEAD)"
+          fi
           variants="$(printf '%s\n' "$files" | bash .github/scripts/tuna-pr-build-inputs.sh --variants)"
           echo "variants=$variants" >> "$GITHUB_OUTPUT"
           if [[ "$TUNA_PR_REDUCED" == 1 ]]; then
@@ -195,7 +213,7 @@ jobs:
   tuna_pr_images:
     name: "${{ matrix.variant }}:tuna"
     needs: tuna_build_inputs
-    if: github.event_name == 'pull_request' && needs.tuna_build_inputs.outputs.relevant == 'true'
+    if: needs.tuna_build_inputs.outputs.relevant == 'true'
     # The reusable image jobs declare publishing scopes. Their PR path disables
     # publish/SBOM and does not receive the R2 secrets passed by manual builds.
     # GitHub gives fork pull requests a read-only token without id-token.
@@ -213,8 +231,10 @@ jobs:
         variant: ${{ fromJSON(needs.tuna_build_inputs.outputs.variants) }}
     # Every selected cell is BUILT. Only three representative cells are BOOTED
     # on a pull request (a Corral/KVM boot plus its KVM, Go and corral setup is
-    # ~7 of a cell's ~16 job-minutes): yellowfin (EL10), sailfin (openSUSE, RPM)
-    # and grouper (Ubuntu, apt). A boot break that only another cell has (marlin,
+    # ~7 of a cell's ~16 job-minutes): skipjack (EL10), sailfin (openSUSE, RPM)
+    # and grouper (Ubuntu, apt). Skipjack is the EL10 cell because its build
+    # updates the kernel and the boot files (tunaOS#6068); the albacore:gnome
+    # canary boots an AlmaLinux base. A boot break that only another cell has (marlin,
     # flounder, bonito, ...) reaches the nightly Gate instead of the pull
     # request: build-<variant>.yml -> reusable-build-image.yml boots every image.
     # The canary cells below boot as before. tests/test_pr_boot_cells.py pins
@@ -223,7 +243,7 @@ jobs:
     with:
       variant: ${{ matrix.variant }}
       flavor: tuna
-      pr-boot-verify: ${{ contains(fromJSON('["yellowfin","sailfin","grouper"]'), matrix.variant) }}
+      pr-boot-verify: ${{ contains(fromJSON('["skipjack","sailfin","grouper"]'), matrix.variant) }}
 
   # TUNA-2. Keep the cell list equal to `test-canary-cells` in
   # just/utilities.just; tests/test_tuna_admission.py pins the two together and
@@ -236,7 +256,7 @@ jobs:
   canary_cells:
     name: "canary ${{ matrix.variant }}:${{ matrix.flavor }}"
     needs: tuna_build_inputs
-    if: github.event_name == 'pull_request' && needs.tuna_build_inputs.outputs.canary == 'true'
+    if: needs.tuna_build_inputs.outputs.canary == 'true'
     # The called jobs declare publishing scopes; with publish false the PR path
     # never logs in or pushes, as for tuna_pr_images above.
     permissions:
@@ -276,7 +296,7 @@ jobs:
   arm64_el10_gnome:
     name: "arm64 ${{ matrix.variant }}:${{ matrix.flavor }}"
     needs: tuna_build_inputs
-    if: github.event_name == 'pull_request' && needs.tuna_build_inputs.outputs.canary == 'true'
+    if: needs.tuna_build_inputs.outputs.canary == 'true'
     permissions:
       contents: read
       packages: write

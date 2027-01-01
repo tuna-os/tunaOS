@@ -90,7 +90,7 @@ jobs:
     # environment, which only main may deploy. The environment is attached only
     # when a fork opted in with TUNAOS_PUBLISH_SCOPE and the run can publish, so
     # the stock owner path and every pull request run are unchanged.
-    environment: ${{ github.event_name != 'pull_request' && vars.TUNAOS_PUBLISH_SCOPE != '' && 'publish' || '' }}
+    environment: ${{ !contains(fromJSON('["pull_request","merge_group"]'), github.event_name) && vars.TUNAOS_PUBLISH_SCOPE != '' && 'publish' || '' }}
     outputs:
       stage1_matrix: ${{ steps.set-matrix.outputs.stage1_matrix }}
       stage2_matrix: ${{ steps.set-matrix.outputs.stage2_matrix }}
@@ -126,7 +126,7 @@ jobs:
       - name: Resolve publish credential
         env:
           TUNAOS_PUBLISH_DESTINATION: ${{ vars.IMAGE_REGISTRY || steps.publish.outputs.image_registry || format('ghcr.io/{0}', github.repository_owner) }}
-          TUNAOS_PUBLISH: ${{ github.event_name != 'pull_request' }}
+          TUNAOS_PUBLISH: ${{ !contains(fromJSON('["pull_request","merge_group"]'), github.event_name) }}
           TUNAOS_PUBLISH_EVENT: ${{ github.event_name }}
           TUNAOS_PUBLISH_SCOPE: ${{ vars.TUNAOS_PUBLISH_SCOPE }}
           TUNAOS_HAS_PUBLISH_USERNAME: ${{ secrets.TUNAOS_PUBLISH_USERNAME != '' }}
@@ -169,7 +169,8 @@ jobs:
         env:
           FILTER_VARIANT: ${{ inputs.variant || 'all' }}
           FILTER_FLAVOR: ${{ inputs.flavor || 'all' }}
-          EVENT_NAME: ${{ github.event_name }}
+          # A merge-queue entry builds the pull request set of cells.
+          EVENT_NAME: ${{ github.event_name == 'merge_group' && 'pull_request' || github.event_name }}
           TRIGGERING_ACTOR: ${{ github.triggering_actor }}
           SCHEDULE_CRON: ${{ github.event.schedule || '' }}
         run: |
@@ -384,10 +385,10 @@ jobs:
       platforms: ${{ matrix.platforms }}
       platforms-json: ${{ matrix.platforms_json }}
       default-tag: ${{ matrix.published_tag }}
-      publish: ${{ github.event_name != 'pull_request' }}
+      publish: ${{ !contains(fromJSON('["pull_request","merge_group"]'), github.event_name) }}
       promote: ${{ !matrix.promotion_hold && github.event.repository.default_branch == github.ref_name }}
       hardware-profile: ${{ matrix.hardware }}
-      sbom: ${{ github.event_name != 'pull_request' }}
+      sbom: ${{ !contains(fromJSON('["pull_request","merge_group"]'), github.event_name) }}
       pr-boot-verify: ${{ inputs.pr-boot-verify }}
       runner: ${{ inputs.runner }}
     secrets:
@@ -431,7 +432,7 @@ jobs:
       needs.build_base.result != 'cancelled' &&
       (needs.build_base.result == 'skipped' ||
        needs.build_base.outputs.manifest_published == 'true') &&
-      github.event_name != 'pull_request' &&
+      !contains(fromJSON('["pull_request","merge_group"]'), github.event_name) &&
       fromJson(needs.generate_matrix.outputs.stage2_matrix).include[0]
     strategy:
       fail-fast: false
@@ -480,7 +481,7 @@ jobs:
     needs: [generate_matrix, build_stage2]
     if: >-
       !cancelled() && needs.generate_matrix.result == 'success' &&
-      github.event_name != 'pull_request' &&
+      !contains(fromJSON('["pull_request","merge_group"]'), github.event_name) &&
       fromJson(needs.generate_matrix.outputs.stage3_matrix).include[0]
     strategy:
       fail-fast: false
@@ -523,7 +524,7 @@ jobs:
     needs: [generate_matrix, build_stage3]
     if: >-
       !cancelled() && needs.generate_matrix.result == 'success' &&
-      github.event_name != 'pull_request' &&
+      !contains(fromJSON('["pull_request","merge_group"]'), github.event_name) &&
       fromJson(needs.generate_matrix.outputs.stage4_matrix).include[0]
     strategy:
       fail-fast: false
@@ -574,7 +575,7 @@ jobs:
     if: >-
       !cancelled() && needs.generate_matrix.result == 'success' &&
       needs.build_stage2.result != 'cancelled' &&
-      github.event_name != 'pull_request' &&
+      !contains(fromJSON('["pull_request","merge_group"]'), github.event_name) &&
       needs.generate_matrix.outputs.artifact_s2_count != '0'
     strategy:
       fail-fast: false
@@ -604,7 +605,7 @@ jobs:
     if: >-
       !cancelled() && needs.generate_matrix.result == 'success' &&
       needs.build_stage3.result != 'cancelled' &&
-      github.event_name != 'pull_request' &&
+      !contains(fromJSON('["pull_request","merge_group"]'), github.event_name) &&
       needs.generate_matrix.outputs.artifact_s3_count != '0'
     strategy:
       fail-fast: false
@@ -632,7 +633,7 @@ jobs:
     if: >-
       !cancelled() && needs.generate_matrix.result == 'success' &&
       needs.build_stage4.result != 'cancelled' &&
-      github.event_name != 'pull_request' &&
+      !contains(fromJSON('["pull_request","merge_group"]'), github.event_name) &&
       needs.generate_matrix.outputs.artifact_s4_count != '0'
     strategy:
       fail-fast: false

@@ -91,9 +91,6 @@ COMPOSE_EDITS = {
 # The installed packages. The repositories have a newer build of each one.
 PACKAGES = ["kernel-core", "systemd", "grub2-common", "grub2-efi-x64", "grub2-tools",
             "shim-x64", "selinux-policy", "selinux-policy-targeted", "container-selinux"]
-# What the image's bootloader payload was made from at compose time. Nothing in
-# the build makes it again.
-MADE_AT_COMPOSE = ["grub2-common", "grub2-efi-x64", "grub2-tools", "shim-x64"]
 # A link that the compose removed, and the upgrade makes again.
 WANTS = "usr/lib/systemd/system/multi-user.target.wants/grub-boot-indeterminate.service"
 # Edited by the compose, and changed again by a scriptlet of the upgrade.
@@ -138,9 +135,13 @@ def compose_root(tmp_path):
     (root / "etc/default/useradd").write_text("HOME=/var/home\n")
 
 
-def run_ceiling_and_upgrade(tmp_path, image, moves="", status=0):
+KERNEL_STEP = "update-kernel-and-boot-files.sh"
+
+
+def run_ceiling_and_upgrade(tmp_path, image, moves="", status=0, kernel_status=0):
     """Run the real blocks. `moves` names a package that the upgrade changes
-    although it is excluded."""
+    although it is locked. The kernel step has its own tests (tunaOS#6068): here
+    it notes whether the compose edits are still undone, and writes one again."""
     script = (ROOT / "build_scripts/10-base-packages.sh").read_text(encoding="utf-8")
     block = script.split("# tunaOS#2485:", 1)[1].split("if [[ $IS_HUMMINGBIRD == true ]]", 1)[0]
     state = tmp_path / "state"
@@ -200,6 +201,11 @@ dnf() {{
   return {status}
 }}
 dnf_retry() {{ dnf "$@"; }}
+kernel_step() {{
+  echo "kernel-step $(<"{tmp_path}/root/usr/lib/kernel/install.conf")" >>{tmp_path}/log
+  cp -a {tmp_path}/upgraded/. {tmp_path}/root/
+  return {kernel_status}
+}}
 chown() {{ echo "chown $*" >>{tmp_path}/log; }}
 rpm() {{
   if [[ "$1" == -Va ]]; then verify_all; return; fi
@@ -217,6 +223,7 @@ rpm() {{
   [[ " $* " == *" --quiet "* ]] || cat "{state}/$package"
 }}
 '''
+    block = block.replace(f"/run/context/build_scripts/{KERNEL_STEP}", "kernel_step")
     body = block.replace("/run/context/", f"{tmp_path}/")
     result = subprocess.run(["bash", "-c", f"{stubs}# {body}\necho reached-the-end"],
                             check=False, text=True, capture_output=True)
@@ -224,14 +231,27 @@ rpm() {{
     return result, upgrades
 
 
-def test_skipjack_upgrades_all_but_what_the_image_was_made_from(tmp_path):
+def test_skipjack_upgrades_every_package_the_kernel_included(tmp_path):
     result, upgrades = run_ceiling_and_upgrade(tmp_path, "skipjack")
     assert result.returncode == 0 and "reached-the-end" in result.stdout, result.stderr
     (upgrade,) = upgrades
-    assert sorted(upgrade) == sorted(["dnf", "-y", "upgrade", "--nobest", "--exclude=kernel*", "--exclude=grub2*",
-                                      "--exclude=shim*"])
+    assert upgrade == ["dnf", "-y", "upgrade", "--nobest"]
     versions = {name: (tmp_path / "state" / name).read_text().strip() for name in PACKAGES}
-    assert {name for name, version in versions.items() if version == "1-1.el10"} == {"kernel-core", *MADE_AT_COMPOSE}
+    assert set(versions.values()) == {"2-1.el10"}, versions
+
+
+def test_the_kernel_step_runs_after_the_upgrade_and_before_the_compose_edits_return(tmp_path):
+    """It reinstalls packages, which writes over the compose edits again."""
+    result, _ = run_ceiling_and_upgrade(tmp_path, "skipjack")
+    assert result.returncode == 0, result.stderr
+    assert "kernel-step #layout=bls" in (tmp_path / "log").read_text()
+    assert (tmp_path / "root/usr/lib/kernel/install.conf").read_text() == "layout=ostree\n"
+
+
+def test_skipjack_does_not_lock_the_old_kernel_before_the_upgrade():
+    script = (ROOT / "build_scripts/10-base-packages.sh").read_text(encoding="utf-8")
+    lock = script[:script.index("dnf versionlock add kernel ")].rsplit("\nif ", 1)[1]
+    assert '"$IMAGE_NAME" != "skipjack"' in lock
 
 
 def test_the_upgrade_keeps_the_compose_edits_of_the_base(tmp_path):
@@ -365,12 +385,9 @@ base_edits_restore {saved}
     assert target.stat().st_mode & 0o777 == 0o750
 
 
-@pytest.mark.parametrize("moves,status", [
-    ("kernel-core", 0), ("grub2-efi-x64", 0), ("shim-x64", 0),
-    ("libselinux", 0), ("", 1),
-])
-def test_a_moved_held_package_or_a_failed_upgrade_fails_the_build(tmp_path, moves, status):
-    result, upgrades = run_ceiling_and_upgrade(tmp_path, "skipjack", moves, status)
+@pytest.mark.parametrize("moves,status,kernel_status", [("libselinux", 0, 0), ("", 1, 0), ("", 0, 1)])
+def test_a_moved_ceiling_or_a_failed_step_fails_the_build(tmp_path, moves, status, kernel_status):
+    result, upgrades = run_ceiling_and_upgrade(tmp_path, "skipjack", moves, status, kernel_status)
     assert upgrades
     assert result.returncode != 0 and "reached-the-end" not in result.stdout
 
@@ -381,17 +398,6 @@ def test_no_other_el10_variant_upgrades(tmp_path, image):
     result, upgrades = run_ceiling_and_upgrade(tmp_path, image)
     assert result.returncode == 0, result.stderr
     assert not upgrades
-
-
-@pytest.mark.parametrize("rows,named", [
-    ([("skipjack", 40)], True),
-    ([("yellowfin", 40)], False),
-    ([("yellowfin", 40), ("skipjack", 2)], False),
-])
-def test_the_report_speaks_of_skipjack_only_when_it_is_old(rows, named):
-    text, _, _ = age.report([{"variant": variant, "image": "q.example/a", "days": days, "note": "n"}
-                             for variant, days in rows], 14)
-    assert ("Skipjack" in text) is named
 
 
 def classify(monkeypatch, variant, current, built="2026-11-13"):
@@ -415,8 +421,7 @@ def classify(monkeypatch, variant, current, built="2026-11-13"):
 @pytest.mark.parametrize("variant,current,counts", [
     ("grouper", "sha256:pin", False),
     ("stingray", "sha256:pin", False),
-    # Its kernel comes from the base image and does not move.
-    ("skipjack", "sha256:pin", True),
+    ("skipjack", "sha256:pin", False),
     ("grouper", "sha256:new", True),
     ("stingray", "sha256:new", True),
     ("skipjack", "sha256:new", True),
@@ -438,4 +443,7 @@ def test_every_variant_that_the_report_excuses_has_the_upgrade():
         assert variant in variants
         resolved = subprocess.check_output(["bash", "scripts/resolve-flavor.sh", variant, "gnome"], cwd=ROOT, text=True)
         containerfile = re.search(r"Containerfile\.\w+", resolved)[0]
-        assert APT_UPGRADE.search(base_stage(containerfile)), variant
+        if variant == "skipjack":
+            assert "build_scripts/10-base-packages.sh" in base_stage(containerfile)
+        else:
+            assert APT_UPGRADE.search(base_stage(containerfile)), variant

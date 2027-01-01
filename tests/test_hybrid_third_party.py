@@ -214,7 +214,7 @@ class Host:
 
         words = [str(word) for word in command]
         self.calls.append((words, kwargs.get("input")))
-        return subprocess.CompletedProcess(words, 0, stdout=self.table if words[0] == "sfdisk" else "")
+        return subprocess.CompletedProcess(words, 0, stdout=self.table if words[0] in ("sfdisk", "blkid") else "")
 
 
 def options(tmp_path):
@@ -256,18 +256,30 @@ def test_a_writer_lane_writes_then_checks_the_disk(tmp_path, monkeypatch, lane, 
 
 @pytest.mark.parametrize("lane", ["ventoy-iso", "ventoy-grub2"])
 def test_a_ventoy_lane_puts_the_iso_and_its_config_on_the_disk(tmp_path, monkeypatch, lane):
-    host = Host()
+    host = Host("exfat\n")
     (tmp_path / f"ventoy-{third_party.VENTOY_VERSION}").mkdir()
     monkeypatch.setattr(third_party, "sudo", host)
     opts = options(tmp_path)
     third_party.make_ventoy_disk(opts, lane, "/dev/loop7")
     image = third_party.ventoy_image_name(lane)
     commands = [words for words, _ in host.calls]
-    assert commands[0] == ["sh", "Ventoy2Disk.sh", "-i", "/dev/loop7"]
+    assert [c for c in commands if c[0] == "sh"] == [["sh", "Ventoy2Disk.sh", "-i", "/dev/loop7"]]
     assert ["cp", opts.medium, str(tmp_path / "ventoy-mnt" / image)] in commands
     config = next(fed for words, fed in host.calls if words[0] == "tee")
     assert json.loads(config) == third_party.ventoy_config(image)
     assert commands[-1][0] == "umount"
+
+
+def test_ventoy_without_a_file_system_is_installed_again_and_never_mounted(tmp_path, monkeypatch):
+    """Ventoy2Disk.sh exits 0 when it skipped the format (run 53086464831)."""
+    host = Host("")
+    (tmp_path / f"ventoy-{third_party.VENTOY_VERSION}").mkdir()
+    monkeypatch.setattr(third_party, "sudo", host)
+    with pytest.raises(third_party.DriverError, match="exFAT"):
+        third_party.make_ventoy_disk(options(tmp_path), "ventoy-iso", "/dev/loop7")
+    commands = [words for words, _ in host.calls]
+    assert [c[2] for c in commands if c[0] == "sh"] == ["-i", "-I", "-I"]
+    assert not any(c[0] == "mount" for c in commands)
 
 
 @pytest.mark.parametrize("lane", third_party.LANES)

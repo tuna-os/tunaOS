@@ -762,18 +762,21 @@ def validate(config):
             tag = flavor['id'] + (f'-{suffix}' if suffix else '')
             platforms = flavor.get('platforms', variant['platforms'])
             # reusable-build-image.yml: Push Manifest and Promote Image emit
-            # canonical, candidate, testing, architecture, and YYYYMMDD history tags.
+            # canonical, candidate, signing, testing, architecture, and YYYYMMDD
+            # history tags.
             stems = [tag, *(tag + '-' + p.removeprefix('linux/').replace('/', '-')
                             for p in platforms)]
             entries = [(canonical, stem, dated) for stem in stems for dated in (False, True)]
             entries.append((canonical, tag + '-candidate', False))
             entries.append((canonical, tag + '-testing', False))
+            entries.append((canonical, tag + '-signing', False))
             # Build pushes also use safeplatform names, before promotion.
             for platform in platforms:
                 build_tag = tag + '-' + platform.replace('/', '-')
                 entries.extend([(canonical, build_tag, False),
                                 (canonical, build_tag + '.packages', False)])
             entries.extend((alias, tag, dated) for alias in aliases for dated in (False, True))
+            entries.extend((alias, tag + '-signing', False) for alias in aliases)
             owner = (name, flavor['id'])
             for destination, stem, dated in entries:
                 for previous_stem, previous_dated, previous_owner in published.get(destination, []):

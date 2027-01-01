@@ -13,16 +13,15 @@
 # workflow is called by pr.yml, which decides from its `changes` job
 # (.github/pr-filters.yml `gnome-setup`) whether to call it, skips drafts, and
 # reports the context itself (a called job reports as `gnome-setup /
-# gnome-setup series builds`). On merge-queue entries the workflow always runs
-# and the `changes` job below decides. A build job skipped by `if:` reports Skipped,
+# gnome-setup series builds`). On merge-queue entries merge-queue-builds.yml
+# always calls it, the `changes` job below decides, and that workflow reports
+# the context. A build job skipped by `if:` reports Skipped,
 # which satisfies a required check. A workflow-level `paths` filter would
 # leave a required check that never reports.
 name: gnome-setup series
 
 on:
   workflow_call:
-  merge_group:
-    types: [checks_requested]
 
 permissions:
   contents: read
