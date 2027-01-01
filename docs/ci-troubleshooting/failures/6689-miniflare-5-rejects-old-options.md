@@ -1,5 +1,5 @@
 ---
-symptom: "countme tests fail with `Unrecognized keys: \"modules\", \"script\", \"compatibilityDate\", \"d1Databases\", \"bindings\"` after a miniflare 5 bump"
+symptom: "Unrecognized keys:"
 area: "ci"
 ---
 
