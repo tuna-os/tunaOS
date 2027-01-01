@@ -145,6 +145,22 @@ This is the `btrfs_migrate` lane of `image-installer.yml` (tunaOS#6494), not the
 
 The same lane passed on tunaOS#6658 (unmerged, 2027-01-01), with at least three copy values between 0 and 100 on the progress bar: through `fishermand` from USB (run 53067832964), and without it from USB (run 53067830906) and as a CD (run 53075434464). Read from the job logs; the pictures were not opened. A CD through `fishermand` is not run: it needs tuna-os/fisherman#623.
 
+### Seed medium removal of the live session, without fishermand
+
+These runs also used the `btrfs_migrate` lane, but not `fishermand`: the
+harness drove the migration and made no account (tunaOS#6496).
+
+| Cell | Result | Run ids | What it ran on | Not proven |
+|---|---|---|---|---|
+| `bonito:kde` (amd64) | Proven: nothing of the live session was left after the restart from the migrated disk; TPM unlock; `bootc switch`, `bootc upgrade` and both rollbacks passed. The `seed-reboot` picture shows a login screen. | 53065574934 (2027-01-01; an agent, not a person, opened the pictures) | USB in QEMU, Secure Boot off. Installed image digest `sha256:373af1a0a89e`. | A login, Secure Boot and CD: not run. The `seed-switch` and `seed-upgrade` pictures are black. |
+| `bonito:xfce` (amd64) | As for `bonito:kde`. | 53076325451 (2027-01-01; an agent opened the pictures) | USB in QEMU, Secure Boot off. Installed image digest `sha256:0a59c3745756`. | A login, Secure Boot and CD: not run. |
+| `bonito:cosmic` (amd64) | As for `bonito:kde`. | 53084190059 (2027-01-01; an agent opened the pictures) | USB in QEMU, Secure Boot off. Installed image digest `sha256:c312cec85fbb`. | A login, Secure Boot and CD: not run. |
+| `bonito:niri` (amd64) | As for `bonito:kde`. | 53091299302 (2027-01-01; an agent opened the pictures) | USB in QEMU, Secure Boot off. Installed image digest `sha256:9e62d590accf`. | A login, Secure Boot and CD: not run. Both rollback pictures are plain grey. |
+
+Pantheon is `not run`: there is no btrfs GRUB Pantheon cell. The Pantheon check
+stays open in #6496. #6497 needs only one composefs cell of any desktop, so it
+does not cover Pantheon.
+
 ## The Tuna flavor on each variant
 
 Tuna is the TunaOS-branded GNOME. The status per variant, from the runs of 2026-11-28 and 2026-11-29:
