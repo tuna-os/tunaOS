@@ -1,4 +1,4 @@
-"""With Secure Boot off, a gnome-setup install has no TPM unlock to expect (tuna-os/ohio#590)."""
+"""With Secure Boot off, an install has no TPM unlock to expect (tuna-os/ohio#590)."""
 
 import sys
 from pathlib import Path
@@ -13,20 +13,11 @@ from run_e2e import asks_passphrase_with_tpm, nothing_sealed_verdict  # noqa: E4
 from stage_walkers import E2E_PASSWORD, enter_disk_passphrase  # noqa: E402
 
 
-@pytest.mark.parametrize(
-    "cell, secure_boot, asks",
-    [
-        ("bonito:gnome", False, True),
-        ("bonito:tuna", False, True),
-        ("gurnard:pantheon", False, True),
-        ("albacore:gnome-nvidia", False, True),
-        ("albacore:gnome", True, False),
-        ("tromso:kde", False, False),
-        ("bonito:niri", False, False),
-    ],
-)
-def test_which_installs_ask_for_a_passphrase_despite_a_tpm(cell, secure_boot, asks):
-    assert asks_passphrase_with_tpm(cell, secure_boot) is asks
+@pytest.mark.parametrize("secure_boot", [True, False])
+def test_an_install_asks_for_a_passphrase_only_with_secure_boot_off(secure_boot):
+    """Each desktop does: bonito:xfce, cosmic and niri waited for a TPM unlock
+    that never came (runs 53042142694, 53042151590 and 53042160487)."""
+    assert asks_passphrase_with_tpm(secure_boot) is not secure_boot
 
 
 @pytest.mark.parametrize("has_token, status", [(False, "pass"), (True, "fail"), (None, "fail")])

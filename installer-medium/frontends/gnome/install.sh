@@ -61,33 +61,11 @@ if [[ "${frontend}" == gnome-setup ]]; then
 	app_id=org.gnome.Setup
 	installer=/usr/libexec/medium-live-gnome-setup
 else
-	# The wizard's application id (gnome-rune/src/main.rs): the Shell names a
-	# window after the desktop file of this id.
-	app_id=org.bootcinstaller.Installer.Rune
-	installer=/usr/libexec/medium-live-gnome-rune
-	payload="${MEDIUM_PAYLOAD:?run through build-frontend.sh first}/gnome-rune"
-	[[ -x "${payload}/usr/bin/bootc-installer-gnome" ]] || fe_die "no built gnome-rune in ${payload}"
-	fe_install_tree "${payload}"
-	fe_install_app_icon "${app_id}"
-	# The icon is a path, as for gnome-setup (install-gnome-setup.sh).
-	fe_write 0644 "/usr/share/applications/${app_id}.desktop" <<DESKTOPEOF
-[Desktop Entry]
-Type=Application
-Name=Install @TUNAOS_PROJECT_NAME@
-Exec=${installer}
-Icon=/usr/share/icons/hicolor/scalable/apps/${app_id}.svg
-Terminal=false
-Categories=System;
-StartupNotify=true
-StartupWMClass=${app_id}
-DESKTOPEOF
-	# medium-live-gnome-setup hands the live language (/etc/locale.conf) to the
-	# program it starts as LANG (tunaOS#5064). Ours needs it too.
-	fe_install 0755 "${MEDIUM_FRONTENDS}/gnome/medium-live-gnome-setup" /usr/libexec/medium-live-gnome-setup
-	fe_write 0755 "${installer}" <<'RUNEEOF'
-#!/usr/bin/bash
-MEDIUM_GNOME_SETUP=/usr/bin/bootc-installer-gnome exec /usr/libexec/medium-live-gnome-setup "$@"
-RUNEEOF
+	app_id=org.bootcinstaller.Installer
+	# shellcheck disable=SC1091
+	source "${MEDIUM_FRONTENDS}/rune/install-rune.sh"
+	fe_install_rune gnome "${app_id}"
+	installer="${FE_RUNE_LAUNCHER}"
 fi
 
 # A failure to load the convenience extension must not stop the install.
@@ -107,9 +85,7 @@ if [[ "${frontend}" == gnome-setup ]]; then
 		-- /usr/libexec/medium-live-installer-gnome
 	fe_stamp launcher
 else
-	# The wizard writes the stamp itself at its first frame.
 	fe_autostart "Install to disk" --icon "${app_id}" -- /usr/libexec/medium-live-installer-gnome
-	fe_stamp native
 fi
 
 if [[ "${FE_DESKTOP}" == tuna ]]; then

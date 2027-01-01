@@ -213,6 +213,30 @@ def test_plasma_login_manager_gets_autologin_with_the_session_of_the_image(tmp_p
     assert "AutoSuspendAction=0" in (tmp_path / "etc/xdg/powerdevilrc").read_text()
 
 
+def test_the_installer_keeps_the_keyboard_on_plasma(tmp_path):
+    """Passwords typed in bonito:kde went nowhere (run 53042133933)."""
+    import configparser
+
+    (tmp_path / "etc/plasmalogin.conf.d").mkdir(parents=True)
+    (tmp_path / "usr/share/wayland-sessions").mkdir(parents=True)
+    (tmp_path / "usr/share/wayland-sessions/plasma.desktop").write_text("[Desktop Entry]\n")
+    assert run_autologin_block(tmp_path).returncode == 0
+
+    def read(name):
+        config = configparser.ConfigParser()
+        config.read(tmp_path / "etc/xdg" / name)
+        return config
+
+    # Above 1 (Low), KWin asks before a new window takes the focus.
+    assert read("kwinrc").getint("Windows", "FocusStealingPreventionLevel") > 1
+    rules = read("kwinrulesrc")
+    rule = rules[rules["General"]["rules"]]
+    install = (ROOT / "installer-medium/frontends/kde/install.sh").read_text()
+    assert f"fe_install_rune kde {rule['wmclass']}\n" in install
+    assert (rule["fsplevel"], rule["fsplevelrule"]) == ("0", "2")
+    assert read("plasma-welcomerc")["General"]["LastSeenVersion"]
+
+
 def test_a_plasma_display_manager_with_no_plasma_session_is_an_error(tmp_path):
     (tmp_path / "etc/plasmalogin.conf.d").mkdir(parents=True)
     done = run_autologin_block(tmp_path)

@@ -7592,9 +7592,8 @@ headless = ["base"]
 
 # Desktop -> directory in installer-medium/frontends. The desktop is the
 # flavor up to its first dash, so kde-nvidia and kde-hwe use the kde frontend.
-# gnome shows our installer on Rune (frontends/gnome/PIN). tuna (Tuna Desktop
-# runs gnome-shell behind GDM) and pantheon show gnome-setup; they have their
-# own directory for the session setup around it. A flavor whose desktop is in neither table fails validation.
+# All show our installer on Rune (frontends/rune/PIN), except tuna: Tuna Desktop
+# runs gnome-shell behind GDM and shows gnome-setup. A flavor whose desktop is in neither table fails validation.
 [installer_medium.frontends]
 gnome = "gnome"
 tuna = "tuna"
