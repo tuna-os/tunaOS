@@ -169,9 +169,18 @@ def make_ventoy_disk(opts, lane, device):
         archive = fetch(VENTOY_URL, VENTOY_SHA256, work / "ventoy.tar.gz")
         with tarfile.open(archive) as tar:
             tar.extractall(work, filter="data")
-    # The installer asks twice before it erases the disk.
-    sudo("sh", "Ventoy2Disk.sh", "-i", device, cwd=release, input="y\ny\n")
-    sudo("udevadm", "settle")
+    # Ventoy2Disk.sh makes no file system when the partition node is away for a
+    # moment ("/dev/loop2p1 NOT exist"), and still exits 0 (run 53086464831). -i
+    # refuses a disk that has Ventoy; -I does not.
+    for action in ("-i", "-I", "-I"):
+        # The installer asks twice before it erases the disk.
+        sudo("sh", "Ventoy2Disk.sh", action, device, cwd=release, input="y\ny\n")
+        sudo("udevadm", "settle")
+        kind = sudo("blkid", "-p", "-s", "TYPE", "-o", "value", f"{device}p1", capture_output=True, check=False).stdout
+        if kind.strip() == "exfat":
+            break
+    else:
+        raise DriverError(f"Ventoy2Disk.sh made no exFAT file system on {device}p1")
     mount = work / "ventoy-mnt"
     mount.mkdir(exist_ok=True)
     sudo("mount", f"{device}p1", mount)

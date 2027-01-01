@@ -125,13 +125,14 @@ jobs:
         run: |
           set -euo pipefail
           sudo install -d /etc/apt/keyrings
-          curl -fsSL https://download.opensuse.org/repositories/devel:/kubic:/libcontainers:/unstable/xUbuntu_24.04/Release.key \
+          # The server answers 504 or not at all for minutes (run 53086464842).
+          curl -fsSL --retry 6 --retry-all-errors --retry-max-time 600 https://download.opensuse.org/repositories/devel:/kubic:/libcontainers:/unstable/xUbuntu_24.04/Release.key \
             | gpg --dearmor | sudo tee /etc/apt/keyrings/kubic.gpg >/dev/null
           echo 'deb [signed-by=/etc/apt/keyrings/kubic.gpg] https://download.opensuse.org/repositories/devel:/kubic:/libcontainers:/unstable/xUbuntu_24.04/ /' \
             | sudo tee /etc/apt/sources.list.d/kubic.list
-          sudo apt-get update -qq
+          sudo apt-get -o Acquire::Retries=6 update -qq
           sudo apt-get remove -y podman conmon crun || true
-          sudo apt-get install -y podman
+          sudo apt-get -o Acquire::Retries=6 install -y podman
           for p in /usr/local/bin/podman /usr/local/sbin/podman; do
             if [ -e "$p" ] && ! dpkg -S "$p" >/dev/null 2>&1; then
               sudo rm -f "$p"

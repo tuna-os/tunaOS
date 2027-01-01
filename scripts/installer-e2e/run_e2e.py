@@ -2119,6 +2119,14 @@ def seed_switch_rollback_record(args, migrated, shot, unlock):
 UPGRADE_REF_DIR = "/var/tmp/e2e-upgrade-ref"
 UPGRADE_REF = f"{UPGRADE_REF_DIR}:ref"
 UPGRADE_BASELINE_IMAGE = "localhost/e2e-upgrade-baseline"
+# The composefs backend refuses an image with the content of the booted
+# deployment ("the same fs-verity digest", run 53068571703), so there the
+# reference gets the baseline with one file more. `create` starts nothing.
+UPGRADE_MARK_BASELINE = (
+    "set -e; f=$(mktemp); echo e2e >$f; "
+    f"c=$(podman create {UPGRADE_BASELINE_IMAGE} true); podman cp $f $c:/usr/share/e2e-upgrade-baseline; "
+    f"podman commit -q $c {UPGRADE_BASELINE_IMAGE}; podman rm $c; rm $f"
+)
 
 
 def upgrade_and_roll_back(args, root, status_json, baseline, record, unlock, after_boot):
@@ -2130,13 +2138,15 @@ def upgrade_and_roll_back(args, root, status_json, baseline, record, unlock, aft
     gets the candidate image, so `bootc upgrade` (not `bootc switch`) has new
     content to pull. The arguments are those of switch_and_roll_back. Any
     failure raises."""
-    image = json.loads(status_json)["spec"]["image"]["image"]
+    system = json.loads(status_json)
+    image = system["spec"]["image"]["image"]
     repo = image.split("@")[0]
     if ":" in repo.rsplit("/", 1)[-1]:
         repo = repo.rsplit(":", 1)[0]
     if not re.fullmatch(r"[\w./:-]+", repo) or not re.fullmatch(r"sha256:[0-9a-f]{64}", args.candidate):
         raise DriverError(f"not an image reference: {repo!r} {args.candidate!r}")
     record["candidate"] = f"{repo}@{args.candidate}"
+    composefs = bool(system["status"]["booted"].get("composefs"))
 
     def layout_digest(name, output):
         got = output.strip().splitlines()[-1] if output.strip() else ""
@@ -2154,6 +2164,11 @@ def upgrade_and_roll_back(args, root, status_json, baseline, record, unlock, aft
         record["baseline-export-output"] = out[-3000:]
         if rc != 0:
             raise DriverError(f"bootc image copy-to-storage failed: {out[-1500:]}")
+        if composefs:
+            rc, out = root(f"({UPGRADE_MARK_BASELINE}) 2>&1", timeout=900)
+            record["baseline-mark-output"] = out[-3000:]
+            if rc != 0:
+                raise DriverError(f"the baseline could not get another content: {out[-1500:]}")
         rc, out = root(
             f"skopeo copy containers-storage:{UPGRADE_BASELINE_IMAGE} oci:{UPGRADE_REF} 2>&1 "
             f"&& skopeo inspect --format '{{{{.Digest}}}}' oci:{UPGRADE_REF}",
@@ -2161,7 +2176,7 @@ def upgrade_and_roll_back(args, root, status_json, baseline, record, unlock, aft
         )
         record["baseline-copy-output"] = out[-3000:]
         # The storage copy is a second full image on the disk: drop it, pass or fail.
-        _, gone = root(f"podman rmi {UPGRADE_BASELINE_IMAGE} 2>&1", timeout=300)
+        _, gone = root(f"podman rmi {UPGRADE_BASELINE_IMAGE} 2>&1; podman image prune -f 2>&1", timeout=300)
         record["baseline-remove-output"] = gone[-1000:]
         if rc != 0:
             raise DriverError(f"skopeo copy of the baseline to the local reference failed: {out[-1500:]}")

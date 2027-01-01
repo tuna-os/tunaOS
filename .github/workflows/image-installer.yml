@@ -285,6 +285,8 @@ jobs:
         env:
           SECURE_BOOT: ${{ inputs.secure_boot || false }}
           VISUAL_QUALIFY: ${{ inputs.visual_qualify || false }}
+          # A composefs cell takes btrfs for a seed (scripts/lib/installer_medium.py).
+          MEDIUM_BTRFS_SEED: ${{ (inputs.btrfs_seed || inputs.btrfs_migrate || inputs.fishermand_install) && '1' || '0' }}
           # A labelled pull request runs one canary cell, not every promoted
           # cell: ten six-hour jobs per push is not a review aid.
           CELL_FILTER: ${{ inputs.cell || (github.event_name == 'pull_request' && 'albacore:gnome') || (github.event_name == 'schedule' && github.event.schedule == '23 6 * * 0' && 'grid') || '' }}

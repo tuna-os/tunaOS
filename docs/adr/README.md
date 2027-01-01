@@ -38,3 +38,4 @@ When the project adopts an architectural change, significant refactor, or policy
 | [0019](0019-packages-from-ghcr.md) | Image builds read the tunaOS package repositories from GHCR | Accepted | 2026-12-20 | [r2-exit.md](../r2-exit.md), [tunaos-packages R2-GHCR-MIGRATION.md](https://github.com/tuna-os/tunaos-packages/blob/main/docs/R2-GHCR-MIGRATION.md) |
 | [0020](0020-apple-silicon-kernel-and-mesa-stack.md) | Apple Silicon kernel and Mesa stack: replace Asahi with Aurora Silicon | Accepted | 2026-12-24 | [#6090](https://github.com/tuna-os/tunaos/issues/6090) |
 | [0021](0021-dispat-evaluation.md) | Do not adopt dispat for CI time savings | Accepted (rejected) | 2027-01-01 | [#6379](https://github.com/tuna-os/tunaOS/issues/6379) |
+| [0022](0022-publish-the-no-restart-install.md) | Publish the install without a restart one image at a time | Accepted | 2027-01-01 | [#6498](https://github.com/tuna-os/tunaOS/issues/6498) |
