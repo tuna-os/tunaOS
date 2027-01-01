@@ -67,7 +67,9 @@ fails when a new one appears.
 The observation lists
 the APT source and trust files under `system_files`. It records the common image,
 pinned by digest, whose `/system_files/shared` tree the build copies into the
-target.
+target. For `grouper:gnome`, the `gnome` stage of `Containerfile.ubuntu` also
+copies the `/system_files/bluefin` tree. Before you accept a new `common`
+digest, check each copied tree for APT sources and keys.
 
 The collector also
 reads the selected desktop policy from the same parsed `tunaos.toml`. If a
@@ -174,4 +176,9 @@ a shared build script needs a refresh of both catalogs.
 The first command lists each changed input and writes nothing. The second
 replaces the observation file and the `target_observation_sha256` pin in
 `tunaos.toml`. It needs no network. Read `git diff`, then run
-`python3 -m pytest tests/test_package_catalogs.py tests/test_search_base_packages.py`.
+this command:
+
+```sh
+python3 -m pytest tests/test_package_catalogs.py \
+  tests/test_package_catalog_grouper.py tests/test_search_base_packages.py
+```
