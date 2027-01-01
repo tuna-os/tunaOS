@@ -752,13 +752,12 @@ def walk_native(driver, app, shot, act, keys, record, max_steps=60, timeout=PAGE
                 a11y.update({"pressed": True, "status": "pressed", "live-checked": ticked})
                 shot("2-native-a11y")
                 continue
-        # A page with no entry ends the visit: the next account page is filled
-        # from the start. The installer can start again during the walk, with
-        # the same paths and empty entries (run 53036475043). Our installer on
-        # Rune reports no text, so it keeps its one value per entry.
-        if nodes and not is_rune(driver.last_nodes) and not any(
-            n.get("role") in ENTRY_ROLES and entry_value(n) and is_sensitive(n) for n in nodes
-        ):
+        # A page with no account entry ends the visit: the next account page
+        # is filled from the start. The installer can start again during the
+        # walk, with the same paths and empty entries (run 53036475043). An
+        # entry that is only insensitive for a moment does not end the visit:
+        # our installer on Rune would get its value twice.
+        if nodes and not any(n.get("role") in ENTRY_ROLES and entry_value(n) for n in nodes):
             filled.clear()
         wrote = False
         forward = {name.lower() for name in NATIVE_NAMES}

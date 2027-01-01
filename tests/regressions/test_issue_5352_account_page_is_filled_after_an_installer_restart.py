@@ -6,7 +6,8 @@ stayed off, because the count of typings per entry outlived the installer.
 
 Falsification: behavioural. A fake installer that starts again drives the real
 walk_native and Qmp.send_keys; with stage_walkers.py and qmp_client.py as they
-were before cd5faccac, all four tests fail.
+were before cd5faccac, the first four tests fail. Every desktop's medium now
+has our installer on Rune, so the restart is also walked with its tree.
 """
 
 import sys
@@ -96,6 +97,41 @@ class Installer:
             self.text[self.focused] += key
 
 
+class RuneInstaller(Installer):
+    """Our installer on Rune: it names its application, takes no text over
+    AT-SPI for a password, and reports no text. `typed` is each value it got.
+
+    With `busy`, the filled account page shows its entries insensitive for
+    one read.
+    """
+
+    def __init__(self, restarts, busy=False):
+        super().__init__(restarts)
+        self.busy, self.typed = busy, []
+
+    def dump(self, app):
+        nodes = super().dump(app)
+        for node in nodes:
+            if node["path"] in ("0.1", "0.2"):
+                node["role"] = "password text"
+        if self.busy and self.page == "account" and self.text == WANT:
+            self.busy = False
+            for node in nodes:
+                node["states"] = ["showing"]
+        return [{"role": "application", "name": "bootc-installer-xfce", "path": "0", "states": []}, *nodes]
+
+    def act(self, app, verb, node, *words):
+        if verb == "settext":
+            if node["role"] == "password text":
+                return False
+            self.typed.append(node["path"])
+        return super().act(app, verb, node, *words)
+
+    def keys(self, *keys):
+        self.typed.append(self.focused)
+        super().keys(*keys)
+
+
 def walk(installer):
     walkers.walk_native(
         installer, "org.tunaos.InstallerXfce", lambda _n: None, installer.act,
@@ -112,6 +148,21 @@ def test_the_account_page_is_filled_after_each_restart():
     installer = Installer(restarts=4)
     walk(installer)
     assert installer.page == "progress"
+
+
+@pytest.mark.parametrize("restarts", [1, 2])
+def test_rune_entries_are_typed_once_per_visit_of_the_account_page(restarts):
+    installer = RuneInstaller(restarts)
+    walk(installer)
+    assert installer.page == "progress"
+    assert sorted(installer.typed) == sorted(list(ENTRIES) * (restarts + 1))
+
+
+def test_rune_entries_are_not_typed_again_while_the_page_is_busy():
+    installer = RuneInstaller(restarts=0, busy=True)
+    walk(installer)
+    assert installer.page == "progress"
+    assert sorted(installer.typed) == sorted(ENTRIES)
 
 
 def test_the_keyboard_replaces_what_an_entry_holds():
