@@ -150,7 +150,38 @@ def test_tags_come_from_the_manifest_for_every_published_repository():
     tags = module.consumer_tags(module.tunaos_config.load())
     for repository in module.read_repositories():
         assert tags.get(repository), f"{repository} has no consumer tag in tunaos.toml"
-        assert all(t.endswith("-testing") or f"{t}-testing" in tags[repository] for t in tags[repository])
+
+
+def test_tags_follow_promotion_suffix_alias_and_hold_rules():
+    module = load()
+    config = {"variants": {
+        "x": {"publish_name": "x", "aliases": ["xa"], "tag_suffix": "sid", "flavors": [
+            {"id": "gnome", "build_image": True},
+            {"id": "kde", "build_image": True, "promotion_hold": True},
+        ]},
+        "y": {"flavors": [{"id": "gnome", "build_image": True}]},
+    }}
+    assert module.consumer_tags(config) == {
+        "x": ["gnome-sid", "gnome-sid-testing"],
+        "xa": ["gnome-sid"],
+        "y": ["gnome", "gnome-testing"],
+    }
+
+
+def test_real_manifest_tags_match_what_promotion_publishes():
+    module = load()
+    tags = module.consumer_tags(module.tunaos_config.load())
+    assert "gnome-rawhide" in tags["bonito"] and "gnome-rawhide-testing" in tags["bonito"]
+    assert "gnome-rawhide" in tags["fedora"] and "gnome-rawhide-testing" not in tags["fedora"]
+    assert "gnome-sid" in tags["debian"] and "gnome-sid-testing" not in tags["debian"]
+    assert "gnome" not in tags["flounder"] and "gnome-nvidia" not in tags["flounder"]
+    assert "gnome" not in tags["debian"]
+    for repository in ("guppy", "grouper"):
+        assert "pantheon" not in tags.get(repository, [])
+    for repository, found in tags.items():
+        if repository not in module.read_repositories():
+            continue
+        assert not any(t.endswith(("-candidate", "-signing")) for t in found)
 
 
 def test_an_unknown_repository_is_refused(tmp_path, monkeypatch):

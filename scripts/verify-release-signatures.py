@@ -7,8 +7,8 @@ every published consumer tag carries the release-key signature. This script
 reads that fact from the registry; it changes nothing and needs no credential.
 
 For each repository in build_scripts/lib/published-repositories.tsv it takes
-the consumer tags from tunaos.toml (<flavor> and <flavor>-testing for every
-flavor that builds an image), resolves each, and verifies the index digest and
+the consumer tags from tunaos.toml (<tag> for every promoted flavor, plus
+<tag>-testing on the canonical repository only), resolves each, and verifies the index digest and
 each platform manifest against icefish/keys/tuna-os.pub. The check is the one
 icefish/ci/sign-key.sh makes: the legacy .sig attachment, not a sigstore
 bundle, because that is what containers/image reads. `-candidate` and
@@ -59,15 +59,25 @@ def read_repositories(path: Path = REPOSITORIES) -> list[str]:
 
 
 def consumer_tags(config: dict) -> dict[str, list[str]]:
-    """repository -> the tags a device can follow, from the flavors in tunaos.toml."""
+    """repository -> the tags a device can follow, from the flavors in tunaos.toml.
+
+    Mirrors promotion: tag_suffix is appended to the flavor id, held flavors
+    publish no consumer tag, and <tag>-testing exists only on the canonical
+    repository (scripts/promote-tags.sh, scripts/promote-stable.py).
+    """
     tags: dict[str, set[str]] = {}
     for name, variant in config["variants"].items():
-        repositories = [variant.get("publish_name", name), *variant.get("aliases", [])]
+        canonical = variant.get("publish_name", name)
+        suffix = variant.get("tag_suffix") or ""
         for flavor in variant.get("flavors", []):
-            if not flavor.get("build_image") or flavor["id"].endswith(NEVER_CHECKED):
+            if not flavor.get("build_image") or flavor.get("promotion_hold"):
                 continue
-            for repository in repositories:
-                tags.setdefault(repository, set()).update({flavor["id"], f"{flavor['id']}-testing"})
+            if flavor["id"].endswith(NEVER_CHECKED):
+                continue
+            tag = f"{flavor['id']}-{suffix}" if suffix else flavor["id"]
+            tags.setdefault(canonical, set()).update({tag, f"{tag}-testing"})
+            for alias in variant.get("aliases", []):
+                tags.setdefault(alias, set()).add(tag)
     return {repository: sorted(found) for repository, found in tags.items()}
 
 
