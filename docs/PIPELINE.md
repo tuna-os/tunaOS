@@ -365,7 +365,7 @@ The disk agrees with `just qcow2`. A sealed image gets ext4, and other images ge
 
 `image-versions.yaml` pins the Corral commit in `downloads.corral`, and `scripts/install-corral.sh` builds that commit. The workflow `corral-boot-gate.yml` boots one ostree image and one composefs image through the script when a pull request changes the script. A change to `image-versions.yaml` does not start this workflow, because Renovate changes that file many times each week. The `Boot-verify image (PR gate)` step in `tuna-pr-images.yml` uses the pinned Corral in each cell.
 
-The Tuna cells build in the merge queue (`merge-queue-builds.yml`), not on a pull request; the exceptions are the base image branches, a fork's pull request and the `full-matrix` label. A queue entry builds the reduced set, one cell per recipe family plus the variants whose own files changed. It boots only three of them: yellowfin (EL10), sailfin (openSUSE) and grouper (Ubuntu). The input `pr-boot-verify` of `build-variant.yml` and `reusable-build-image.yml` turns the boot off for the other cells. It is `true` unless `tuna-pr-images.yml` sets it. The canary cells and the nightly builds always boot. A boot failure in a cell that the queue does not boot shows up in the nightly Gate. `tests/test_pr_boot_cells.py` pins the three cells.
+The Tuna cells build in the merge queue (`merge-queue-builds.yml`), not on a pull request; the exceptions are the base image branches, a fork's pull request and the `full-matrix` label. A queue entry builds the reduced set, one cell per recipe family plus the variants whose own files changed. It boots only three of them: skipjack (EL10), sailfin (openSUSE) and grouper (Ubuntu). The input `pr-boot-verify` of `build-variant.yml` and `reusable-build-image.yml` turns the boot off for the other cells. It is `true` unless `tuna-pr-images.yml` sets it. The canary cells and the nightly builds always boot. A boot failure in a cell that the queue does not boot shows up in the nightly Gate. `tests/test_pr_boot_cells.py` pins the three cells.
 
 The GPU-routed compositors (cosmic, niri, xfwl4) use `just qcow2` and `scripts/iso-e2e.sh --disk`, because Corral has no virgl display. The Gate does not schedule these flavors at this time. For the same reason, the boot step of a pull request build skips them.
 
@@ -467,7 +467,7 @@ Every other path under `scripts/`, `.github/actions/` and `.github/scripts/` sti
 
 #### Cell tiers on a later push (#5857)
 
-On a later push to a ready pull request (`synchronize`), a shared input selects one Tuna cell per recipe family: yellowfin (EL10), marlin (Arch), flounder (Debian), grouper (Ubuntu), sailfin (openSUSE) and wolffish (Wolfi). The reduced set also keeps each variant that the pull request selects in one of these ways:
+On a later push to a ready pull request (`synchronize`), a shared input selects one Tuna cell per recipe family: skipjack (EL10), marlin (Arch), flounder (Debian), grouper (Ubuntu), sailfin (openSUSE) and wolffish (Wolfi). The reduced set also keeps each variant that the pull request selects in one of these ways:
 
 - A variant-local path.
 - Its own table or `tuna_rollout` record in `tunaos.toml`, also when the edit changes the table structure or comes with a shared edit.

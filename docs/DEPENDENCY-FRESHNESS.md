@@ -153,15 +153,17 @@ helps then, so the builds of these variants update the packages of the base:
 | Variant | Where | Kernel |
 |---|---|---|
 | `grouper`, `stingray` | `apt-get upgrade` in `Containerfile.ubuntu`, before the bootc toolchain copy | Installed from the archive, so it is current |
-| `skipjack` | `dnf upgrade` in `build_scripts/10-base-packages.sh` | Stays at the version of the base image |
+| `skipjack` | `dnf upgrade` in `build_scripts/10-base-packages.sh` | Upgraded with the other packages |
 
-- The Skipjack upgrade excludes `kernel*`, `grub2*` and `shim*`. These stay at
-  the version of the base image, and their fixes reach Skipjack only with a newer
-  base image:
+- After the Skipjack upgrade, `build_scripts/update-kernel-and-boot-files.sh`
+  finishes the kernel and the bootloader. An upgrade alone does not:
+  - It checks that one kernel is left, with matching module packages, and locks
+    that version.
   - GRUB and shim are installed from the payload in `/usr/lib/bootupd/updates`.
-    The compose made it, and the build does not make it again. After an upgrade
-    the rpm database would show a version that no install gets.
-- The Skipjack build fails if the upgrade changes one of those packages or moves
+    The compose made it, so the script makes it again and compares each file with
+    the digest in the signed package.
+- The NVIDIA images still get the kernel of the akmods bundle.
+- The Skipjack build fails if one of these steps fails, or if the upgrade moves
   libselinux off its pin in `image-versions.yaml`.
 - The upgrade includes `selinux-policy*`. The base keeps its SELinux module
   store in `/etc/selinux`, and the package writes to `/var/lib/selinux`, so
@@ -177,10 +179,8 @@ helps then, so the builds of these variants update the packages of the base:
   `PACKAGE_REFRESH_WEEK` (UTC ISO year and week) is part of the cache key, so the
   upgrade runs again at least once a week. It applies to all variants of
   `Containerfile.ubuntu` and `Containerfile.el10`.
-- `scripts/check-base-image-age.py` does not count `grouper` and `stingray` as
-  old while their pin is the newest image of the tag. It lists them in a separate
-  table. It counts `skipjack` as old, because the kernel and the bootloader do
-  not move.
+- `scripts/check-base-image-age.py` does not count these variants as old while
+  their pin is the newest image of the tag. It lists them in a separate table.
 - When you add an upgrade to a build that also updates the kernel, add the
   variant to `BUILD_UPDATES_BASE` in that script.
 
@@ -189,8 +189,7 @@ helps then, so the builds of these variants update the packages of the base:
 A bootc base is composed by rpm-ostree, which edits and removes files that
 packages own. An upgrade in the build writes the packaged copies back. On the
 pinned `centos-bootc:stream10`, an upgrade of all packages but the kernel undid
-these, among others. `grub2*` is now excluded, so the last row shows what the
-same upgrade does to any package not held:
+these, among others:
 
 | Path | The base's edit | Effect when lost |
 |---|---|---|

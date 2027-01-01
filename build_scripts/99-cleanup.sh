@@ -9,10 +9,6 @@ rpmdb_stage2_guard
 # Image cleanup
 # Specifically called by build.sh
 
-# The compose repos we used during the build are point in time repos that are
-# not updated, so we don't want to leave them enabled.
-# dnf config-manager --set-disabled baseos-compose,appstream-compose
-
 pkg_clean
 
 rm -rf /.gitkeep

@@ -142,7 +142,8 @@ elif [[ $IS_RHEL == true ]]; then
 fi
 
 dnf -y install 'dnf-command(versionlock)' || true
-if dnf versionlock --help >/dev/null 2>&1; then
+# Skipjack updates its kernel below and locks it then (tunaOS#6068).
+if [[ "$IMAGE_NAME" != "skipjack" ]] && dnf versionlock --help >/dev/null 2>&1; then
 	dnf versionlock add kernel kernel-devel kernel-devel-matched kernel-core kernel-modules kernel-modules-core kernel-modules-extra kernel-uki-virt || true
 fi
 
@@ -200,14 +201,15 @@ if [[ "$IMAGE_NAME" == "yellowfin" || "$IMAGE_NAME" == "skipjack" ]]; then
 	done
 fi
 
-# tunaOS#6085: centos-bootc:stream10 had no new image for 40 days, and Skipjack
-# shipped its packages. Update them here. The libselinux ceiling must hold, and
-# so must the packages below. The compose made parts of the image from them, and
-# nothing here makes those again, so a newer version would only change the rpm
-# database (PR #6155):
-#   - kernel*: the versionlock above can fail without an error.
-#   - grub2*, shim*: installs and bootupd use the payload in
-#     /usr/lib/bootupd/updates, and the new files in /boot/efi do not stay.
+# tunaOS#6085, #6068: centos-bootc:stream10 had no new image for 40 days, and
+# Skipjack shipped its packages, kernel included. Update them all here. The
+# libselinux ceiling must hold.
+#
+# The kernel, GRUB and shim need more than the upgrade: the boot files that an
+# install uses are a copy made at compose time, and the kernel must stay one.
+# update-kernel-and-boot-files.sh does that, fails the build if it cannot, and
+# locks the kernel. It runs before the compose edits come back, because it
+# reinstalls packages.
 #
 # selinux-policy* is upgraded with the rest (tunaOS#6079), so that Skipjack
 # ships the current policy. The package writes to /var/lib/selinux and the base
@@ -223,25 +225,18 @@ fi
 # over its edits of package files. lib/base-edits.sh puts them back. The home
 # label check runs here too: the base flavor has no later one.
 if [[ "$IMAGE_NAME" == "skipjack" ]]; then
-	held=('kernel*' 'grub2*' 'shim*')
-	held_before="$(rpm -qa "${held[@]}" | sort)"
 	# shellcheck source=build_scripts/lib/base-edits.sh
 	source /run/context/build_scripts/lib/base-edits.sh
 	base_edits="$(mktemp -d)"
 	base_edits_save "$base_edits"
-	dnf_retry -y upgrade --nobest "${held[@]/#/--exclude=}"
+	dnf_retry -y upgrade --nobest
+	/run/context/build_scripts/update-kernel-and-boot-files.sh
 	base_edits_restore "$base_edits"
 	rm -rf "$base_edits"
 	/run/context/build_scripts/selinux-policy-store.sh
 	/run/context/build_scripts/checks/verify-selinux-policy-store.sh
 	/run/context/build_scripts/selinux-home-labels.sh
 	/run/context/build_scripts/checks/verify-selinux-home-labels.sh
-	held_after="$(rpm -qa "${held[@]}" | sort)"
-	if [[ "$held_after" != "$held_before" ]]; then
-		printf 'ERROR: the upgrade changed a held package\nbefore:\n%s\nafter:\n%s\n' \
-			"$held_before" "$held_after" >&2
-		exit 1
-	fi
 	installed="$(rpm -q --queryformat '%{VERSION}-%{RELEASE}' libselinux)"
 	if [[ "$installed" != "$LIBSELINUX_PIN" ]]; then
 		echo "ERROR: the upgrade changed libselinux to $installed, expected $LIBSELINUX_PIN" >&2

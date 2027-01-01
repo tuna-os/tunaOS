@@ -36,6 +36,8 @@ build_scripts/
 │   # ── called directly by Containerfiles, not part of the numeric run ──
 ├── install-remora.sh           # install the pinned remora binary
 ├── install-rpak.sh             # install the pinned rpak Flatpak CLI wrapper
+├── update-kernel-and-boot-files.sh  # Skipjack: finish a kernel and boot file
+│                              #   upgrade; called by 10-base-packages.sh
 ├── install-uupd.sh             # install the pinned uupd binary and units
 ├── free-uid-1000.sh           # remove the stock account at UID 1000 so a
 │                              #   live ISO can place its own user there.
