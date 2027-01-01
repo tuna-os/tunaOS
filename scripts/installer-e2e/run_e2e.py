@@ -746,11 +746,54 @@ def secure_boot_fault(args, boot, phase):
         return None
     state = secure_boot_state(args)
     SECURE_BOOT_RECORDS.setdefault(boot, {})[phase] = state
+    print(f"secure boot: {boot} {phase}: {json.dumps(state)}", file=sys.stderr)
+    if phase == "installed":
+        chain = SECURE_BOOT_RECORDS[boot]["esp"] = esp_chain(args)
+        print(f"secure boot: {boot} installed ESP: {json.dumps(chain)}", file=sys.stderr)
     if state["enabled"]:
         return None
     return f"--secure-boot, but the {phase} system does not run with Secure Boot on: " + (
         state.get("error") or f"SecureBoot is {state['value']}"
     )
+
+
+# What the installed ESP starts (tunaOS#6597). Only shim has a .vendor_cert
+# section, and only systemd-boot has the LoaderInfo text. The ESP can be an
+# automount, so this reads its own read-only view of the FAT partition.
+ESP_CHAIN = r"""
+set -u
+esp=$(lsblk -nrpo NAME,PARTTYPE | awk '$2=="c12a7328-f81f-11d2-ba4b-00a0c93ec93b"{print $1; exit}')
+[ -n "$esp" ] || { echo "no ESP"; exit 1; }
+sync
+m=$(mktemp -d)
+mount "$esp" "$m" || exit 1
+trap 'umount "$m"' EXIT
+find "$m/EFI" -type f -iname '*.efi' | sort | while read -r f; do
+  kind=other
+  if grep -aqF .vendor_cert "$f"; then kind=shim
+  elif grep -aqF 'LoaderInfo: systemd-boot' "$f"; then kind=systemd-boot
+  fi
+  echo "file $kind $(sha256sum < "$f" | cut -d' ' -f1) ${f#"$m"/}"
+done
+efibootmgr -v 2>/dev/null | grep -E '^Boot(Current|Order|[0-9A-F]{4})' | sed 's/^/nvram /'
+"""
+
+
+def esp_chain(args):
+    """The boot files and boot entries of the installed system. Never raises.
+
+    Evidence only: it judges nothing. SecureBoot=1 in the installed system says
+    that firmware accepted the chain; this says which files the chain has."""
+    try:
+        rc, out = ssh_run(args.ssh_port, args.ssh_key, ESP_CHAIN, user="root", timeout=60)
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        return {"error": f"no answer: {exc}"}
+    rows = [line.split(None, 3) for line in out.splitlines() if line.startswith("file ")]
+    files = {row[3]: {"kind": row[1], "sha256": row[2]} for row in rows if len(row) == 4}
+    nvram = [line[len("nvram "):] for line in out.splitlines() if line.startswith("nvram ")]
+    if rc != 0 or not files:
+        return {"error": f"the ESP was not read (rc {rc}): {out.strip()[-300:]}"}
+    return {"files": files, "nvram": nvram}
 
 
 def start_swtpm(work, name):
