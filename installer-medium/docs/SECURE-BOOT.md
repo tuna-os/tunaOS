@@ -458,8 +458,8 @@ pictures, so this pin is unproven with Secure Boot on.**
 - Limit: the medium has the same two files on its own ESP, and
   run 51487071813 passed before #618. So this run does not show that the new
   step of `fishermand` wrote them.
-- It used the KDE installer that `main` had that day. The installers on Rune
-  (#6645): not run with Secure Boot on. Real hardware: not run.
+- It used the KDE installer that `main` had that day. The KDE installer on
+  Rune (#6645): not run with Secure Boot on. Real hardware: not run.
 - The same three failed units as before are known (#5976).
 - Updates of shim on the installed system are not covered.
 
