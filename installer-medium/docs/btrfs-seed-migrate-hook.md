@@ -447,11 +447,13 @@ root that is not mounted.
 
 ## systemd-boot and composefs cells
 
-Status: proven once, in run
+Status: proven without `fishermand` in run
 [53076997948](https://github.com/tuna-os/tunaOS/actions/runs/53076997948)
-(`marlin:gnome`, USB, TPM, no Secure Boot, without `fishermand`, 2027-01-01): all
-six records pass, with switch, upgrade and both rollbacks (tunaOS#6497). Read from
-the job log; the pictures were not opened.
+and with it, at `ad7f032c`, in run
+[53121167314](https://github.com/tuna-os/tunaOS/actions/runs/53121167314)
+(both `marlin:gnome`, USB, TPM, no Secure Boot, 2027-01-01): all six records pass,
+with switch, upgrade and both rollbacks (tunaOS#6497). Read from the job logs; the
+pictures were not opened.
 
 - **Filesystem.** A composefs root on btrfs needs a kernel with the fs-verity fix
   254e15591ee4: 7.3.8 or later in 7.3, or 7.4-rc2. `images.json` can be older than
@@ -590,13 +592,14 @@ The socket is `/run/tunaos/io.tunaos.Install.Migrate`. A link to it is in
 These items remain:
 
 - Secure Boot (`secure_boot=true`) on the `--no-tpm` typed-passphrase path, CD
-  lane (without Secure Boot, `bonito:gnome` passes it: run 53075434464), and cells other than `bonito:gnome`: `not run`.
+  lane (without Secure Boot, `bonito:gnome` passes it: runs 53075434464 and, through
+  `fishermand`, 53121148405), and cells other than `bonito:gnome`: `not run`.
 - A seed in the default medium. Only a `btrfs_seed`, `btrfs_migrate` or
   `fishermand_install` dispatch sets the flag, so `Check` reports
   `supported: false` on every other medium.
-- With `fishermand`: a typed passphrase, Secure Boot, CD, an installer frontend
+- With `fishermand`: a typed passphrase, Secure Boot, an installer frontend
   on the screen and a login on the desktop are `not run`.
-- A systemd-boot composefs cell with `fishermand`, with Secure Boot or as a CD.
+- A systemd-boot composefs cell with Secure Boot or as a CD.
 - A move that `Check` refuses for low memory, and the copy that follows.
 - New UUIDs for `/boot` and the ESP.
 
