@@ -1,11 +1,11 @@
 ---
-symptom: "atspi dump: guest dump is not JSON: Expecting value: line 1 column 1 (char 0); stderr: env: 'python3': No such file or directory"
+symptom: "env: ‘python3’: No such file or directory"
 area: "installer"
 ---
 
 # The harness cannot read the installer of an Icefish medium
 
-**Symptom:** stage 1 passes and stage 2 fails with `no disk page after 0 clicks; last page: []` (image-installer run 53168591361, `icefish:gnome`, USB and CD). The log repeats `env: 'python3': No such file or directory`.
+**Symptom:** stage 1 passes and stage 2 fails with `no disk page after 0 clicks; last page: []` (image-installer run 53168591361, `icefish:gnome`, USB and CD). The log repeats `env: ‘python3’: No such file or directory`.
 
 **Measured cause:** the harness runs `atspi_dump_guest.py` with the guest's `python3`, and a NixOS image has none on its PATH.
 
