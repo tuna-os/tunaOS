@@ -301,10 +301,6 @@
             "label": "x86-64"
           },
           {
-            "id": "linux/amd64/v2",
-            "label": "x86-64 v2"
-          },
-          {
             "id": "linux/amd64/v3",
             "label": "x86-64 v3"
           },
