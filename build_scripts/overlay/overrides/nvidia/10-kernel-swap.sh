@@ -253,6 +253,14 @@ fi
 
 # Lock what we just aligned — a later transaction pulling a different kernel
 # would silently undo the whole point of this script.
+#
+# The parent can hold full versions of its own kernel (Skipjack does,
+# tunaOS#6068). Those locks would keep kernel-devel at the replaced version, so
+# they go first. kernel-devel is not installed, and a bare name holds nothing
+# for such a package, so it gets the full version.
+dnf versionlock delete kernel kernel-core kernel-modules kernel-modules-core \
+	kernel-modules-extra kernel-uki-virt kernel-devel kernel-devel-matched 2>/dev/null || true
+dnf versionlock add "kernel-devel-${CACHED_VERSION%.*}" "kernel-devel-matched-${CACHED_VERSION%.*}" 2>/dev/null || true
 dnf versionlock add \
 	"$KERNEL_NAME" \
 	"$KERNEL_NAME"-core \

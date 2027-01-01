@@ -762,7 +762,33 @@ def test_the_tuna_contract_rejects_the_removed_greeter(tmp_path):
     code = "\n".join(line for line in case.splitlines() if not line.lstrip().startswith("#"))
     assert 'tuna_greeter_contract "$tuna_backend" || exit 1' in code
     assert "for name in compositor session shell-host shell-gtk ibus-bridge greeter; do" in code
-    assert "for binary in tuna-compositor tuna-session tuna-shell-host tuna-shell-gtk tuna-ibus-bridge tuna-wallpaper-svg; do" in code
+    assert "for binary in $(tuna_session_programs); do" in code
+
+
+OLDER = {"tuna-compositor", "tuna-session", "tuna-shell-gtk", "tuna-ibus-bridge", "tuna-wallpaper-svg"}
+
+
+@pytest.mark.parametrize(
+    "installed,wanted",
+    [
+        (("tuna-shell-host",), {"tuna-shell-host"}),
+        ((), {"tuna-shell-host"}),
+        (("runa-tuna", "tuna-settings"), {"runa-tuna", "tuna-settings"}),
+        (("runa-tuna",), {"runa-tuna", "tuna-settings"}),
+        (("tuna-settings",), {"runa-tuna", "tuna-settings"}),
+    ],
+    ids=["beta.4", "no-shell", "beta.5", "no-settings", "no-runa"],
+)
+def test_the_tuna_contract_asks_for_the_shell_of_the_installed_release(tmp_path, installed, wanted):
+    """beta.5 ships Runa and no tuna-shell-host; beta.3 and beta.4 the reverse."""
+    script = (ROOT / "build_scripts/checks/verify-desktop-experience.sh").read_text()
+    function = re.search(r"^tuna_session_programs\(\) \{\n.*?^\}$", script, re.MULTILINE | re.DOTALL).group(0)
+    root = greeter_root(tmp_path, *installed)
+    result = subprocess.run(
+        ["bash", "-c", f'set -euo pipefail\n{function}\ntuna_session_programs "$1"', "programs", str(root)],
+        check=True, capture_output=True, text=True,
+    )
+    assert set(result.stdout.split()) == OLDER | wanted
 
 
 def test_the_tuna_contract_accepts_a_package_without_a_greeter(tmp_path):

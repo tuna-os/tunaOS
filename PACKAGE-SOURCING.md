@@ -83,6 +83,24 @@ The next review is the quarterly refresh due on 2027-04-07.
 | CachyOS repositories | The distribution's own repository for the CachyOS kernel and tuning packages. The bootstrap packages and their key are pinned | `*-cachyos` flavors only | 2027-04-07 |
 | openSUSE Virtualization (`Virtualization:containers` on OBS) | Container and boot tools for the `sailfin` base. The key is committed, and the image build removes the repository | `sailfin` | 2027-04-07 |
 
+#### Earlier scoped admission: GURU for `guppy:niri` (2026-12-12)
+
+The list of 2026-12-30 ([Not admitted](#not-admitted-decided-2026-12-30), below)
+records the GURU overlay as rejected, because no image uses it. That list does
+not mention this admission of 2026-12-12.
+The maintainer must confirm the admission before any image consumes it.
+
+| Source | Admitted scope | Justification | Consuming variant | Pin | Admitted / next review |
+|---|---|---|---|---|---|
+| Gentoo GURU overlay (`https://github.com/gentoo/guru`) | `gui-wm/niri` only (the 26.04 ebuild and the patches in its `files/`); not a general overlay enablement | `gui-wm/niri` is absent from `::gentoo` (a tree search returns only `dev-ruby/niceogiri`). GURU is Gentoo's official user overlay, and the ebuild names its maintainer in `metadata.xml`. Issues go to a public tracker, and no supply-chain incident is known. The release-process criterion is **not met** as written: GURU is a rolling git tree with no tags or releases. The commit pin stands in for a release, and the maintainer must accept that exception when they confirm the admission. Plan: the tunaos-packages Gentoo cell will build the binaries and sign them with the existing gpkg factory key, so that guppy takes an in-house package, not a live third-party repository. Not yet built, unproven: the tunaos-packages `niri` recipe has no `gentoo` target. Maintainer admission: [tunaOS#5417](https://github.com/tuna-os/tunaos/issues/5417). | `guppy:niri` (x86_64 only) | Overlay tree pinned to `34f5a76451f7cf535ac19e98835dc2a896b7c0e0`; ebuild `gui-wm/niri/niri-26.04.ebuild`, `KEYWORDS="~amd64"`. That commit (2026-11-18) was the latest touching `gui-wm/niri` on 2026-12-12. GURU has since (2026-12-30) added 26.12 and changed the 26.04 ebuild; the pin does not include those changes. | 2026-12-12 / 2027-03-12 (Q1 2027 checkpoint). Re-review if the overlay goes 6 months without activity, or if a new signing key is proposed — a new key parks for the owner. |
+
+The admission is scoped by decision, not by convenience: COSMIC is tracked in
+[tunaos-packages#1253](https://github.com/tuna-os/tunaos-packages/issues/1253),
+and aarch64 stays out of scope until an arm64 stage3 base is chosen. The
+`guppy:niri` flavor is not declared. It waits for the maintainer's confirmation
+and for a published, signed gpkg
+([tunaOS#5417](https://github.com/tuna-os/tunaos/issues/5417)).
+
 ### Not admitted (decided 2026-12-30)
 
 | Source | Decision | What changes it |
@@ -90,7 +108,7 @@ The next review is the quarterly refresh due on 2027-04-07.
 | niri COPRs: `avengemedia/danklinux`, `avengemedia/dms-git`, `yselkowitz/wlroots-epel` | Rejected, still in use | Move the packages to Tideforge |
 | COPR `yselkowitz/cosmic-epel` | Not signed off; missing from the 2026-12-30 list | niri on EL10 takes greetd and `adw-gtk3-theme` from it, and `[desktops.xfce]` takes greetd from it too. Move the packages to Tideforge or ask the maintainer |
 | `ppa:avengemedia/danklinux`, `ppa:avengemedia/dms` | Rejected | No image uses them now |
-| Gentoo GURU overlay | Rejected | No image uses it now |
+| Gentoo GURU overlay | Rejected. The earlier admission of `gui-wm/niri` for `guppy:niri` (above) is not in this list and needs confirmation | No image uses it now |
 | OBS `home:mrkcee` | Rejected | No image uses it now |
 | `ppa:elementary-os/stable` | Rejected | No image uses it: gurnard is retired, and `grouper:pantheon` takes the stack from Tideforge (#5433) |
 | Aurora Silicon `fedora-aurora` | Deferred | Decide before an image that uses it is published |
@@ -119,7 +137,7 @@ migration performed by this audit**.
 | `ppa:avengemedia/danklinux`, `ppa:avengemedia/dms` | Niri/DankMaterialShell packages on Ubuntu | `build_scripts/desktop/niri.sh` (Ubuntu Niri) | Tier-3 candidate, variant-scoped | Supplies packages absent from the Ubuntu archive; migrate to Tideforge where feasible, or admit explicitly before adding new consumers |
 | `sharpenedblade/t2linux` COPR | T2 kernel and hardware enablement | `[hardware.t2]` in `tunaos.toml` (`build_scripts/overlay/hardware-profile.sh`) | Tier-3 candidate, hardware-scoped | Required for Apple T2 hardware support; never enabled on non-T2 images |
 | CachyOS repositories | CachyOS kernel and tuning packages | `build_scripts/overlay/cachyos.sh` | Tier-3 candidate, hardware/performance-scoped | Distribution-owned repositories used only by CachyOS overlays; pin and review independently of generic Arch packages. The bootstrap packages carry SHA-256 pins, and pacman verifies them against the committed key (`config/package-keys/`) |
-| Gentoo GURU overlay | Niri and related Gentoo ebuilds | No published consumer | **Tier-3 candidate** | Community overlay supplies packages missing from Gentoo main, but no current manifest enables it; admission is required before adding a consumer. |
+| Gentoo GURU overlay (`gui-wm/niri` only) | Niri 26.04 ebuild and its session files | No consumer yet. Planned: `guppy:niri`, through a signed tunaos-packages gpkg (not yet built), not a live overlay in the image | **Admitted (Tier-3, 2026-12-12); confirmation needed** (absent from the 2026-12-30 list) | Pinned to `34f5a76451f7cf535ac19e98835dc2a896b7c0e0`; to be signed with the existing gpkg key, no new key. Scope excludes COSMIC and aarch64 (tunaOS#5417). |
 | `duxlabs-dev/dux-shell`, `duxlabs-dev/dux-gop`, `InioX/matugen` source, at pinned commits | Dux Modular Shell (DMS), its process list and its color generator | `build_scripts/opensuse/build-dms.sh`, the `dms-build` stage of `Containerfile.opensuse` (sailfin:niri) | Built in-house from upstream source | Tumbleweed has none of the three. Upstream's openSUSE packages are on OBS and are not admitted. The factory's `quickshell` RPM fits one Qt release only, and Tumbleweed moved on from it (Qt 6.11 to 6.12), so the image build compiles against the Qt it installs. Arch has DMS in `extra` (`dux-shell`) |
 | openSUSE Virtualization repository | Container tooling on openSUSE | `Containerfile.opensuse` | Tier-3 candidate, base-scoped | Official openSUSE project repository, but separate from the base system repos. The build imports the committed key and keeps the signature check on |
 | Packman Essentials (`ftp.gwdg.de` mirror) | Full codec builds of FFmpeg, GStreamer and VLC libraries for `sailfin` | `Containerfile.opensuse`, `build_scripts/desktop/install-desktop.sh` | Tier-3 candidate, base-scoped | Community third party, not openSUSE. The repository stays enabled in the published image. The build imports the committed key (fingerprint `F887 5B88 0D51 8B6B 8C53 0D13 45A1 D067 1ABD 1AFB`), which expires on 2027-03-31. A closure planned for 2026-12-31 was [reported cancelled on 2026-11-10](https://victorhckinthefreeworld.com/2026/11/10/la-comunidad-seguira-manteniendo-el-repositorio-packman/): long-time contributors take over, and the move of the infrastructure was still open. **Recommendation:** admit it for `sailfin` only, and review it again before 2027-03-31. openSUSE's own FFmpeg does not decode H.264 or HEVC, so the image would lose that without it |
@@ -129,7 +147,8 @@ migration performed by this audit**.
 The follow-up inventory above covers the previously unreviewed apt, Arch,
 openSUSE, and Gentoo paths. It found no additional AUR or OBS source used by a
 published package path beyond the scoped repositories listed here. These are
-classifications, not admissions. The decisions of 2026-12-30 are in
+classifications, not admissions, except the GURU row marked admitted above.
+The decisions of 2026-12-30 are in
 [Third-party allowlist admission](#third-party-allowlist-admission).
 
 ## R2 build dependency inventory (`repo.tunaos.org`)

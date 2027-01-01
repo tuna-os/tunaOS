@@ -117,8 +117,11 @@ Ideas from their issue list, not yet in TunaOS:
   without a TPM asks for the passphrase at every boot. Check that the layout
   from the installer reaches the initramfs prompt.
   Status: unproven. The installer e2e record now lists `rd.vconsole.*` from the
-  kernel command line and the keymap files inside the initramfs (tunaOS#5090).
-  A picture of the prompt typed with a non-US layout is still needed.
+  kernel command line and the keymap files inside the initramfs, and stage 6 of
+  a no-TPM install fails when a non-US layout of the live session is not in the
+  installed `vconsole.conf` and initramfs (tunaOS#5090). The harness does not
+  choose a non-US layout yet, so that check is not run on a real install. A
+  picture of the prompt typed with a non-US layout is still needed.
 
 Already done here: one script with per-desktop functions
 (`manifests/desktops/*.yaml`), and the display manager of each desktop

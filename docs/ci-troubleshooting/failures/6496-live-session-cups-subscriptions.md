@@ -23,5 +23,10 @@ list them, and the first start from the disk left them.
 ## Fix
 
 `medium-live-undo run` removes both files when they name `liveuser`, also when
-the record does not list them. The fix is `unproven` until a new
-`btrfs_migrate` run passes.
+the record does not list them. The fix is `proven`: `bonito:kde` `btrfs_migrate`
+run 53065574934 passed, and its `live-undo` journal has:
+
+```
+medium-live-undo: /etc/cups/subscriptions.conf: removed
+medium-live-undo: /etc/cups/subscriptions.conf.O: removed
+```

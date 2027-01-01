@@ -1568,7 +1568,7 @@ branding = { accent = "#294172", gnome_accent = "blue", base = "Fedora ELN", hom
 upstream_track = "experimental"
 description = "Based on Fedora ELN (EL11 preview, rolling)"
 experimental = true
-base_image = "registry.fedoraproject.org/eln-bootc:latest@sha256:430a4cb41a744ec4f4fbcd97d915802f6f0b2456f404389e7887b4976d6ca0ac"
+base_image = "registry.fedoraproject.org/eln-bootc:latest@sha256:54398d01129995e54f5df12dc4f720763687d33cea3b5faa511f2d6280044763"
 # No alias: `eln` is Fedora's identifier for a moving development target,
 # and an alias tag is a stability promise this lane deliberately does not
 # make. Revisit if/when ELN gains a versioned publish.
@@ -2243,16 +2243,21 @@ promotion_hold = true
 #   niri    — no ebuild in the Gentoo main tree at all. A search returns
 #             only dev-ruby/niceogiri. Declaring it would publish an
 #             installable image with no compositor, exactly as
-#             flounder:niri did (tunaOS#915). It IS packaged in the
-#             community GURU overlay (gui-wm/niri, ~amd64) — see
-#             manifests/desktops/niri.yaml for the full finding. Not
-#             enabled here: an untested source build, and ~amd64
-#             keywording that can shift under guppy without warning.
-#   cosmic  — same: no cosmic-comp or cosmic-session ebuild in the tree,
-#             and cosmic.yaml has no emerge section.
-# Both measured and tracked in tunaOS#923.
-# Do not add either until the packages exist; the emerge path now fails
-# loudly on an empty list rather than shipping a desktop-less image.
+#             flounder:niri did (tunaOS#915). GURU's gui-wm/niri was
+#             admitted on 2026-12-12 as a Tier-3 source for this one package,
+#             pinned to 34f5a76451f7cf535ac19e98835dc2a896b7c0e0. That
+#             admission NEEDS MAINTAINER CONFIRMATION: the 2026-12-30 list
+#             records GURU as rejected (see PACKAGE-SOURCING.md). No niri
+#             gpkg for Gentoo is built yet. Do not add the flavor until the
+#             admission is confirmed and a signed gpkg from tunaos-packages
+#             is published (tunaOS#5417).
+#   cosmic  — no cosmic-comp or cosmic-session ebuild in ::gentoo or GURU,
+#             and cosmic.yaml has no emerge section. Publishing it from
+#             tunaos-packages is tracked in tunaos-packages#1253; aarch64 is
+#             out of scope until an arm64 stage3 base is chosen (tunaOS#5417).
+# Do not add either until the packages exist; the emerge path fails loudly
+# on an empty list rather than shipping a desktop-less image.
+# Both measured and tracked in tunaOS#923; admission decision in tunaOS#5417.
 # ── Rawhide ────────────────────────────────────────────────────────────────
 # Fedora Rawhide (rolling development branch). Uses the same Containerfile
 # as bonito — Fedora bootc with the latest kernel and packages.
@@ -7905,7 +7910,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "12541009366566a51e389514ffc8fc955a68bd1e8562c046ae321ad37edbc375"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "8e4b88ef1a6802a9ac50e6c0998c3e9624754a54365e9d7f8243dfd0bab3edf2"
+target_observation_sha256 = "621a0b5618eb6d0c810a3ed3773b9fe9a1f7501bf468733de182350a3d5093bd"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"
