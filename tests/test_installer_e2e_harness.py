@@ -2844,6 +2844,54 @@ def test_secure_boot_on_in_both_systems_goes_on_to_the_login(monkeypatch, tmp_pa
     assert login and calls["reads"] == 2
 
 
+def _guest_with_esp(monkeypatch, tmp_path, efi):
+    """Run the real ESP script against a directory that `mount` puts in place."""
+    esp, tools = tmp_path / "esp", tmp_path / "bin"
+    tools.mkdir()
+    for name, data in efi.items():
+        (esp / name).parent.mkdir(parents=True, exist_ok=True)
+        (esp / name).write_bytes(data)
+    stubs = {
+        "lsblk": "echo /dev/vda2 0fc63daf-8483-4772-8e79-3d69d8477de4; echo /dev/vda1 c12a7328-f81f-11d2-ba4b-00a0c93ec93b",
+        "mount": f'[ "$1" = /dev/vda1 ] && cp -r {esp}/. "$2"',
+        "umount": ":",
+        "sync": ":",
+        "efibootmgr": "echo BootCurrent: 0003; echo Timeout: 0; echo 'Boot0003* Debian shim'",
+    }
+    for name, body in stubs.items():
+        (tools / name).write_text(f"#!/bin/sh\n{body}\n")
+        (tools / name).chmod(0o755)
+
+    def ssh_run(_port, _key, command, **_k):
+        done = subprocess.run(
+            ["bash", "-c", command], capture_output=True, text=True, check=False,
+            env={"PATH": f"{tools}:/usr/bin:/bin", "TMPDIR": str(tmp_path)},
+        )
+        return done.returncode, done.stdout
+
+    monkeypatch.setattr(run_e2e, "ssh_run", ssh_run)
+    return types.SimpleNamespace(ssh_port=2222, ssh_key="id")
+
+
+def test_the_esp_record_tells_shim_from_systemd_boot(monkeypatch, tmp_path):
+    """SecureBoot=1 does not say what started: the record names it (tunaOS#6597)."""
+    args = _guest_with_esp(monkeypatch, tmp_path, {
+        "EFI/BOOT/BOOTX64.EFI": b"MZ\0.vendor_cert\0",
+        "EFI/BOOT/grubx64.efi": b"MZ\0#### LoaderInfo: systemd-boot 257 ####\0",
+        "EFI/BOOT/mmx64.efi": b"MZ\0",
+    })
+    chain = run_e2e.esp_chain(args)
+    assert {name: f["kind"] for name, f in chain["files"].items()} == {
+        "EFI/BOOT/BOOTX64.EFI": "shim", "EFI/BOOT/grubx64.efi": "systemd-boot", "EFI/BOOT/mmx64.efi": "other",
+    }
+    assert chain["nvram"] == ["BootCurrent: 0003", "Boot0003* Debian shim"]
+
+
+def test_an_esp_that_was_not_read_is_an_error_not_an_empty_chain(monkeypatch, tmp_path):
+    (tmp_path / "esp/EFI").mkdir(parents=True)
+    assert "error" in run_e2e.esp_chain(_guest_with_esp(monkeypatch, tmp_path, {}))
+
+
 def test_a_default_lane_never_asks_for_secure_boot(monkeypatch, tmp_path):
     calls, login, _ = _run_the_stages(monkeypatch, tmp_path, False, live=0, installed=0)
     assert login and calls["reads"] == 0
