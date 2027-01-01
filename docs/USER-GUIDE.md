@@ -111,7 +111,7 @@ runs that back each cell.
 
 ## 3. Installing
 
-### Option A — ISO installer
+### Option A — USB installer (default)
 
 TunaOS does not publish ISO files. Make the installer yourself, in one of two
 ways:

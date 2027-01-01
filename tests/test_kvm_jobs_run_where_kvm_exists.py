@@ -74,7 +74,8 @@ def test_the_sweep_examines_something():
 ON_AWS = (
     "(github.event_name == 'workflow_dispatch' && inputs.runner == 'runs-on' "
     "|| contains(fromJSON('[\"push\",\"schedule\"]'), github.event_name) "
-    "&& github.ref == 'refs/heads/main' && vars.VM_TEST_RUNNER == 'runs-on')"
+    "&& github.ref == 'refs/heads/main' && vars.VM_TEST_RUNNER == 'runs-on' "
+    "&& !(github.event.schedule == '23 6 * * 0' && vars.INSTALLER_MEDIUM_PUBLISH == 'true'))"
 )
 KVM_SELF_HOSTED = {
     ("build-icefish.yml", "niri-gpu", "tuna-iso-gpu"),

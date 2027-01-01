@@ -201,12 +201,32 @@ only once its file is on the default branch.
 Dispatch runs publish nothing unless you set `publish`. Only a run on the
 default branch publishes, also with `publish` set. A run on another branch
 builds and tests the medium, then stops. A called run uses the caller's ref,
-so it publishes only from the caller's default branch. A scheduled run never
-publishes.
+so it publishes only from the caller's default branch.
+
+The Sunday run publishes each cell that passes, while the repository variable
+`INSTALLER_MEDIUM_PUBLISH` is `true` (ADR 0018, amendment of 2026-12-17). That
+run stays on GitHub's runners, because a run on AWS never publishes. Without the
+variable, and from Monday to Saturday, a scheduled run only tests. Only the
+owner sets the variable. To stop the publishing, delete it.
+
 CI publishes only after all stages pass on a cell. It pushes the OCI
 layout from `chunk-publish.py` to `ghcr.io`, then signs the digest with
 keyless cosign. The receipt holds the digest, the config hash, and the
-verify output. Retention keeps the latest five dated tags per cell.
+verify output.
+
+| Tag | Example | Moves |
+|---|---|---|
+| `<variant>-<flavor>` | `albacore-gnome` | To the newest digest that passed. A failed run leaves it where it was. |
+| `<variant>-<flavor>-YYYYMMDD` | `albacore-gnome-20261227` | A second publish on the same day moves it. |
+
+All tags are for amd64. Escape Hatch and the browser builder pin a digest, not
+a tag.
+
+Retention (`installer-medium/publish/retain-tags.py`) keeps the five newest
+dated tags of a cell. With an older one it deletes the signature and the
+attestation. It never deletes a version that also carries the undated tag. The
+schedule publishes weekly, so a pinned digest stays for about five weeks. Each
+approved dispatch makes that shorter.
 
 A new image reaches people when Escape Hatch pins it. For an image built in
 its own repository, such as Ohio, take the pin from the `installer-pin:` line

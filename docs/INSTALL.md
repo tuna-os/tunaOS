@@ -14,6 +14,12 @@ published images, with Escape Hatch or in your browser.
 installer image for your variant and desktop, writes it to a USB drive, and
 reads the drive back to check it.
 
+This installer medium is the default way to install TunaOS
+([ADR 0018](adr/0018-image-installer-suite-and-fisherman-retirement.md#amendment-2026-12-17-the-medium-is-the-default)).
+CI signs each one after it passes the full install test. It is for amd64
+computers. If your variant and desktop have no installer image yet, build your
+own ISO as shown below.
+
 ## Move from Windows without a USB drive
 
 Escape Hatch can also move a Windows computer to TunaOS. Open it and choose
