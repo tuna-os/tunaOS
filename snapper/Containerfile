@@ -101,7 +101,7 @@ ARG DESKTOP=gnome
 ARG FISHERMAN_REPO
 ARG FISHERMAN_REF
 COPY installer-medium/ /src/installer-medium/
-COPY snapper/medium-payload.sh /usr/local/bin/medium-payload.sh
+COPY snapper/medium-payload.sh snapper/medium-session.sh /usr/local/bin/
 RUN --mount=type=bind,from=localhost/snapper-base:build,source=/,target=/target \
     /usr/local/bin/medium-payload.sh "${DESKTOP}" "${FISHERMAN_REPO}" "${FISHERMAN_REF}" /stage
 

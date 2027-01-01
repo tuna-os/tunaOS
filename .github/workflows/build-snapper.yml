@@ -31,9 +31,7 @@ on:
       - scripts/sibling-flavors.py
       - snapper/**
       - installer-medium/daemon/**
-      - installer-medium/frontends/*
-      - installer-medium/frontends/gnome/**
-      - installer-medium/frontends/gnome-setup/**
+      - installer-medium/frontends/**
       - installer-medium/hooks/**
       - installer-medium/live/**
   # merge-queue-builds.yml: the gate of a queue entry.
@@ -45,9 +43,7 @@ on:
       - scripts/sibling-flavors.py
       - snapper/**
       - installer-medium/daemon/**
-      - installer-medium/frontends/*
-      - installer-medium/frontends/gnome/**
-      - installer-medium/frontends/gnome-setup/**
+      - installer-medium/frontends/**
       - installer-medium/hooks/**
       - installer-medium/live/**
   workflow_dispatch:

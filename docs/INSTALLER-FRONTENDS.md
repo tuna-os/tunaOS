@@ -27,7 +27,7 @@ of every variant:
 
 | Desktop of the flavor | Frontend directory | Installer |
 |---|---|---|
-| `gnome` | `frontends/gnome` | `org.bootcinstaller.Installer`. Snapper and Icefish keep gnome-setup |
+| `gnome` | `frontends/gnome` | `org.bootcinstaller.Installer`. The GNOME images of Snapper and Icefish keep gnome-setup |
 | `tuna` | `frontends/tuna` | gnome-setup (Tuna Desktop runs gnome-shell) |
 | `pantheon` | `frontends/pantheon` | `org.tunaos.InstallerPantheon`, with LightDM autologin |
 | `kde` | `frontends/kde` | `org.tunaos.InstallerKde` |

@@ -61,6 +61,9 @@ tree_hash() { tar -C "$1" -cf - . | sha256sum; }
 	PATH="${WORK}/bin:${PATH}" run "${RUNE}/check-glibc" /program
 	[ "$status" -ne 0 ]
 	[[ $output == *"needs glibc 2.42"* ]]
+	# A payload of one image only, such as Snapper's, has that image's limit.
+	PATH="${WORK}/bin:${PATH}" MEDIUM_OLDEST_GLIBC=2.43 run "${RUNE}/check-glibc" /program
+	[ "$status" -eq 0 ]
 	printf '#!/bin/sh\n' >"${WORK}/bin/objdump"
 	PATH="${WORK}/bin:${PATH}" run "${RUNE}/check-glibc" /program
 	[ "$status" -ne 0 ]

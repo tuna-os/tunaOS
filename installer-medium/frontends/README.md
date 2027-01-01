@@ -61,7 +61,7 @@ of the old ISO rejects that value; the medium end-to-end harness reads only `app
 | `gnome`, `pantheon`, `kde`, `cosmic`, `niri`, `xfce` | our installer on Rune for that desktop (tuna-os/installer `DESKTOP-rune/`), built from the one commit in `rune/PIN` | this directory |
 | `tuna` | gnome-setup from `gnome-setup/` (pinned upstream plus patch series): Tuna Desktop runs gnome-shell behind GDM | this directory |
 
-The Snapper and Icefish media take gnome-setup too, through
+The GNOME media of Snapper and Icefish take gnome-setup too, through
 `MEDIUM_GNOME_FRONTEND=gnome-setup`.
 
 ### Our installer on Rune

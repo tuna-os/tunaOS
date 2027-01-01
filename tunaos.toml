@@ -7737,7 +7737,7 @@ secure_boot_reason = "Nix image: nixos-bootc Secure Boot signing is off in Icefi
 
 # Snapper: the Ubuntu Core Desktop snaps as a bootc image, built in this
 # repository (snapper/). The image carries the live payload itself
-# (fishermand, gnome-setup built on Ubuntu 26.04, the tunaos.live units, the
+# (fishermand, the installer built on Ubuntu 26.04, the tunaos.live units, the
 # medium's initramfs pieces), because its root is a Core base with no package
 # manager for a Containerfile.live layer (#5317).
 [[installer_medium.cells]]
@@ -7749,6 +7749,75 @@ live_payload = "image"
 # The live boot seeds the snaps into the RAM overlay before GDM starts: the
 # Snapper gate's live session started about 560 s after boot (run
 # 47469152671), past the 300 s default (run 47474547294).
+live_ready_timeout = 1200
+reason = "Ubuntu Core Desktop snaps as a bootc image built in snapper/: snapper/ci.sh installs it with --composefs-backend --filesystem ext4 --bootloader systemd, the layout its boot and lifecycle tests prove"
+secure_boot = "tunaos-key"
+secure_boot_reason = "Snapper copies an unsigned systemd-boot from Ubuntu 26.04 into the image, so tunaOS CI signs (tunaOS#4955)"
+
+# The other desktops of the same image: same layout, same live boot. GNOME and
+# Tuna show gnome-setup, the others the installer on Rune. Not promoted: no
+# medium of them has been installed yet.
+[[installer_medium.cells]]
+cell = "snapper:kde"
+filesystem = "ext4"
+bootloader = "systemd-boot"
+backend = "composefs"
+live_payload = "image"
+live_ready_timeout = 1200
+reason = "Ubuntu Core Desktop snaps as a bootc image built in snapper/: snapper/ci.sh installs it with --composefs-backend --filesystem ext4 --bootloader systemd, the layout its boot and lifecycle tests prove"
+secure_boot = "tunaos-key"
+secure_boot_reason = "Snapper copies an unsigned systemd-boot from Ubuntu 26.04 into the image, so tunaOS CI signs (tunaOS#4955)"
+
+[[installer_medium.cells]]
+cell = "snapper:xfce"
+filesystem = "ext4"
+bootloader = "systemd-boot"
+backend = "composefs"
+live_payload = "image"
+live_ready_timeout = 1200
+reason = "Ubuntu Core Desktop snaps as a bootc image built in snapper/: snapper/ci.sh installs it with --composefs-backend --filesystem ext4 --bootloader systemd, the layout its boot and lifecycle tests prove"
+secure_boot = "tunaos-key"
+secure_boot_reason = "Snapper copies an unsigned systemd-boot from Ubuntu 26.04 into the image, so tunaOS CI signs (tunaOS#4955)"
+
+[[installer_medium.cells]]
+cell = "snapper:cosmic"
+filesystem = "ext4"
+bootloader = "systemd-boot"
+backend = "composefs"
+live_payload = "image"
+live_ready_timeout = 1200
+reason = "Ubuntu Core Desktop snaps as a bootc image built in snapper/: snapper/ci.sh installs it with --composefs-backend --filesystem ext4 --bootloader systemd, the layout its boot and lifecycle tests prove"
+secure_boot = "tunaos-key"
+secure_boot_reason = "Snapper copies an unsigned systemd-boot from Ubuntu 26.04 into the image, so tunaOS CI signs (tunaOS#4955)"
+
+[[installer_medium.cells]]
+cell = "snapper:niri"
+filesystem = "ext4"
+bootloader = "systemd-boot"
+backend = "composefs"
+live_payload = "image"
+live_ready_timeout = 1200
+reason = "Ubuntu Core Desktop snaps as a bootc image built in snapper/: snapper/ci.sh installs it with --composefs-backend --filesystem ext4 --bootloader systemd, the layout its boot and lifecycle tests prove"
+secure_boot = "tunaos-key"
+secure_boot_reason = "Snapper copies an unsigned systemd-boot from Ubuntu 26.04 into the image, so tunaOS CI signs (tunaOS#4955)"
+
+[[installer_medium.cells]]
+cell = "snapper:tuna"
+filesystem = "ext4"
+bootloader = "systemd-boot"
+backend = "composefs"
+live_payload = "image"
+live_ready_timeout = 1200
+reason = "Ubuntu Core Desktop snaps as a bootc image built in snapper/: snapper/ci.sh installs it with --composefs-backend --filesystem ext4 --bootloader systemd, the layout its boot and lifecycle tests prove"
+secure_boot = "tunaos-key"
+secure_boot_reason = "Snapper copies an unsigned systemd-boot from Ubuntu 26.04 into the image, so tunaOS CI signs (tunaOS#4955)"
+
+[[installer_medium.cells]]
+cell = "snapper:pantheon"
+filesystem = "ext4"
+bootloader = "systemd-boot"
+backend = "composefs"
+live_payload = "image"
 live_ready_timeout = 1200
 reason = "Ubuntu Core Desktop snaps as a bootc image built in snapper/: snapper/ci.sh installs it with --composefs-backend --filesystem ext4 --bootloader systemd, the layout its boot and lifecycle tests prove"
 secure_boot = "tunaos-key"
