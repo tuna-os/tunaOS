@@ -2,8 +2,11 @@
 
 Synthetic indexes and a stub verifier; no signature or installed-image proof.
 """
+import copy
 import hashlib
+import json
 import lzma
+import shutil
 import sys
 import zlib
 from datetime import datetime, timezone
@@ -119,35 +122,111 @@ def test_ubuntu_hosts_are_reviewed(url, monkeypatch):
         signed_apt.fetch_https(url, 10)
 
 
-def test_a_later_layer_may_only_add_rock_metadata():
-    import importlib.util
-    spec = importlib.util.spec_from_file_location(
-        'observe_package_base', ROOT / 'scripts/observe-package-base.py')
-    tool = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(tool)
-    tool._check_later_layer_member('.rock/metadata.yaml')
-    for name in ('etc/apt/sources.list.d/extra.sources', 'usr/lib/os-release', '.wh.etc',
-                 '.wh..wh..opq', 'etc'):
-        with pytest.raises(CatalogError, match='later layer'):
-            tool._check_later_layer_member(name)
-
-
-def test_a_source_added_to_the_legacy_sources_list_is_refused(tmp_path):
-    import json
-    import shutil
+def _bind_tampered(tmp_path, change):
+    """Bind an edited observation whose file identities and hash pin agree with it."""
     shutil.copytree(ROOT / 'config', tmp_path / 'config')
     catalog = _catalog(_document())
     path = tmp_path / catalog['source_observation']
     observation = json.loads(path.read_text())
-    line = 'deb http://example.invalid/ubuntu resolute main\n'
-    observation['sources_list_text'] += line
-    content = observation['sources_list_text'].encode()
-    identity = {'sha256': hashlib.sha256(content).hexdigest(), 'size': len(content)}
-    observation['files']['etc/apt/sources.list'] = identity
-    next(m for m in observation['apt_source_members']
-         if m['path'] == 'etc/apt/sources.list')['size'] = len(content)
+    change(observation)
+    for member_path, field in (('etc/apt/sources.list', 'sources_list_text'),
+                               ('etc/apt/sources.list.d/ubuntu.sources', 'source_text')):
+        if not isinstance(observation[field], str):
+            continue
+        content = observation[field].encode()
+        observation['files'][member_path] = {'sha256': hashlib.sha256(content).hexdigest(),
+                                             'size': len(content)}
+        for member in observation['apt_source_members'] or []:
+            if isinstance(member, dict) and member['path'] == member_path:
+                member['size'] = len(content)
     raw = json.dumps(observation).encode()
     path.write_bytes(raw)
     catalog['source_observation_sha256'] = hashlib.sha256(raw).hexdigest()
-    with pytest.raises(CatalogError, match='unhandled apt source'):
-        package_catalogs.bind_observation(catalog, tmp_path)
+    package_catalogs.bind_observation(catalog, tmp_path)
+
+
+def _edit_source_text(old, new):
+    def change(observation):
+        assert old in observation['source_text']
+        observation['source_text'] = observation['source_text'].replace(old, new, 1)
+    return change
+
+
+@pytest.mark.parametrize('change,message', [
+    (lambda o: o.update(sources_list_text=o['sources_list_text']
+                        + 'deb http://example.invalid/ubuntu resolute main\n'), 'unhandled apt source'),
+    (lambda o: o.update(sources_list_text=None), 'unhandled apt source'),
+    (lambda o: o.update(apt_source_members=o['apt_source_members'][1:]), 'unhandled apt source'),
+    (lambda o: o.update(apt_source_members=None), 'unhandled apt source'),
+    (lambda o: o['apt_source_members'].append('extra'), 'unhandled apt source'),
+    (_edit_source_text('main universe restricted multiverse', 'main'), 'source/keyring'),
+    (_edit_source_text('ubuntu-archive-keyring.gpg', 'other.gpg'), 'source/keyring'),
+    (_edit_source_text('http://archive.ubuntu.com', 'http://example.invalid'), 'observed URI'),
+])
+def test_unreviewed_observed_sources_are_refused(tmp_path, change, message):
+    with pytest.raises(CatalogError, match=message):
+        _bind_tampered(tmp_path, change)
+
+
+def _source(catalog, name):
+    return next(source for source in catalog['sources'] if source['id'] == name)
+
+
+@pytest.mark.parametrize('change,message', [
+    (lambda c: c.update(observed_base_image='docker.io/library/debian:trixie@sha256:' + 'a' * 64),
+     'base image'),
+    (lambda c: _source(c, 'resolute-updates').update(components=['main']), 'identity'),
+    (lambda c: _source(c, 'resolute-security').update(uri='https://archive.ubuntu.com/ubuntu/'),
+     'source URI'),
+    (lambda c: _source(c, 'resolute-updates')['freshness'].update(mode='signed-valid-until'),
+     'bounded signed freshness'),
+    (lambda c: _source(c, 'tailscale').update(
+        keyring_url='https://pkgs.tailscale.com/stable/debian/trixie.noarmor.gpg'), 'Tailscale'),
+])
+def test_catalog_must_match_the_reviewed_ubuntu_target(change, message):
+    catalog = copy.deepcopy(_catalog(_document()))
+    package_catalogs.validate(catalog)
+    change(catalog)
+    with pytest.raises(CatalogError, match=message):
+        package_catalogs.validate(catalog)
+
+
+def test_a_component_the_signed_release_does_not_declare_is_refused():
+    catalog = _catalog(_document())
+    source = _source(catalog, 'resolute-updates')
+    release = {'Origin': 'Ubuntu', 'Label': 'Ubuntu', 'Codename': 'resolute',
+               'Suite': 'resolute-updates', 'Architectures': 'amd64', 'Components': 'main'}
+    with pytest.raises(CatalogError, match='does not declare'):
+        package_catalogs.index_specs(source, release, architecture='amd64', component='universe')
+
+
+def _with_apt_entry(profile, field, condition):
+    document = copy.deepcopy(_document())
+    base = document['desktops']['gnome']['packages']['apt']
+    target = document['desktops'].setdefault(profile, {'packages': {'apt': copy.deepcopy(base)}})
+    target['packages']['apt'].setdefault(field, []).append({'condition': condition})
+    return document
+
+
+@pytest.mark.parametrize('field', ['repos', 'ppa'])
+@pytest.mark.parametrize('condition', ['', 'ubuntu'])
+def test_an_ubuntu_desktop_repository_is_not_covered(field, condition):
+    document = _with_apt_entry('gnome', field, condition)
+    with pytest.raises(CatalogError, match='desktop repositories'):
+        package_catalogs.bind_target_configuration(_catalog(document), document, ROOT, 'gnome')
+
+
+@pytest.mark.parametrize('profile,field,condition', [
+    ('gnome', 'repos', 'ubuntu-noble'), ('gnome', 'ppa', 'debian-trixie'),
+    ('gnome-debian', 'repos', '')])  # the Debian override does not apply to Ubuntu
+def test_a_repository_for_another_target_does_not_block_ubuntu(profile, field, condition):
+    document = _with_apt_entry(profile, field, condition)
+    package_catalogs.bind_target_configuration(_catalog(document), document, ROOT, 'gnome')
+
+
+def test_refresh_measures_the_ubuntu_build_files():
+    raw, changed = package_catalogs.refresh_target_observation(_catalog(_document()), ROOT, NOW)
+    assert changed == []
+    files = json.loads(raw)['configuration_files']
+    assert {'Containerfile.ubuntu', 'build_scripts/ubuntu-kernel.sh'} <= set(files)
+    assert 'Containerfile.debian' not in files

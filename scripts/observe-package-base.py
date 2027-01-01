@@ -60,12 +60,14 @@ def _member_path(name):
     return '/'.join(parts)
 
 
-def _check_later_layer_member(name):
+def _check_later_layer_member(name, member):
     """Layers after the rootfs may only add rockcraft metadata (Ubuntu images).
 
-    Anything else, whiteouts included, could change the files read from the rootfs.
+    Anything else, whiteouts and links included, could change the files read
+    from the rootfs.
     """
-    if name and name != '.rock' and not name.startswith('.rock/'):
+    if name and not ((name == '.rock' and member.isdir())
+                     or (name.startswith('.rock/') and (member.isdir() or member.isreg()))):
         raise catalogs.CatalogError(f'observed base has an unhandled later layer member: {name}')
 
 
@@ -112,7 +114,7 @@ def observe(base_image, inrelease_sha256, now):
             for member in archive:
                 name = _member_path(member.name)
                 if position:
-                    _check_later_layer_member(name)
+                    _check_later_layer_member(name, member)
                     continue
                 if name == 'etc/apt/sources.list' or (name.startswith('etc/apt/sources.list.d/')
                                                       and not member.isdir()):
