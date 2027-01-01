@@ -75,6 +75,10 @@ ALLOWED = {
         "that the job only pulls",
     ("scripts/qualify-hummingbird-oci.py", 'REPOSITORY = "ghcr.io/tuna-os/tunaos-packages"'):
         "the same upstream package repository; its signer identity is TunaOS's, so a fork cannot substitute it",
+    (".github/workflows/sigpolicy-vm.yml", "IMAGE: ghcr.io/tuna-os/yellowfin"):
+        "the published image that the signature policy test only pulls (#4695)",
+    ("scripts/sigpolicy-vm-test.py", 'NAMESPACE = "ghcr.io/tuna-os"'):
+        "the namespace that build_scripts/bootc/sigpolicy.sh writes device scopes for",
 }
 LITERAL = re.compile(r"ghcr\.io/tuna-os\b")
 
