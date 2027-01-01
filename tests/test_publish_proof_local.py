@@ -143,7 +143,7 @@ REMOTE_SCRIPT = ROOT / "scripts/publish-proof-remote.sh"
 REMOTE_WORKFLOW = ROOT / ".github/workflows/publish-proof-remote.yml"
 
 
-def run_remote(tmp_path, **extra):
+def run_remote(tmp_path, logged_in=True, **extra):
     bindir = tmp_path / "bin"
     bindir.mkdir()
     for tool in ("podman", "cosign"):
@@ -152,11 +152,18 @@ def run_remote(tmp_path, **extra):
         path.chmod(0o755)
     home = tmp_path / "home"
     home.mkdir()
+    # The workflow's login steps fill these stores; the stub records a login as "ok".
+    auth = tmp_path / "auth"
+    (auth / "docker").mkdir(parents=True)
+    (auth / "podman.json").write_text("ok" if logged_in else "{}")
+    (auth / "docker/config.json").write_text("ok" if logged_in else "{}")
     env = {k: v for k, v in os.environ.items()
            if not k.startswith(("TUNAOS_", "GITHUB_", "CONTAINERS_", "REGISTRY_", "DOCKER_"))}
     env.update(PATH=f"{bindir}:{env['PATH']}", STUB_LOG=str(tmp_path / "log"),
-               TMPDIR=str(tmp_path), HOME=str(home),
-               HOSTED_REGISTRY="1", TUNAOS_PUBLISH_USERNAME="robot", TUNAOS_PUBLISH_PASSWORD="secret", **extra)
+               TMPDIR=str(tmp_path), HOME=str(home), HOSTED_REGISTRY="1",
+               REGISTRY_AUTH_FILE=str(auth / "podman.json"), DOCKER_CONFIG=str(auth / "docker"))
+    env.setdefault("TUNAOS_PUBLISH_MODE", "registry-secret")
+    env.update(extra)
     result = subprocess.run(["bash", str(REMOTE_SCRIPT)], env=env, capture_output=True, text=True, timeout=60)
     log = (tmp_path / "log").read_text() if (tmp_path / "log").exists() else ""
     return result, log
@@ -170,14 +177,23 @@ def test_remote_proof_pushes_pulls_by_digest_and_verifies(tmp_path):
     lines = log.splitlines()
     assert any(l.startswith("podman pull ") and l.endswith(f"{scope}/publish-proof@{digest}") for l in lines)
     assert any(l.startswith("cosign verify ") and f"@{digest}" in l for l in lines)
-    assert "secret" not in log
+    assert not any(" login" in l for l in lines)
 
 
-def test_remote_proof_refuses_a_local_or_unscoped_destination(tmp_path):
+def test_remote_proof_fails_without_the_logins_of_the_workflow(tmp_path):
+    result, _ = run_remote(tmp_path, logged_in=False, TUNAOS_PUBLISH_SCOPE="quay.io/acme-proof")
+    assert result.returncode != 0 and "unauthorized" in result.stderr
+
+
+def test_remote_proof_refuses_a_local_unscoped_or_unresolved_destination(tmp_path):
     result, _ = run_remote(tmp_path, TUNAOS_PUBLISH_SCOPE="localhost:5000/x")
     assert result.returncode != 0 and "not a hosted registry" in result.stderr
-    result, _ = run_remote(tmp_path / "b" if (tmp_path / "b").mkdir() is None else tmp_path)
+    (tmp_path / "b").mkdir()
+    result, _ = run_remote(tmp_path / "b")
     assert result.returncode != 0 and "TUNAOS_PUBLISH_SCOPE is not set" in result.stderr
+    (tmp_path / "c").mkdir()
+    result, log = run_remote(tmp_path / "c", TUNAOS_PUBLISH_SCOPE="ghcr.io/acme", TUNAOS_PUBLISH_MODE="github-token")
+    assert result.returncode != 0 and "registry-secret" in result.stderr and log == ""
 
 
 def test_remote_workflow_is_manual_and_reads_the_publish_environment():
@@ -186,3 +202,13 @@ def test_remote_workflow_is_manual_and_reads_the_publish_environment():
     job = workflow["jobs"]["proof"]
     assert job["environment"] == "publish"
     assert job["permissions"] == {"contents": "read", "id-token": "write"}
+
+
+def test_remote_workflow_gives_the_secrets_to_the_login_steps_only():
+    job = yaml.safe_load(REMOTE_WORKFLOW.read_text())["jobs"]["proof"]
+    logins = [s for s in job["steps"] if "publish-registry-login.sh" in s.get("run", "")]
+    assert [s["run"].split()[1] for s in logins] == ["podman", "cosign"]
+    proof = next(s for s in job["steps"] if "publish-proof-remote.sh" in s.get("run", ""))
+    assert "secrets." not in str(proof) and "TUNAOS_PUBLISH_PASSWORD" not in str(proof)
+    assert all("secrets." not in str(s) for s in job["steps"] if s not in logins + [
+        next(s for s in job["steps"] if "publish-credential.py" in s.get("run", ""))])

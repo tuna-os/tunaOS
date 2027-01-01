@@ -3,16 +3,18 @@
 # credential (#6678, RFC 016; #3801 proved the same path on a throwaway registry).
 #
 # Step environment (publish-proof-remote.yml sets these):
-#   TUNAOS_PUBLISH_SCOPE     the approved destination, <registry>/<namespace>
-#   TUNAOS_PUBLISH_USERNAME  secret of the `publish` environment
-#   TUNAOS_PUBLISH_PASSWORD  secret of the `publish` environment
+#   TUNAOS_PUBLISH_MODE  registry-secret, from scripts/publish-credential.py
+#   TUNAOS_PUBLISH_SCOPE the resolved destination, <registry>/<namespace>
+#   REGISTRY_AUTH_FILE   podman auth store, logged in by an earlier step
+#   DOCKER_CONFIG        cosign auth store, logged in by an earlier step
 #
-# Needs podman and cosign. Pushes one tiny image under <scope>/publish-proof,
-# pulls it by digest and verifies its keyless signature. It moves no production
-# image: the repository name is fixed and is not a TunaOS variant.
+# This script holds no credential: the workflow's login steps are the only
+# ones that receive the `publish` environment secrets (RFC 016). It needs
+# podman and cosign. It pushes one tiny image under <scope>/publish-proof,
+# pulls it by digest and verifies its keyless signature. It moves no
+# production image: the repository name is fixed and is not a TunaOS variant.
 set -euo pipefail
 
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 scope="${TUNAOS_PUBLISH_SCOPE:-}"
 
 die() {
@@ -25,16 +27,10 @@ case "$scope" in
 localhost* | 127.* | "[::1]"*) die "${scope} is not a hosted registry; use publish-proof-local.sh" ;;
 esac
 
-selection="$(
-	env -u TUNAOS_PUBLISH_USERNAME -u TUNAOS_PUBLISH_PASSWORD \
-		TUNAOS_PUBLISH_DESTINATION="$scope" TUNAOS_PUBLISH=true \
-		GITHUB_REPOSITORY_OWNER="${GITHUB_REPOSITORY_OWNER:-tuna-os}" \
-		TUNAOS_PUBLISH_EVENT="${TUNAOS_PUBLISH_EVENT:-workflow_dispatch}" \
-		TUNAOS_HAS_PUBLISH_USERNAME="$([[ -n "${TUNAOS_PUBLISH_USERNAME:-}" ]] && echo true || echo false)" \
-		TUNAOS_HAS_PUBLISH_PASSWORD="$([[ -n "${TUNAOS_PUBLISH_PASSWORD:-}" ]] && echo true || echo false)" \
-		python3 "${script_dir}/publish-credential.py"
-)" || die "the resolver refused ${scope}"
-grep -qx 'mode=registry-secret' <<<"$selection" || die "expected mode=registry-secret, got: ${selection}"
+[[ "${TUNAOS_PUBLISH_MODE:-}" == registry-secret ]] ||
+	die "expected TUNAOS_PUBLISH_MODE=registry-secret, got '${TUNAOS_PUBLISH_MODE:-}'"
+[[ -n "${REGISTRY_AUTH_FILE:-}" && -n "${DOCKER_CONFIG:-}" ]] ||
+	die "REGISTRY_AUTH_FILE and DOCKER_CONFIG must name the logged-in auth stores"
 
 work="$(mktemp -d)"
 [[ "$work" == /*/* ]] || die "mktemp returned '${work}'"
@@ -44,14 +40,6 @@ cleanup() {
 	rm -rf -- "$work"
 }
 trap cleanup EXIT
-export TUNAOS_PUBLISH_MODE=registry-secret
-export REGISTRY_AUTH_FILE="${work}/auth.json" DOCKER_CONFIG="${work}/docker"
-mkdir "$DOCKER_CONFIG"
-echo '{}' >"$REGISTRY_AUTH_FILE"
-echo '{}' >"${DOCKER_CONFIG}/config.json"
-
-"${script_dir}/publish-registry-login.sh" podman "$scope"
-"${script_dir}/publish-registry-login.sh" cosign "$scope"
 
 run_id="${GITHUB_RUN_ID:-$(date -u +%Y%m%dT%H%M%SZ)}"
 echo "remote publish proof ${run_id}" >"${work}/proof.txt"

@@ -34,10 +34,53 @@ jobs:
       - name: Install cosign
         run: .github/scripts/install-cosign.sh v3.1.6
 
-      - name: Run the proof
+      # RFC 016: the resolver sees presence flags, never a secret value.
+      - name: Resolve publish credential
+        id: publish_credential
         env:
+          TUNAOS_PUBLISH_DESTINATION: ${{ vars.TUNAOS_PUBLISH_SCOPE }}
           TUNAOS_PUBLISH_SCOPE: ${{ vars.TUNAOS_PUBLISH_SCOPE }}
+          TUNAOS_PUBLISH_EVENT: ${{ github.event_name }}
+          TUNAOS_HAS_PUBLISH_USERNAME: ${{ secrets.TUNAOS_PUBLISH_USERNAME != '' }}
+          TUNAOS_HAS_PUBLISH_PASSWORD: ${{ secrets.TUNAOS_PUBLISH_PASSWORD != '' }}
+        run: |
+          set -euo pipefail
+          export TUNAOS_PUBLISH=true
+          python3 scripts/publish-credential.py >> "$GITHUB_OUTPUT"
+
+      # One auth store per tool under RUNNER_TEMP, so the logins below reach
+      # the proof step and nothing else on the runner.
+      - name: Prepare auth stores
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/proof-auth/docker"
+          echo '{}' >"${RUNNER_TEMP}/proof-auth/podman.json"
+          echo '{}' >"${RUNNER_TEMP}/proof-auth/docker/config.json"
+          {
+            echo "REGISTRY_AUTH_FILE=${RUNNER_TEMP}/proof-auth/podman.json"
+            echo "DOCKER_CONFIG=${RUNNER_TEMP}/proof-auth/docker"
+          } >>"$GITHUB_ENV"
+
+      - name: Login podman to the publish registry
+        if: steps.publish_credential.outputs.mode == 'registry-secret'
+        env:
+          TUNAOS_PUBLISH_MODE: ${{ steps.publish_credential.outputs.mode }}
           TUNAOS_PUBLISH_USERNAME: ${{ secrets.TUNAOS_PUBLISH_USERNAME }}
           TUNAOS_PUBLISH_PASSWORD: ${{ secrets.TUNAOS_PUBLISH_PASSWORD }}
-          TUNAOS_PUBLISH_EVENT: ${{ github.event_name }}
+          PUBLISH_SCOPE: ${{ steps.publish_credential.outputs.scope }}
+        run: scripts/publish-registry-login.sh podman "$PUBLISH_SCOPE"
+
+      - name: Login cosign to the publish registry
+        if: steps.publish_credential.outputs.mode == 'registry-secret'
+        env:
+          TUNAOS_PUBLISH_MODE: ${{ steps.publish_credential.outputs.mode }}
+          TUNAOS_PUBLISH_USERNAME: ${{ secrets.TUNAOS_PUBLISH_USERNAME }}
+          TUNAOS_PUBLISH_PASSWORD: ${{ secrets.TUNAOS_PUBLISH_PASSWORD }}
+          PUBLISH_SCOPE: ${{ steps.publish_credential.outputs.scope }}
+        run: scripts/publish-registry-login.sh cosign "$PUBLISH_SCOPE"
+
+      - name: Run the proof
+        env:
+          TUNAOS_PUBLISH_MODE: ${{ steps.publish_credential.outputs.mode }}
+          TUNAOS_PUBLISH_SCOPE: ${{ steps.publish_credential.outputs.scope }}
         run: scripts/publish-proof-remote.sh
