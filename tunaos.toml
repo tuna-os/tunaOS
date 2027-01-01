@@ -6236,7 +6236,10 @@ required = [
   "gnome-remote-desktop",
   "gnome-keyring",
   "evolution-data-server",
-  "xdg-desktop-portal-gnome",
+  # The portal with tuna-notification-reply-with-text.patch (tunaOS#6584). The
+  # NVR pin fails the build if dnf resolves utah-packages' unpatched
+  # 51.0-1.hum1.bfin instead; utah-packages excludes it below.
+  "xdg-desktop-portal-gnome-51.0-2.bfin1",
   "xdg-desktop-portal-gtk",
   "xdg-user-dirs",
   "gvfs",
@@ -6284,6 +6287,9 @@ name = "utah-packages"
 baseurl = "file:///run/utah-packages"
 priority = 4
 unsigned = true
+# Priority 4 beats tunaos-hummingbird (5), so utah's unpatched portal would win
+# (tunaOS#6584). Only this package is taken from tunaos-hummingbird.
+excludepkgs = "xdg-desktop-portal-gnome"
 
 # One pin for every apt cell (grouper, stingray, flounder, flounder-sid):
 # each installs it from the Tideforge index its base selects below, so the
