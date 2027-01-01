@@ -399,8 +399,8 @@ commands and writes to no disk. It does these steps:
    enrols nothing: the caller prepares the volume before `Run`.
 4. Remove `EFI/tunaos-live` from the target ESP.
 5. Fail if no boot entry names the new root and the LUKS volume.
-6. Run `post.d/30-medium-composefs-verity`. This step is unproven (tested with
-   a stub only), and no published cell reaches it: every composefs cell is
+6. Run `post.d/30-medium-composefs-verity`. It ran with a real
+   `fsverity` in run 53076997948. No published cell reaches it: every composefs cell is
    ext4 (`cells.md`), so it has no btrfs seed. It does nothing on an ostree
    root, also one that has `composefs/objects` (bootc unified storage).
    On a composefs root it checks each object against its sha512 name, enables
@@ -447,7 +447,11 @@ root that is not mounted.
 
 ## systemd-boot and composefs cells
 
-Status: `unproven`. Only unit tests with fake disk tools ran (tunaOS#6497).
+Status: proven once, in run
+[53076997948](https://github.com/tuna-os/tunaOS/actions/runs/53076997948)
+(`marlin:gnome`, USB, TPM, no Secure Boot, without `fishermand`, 2027-01-01): all
+six records pass, with switch, upgrade and both rollbacks (tunaOS#6497). Read from
+the job log; the pictures were not opened.
 
 - **Filesystem.** A composefs root on btrfs needs a kernel with the fs-verity fix
   254e15591ee4: 7.3.8 or later in 7.3, or 7.4-rc2. `images.json` can be older than
@@ -561,9 +565,8 @@ waits for no other install step. Each hook in
 - `medium-migrate.socket` and `medium-migrate.service` serve the Varlink
   interface `io.tunaos.Install.Migrate` in the live session.
 - `hooks/post.d/30-medium-composefs-verity` makes fs-verity strict on a
-  composefs root. `medium-migrate-finish` runs it. Tested only with a stub
-  `fsverity` on a fake tree. Its test in a VM, with a real `fsverity`, is
-  `not run`.
+  composefs root. `medium-migrate-finish` runs it, and fails without a composefs
+  repository. Run 53076997948 passed it with a real `fsverity`.
 
 ## Varlink interface
 
@@ -587,14 +590,14 @@ The socket is `/run/tunaos/io.tunaos.Install.Migrate`. A link to it is in
 These items remain:
 
 - Secure Boot (`secure_boot=true`) on the `--no-tpm` typed-passphrase path, CD
-  lane, and cells other than `bonito:gnome`: `not run`.
+  lane (without Secure Boot, `bonito:gnome` passes it: run 53075434464), and cells other than `bonito:gnome`: `not run`.
 - A seed in the default medium. Only a `btrfs_seed`, `btrfs_migrate` or
   `fishermand_install` dispatch sets the flag, so `Check` reports
   `supported: false` on every other medium.
 - With `fishermand`: a typed passphrase, Secure Boot, CD, an installer frontend
   on the screen and a login on the desktop are `not run`.
-- A VM run on a systemd-boot composefs cell, which also tests
-  `30-medium-composefs-verity` with a real `fsverity`.
+- A systemd-boot composefs cell with `fishermand`, with Secure Boot or as a CD.
+- A move that `Check` refuses for low memory, and the copy that follows.
 - New UUIDs for `/boot` and the ESP.
 
 ## Out of scope
