@@ -40,6 +40,7 @@ class Page(Enum):
     DISK_CONFIRMATION = "disk-confirmation"
     INSTALL_CONFIRMATION = "install-confirmation"
     PROGRESS = "progress"
+    PASSPHRASE = "passphrase"
     RECOVERY_KEY = "recovery-key"
     COMPLETE = "complete"
     FAILURE = "failure"
@@ -188,6 +189,39 @@ def classify_native(nodes):
     return classify_page(showing)
 
 
+# Our installer on Rune (tuna-os/installer, shared/wizard/src/words.rs): the
+# heading of a page or dialog names it. Its welcome text says the product "is
+# installed on this computer", which classify_page reads as the done page.
+RUNE_HEADINGS = {
+    "installation failed": Page.FAILURE,
+    "installation cancelled": Page.FAILURE,
+    "no disk found": Page.FAILURE,
+    "choose a disk": Page.DISK,
+    "begin installation?": Page.INSTALL_CONFIRMATION,
+    "erase the whole disk?": Page.INSTALL_CONFIRMATION,
+    "set a disk passphrase": Page.PASSPHRASE,
+    "save your recovery key": Page.RECOVERY_KEY,
+}
+
+
+def classify_rune(nodes):
+    """The page of our installer on Rune, from the headings that show."""
+    showing = [n for n in nodes if is_showing(n)]
+    headings = [norm(n.get("name", "")) for n in showing if n.get("role") == "heading"]
+    # A dialog comes after the page under it in the tree: it wins.
+    for name in reversed(headings):
+        if name in RUNE_HEADINGS:
+            return RUNE_HEADINGS[name]
+        if name.startswith("installing "):
+            return Page.PROGRESS
+        if name.endswith((" is installed", " is ready")):
+            return Page.COMPLETE
+    # A branding file may word the done page its own way.
+    if qualify(showing, "Restart now", sensitive=False) is not None:
+        return Page.COMPLETE
+    return Page.NEXT if headings else Page.WAIT
+
+
 def classify_page(nodes):
     """The page from its accessible text. Failure always beats done."""
     text = "\n".join(norm(n.get("name", "")) for n in nodes)
@@ -203,6 +237,11 @@ def classify_page(nodes):
     )
     if failed:
         return Page.FAILURE
+    # gnome-setup's disk passphrase page (patches 0005 and 0013) names the
+    # recovery key in its description, and read as the recovery key page
+    # (tunaOS#6529, run 52853155305). Showing only: the page stays in the tree.
+    if any(norm(n.get("name", "")) == "choose a disk passphrase" and is_showing(n) for n in nodes):
+        return Page.PASSPHRASE
     if find_recovery_key(nodes) is not None or "recovery key" in text:
         return Page.RECOVERY_KEY
     if (

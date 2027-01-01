@@ -72,20 +72,31 @@ fe_install_tree() {
 	done < <(find "${src}" \( -type f -o -type l \) | sort)
 }
 
-# fe_autostart NAME [--stamp APP_ID:WINDOW:SIGNAL] [--bus-name NAME] -- COMMAND...
+# fe_autostart NAME [--once] [--icon ICON] [--entry KEY=VALUE]
+#              [--stamp APP_ID:WINDOW:SIGNAL] [--bus-name NAME] -- COMMAND...
 # Write the live session's autostart entry. The entry runs the launcher,
 # which does nothing outside a tunaos.live boot, sets
 # TUNA_INSTALLER_BACKEND=daemon and, with --stamp, writes the readiness
-# stamp once --bus-name appears on the session bus. Deliberately no
+# stamp once --bus-name appears on the session bus. --once starts one installer
+# in a session with two start paths. --entry adds a line to the entry.
+# Deliberately no
 # OnlyShowIn=: systemd-xdg-autostart-generator gates on XDG_CURRENT_DESKTOP
 # and a mismatch skips the unit without a word (desktop-cosmic.sh, #4459).
 fe_autostart() {
-	local name="$1" icon="" launcher_args=() cmd=()
+	local name="$1" icon="" launcher_args=() cmd=() extra=()
 	shift
 	while [[ $# -gt 0 ]]; do
 		case "$1" in
 		--icon)
 			icon="$2"
+			shift 2
+			;;
+		--once)
+			launcher_args+=("$1")
+			shift
+			;;
+		--entry)
+			extra+=("$2")
 			shift 2
 			;;
 		--stamp | --bus-name)
@@ -109,6 +120,7 @@ fe_autostart() {
 		[[ -z "${icon}" ]] || echo "Icon=${icon}"
 		echo "X-GNOME-Autostart-enabled=true"
 		echo "NoDisplay=false"
+		[[ ${#extra[@]} -eq 0 ]] || printf '%s\n' "${extra[@]}"
 	} | fe_write 0644 "${FE_AUTOSTART}"
 }
 

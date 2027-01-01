@@ -31,7 +31,7 @@ home="${MEDIUM_LIVE_HOME:-$(getent passwd "${user}" | cut -d: -f6)}"
 [[ -n ${home} ]] || ml_die "no home directory for ${user}"
 user_cfg="${ml_root}${home}/.config/niri/config.kdl"
 mark='// live medium only: tunaos.live (installer-medium/frontends/niri)'
-line='spawn-at-startup "/usr/libexec/medium-live-installer" "--once" "--" "flatpak" "run" "org.tunaos.InstallerNiri"'
+line='spawn-at-startup "/usr/libexec/medium-live-installer" "--once" "--" "/usr/libexec/medium-live-rune"'
 
 # Look before the first write: a login with no installer is worse than no login.
 [[ -f ${user_cfg} || -f "${ml_root}/etc/niri/config.kdl" || -f "${ml_root}/usr/share/niri/config.kdl" ]] ||
@@ -81,20 +81,16 @@ fi
 
 # niri opens a new window as a half-width column, so the installer filled the
 # left half of the screen and the wallpaper the rest (karnataka pod, medium run
-# 45822993049, usb-1-live-boot.png). The frontend is a Quickshell app: its
-# Wayland app id is "org.quickshell" (`niri msg windows`, medium run
-# 45828155977), its title "<Image name> Installer". A second match takes the
-# Flatpak app id, should the frontend set it later.
+# 45822993049, usb-1-live-boot.png). Its Wayland app id is
+# org.tunaos.InstallerNiri (niri-rune/src/main.rs).
 # The installer is the one thing on the screen: full screen (niri draws it
 # over the DMS bar), with no focus ring and no border. Maximized, it showed
 # niri's blue focus ring and the bar around it (owner, tunaos.org guide
-# picture niri-live-lg.webp). The title bar is Qt's own decoration; the
-# flatpak override turns it off (QT_WAYLAND_DISABLE_WINDOWDECORATION in
-# install.sh). The installer's own pages close it ("Try Bonito", Cancel).
+# picture niri-live-lg.webp). The installer's
+# own pages close it ("Try Bonito", Cancel).
 win_mark='// live medium only: installer window (installer-medium/frontends/niri)'
 if ! grep -qxF "${win_mark}" "${user_cfg}"; then
-	printf '\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n' "${win_mark}" 'window-rule {' \
-		'    match app-id=r#"^org\.quickshell$"# title=r#" Installer$"#' \
+	printf '\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n' "${win_mark}" 'window-rule {' \
 		'    match app-id=r#"^org\.tunaos\.InstallerNiri$"#' \
 		'    open-fullscreen true' \
 		'    focus-ring { off; }' \
@@ -109,6 +105,15 @@ fi
 for dms_dir in DankMaterialShell dms; do
 	install -d -m 0755 "${ml_root}${home}/.config/${dms_dir}"
 	touch "${ml_root}${home}/.config/${dms_dir}/.firstlaunch"
+	# With .firstlaunch, DMS 2.1 opens "What's New" over the installer (run
+	# 50838111534, usb-1-live-boot.png) unless .changelog-<major.minor> exists.
+	# The image build puts that marker for its own DMS in /etc/skel
+	# (niri-system-config.sh, tunaOS#5975).
+	for marker in "${ml_root}/etc/skel/.config/${dms_dir}"/.changelog-*; do
+		if [[ -f ${marker} ]]; then
+			touch "${ml_root}${home}/.config/${dms_dir}/${marker##*/}"
+		fi
+	done
 done
 # The hook runs as root; the session runs as the live user.
 if [[ $(id -u) -eq 0 ]]; then

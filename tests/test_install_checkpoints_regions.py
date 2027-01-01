@@ -11,6 +11,7 @@ perceptual-hash comparison all run in the script, unpatched.
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import os
@@ -32,6 +33,8 @@ CORPUS = ROOT / "tests" / "fixtures" / "install-checkpoints-v1" / "regions"
 CASES = json.loads((CORPUS / "cases.json").read_text())
 FRAME_SIZE = (640, 400)
 LOGO_BOX = (0.6, 0.1, 0.25, 0.4)  # contract.yaml's logo region
+SPLASH_BOX = (0.35, 0.25, 0.3, 0.48)  # contract-splash.yaml's region
+THEMES = ROOT / "system_files" / "usr" / "share" / "plymouth" / "themes"
 
 STUB_MAGICK = """\
 import sys
@@ -56,11 +59,20 @@ sys.stdout.write(text)
 """
 
 
+@pytest.fixture(autouse=True)
+def no_inherited_evidence_class(monkeypatch):
+    monkeypatch.delenv("TUNAOS_EVIDENCE_CLASS", raising=False)
+
+
 def _load_module():
     spec = importlib.util.spec_from_file_location("install_checkpoints_regions", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def splash_frame(theme: str) -> Path:
+    return sorted((THEMES / theme).glob("*.png"))[0]
 
 
 def compose(path: Path, frame: dict) -> None:
@@ -77,6 +89,13 @@ def compose(path: Path, frame: dict) -> None:
         if frame.get("blur"):
             mark = mark.filter(ImageFilter.GaussianBlur(2))
         img.paste(mark, box[:2])
+    if frame.get("splash"):
+        img = Image.new("RGB", FRAME_SIZE, (0, 0, 0))
+        x, y, w, h = SPLASH_BOX
+        size = (round(w * FRAME_SIZE[0]), round(h * FRAME_SIZE[1]))
+        with Image.open(splash_frame(frame["splash"])) as source:
+            art = source.convert("RGBA").resize(size)
+        img.paste(art, (round(x * FRAME_SIZE[0]), round(y * FRAME_SIZE[1])), art)
     img.save(path)
 
 
@@ -161,6 +180,28 @@ def test_region_case(tmp_path, case):
             assert records[cid]["outcome"] != "passed", log
         if records[cid]["required"] and records[cid]["outcome"] != "passed":
             assert rc != 0, log
+
+
+def test_splash_control_is_tied_to_the_production_theme():
+    """The positive control is the theme tunaos.toml selects, not one the
+    candidate chose, and the negative control is clearly another picture."""
+    module = _load_module()
+    assets = module.journey_assets("yellowfin")
+    spec = module.load_spec(str(CORPUS / "contract-splash.yaml"))
+    (checkpoint,) = spec["checkpoints"]
+    artwork = checkpoint["regions"][0]["artwork"]
+    assert artwork["asset"] == assets["splash"]
+    assert Path(artwork["asset"]).parent.name == assets["theme"]
+
+    wrong = {r["name"]: r for r in CASES["runs"]}["wrong-splash-theme"]
+    other = wrong["frames"]["splash"]["splash"]
+    assert other != assets["theme"]
+    hashes = []
+    for theme in (assets["theme"], other):
+        image, verdict = module.render_asset(str(splash_frame(theme)), "#000000")
+        assert verdict is None
+        hashes.append(module.dhash(image))
+    assert bin(hashes[0] ^ hashes[1]).count("1") >= 2 * artwork["max_distance"]
 
 
 def test_region_crops_are_left_as_evidence(tmp_path):
@@ -448,8 +489,12 @@ def test_recorder_stop_waits_for_owned_parent_and_capture_child(tmp_path, monkey
     try:
         assert journey.pause_observers()["recorder"] == "stopped"
         process.wait(timeout=3)
-        child_stat = Path(f"/proc/{child}/stat")
-        assert not child_stat.exists() or child_stat.read_text().split()[2] == "Z"
+        # The child can be reaped between a check and a read, so read once.
+        try:
+            state = Path(f"/proc/{child}/stat").read_text().split()[2]
+        except (FileNotFoundError, ProcessLookupError):
+            state = "gone"
+        assert state in ("gone", "Z")
         assert not (recorder / ".recorder.pid").exists()
         assert "not-resumed" in journey.receipt["observers"]
     finally:
@@ -687,3 +732,169 @@ def test_missing_observed_identity_blocks_visual_checkpoint(tmp_path, monkeypatc
     assert checkpoint["outcome"] == "blocked"
     assert checkpoint["reason"] == "required-identity-missing"
     assert checkpoint["regions"][0]["outcome"] == "blocked"
+
+
+def _about_journey(tmp_path, monkeypatch, osr):
+    """main() on a journey receipt with `osr`: (About record, region keywords judged)."""
+    mod = _load_module()
+    cid = "visual-about"
+    spec = {"schema_version": 1, "checkpoints": [{
+        "id": cid, "phase": "visual", "required": True, "frames": [cid],
+        "regions": [{"id": "product-name", "box": [0, 0, 1, 1],
+                     "keywords": ["from-the-contract"]}],
+    }]}
+    receipt = {
+        "scope": {"variant": "yellowfin", "flavor": "gnome"},
+        "os_release": {"LOGO": "tunaos", **osr},
+        "operations": [], "assertions": [], "asset_sha256": {},
+    }
+    (tmp_path / "visual-journey.json").write_text(json.dumps(receipt))
+    frame = Image.new("RGB", (32, 32), "black")
+    frame.paste((255, 255, 255), (0, 0, 16, 32))  # not blank: the regions are judged
+    frame.save(tmp_path / f"{cid}.png")
+    judged = []
+
+    def judge_region(checkpoint, region, *_, **_kwargs):
+        judged.extend(region["keywords"])
+        return {"id": region["id"], "outcome": "passed", "reason": "", "detail": "",
+                "matched": [], "distance": None}
+
+    monkeypatch.setattr(mod, "load_spec", lambda _: spec)
+    monkeypatch.setattr(mod, "judge_region", judge_region)
+    monkeypatch.setattr(mod, "IM", None)  # the CI test job has no ImageMagick
+    monkeypatch.setattr(mod, "stddev", lambda _: 0.5)
+    monkeypatch.setattr(mod, "contact_sheet", lambda *args: False)
+    monkeypatch.setattr(sys, "argv", [
+        "install-checkpoints.py", str(tmp_path), "--visual-journey", "--variant", "yellowfin",
+    ])
+    mod.main()
+    summary = json.loads((tmp_path / "install-checkpoints-gnome.json").read_text())
+    return summary["checkpoints"][0], judged
+
+
+@pytest.mark.parametrize("osr, outcome, reason", [
+    ({"NAME": "Marlin", "PRETTY_NAME": "Marlin", "VERSION_ID": "10"},
+     "failed", "installed-identity-wrong"),
+    ({"NAME": "Yellowfin", "VERSION_ID": "10"}, "blocked", "required-identity-missing"),
+])
+def test_the_journey_refuses_a_wrong_or_missing_pretty_name(tmp_path, monkeypatch, osr, outcome, reason):
+    record, judged = _about_journey(tmp_path, monkeypatch, osr)
+    assert (record["outcome"], record["reason"]) == (outcome, reason)
+    assert judged == []
+
+
+def test_the_journey_judges_pretty_name_and_claims_no_version(tmp_path, monkeypatch):
+    record, judged = _about_journey(tmp_path, monkeypatch, {
+        "NAME": "Yellowfin OS", "PRETTY_NAME": "Yellowfin", "VERSION_ID": "10"})
+    assert judged == ["Yellowfin"]
+    assert record["os_version"]["version_id"] == "10"
+    assert record["os_version"]["asserted_on_about"] is False
+
+
+@pytest.mark.parametrize("in_boot", [True, False])
+def test_the_booted_initramfs_is_read_from_boot_then_from_the_modules(tmp_path, in_boot):
+    """Run the guest commands themselves, with the guest's paths under tmp_path."""
+    mod = _load_module()
+    assets = mod.journey_assets("yellowfin")
+    boot = tmp_path / "boot" / "initramfs-6.1.img"
+    modules = tmp_path / "modules" / "6.1" / "initramfs.img"
+    for path, present in ((boot, in_boot), (modules, True)):
+        path.parent.mkdir(parents=True)
+        if present:
+            path.write_text("initramfs")
+    log = tmp_path / "read.log"
+    stubs = {
+        "uname": "echo 6.1",
+        "plymouth-set-default-theme": f"echo {assets['theme']}",
+        # Every file and the plugin are the repository's bytes, or a fixed string.
+        "lsinitrd": (
+            'if [ "$1" = -f ]; then echo "$3" >>"$LOG"; '
+            'case "$2" in *script.so) echo plugin;; *) cat "$SYSTEM_FILES/$2";; esac; '
+            'else echo "$1" >>"$LOG"; echo "x usr/lib64/plymouth/script.so"; fi'),
+    }
+    for name, body in stubs.items():
+        stub = tmp_path / "bin" / name
+        stub.parent.mkdir(exist_ok=True)
+        stub.write_text(f"#!/bin/sh\n{body}\n")
+        stub.chmod(0o755)
+    env = {**os.environ, "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}",
+           "LOG": str(log), "SYSTEM_FILES": str(Path(mod.REPO_ROOT) / "system_files")}
+
+    def observe(command):
+        if command == "sha256sum /usr/lib64/plymouth/script.so":
+            return hashlib.sha256(b"plugin\n").hexdigest()
+        command = (command.replace("/boot/", f"{tmp_path}/boot/")
+                   .replace("/usr/lib/modules/", f"{tmp_path}/modules/"))
+        return subprocess.run(command, shell=True, env=env, check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    mod.splash_consumer(observe, assets)
+    assert set(log.read_text().split()) == {str(boot if in_boot else modules)}
+
+
+@pytest.mark.parametrize("embedded, accepted", [
+    ("source", True),  # the image build: dracut runs before the tokens are filled
+    ("rendered", True),  # the medium build: dracut runs again on the installed root
+    ("another-name", False),
+    ("another-token-left", False),
+])
+def test_the_splash_config_in_the_initramfs_is_the_source_or_its_rendering(embedded, accepted):
+    """Run 52775386550: the medium rebuilt the initramfs and the splash row failed."""
+    mod = _load_module()
+    assets = mod.journey_assets("yellowfin")
+    system_files = Path(mod.REPO_ROOT) / "system_files"
+    theme = assets["theme"]
+    config_path = f"usr/share/plymouth/themes/{theme}/{theme}.plymouth"
+    source = (system_files / config_path).read_bytes()
+    token = b"@TUNAOS_PROJECT_NAME@"
+    assert token in source
+    content = {
+        "source": source,
+        "rendered": source.replace(token, b"TunaOS"),
+        "another-name": source.replace(token, b"Bluefin"),
+        "another-token-left": source.replace(token, b"TunaOS", 1),
+    }[embedded]
+
+    def observe(command):
+        if command == "plymouth-set-default-theme":
+            return theme
+        if command == "sha256sum /usr/lib64/plymouth/script.so":
+            return "plugin-sha  -"
+        if "lsinitrd -f" in command:
+            path = command.split("lsinitrd -f ")[1].split()[0]
+            if path.endswith("script.so"):
+                return "plugin-sha  -"
+            data = content if path == config_path else (system_files / path).read_bytes()
+            return f"{hashlib.sha256(data).hexdigest()}  -"
+        if "lsinitrd" in command:
+            return "x usr/lib64/plymouth/script.so"
+        return "f" * 64 + "  img"
+
+    if accepted:
+        evidence = mod.splash_consumer(observe, assets)
+        assert evidence["files"][config_path] == hashlib.sha256(content).hexdigest()
+    else:
+        with pytest.raises(ValueError, match="canonical asset mismatch"):
+            mod.splash_consumer(observe, assets)
+
+
+def test_the_journey_splash_runs_the_shared_check_and_binds_its_frame(tmp_path, monkeypatch):
+    mod = _load_module()
+    frame = tmp_path / "visual-splash.png"
+    frame.write_bytes(b"frame")
+    journey = mod.InstalledJourney.__new__(mod.InstalledJourney)
+    journey.root, journey.assets, journey.receipt = str(tmp_path), {"theme": "t"}, {"operations": []}
+    journey.observe_state = lambda command: "guest"
+    monkeypatch.setattr(mod, "splash_consumer",
+                        lambda observe, assets: {"asked": observe("x"), "theme": assets["theme"]})
+    results = {}
+
+    def assertion(name, operation):
+        if name == "early-boot-splash-consumer":
+            results[name] = operation()
+
+    journey.assertion = assertion
+    journey.pre_auth()
+    sha = hashlib.sha256(b"frame").hexdigest()
+    assert results["early-boot-splash-consumer"] == {"asked": "guest", "theme": "t", "frame_sha256": sha}
+    assert [op["sha256"] for op in journey.receipt["operations"]] == [sha]

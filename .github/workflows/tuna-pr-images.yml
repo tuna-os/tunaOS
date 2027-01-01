@@ -1,7 +1,7 @@
 name: Tuna PR images
 
 # Builds affected admitted Tuna images on input changes. The detector owns both
-# relevance and variant selection; shared or unknown inputs keep every cell.
+# relevance and variant selection; shared or unknown inputs omit guppy.
 # A workflow-level `paths` filter keeps the run from starting at all on a pull
 # request whose whole diff cannot select a cell: the run used to start on every
 # head just to report Skipped (a draft or an ISO/docs/pin-only change). This is
@@ -13,11 +13,12 @@ name: Tuna PR images
 # only has to be a superset of what it accepts, and
 # tests/test_pr_workflow_path_filters.py fails when it is not.
 #
-# Pull requests only, in its own workflow. These jobs reach the publish
-# credential resolver through build-variant.yml, which refuses to publish on
-# merge_group, so they may not live in a workflow that the merge queue
-# triggers. test.yml runs on merge_group because `Unit Tests` is a required
-# check (tunaOS#1167).
+# The cells build in the merge queue: merge-queue-builds.yml calls this
+# workflow for an entry that the `paths` below select, and the queue waits for
+# them there. On a pull request the run starts but builds nothing, except for
+# the base image branches (renovate-gated-automerge.yml needs that run), a
+# fork's pull request (read-only token; the queue skips fork code) and the
+# `full-matrix` label. Nothing publishes on either event.
 #
 # The same detector also gates the TUNA-2 canary cells: five desktop cells, one
 # per package family, built from the checkout and checked against the desktop
@@ -25,14 +26,20 @@ name: Tuna PR images
 # list. `just test-canary-cells` runs the same contract on the published
 # images after the fact; this is its pre-merge counterpart. Not a required
 # check: Lint and Unit Tests are the only ones (docs/BRANCH-PROTECTION.md).
-# Draft pull requests build nothing: hive agents push many fix commits to a
-# draft before it is ready, and each push would start up to 15 image cells.
-# ready_for_review starts the run the draft skipped.
+# Draft pull requests build nothing. A queue entry, like a later push
+# (synchronize) to a pull request, narrows the shared tuna set to one cell per
+# recipe family and keeps the variants whose own files or tables changed
+# (#5857). The `full-matrix` label builds the full set on the pull request; a
+# queue entry has no labels. No `labeled` trigger: any label event would cancel
+# and restart the builds.
 on:
+  # merge-queue-builds.yml: the cells of a queue entry.
+  workflow_call:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'Containerfile**'
+      - 'gentoo-overlay/**'
       - 'build_scripts/**'
       - 'experiences/**'
       - 'manifests/**'
@@ -80,18 +87,76 @@ on:
       - '!scripts/check-installer-fisherman-pins.py'
       # The image-installer e2e harness runs against a built medium, never in an image build.
       - '!scripts/installer-e2e/**'
+      # The matrix board, promotion, gate reports, catalog, workflow generators,
+      # CI checks, the arm64 boot probe, the live-media preflight and the
+      # Gentoo overlay probe. tests/test_tuna_pr_inert_scripts.py shows that no
+      # image build reads them. A script that is not listed starts the builds.
+      - '!scripts/adoption-snapshot.py'
+      - '!scripts/arm64-boot-probe.sh'
+      - '!scripts/bump-base-images.py'
+      - '!scripts/check-base-image-age.py'
+      - '!scripts/check-ci-contract.py'
+      - '!scripts/check-gate-liveness.py'
+      - '!scripts/check-issue-intake.py'
+      - '!scripts/check-matrix-snapshot.py'
+      - '!scripts/check-release-parity.py'
+      - '!scripts/check-renovate-automerge-policy.py'
+      - '!scripts/check-workflow-permissions.py'
+      - '!scripts/check-workflow-push.sh'
+      - '!scripts/ci-pr-changes.py'
+      - '!scripts/compact_pytest_report.py'
+      - '!scripts/detect-dead-gates.py'
+      - '!scripts/gen-ci-lanes.py'
+      - '!scripts/gen-installer-medium-cells.py'
+      - '!scripts/gen-matrix-status.py'
+      - '!scripts/gen-platform-coverage.py'
+      - '!scripts/gen-roadmap-coverage.py'
+      - '!scripts/gen-screenshot-gallery.sh'
+      - '!scripts/generate-boot-report.py'
+      - '!scripts/generate-catalog-snapshot.py'
+      - '!scripts/generate-countme-allowlist.py'
+      - '!scripts/generate-workflows.py'
+      - '!scripts/gfi-pool-report.sh'
+      - '!scripts/graduation-check.py'
+      - '!scripts/image_installer_results.py'
+      - '!scripts/import-frontend-parity.py'
+      - '!scripts/lib/gh.py'
+      - '!scripts/lint_tools.py'
+      - '!scripts/live-media-preflight.pin'
+      - '!scripts/live-media-preflight.sh'
+      - '!scripts/matrix_evaluator.py'
+      - '!scripts/matrix_snapshot.py'
+      - '!scripts/probe-gentoo-overlay.sh'
+      - '!scripts/promote-stable.py'
+      - '!scripts/r2-dependency-report.py'
+      - '!scripts/rebind-promoted-overlays.sh'
+      - '!scripts/render-release-verification.py'
+      - '!scripts/rerun-startup-failures.py'
+      - '!scripts/screenshot-release.py'
+      - '!scripts/summarize-test-failures.py'
 
 permissions:
   contents: read
 
+# A fixed prefix, not ${{ github.workflow }}: called, that is the caller's name.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: tuna-pr-images-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   tuna_build_inputs:
     name: Detect Tuna image inputs
-    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+    # The cells build in the merge queue. On a pull request they build only for
+    # the base image branches, whose auto-merge is armed by that run
+    # (renovate-gated-automerge.yml), for a fork (the queue does not build its
+    # code), and with the `full-matrix` label. The later jobs follow this one's outputs.
+    if: >-
+      github.event_name == 'merge_group' || (github.event_name == 'pull_request'
+      && !github.event.pull_request.draft
+      && (startsWith(github.head_ref, 'renovate/base-image-')
+      || startsWith(github.head_ref, 'automation/base-image-')
+      || github.event.pull_request.head.repo.full_name != github.repository
+      || contains(github.event.pull_request.labels.*.name, 'full-matrix')))
     runs-on: ubuntu-slim
     permissions:
       contents: read
@@ -113,12 +178,27 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          TUNA_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          TUNA_PR_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          TUNA_PR_REDUCED: >-
+            ${{ (github.event_name == 'merge_group' || github.event.action == 'synchronize') &&
+            !contains(github.event.pull_request.labels.*.name, 'full-matrix') && '1' || '0' }}
         run: |
           set -euo pipefail
-          files="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files" --jq '.[] | .filename, (.previous_filename // empty)')"
+          # A queue entry has no pull request: its head is a merge commit on the
+          # base, so the first parent gives the diff (both names of a rename).
+          if [[ -n "$PR_NUMBER" ]]; then
+            files="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files" --jq '.[] | .filename, (.previous_filename // empty)')"
+          else
+            files="$(git diff --name-only --no-renames "$TUNA_PR_BASE_SHA" HEAD)"
+          fi
           variants="$(printf '%s\n' "$files" | bash .github/scripts/tuna-pr-build-inputs.sh --variants)"
           echo "variants=$variants" >> "$GITHUB_OUTPUT"
+          if [[ "$TUNA_PR_REDUCED" == 1 ]]; then
+            choice='reduced (a shared input builds one cell per recipe family; add the full-matrix label and push for all)'
+          else
+            choice='full'
+          fi
+          printf 'Tuna cell selection: %s\n\nSelected variants: `%s`\n' "$choice" "$variants" >> "$GITHUB_STEP_SUMMARY"
           if [[ "$variants" != '[]' ]]; then
             echo "relevant=true" >> "$GITHUB_OUTPUT"
           else
@@ -133,7 +213,7 @@ jobs:
   tuna_pr_images:
     name: "${{ matrix.variant }}:tuna"
     needs: tuna_build_inputs
-    if: github.event_name == 'pull_request' && needs.tuna_build_inputs.outputs.relevant == 'true'
+    if: needs.tuna_build_inputs.outputs.relevant == 'true'
     # The reusable image jobs declare publishing scopes. Their PR path disables
     # publish/SBOM and does not receive the R2 secrets passed by manual builds.
     # GitHub gives fork pull requests a read-only token without id-token.
@@ -174,7 +254,7 @@ jobs:
   canary_cells:
     name: "canary ${{ matrix.variant }}:${{ matrix.flavor }}"
     needs: tuna_build_inputs
-    if: github.event_name == 'pull_request' && needs.tuna_build_inputs.outputs.canary == 'true'
+    if: needs.tuna_build_inputs.outputs.canary == 'true'
     # The called jobs declare publishing scopes; with publish false the PR path
     # never logs in or pushes, as for tuna_pr_images above.
     permissions:
@@ -206,3 +286,33 @@ jobs:
       publish: false
       sbom: false
       pr-desktop-contract: true
+
+  # tunaOS#5973. The arm64 build of each EL10 gnome, cosmic and xfce cell, on
+  # the hosted arm runner, publishing nothing. The build runs the desktop
+  # contract in the image (for gnome it fails below GNOME 50); the reusable
+  # workflow's contract and boot steps are amd64-only.
+  arm64_el10_gnome:
+    name: "arm64 ${{ matrix.variant }}:${{ matrix.flavor }}"
+    needs: tuna_build_inputs
+    if: needs.tuna_build_inputs.outputs.canary == 'true'
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      actions: write
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [yellowfin, albacore, skipjack]
+        flavor: [gnome, cosmic, xfce]
+    uses: $/.github/workflows/reusable-build-image.yml
+    with:
+      image-name: ${{ matrix.variant }}
+      image-variant: ${{ matrix.variant }}
+      image-desc: "arm64 PR cell ${{ matrix.variant }}:${{ matrix.flavor }}"
+      flavor: ${{ matrix.flavor }}
+      platforms: linux/arm64
+      platforms-json: '[{"platform":"linux/arm64","safeplatform":"linux-arm64"}]'
+      default-tag: ${{ matrix.flavor }}
+      publish: false
+      sbom: false

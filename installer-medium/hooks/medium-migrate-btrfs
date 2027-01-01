@@ -2,38 +2,141 @@
 # Migrate the running btrfs seed onto the unlocked target (tunaOS#4908).
 #
 # Usage: medium-migrate-btrfs TARGET_DEV [MOUNT]
+#        medium-migrate-btrfs --check [TARGET_DEV [MOUNT]]
 #   TARGET_DEV  unlocked root device (e.g. /dev/mapper/root) that systemd-repart
 #               made. MOUNT is a writable path on the live root (default /var):
 #               /sysroot is read-only, so every step goes through /var.
+#   --check     only say whether this session, and TARGET_DEV, can migrate.
 #
 # Order: add the target, remove the zram sprout, remove the seed. btrfs copies
 # the data on each remove, so the live files land on the target. repart's
 # BlockDeviceReplace= fails on a seeded filesystem; do not use it.
-# Env: MIGRATE_DRY_RUN=1 prints the commands.
+# There is no resize step: `device add` takes the whole device, and `resize
+# max` means devid 1, which is the seed and gone by then.
+#
+# Exit status: 2 this session cannot migrate, 3 the target is refused, 1 a
+# btrfs step failed. "step: NAME" lines on stdout are the interface that
+# medium-migrate-varlink reads.
+# Env: MIGRATE_DRY_RUN=1 prints the commands. MIGRATE_CMDLINE, MIGRATE_MEMINFO,
+# MIGRATE_DEV, MIGRATE_RUN, MIGRATE_SYS_BLOCK and MIGRATE_UNDO replace
+# /proc/cmdline, /proc/meminfo, /dev, /run, /sys/class/block and
+# /var/lib/medium-live/undo in tests.
 set -euo pipefail
 
-target="${1:?usage: medium-migrate-btrfs TARGET_DEV [MOUNT]}"
+check=0
+[ "${1:-}" != --check ] || {
+	check=1
+	shift
+}
+[ "$check" = 1 ] || [ -n "${1:-}" ] || {
+	echo "usage: medium-migrate-btrfs [--check] TARGET_DEV [MOUNT]" >&2
+	exit 1
+}
+target="${1:-}"
 mnt="${2:-/var}"
+rundir="${MIGRATE_RUN:-/run}"
+dry="${MIGRATE_DRY_RUN:-0}"
+# The live writes go to a zram device of 2 GiB, which can need that much memory.
+# The VM runs have 8 GiB, so less is unproven: fishermand then copies the medium
+# and restarts (ADR 0022). An 8 GiB machine reports less than that in MemTotal.
+min_mem_kb=$((7 * 1024 * 1024))
 run() {
 	echo "+ $*"
-	[ "${MIGRATE_DRY_RUN:-0}" = 1 ] || "$@"
+	[ "$dry" = 1 ] || "$@"
+}
+refuse() {
+	echo "ERROR: $2" >&2
+	exit "$1"
 }
 
-[ "${MIGRATE_DRY_RUN:-0}" = 1 ] || {
-	grep -qw tunaos.live /proc/cmdline || { echo "ERROR: not live media" >&2; exit 1; }
-	[ -b "$target" ] || { echo "ERROR: $target is not a block device" >&2; exit 1; }
-}
-
+# medium-seed-zram writes both files in the initrd. The seed cannot be read
+# from the mount: with the sprout added, btrfs names the newest device there.
 zram=""
-[ -f /run/medium-seed-zram ] && zram="/dev/zram$(cat /run/medium-seed-zram)"
+[ ! -s "$rundir/medium-seed-zram" ] || zram="/dev/zram$(cat "$rundir/medium-seed-zram")"
 seed="${MIGRATE_SEED_DEV:-}"
-if [ -z "$seed" ] && [ "${MIGRATE_DRY_RUN:-0}" != 1 ]; then
-	seed="$(findmnt -n -o SOURCE /sysroot | sed 's/\[.*//')"
-fi
-seed="${seed:-SEED}"
+[ -n "$seed" ] || [ ! -s "$rundir/medium-seed-dev" ] || seed="$(cat "$rundir/medium-seed-dev")"
 
+check_session() {
+	grep -qw tunaos.live "${MIGRATE_CMDLINE:-/proc/cmdline}" || refuse 2 "not live media"
+	[ -n "$zram" ] && [ -n "$seed" ] || refuse 2 "the live root is not a btrfs seed with a zram sprout"
+	[ "$(findmnt -n -o FSTYPE -T "$mnt")" = btrfs ] || refuse 2 "$mnt is not on the btrfs live root"
+	# Without the record the live account, which has no password, would stay on
+	# the installed disk (medium-live-undo).
+	[ -e "${MIGRATE_UNDO:-/var/lib/medium-live/undo}/complete" ] ||
+		refuse 2 "medium-live-undo has no record of what the live session changed"
+	local mem_kb
+	mem_kb="$(awk '$1 == "MemTotal:" { print $2 }' "${MIGRATE_MEMINFO:-/proc/meminfo}")" || mem_kb=""
+	[[ "$mem_kb" =~ ^[0-9]+$ ]] || refuse 2 "cannot read how much memory this machine has"
+	((mem_kb >= min_mem_kb)) ||
+		refuse 2 "this machine has $((mem_kb / 1024)) MiB of memory, and the move needs $((min_mem_kb / 1024)) MiB"
+}
+
+# backing_device LOOP: the device that the loop device reads, or that holds the
+# file it reads. The initrd attached it, and its mounts are gone since. The kernel
+# then names the path below that mount: a CD is /sr0, not /dev/sr0 (run 53068581342).
+backing_device() {
+	local backing
+	backing="$(<"${MIGRATE_SYS_BLOCK:-/sys/class/block}/$1/loop/backing_file")"
+	if [[ "${backing}" = /dev/* ]]; then
+		echo "${backing}"
+	elif [[ -e "${MIGRATE_DEV:-/dev}${backing}" ]]; then
+		echo "/dev${backing}"
+	elif ! findmnt -n -o SOURCE -T "${backing}"; then
+		backing="$(losetup -n --raw -O BACK-MAJ:MIN "/dev/$1")" && [[ -n "${backing}" ]] &&
+			backing="$(readlink -e "${MIGRATE_DEV:-/dev}/block/${backing}")" && echo "/dev/${backing##*/}"
+	fi
+}
+
+# A Ventoy boot: the seed is on a loop device over an ISO file, or over a mapped
+# device, and another disk holds that (medium-exfat.sh, tunaOS#5908). lsblk
+# does not go below a loop device, so add that disk to the medium here.
+add_holding_disk() {
+	local name file backing holder
+	for name in $medium; do
+		file="${MIGRATE_SYS_BLOCK:-/sys/class/block}/${name##*/}/loop/backing_file"
+		[ -r "$file" ] || continue
+		backing="$(backing_device "${name##*/}")" ||
+			refuse 2 "cannot find the disk under $name, which holds the medium"
+		holder="$(lsblk -nrspo NAME "$backing")" || refuse 2 "cannot read $backing, which holds the medium"
+		medium+=$'\n'"$(cut -d' ' -f1 <<<"$holder")"
+	done
+}
+
+# `device add -f` wipes the target: take only a free partition or an unlocked
+# volume, and nothing that shares a disk with the medium.
+check_target() {
+	local tree type mounted name
+	case "$target" in
+	*/../* | */./*) refuse 3 "$target is not a plain device path" ;;
+	/dev/?*) ;;
+	*) refuse 3 "$target is not a device path" ;;
+	esac
+	tree="$(lsblk -nrspo NAME,TYPE,MOUNTPOINT "$target" 2>/dev/null)" || refuse 3 "$target is not a block device"
+	read -r _ type mounted <<<"$tree"
+	case "$type" in
+	part | crypt) ;;
+	*) refuse 3 "$target is a ${type:-unknown device}, not a partition or an unlocked volume" ;;
+	esac
+	[ -z "$mounted" ] || refuse 3 "$target is mounted on $mounted"
+	while read -r name _; do
+		! grep -qxF -- "$name" <<<"$medium" || refuse 3 "$target is on the medium"
+	done <<<"$tree"
+}
+
+if [ "$dry" != 1 ]; then
+	check_session
+	if [ -n "$target" ]; then
+		medium="$(lsblk -nrspo NAME "$seed" | cut -d' ' -f1)" || refuse 2 "cannot read the seed device $seed"
+		add_holding_disk
+		check_target
+	fi
+fi
+[ "$check" = 0 ] || exit 0
+
+echo "step: add_target"
 run btrfs device add -f "$target" "$mnt"
-[ -n "$zram" ] && run btrfs device remove "$zram" "$mnt"
-run btrfs device remove "$seed" "$mnt"
-run btrfs filesystem resize max "$mnt"
+echo "step: remove_sprout"
+[ -z "$zram" ] || run btrfs device remove "$zram" "$mnt"
+echo "step: copy"
+run btrfs device remove "${seed:-SEED}" "$mnt"
 echo "medium-migrate-btrfs: live root now on ${target}"

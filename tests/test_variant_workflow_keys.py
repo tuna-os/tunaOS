@@ -41,7 +41,7 @@ STOCK_SCHEDULES = {
     "marlin": "50 2 * * *",
     "bonito": "20 3 * * *",
     "flounder": "50 3 * * *",
-    "guppy": "20 6 * * 2",
+    "guppy": "35 2 * * 2",
     "yellowfin": "20 9 * * *",
     "sailfin": "50 9 * * *",
     "grouper": "20 10 * * *",
@@ -51,6 +51,7 @@ STOCK_SCHEDULES = {
     "hummingbird": "20 22 * * 5",
     "wahoo": "20 1 * * 6",
     "stingray": "50 1 * * 0",
+    "wolffish": "35 1 * * *",
 }
 # The `matrix.variant` list that lived in build-flavor.yml (as a set: the
 # generated list follows tunaos.toml order, the hand-written one did not).

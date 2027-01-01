@@ -1,0 +1,34 @@
+#!/bin/sh
+# The first start installs the desktop's snaps before the display manager can
+# run. That took 577 seconds on 4 vCPU, with nothing on the screen
+# (#6008). Until the display manager is up, this prints how far
+# snapd is. Once the system is seeded it prints nothing.
+interval="${SNAPPER_PROGRESS_INTERVAL:-5}"
+
+seeded() { [ "$(snap get system seed.loaded 2>/dev/null)" = true ]; }
+
+# "<finished tasks> <tasks>" of the change that seeds the system.
+progress() {
+	id="$(snap changes 2>/dev/null | awk '/Initialize system state/ {print $1; exit}')"
+	[ -n "$id" ] || return 0
+	snap change "$id" 2>/dev/null | awk '
+		/^$/ && n {exit}
+		$1 ~ /^(Done|Do|Doing|Wait|Hold|Error|Undo|Undoing|Undone)$/ {n++; if ($1 == "Done") d++}
+		END {if (n) print d + 0, n}'
+}
+
+seeded && exit 0
+name="$(sed -n 's/^NAME="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' /etc/os-release 2>/dev/null)"
+until systemctl -q is-active display-manager.service; do
+	if seeded; then
+		line="Starting the desktop"
+	else
+		# shellcheck disable=SC2046 # two numbers
+		set -- $(progress)
+		line="Getting ready"
+		[ $# -ne 2 ] || line="Installing: $(($1 * 100 / $2))%  (step $1 of $2)"
+	fi
+	printf '\033[2J\033[H\n\n  %s is setting up the desktop.\n\n  This happens once and can take about 10 minutes.\n  Please leave the computer on.\n\n  %s\n' "${name:-The system}" "$line"
+	sleep "$interval"
+done
+exit 0

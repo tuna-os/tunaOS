@@ -1,0 +1,19 @@
+# io.tunaos.Install.Migrate for the installer frontends, live session only
+# (tunaOS#4908). Mode 0666: Check is public, and Run asks polkit, which only
+# the live user passes (50-tunaos-medium-live.rules).
+[Unit]
+Description=Live medium: migrate socket (io.tunaos.Install.Migrate)
+ConditionKernelCommandLine=tunaos.live
+ConditionPathExists=/usr/libexec/medium-migrate-btrfs
+DefaultDependencies=no
+Before=sockets.target
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Socket]
+ListenStream=/run/tunaos/io.tunaos.Install.Migrate
+Symlinks=/run/varlink/registry/io.tunaos.Install.Migrate
+SocketMode=0666
+
+[Install]
+WantedBy=sockets.target

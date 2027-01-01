@@ -1,0 +1,10 @@
+# Gated or scheduled workflows that may be disabled or overdue for a while.
+# scripts/check-gate-liveness.py reads this file daily. After `expires` the
+# workflow is reported again, so an exception cannot become permanent.
+exceptions:
+  - workflow: .github/workflows/weekly-desktop-screenshots.yml
+    reason: >-
+      Disabled by hand on 2026-10-15, seconds before bootc-lifecycle.yml, with
+      no recorded reason (#5963). Its last four scheduled runs had failed. It
+      gates nothing. The owner decides whether to re-enable or delete it.
+    expires: 2027-01-31

@@ -176,8 +176,10 @@ fi
 # Initial Setup creates; pantheon-greeter-refresh.sh holds the measured reason.
 # pantheon-terminal-shortcut.sh binds Super+T, or confirms that elementary's
 # own override does (it does on Ubuntu's gnome-settings-daemon).
+# pantheon-lightdm-ordering.sh starts LightDM after accounts-daemon (#5977).
 if [[ "$desktop" == pantheon ]]; then
 	/run/context/build_scripts/desktop/pantheon-greeter-refresh.sh
+	/run/context/build_scripts/desktop/pantheon-lightdm-ordering.sh
 	/run/context/build_scripts/desktop/pantheon-terminal-shortcut.sh
 fi
 
@@ -290,6 +292,7 @@ gnome | kde | niri | cosmic | xfce | pantheon)
 		# The second path for the DMS greeter wallpaper and mark (see
 		# install-desktop.sh). No-op where greetd does not run dms-greeter.
 		/run/context/build_scripts/desktop/dms-greeter-set-branding.sh
+		/run/context/build_scripts/checks/verify-dms-first-login.sh
 		/run/context/build_scripts/checks/verify-dms-greeter.sh "${IMAGE_NAME_VARIANT:-${IMAGE_NAME:-$desktop}}"
 		install -Dm0755 /run/context/build_scripts/checks/verify-dms-greeter.sh \
 			/usr/libexec/tunaos/verify-dms-greeter

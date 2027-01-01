@@ -21,7 +21,7 @@ def test_native_gdm_override_retains_session_hook_order():
     assert 'gdm' in actual['packages']['pacman']
     assert not {'greetd', 'greetd-gtkgreet', 'cage'} & set(actual['packages']['pacman'])
     hooks = actual['post_install']
-    assert hooks.index('tuna-gdm-theme.sh') < hooks.index('tuna-gdm-default-session.sh')
+    assert hooks.index('tuna-greeter.sh') < hooks.index('tuna-gdm-default-session.sh')
     assert hooks.index('tuna-gdm-default-session.sh') < hooks.index('tuna-hide-other-sessions.sh')
     assert hooks.index('tuna-flatpak-remote.sh') < hooks.index('flatpak-preinstall.sh')
 

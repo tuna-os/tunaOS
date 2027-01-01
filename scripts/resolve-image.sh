@@ -16,8 +16,12 @@
 #   zirconium  — zirconium-dev/zirconium with pinned digest
 #   utah-packages — projectbluefin/utah-packages (Hummingbird GNOME repo) with pinned digest
 #   gnome50-el10-packages — tuna-os/tunaos-packages (EL10 GNOME 50 repo) with pinned digest
+#   gnome50-el10-packages-aarch64 — the same repository built for aarch64
+#   nvidia-driver-selinux-el10 — tuna-os/tunaos-packages (one negativo17 RPM, EL10) with pinned digest
+#   nvidia-driver-selinux-fc44 — the same RPM for Fedora 44 (bonito) with pinned digest
 #   wolfi-packages — tuna-os/tunaos-packages wolfi/ (wolffish apk repo) with pinned digest
-#   akmods     — akmods-nvidia-open registry base (with mirror support)
+#   akmods     — ublue-os akmods registry base (with mirror support)
+#   akmods-nvidia-open-<stream> — kernel and NVIDIA modules with pinned digest
 #
 # Output: fully-qualified image reference (image@sha256:... or image:tag)
 
@@ -69,9 +73,24 @@ utah-packages)
 	DIGEST=$($YQ -r '.images[] | select(.name == "utah-packages") | .digest' image-versions.yaml)
 	echo "$(strip_tag "${IMAGE}")@${DIGEST}"
 	;;
-gnome50-el10-packages)
+gnome50-el10-packages | gnome50-el10-packages-aarch64)
 	IMAGE="${GNOME50_EL10_PACKAGES_IMAGE:-ghcr.io/tuna-os/tunaos-packages}"
-	DIGEST=$($YQ -r '.images[] | select(.name == "gnome50-el10-packages") | .digest' image-versions.yaml)
+	# ROLE is one of the two literals matched above, so it is safe to expand here.
+	DIGEST=$($YQ -r ".images[] | select(.name == \"${ROLE}\") | .digest // \"\"" image-versions.yaml)
+	[[ "$DIGEST" == sha256:* ]] || {
+		echo "ERROR: ${ROLE} is not pinned in image-versions.yaml" >&2
+		exit 1
+	}
+	echo "$(strip_tag "${IMAGE}")@${DIGEST}"
+	;;
+nvidia-driver-selinux-el10 | nvidia-driver-selinux-fc44)
+	IMAGE="${NVIDIA_DRIVER_SELINUX_IMAGE:-ghcr.io/tuna-os/tunaos-packages}"
+	# ROLE is one of the two literals matched above, so it is safe to expand here.
+	DIGEST=$($YQ -r ".images[] | select(.name == \"${ROLE}\") | .digest // \"\"" image-versions.yaml)
+	[[ "$DIGEST" == sha256:* ]] || {
+		echo "ERROR: ${ROLE} is not pinned in image-versions.yaml" >&2
+		exit 1
+	}
 	echo "$(strip_tag "${IMAGE}")@${DIGEST}"
 	;;
 wolfi-packages)
@@ -89,8 +108,17 @@ akmods)
 	AKMODS_ORG=$($YQ -r ".variants[] | select(.id == \"${VARIANT}\") | .akmods // \"ublue-os\"" "$BUILD_CONFIG")
 	registry_ref akmods 2>/dev/null || echo "ghcr.io/${AKMODS_ORG}"
 	;;
+akmods-nvidia-open-*)
+	# The *-nvidia kernel is installed without an RPM signature check, so a
+	# stream without a digest fails here (tunaOS#4697).
+	REF="$(registry_ref "${ROLE}")" && [[ "${REF}" == *@sha256:* ]] || {
+		echo "ERROR: ${ROLE} has no digest in registry-map.yaml" >&2
+		exit 1
+	}
+	echo "${REF}"
+	;;
 *)
-	echo "ERROR: unknown role '${ROLE}'. Valid: base, common, brew, zirconium, utah-packages, gnome50-el10-packages, wolfi-packages, akmods" >&2
+	echo "ERROR: unknown role '${ROLE}'. Valid: base, common, brew, zirconium, utah-packages, gnome50-el10-packages, gnome50-el10-packages-aarch64, nvidia-driver-selinux-el10, nvidia-driver-selinux-fc44, wolfi-packages, akmods, akmods-nvidia-open-<stream>" >&2
 	exit 1
 	;;
 esac

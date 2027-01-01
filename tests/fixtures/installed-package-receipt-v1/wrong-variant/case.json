@@ -1,0 +1,6 @@
+{
+  "description": "The receipt is for another variant.",
+  "variant": "yellowfin",
+  "manager": "dnf",
+  "package": "tree"
+}

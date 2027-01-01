@@ -1,10 +1,12 @@
-name: Build Wolffish [experimental]
+name: Build Wolffish (experimental)
 permissions:
   contents: read
   packages: write
   id-token: write
   actions: write
 on:
+  schedule:
+    - cron: "35 1 * * *"
   workflow_dispatch:
     inputs:
       flavor:
@@ -32,3 +34,5 @@ jobs:
     secrets:
       TUNAOS_PUBLISH_USERNAME: ${{ secrets.TUNAOS_PUBLISH_USERNAME }}
       TUNAOS_PUBLISH_PASSWORD: ${{ secrets.TUNAOS_PUBLISH_PASSWORD }}
+      COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+      COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}

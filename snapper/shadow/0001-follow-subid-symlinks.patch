@@ -1,0 +1,43 @@
+Snapper: let useradd and its family follow the /etc/subuid and /etc/subgid links.
+
+Applies to the shadow source package of Ubuntu 26.04.
+
+Since 2026-12-17 the core26-desktop base makes the two files symbolic links to
+/var/lib/extrausers. commonio_open() opens each account database with
+O_NOFOLLOW, so the stock useradd fails: "useradd: cannot open /etc/subuid"
+(#6008). The base builds its newuidmap, newgidmap and libsubid with this
+patch, but not the tools of the passwd package.
+
+The patch is a copy of uidmap/resolve-subid-symlinks.patch in
+canonical/core-base-desktop at 6e9c994. Drop it when the base patches useradd.
+
+--- a/lib/commonio.c
++++ b/lib/commonio.c
+@@ -578,6 +578,7 @@
+ 	size_t buflen;
+ 	int fd;
+ 	int saved_errno;
++	int nofollow;
+ 
+ 	mode &= ~O_CREAT;
+ 
+@@ -598,9 +599,18 @@
+ 	db->cursor = NULL;
+ 	db->changed = false;
+ 
++	/*
++	 * Ubuntu Core symlinks /etc/subuid and /etc/subgid to the writable
++	 * extrausers files, which shadow replaces atomically by rename.
++	 * Follow just those two symlinks so subid lookups see the current
++	 * target; keep O_NOFOLLOW for the other account databases.
++	 */
++	nofollow = !streq (db->filename, SUBUID_FILE) &&
++	           !streq (db->filename, SUBGID_FILE);
+ 	fd = open (db->filename,
+ 	             (db->readonly ? O_RDONLY : O_RDWR)
+-	           | O_NOCTTY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
++	           | O_NOCTTY | O_NONBLOCK | O_CLOEXEC
++	           | (nofollow ? O_NOFOLLOW : 0));
+ 	saved_errno = errno;
+ 	db->fp = NULL;
+ 	if (fd >= 0) {

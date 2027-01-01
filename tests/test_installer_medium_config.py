@@ -10,6 +10,7 @@ cap all fail validation.
 
 import copy
 import importlib.util
+import json
 from pathlib import Path
 
 import pytest
@@ -115,9 +116,9 @@ def test_every_matrix_flavor_has_exactly_one_row():
 def test_desktop_to_frontend_map():
     rows = by_cell(medium.resolve(config.load()))
     for cell, frontend, installer in (
-        ("yellowfin:gnome", "gnome", "gnome-setup"),
+        ("yellowfin:gnome", "gnome", "org.bootcinstaller.Installer"),
         ("yellowfin:tuna", "tuna", "gnome-setup"),
-        ("marlin:pantheon", "pantheon", "gnome-setup"),
+        ("marlin:pantheon", "pantheon", "org.tunaos.InstallerPantheon"),
         ("bonito:kde", "kde", "org.tunaos.InstallerKde"),
         ("bonito:cosmic", "cosmic", "org.tunaos.InstallerCosmic"),
         ("bonito:niri", "niri", "org.tunaos.InstallerNiri"),
@@ -270,10 +271,9 @@ def test_explicit_rows_are_checked_against_evidence_and_policy(entry):
         medium.resolve(source, evidence={"bonito:gnome": record("bonito:gnome")})
 
 
-def test_wahoo_is_el_like_and_gets_xfs():
-    # Fedora ELN carries `rhel` in ID_LIKE. The EL rule (xfs) is the intended
-    # result for it (owner decision, tunaOS#4955 thread); btrfs here would
-    # mean the resolver read ID=fedora first.
+def test_wahoo_stays_on_xfs_because_eln_ships_no_btrfs_module():
+    # ELN builds btrfs.ko into kernel-modules-internal only, which no ELN repo
+    # publishes (tunaOS#6331, LUKS E2E run 52650008374).
     rows = by_cell(medium.resolve(config.load()))
     wahoo = [row for cell, row in rows.items() if cell.startswith("wahoo:") and row.get("filesystem")]
     assert wahoo
@@ -322,8 +322,9 @@ def test_bootloader_target_per_variant():
         "bonito": ("grub", "distro-chain"),
         "hummingbird": ("grub", "distro-chain"),
         "bonito-rawhide": ("grub", "distro-chain"),
-        "grouper": ("grub", "distro-chain"),
-        "stingray": ("grub", "distro-chain"),
+        # tunaOS#4955, maintainer decision: Ubuntu keeps systemd-boot + composefs.
+        "grouper": ("systemd-boot", "tunaos-key"),
+        "stingray": ("systemd-boot", "tunaos-key"),
         "sailfin": ("systemd-boot", "distro-chain"),
         "flounder": ("systemd-boot", "distro-chain"),
         "flounder-sid": ("systemd-boot", "distro-chain"),
@@ -333,14 +334,57 @@ def test_bootloader_target_per_variant():
     }
 
 
-def test_the_target_never_changes_a_cell():
+def test_the_target_never_changes_a_cell(monkeypatch):
     source = config.load()
-    rows = by_cell(medium.resolve(source))
-    # Ubuntu's target is GRUB, and its images boot systemd-boot today: the cell says today.
-    assert rows["grouper:gnome"]["bootloader"] == "systemd-boot"
+    rows = medium.resolve(source)
+    signed = medium.load_signed_boot()
+    flipped = {"bonito": {"target": "systemd-boot", "secure_boot": "tunaos-key", "reason": "r", "reference": "x"}}
+    monkeypatch.setattr(medium, "load_signed_boot", lambda *_a: {**signed, "decisions": flipped})
+    targets = {t["variant"]: t["target"] for t in medium.bootloader_targets(source)}
+    # The target of Fedora moves and the one of Ubuntu falls back to GRUB; the cells say today.
+    assert (targets["bonito"], targets["grouper"]) == ("systemd-boot", "grub")
+    assert medium.resolve(source) == rows
     # Rawhide publishes a signed systemd-boot that its shim rejects: GRUB stays.
     target = next(t for t in medium.bootloader_targets(source) if t["variant"] == "bonito-rawhide")
     assert target["signed"] == "yes" and target["target"] == "grub" and "rejects" in target["reason"]
+
+
+def test_a_recorded_decision_replaces_the_target_and_keeps_the_measured_facts():
+    signed = medium.load_signed_boot()
+    assert set(signed["decisions"]) == {"grouper", "gurnard", "stingray"}
+    source = config.load()
+    decided = {t["variant"]: t for t in medium.bootloader_targets(source, signed=signed)}
+    derived = {
+        t["variant"]: t for t in medium.bootloader_targets(source, signed={**signed, "decisions": {}})
+    }
+    for variant in ("grouper", "stingray"):
+        assert derived[variant]["target"] == "grub"
+        assert "tunaOS#4955" in decided[variant]["reason"]
+        for fact in ("today", "signed", "package", "signer", "bootc_systemd"):
+            assert decided[variant][fact] == derived[variant][fact]
+    assert decided["bonito"] == derived["bonito"]
+
+
+@pytest.mark.parametrize(
+    "variant,change",
+    [
+        ("nosuch", {}),
+        ("grouper", {"target": "lilo"}),
+        ("grouper", {"target": "grub"}),
+        ("grouper", {"secure_boot": "mok"}),
+        ("grouper", {"reason": ""}),
+        ("grouper", {"reference": ""}),
+    ],
+)
+def test_a_bad_decision_record_is_an_error(tmp_path, variant, change):
+    record = json.loads(medium.TARGETS.read_text())
+    good = {"target": "systemd-boot", "secure_boot": "tunaos-key", "reason": "r", "reference": "tunaOS#4955"}
+    path = tmp_path / "bootloader-target.json"
+    path.write_text(json.dumps({**record, "decisions": {"grouper": good}}))
+    medium.load_signed_boot(path)
+    path.write_text(json.dumps({**record, "decisions": {variant: {**good, **change}}}))
+    with pytest.raises(medium.MediumError):
+        medium.load_signed_boot(path)
 
 
 @pytest.mark.parametrize(
@@ -453,9 +497,9 @@ def test_pin_is_a_main_commit_past_encrypted_root():
 
 def test_fisherman_ref_is_a_commit_on_the_live_repo():
     policy = config.load()["installer_medium"]
-    # fisherman lives in tuna-os/installer (fisherman/) since installer#495;
-    # tuna-os/fisherman is archived.
-    assert policy["fisherman_repo"] == "https://github.com/tuna-os/installer.git"
+    # tuna-os/fisherman is the origin of fishermand; tuna-os/installer takes it
+    # as a submodule.
+    assert policy["fisherman_repo"] == "https://github.com/tuna-os/fisherman.git"
     assert len(policy["fisherman_ref"]) == 40
 
 
@@ -543,6 +587,14 @@ def test_a_cell_can_carry_its_own_live_payload():
     declared = {entry["cell"]: entry.get("live_payload") for entry in source["installer_medium"]["cells"]}
     others = [row for name, row in rows.items() if name != "brussels:xfce"]
     assert others and all(row["live_payload"] == declared.get(row["cell"]) for row in others)
+
+
+def test_a_gnome_image_with_its_own_payload_shows_gnome_setup():
+    payload = (ROOT / "snapper/medium-payload.sh").read_text()
+    assert "export MEDIUM_GNOME_FRONTEND=gnome-setup" in payload
+    rows = by_cell(medium.resolve(config.load()))
+    assert rows["snapper:gnome"]["installer"] == "gnome-setup"
+    assert rows["bonito:gnome"]["installer"] == medium.FRONTENDS["gnome"]
 
 
 def test_a_cell_can_wait_longer_for_its_live_session():

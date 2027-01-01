@@ -23,6 +23,7 @@ rule, so the cell list cannot drift from the matrix:
 
 import importlib.util
 import json
+import os
 import re
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -38,9 +39,9 @@ LIVE_KARG = "tunaos.live"
 # never falls back to a default (AGENTS.md, "A detection default is a silent
 # fallback").
 FRONTENDS = {
-    "gnome": "gnome-setup",
+    "gnome": "org.bootcinstaller.Installer",
     "tuna": "gnome-setup",
-    "pantheon": "gnome-setup",
+    "pantheon": "org.tunaos.InstallerPantheon",
     "kde": "org.tunaos.InstallerKde",
     "cosmic": "org.tunaos.InstallerCosmic",
     "niri": "org.tunaos.InstallerNiri",
@@ -56,7 +57,12 @@ MAX_CHUNK_BYTES = 256 << 20
 # EL10 bootc bases (tunaOS#4908): AlmaLinux and CentOS Stream 10. Measured
 # 2026-11-22 from the variants.*.base_image pins in tunaos.toml: yellowfin and
 # albacore carry almalinux-bootc:10, skipjack carries centos-bootc:stream10.
-EL10_BASE = re.compile(r"almalinux|centos-bootc")
+EL10_BASE = re.compile(r"almalinux|centos-bootc|eln-bootc")
+# 1: build a btrfs seed medium (tunaOS#4908). The image scan is older than the
+# image, so a composefs cell can still say ext4 although its kernel now has the
+# btrfs fs-verity fix. Such a cell then takes btrfs, and verify-cell-layout.sh
+# stops the build unless the probe of the real image says btrfs too.
+SEED_ENV = "MEDIUM_BTRFS_SEED"
 CELL = re.compile(r"[a-z0-9][a-z0-9-]*:[a-z0-9][a-z0-9-]*")
 COMMIT = re.compile(r"[0-9a-f]{40}")
 MAX_DECLARED = 64
@@ -64,6 +70,9 @@ SECURE_BOOT = ("distro-chain", "tunaos-key")
 # installer_medium.cells[].live_payload: "image" = the image carries the live
 # payload itself, so the medium builds no live layer (tunaOS#5291).
 LIVE_PAYLOADS = ("image",)
+# installer_medium.cells[].flatpak_set: "image" = bake the apps that the image's
+# own flatpak preinstall.d declares, not the [flatpak_preinstall] table (#6621).
+FLATPAK_SETS = ("image",)
 # installer_medium.cells[].live_ready_timeout: seconds the e2e waits, after the
 # live medium's SSH answers, for the frontend's readiness stamp. The default
 # suits a session that starts at once; an image that seeds snaps first needs
@@ -97,8 +106,114 @@ def desktop_of(name):
 
 
 def is_el10(base_image):
-    """True when a variant base image is an EL10 bootc base."""
+    """True when a variant base image follows the EL10 filesystem rule (xfs, no btrfs).
+
+    That is the EL10 bootc bases, and Fedora ELN, whose kernel packages put
+    btrfs.ko in kernel-modules-internal only (tunaOS#6331).
+    """
     return bool(EL10_BASE.search(base_image or ""))
+
+
+def known_image_names(primary):
+    """Published image names declared in tunaos.toml [variants.*]."""
+    names = set()
+    for variant_name, variant in (primary or {}).get("variants", {}).items():
+        names.add(variant_name)
+        if variant.get("publish_name"):
+            names.add(variant["publish_name"])
+        names.update(variant.get("aliases") or ())
+    return names
+
+
+def el10_image_names(primary):
+    """Published image names whose variant base_image is an EL10 bootc base."""
+    names = set()
+    for variant_name, variant in (primary or {}).get("variants", {}).items():
+        if is_el10(variant.get("base_image", "")):
+            names.add(variant_name)
+            if variant.get("publish_name"):
+                names.add(variant["publish_name"])
+            names.update(variant.get("aliases") or ())
+    return names
+
+
+def cell_filesystem(primary, cell, evidence=None):
+    """Root filesystem for one catalog leaf: xfs on EL10, else the cell's rule.
+
+    Matches resolve(): measured probe evidence in
+    installer-medium/evidence/images.json is authoritative, allowing only a
+    declared ext4 step on a measured btrfs cell (or a sibling's declared
+    layout), raising MediumError on contradicting declarations, and returning
+    the base fallback (xfs on EL10, btrfs otherwise) when build_image is
+    false or no evidence/declaration exists.
+    """
+    name = canonical(cell)
+    variant_name, _, flavor_id = name.partition(":")
+    variants = (primary or {}).get("variants", {})
+    variant = variants.get(variant_name)
+    el_base = is_el10(variant.get("base_image", "")) if variant else False
+
+    built = True
+    if variant is not None:
+        for flavor in variant.get("flavors", []):
+            if flavor.get("id") == flavor_id:
+                built = flavor.get("build_image", True) is not False
+                break
+    is_sibling = variant is None and _sibling(primary, name) is not None
+
+    explicit_fs = None
+    explicit_where = None
+    for i, entry in enumerate((primary or {}).get("installer_medium", {}).get("cells", [])):
+        if canonical(entry.get("cell", "")) == name and "filesystem" in entry:
+            explicit_fs = entry["filesystem"]
+            explicit_where = f"installer_medium.cells[{i}]"
+            break
+
+    if explicit_fs is not None and explicit_fs not in FILESYSTEMS:
+        raise MediumError(f"{explicit_where}.filesystem: expected one of {list(FILESYSTEMS)}")
+
+    if not built:
+        if explicit_fs is not None:
+            raise MediumError(f"{explicit_where}.cell: {name} is not built")
+        return "xfs" if el_base else "btrfs"
+
+    if evidence is None:
+        evidence = load_evidence()
+    record = evidence.get(name) or evidence.get(cell)
+    layout, _ = _measured(record)
+    el_record = layout is not None and layout["filesystem"] == "xfs" and bool(_os_words(record) & EL_WORDS)
+    el = el_base or el_record
+    if layout is not None:
+        if layout["filesystem"] == "xfs" and not el:
+            layout = None
+        elif el_base and layout["filesystem"] != "xfs":
+            layout = None
+
+    if el:
+        if explicit_fs is not None and explicit_fs != "xfs":
+            raise MediumError(f"{explicit_where}.filesystem: EL10 base {variant_name!r} stays on xfs (tunaOS#4908)")
+        return "xfs"
+
+    if explicit_fs == "xfs":
+        raise MediumError(
+            f"{explicit_where}.filesystem: non-EL base {variant_name!r} uses btrfs, "
+            "or ext4 without the btrfs fs-verity fix"
+        )
+
+    if layout is not None:
+        measured_fs = layout["filesystem"]
+        if explicit_fs is not None and explicit_fs != measured_fs:
+            if not is_sibling and (measured_fs, explicit_fs) != ("btrfs", "ext4"):
+                raise MediumError(
+                    f"{explicit_where}.filesystem: {explicit_fs!r} contradicts the image evidence "
+                    f"({measured_fs!r})"
+                )
+            return explicit_fs
+        return measured_fs
+
+    if explicit_fs is not None:
+        return explicit_fs
+    return "btrfs"
 
 
 def load_evidence(path=None):
@@ -194,6 +309,7 @@ def _policy(primary):
                 "secure_boot_reason",
                 "live_payload",
                 "live_ready_timeout",
+                "flatpak_set",
             ),
             where=where,
         )
@@ -229,6 +345,8 @@ def _policy(primary):
                     f"{where}.live_payload: an image with its own payload is not probed, "
                     "so filesystem, bootloader and backend must all be declared"
                 )
+        if "flatpak_set" in entry and entry["flatpak_set"] not in FLATPAK_SETS:
+            raise MediumError(f"{where}.flatpak_set: expected one of {list(FLATPAK_SETS)}")
         if "live_ready_timeout" in entry:
             value = entry["live_ready_timeout"]
             if type(value) is not int or not LIVE_READY_TIMEOUT <= value <= LIVE_READY_TIMEOUT_MAX:
@@ -470,7 +588,8 @@ def resolve(primary, evidence=None, strict=True):
     backend, architectures, image, status (see STATUSES), promoted, source
     (`probe` or `declared`), reason, digest/read from the evidence, and
     live_payload (`image` when the image carries the live payload, else None)
-    and live_ready_timeout (seconds the e2e waits for the frontend's stamp).
+    and live_ready_timeout (seconds the e2e waits for the frontend's stamp)
+    and flatpak_set (`image` when the image declares the baked apps, else None).
     """
     policy = _policy(primary)
     evidence = load_evidence() if evidence is None else evidence
@@ -485,7 +604,11 @@ def resolve(primary, evidence=None, strict=True):
             "cell": name,
             "desktop": base["desktop"],
             "frontend": base["frontend"],
-            "installer": FRONTENDS.get(base["frontend"]),
+            # Snapper's image brings its own GNOME payload, with gnome-setup
+            # (snapper/medium-payload.sh).
+            "installer": "gnome-setup"
+            if entry.get("live_payload") == "image" and base["frontend"] == "gnome"
+            else FRONTENDS.get(base["frontend"]),
             "filesystem": None,
             "bootloader": None,
             "backend": None,
@@ -503,6 +626,7 @@ def resolve(primary, evidence=None, strict=True):
             "secure_boot_reason": "",
             "live_payload": entry.get("live_payload"),
             "live_ready_timeout": entry.get("live_ready_timeout", LIVE_READY_TIMEOUT),
+            "flatpak_set": entry.get("flatpak_set"),
         }
         rows.append(row)
         if base["frontend"] is None:
@@ -554,7 +678,18 @@ def resolve(primary, evidence=None, strict=True):
                         "or ext4 without the btrfs fs-verity fix"
                     )
                 layout["filesystem"] = explicit["filesystem"]
-            row.update(layout, source="probe", digest=record.get("digest"), read=record.get("read"))
+            if (layout["backend"], layout["filesystem"]) == ("composefs", "ext4") and os.environ.get(SEED_ENV) == "1":
+                layout["filesystem"] = "btrfs"
+            # A cell claims only the platforms its probe measured (tunaOS#5425):
+            # tunaos.toml may build more, but the evidence decides what is supported.
+            measured = [p.split("/")[1] for p in [record.get("platform")] if p and "/" in p]
+            row.update(
+                layout,
+                source="probe",
+                digest=record.get("digest"),
+                read=record.get("read"),
+                architectures=measured or row["architectures"],
+            )
         elif explicit:
             if len(explicit) != 3:
                 raise MediumError(
@@ -661,6 +796,16 @@ def load_signed_boot(path=None):
     for variant, name in variants.items():
         if name not in bases:
             raise MediumError(f"{path.name}: variants.{variant} names unknown base {name!r}")
+    for variant, decision in document.get("decisions", {}).items():
+        where = f"{path.name}: decisions.{variant}"
+        if variant not in variants:
+            raise MediumError(f"{where}: unknown variant")
+        if decision.get("target") not in BOOTLOADERS or decision.get("secure_boot") not in SECURE_BOOT:
+            raise MediumError(f"{where}: needs a target and a secure_boot mode")
+        if decision["secure_boot"] == "tunaos-key" and decision["target"] != "systemd-boot":
+            raise MediumError(f"{where}: tunaos-key needs systemd-boot")
+        if not (decision.get("reason") and decision.get("reference")):
+            raise MediumError(f"{where}: needs a reason and a reference")
     return document
 
 
@@ -671,7 +816,8 @@ def bootloader_targets(primary, evidence=None, signed=None):
     systemd-boot that its shim accepts; shim and GRUB only where Secure Boot
     needs them. `today` is the measured bootloader/backend of the variant's
     images. `target` is `systemd-boot`, `grub` or `unknown`, with the reason;
-    nothing here changes a cell.
+    nothing here changes a cell. A maintainer decision in the `decisions` table
+    replaces the derived target, never the measured facts next to it.
     """
     evidence = load_evidence() if evidence is None else evidence
     signed = load_signed_boot() if signed is None else signed
@@ -736,4 +882,10 @@ def bootloader_targets(primary, evidence=None, signed=None):
             entry["reason"] = notes or "not established"
         if notes and base["signed"] != "unknown":
             entry["reason"] += f" ({notes})"
+        decision = signed.get("decisions", {}).get(variant)
+        if decision:
+            entry.update(target=decision["target"], secure_boot=decision["secure_boot"])
+            entry["reason"] = f"maintainer decision, {decision['reference']}: {decision['reason']}"
+            if notes:
+                entry["reason"] += f" ({notes})"
     return out

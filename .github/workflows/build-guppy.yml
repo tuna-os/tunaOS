@@ -6,7 +6,7 @@ permissions:
   actions: write
 on:
   schedule:
-    - cron: "20 6 * * 2"
+    - cron: "35 2 * * 2"
   workflow_dispatch:
     inputs:
       flavor:
@@ -34,3 +34,5 @@ jobs:
     secrets:
       TUNAOS_PUBLISH_USERNAME: ${{ secrets.TUNAOS_PUBLISH_USERNAME }}
       TUNAOS_PUBLISH_PASSWORD: ${{ secrets.TUNAOS_PUBLISH_PASSWORD }}
+      COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+      COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}

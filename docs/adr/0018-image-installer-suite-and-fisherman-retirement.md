@@ -7,6 +7,10 @@
   asked for this record. The epic records the decisions:
   [#4905](https://github.com/tuna-os/tunaOS/issues/4905).
 - Issue: [#4905](https://github.com/tuna-os/tunaOS/issues/4905)
+- Amended: 2026-12-31, on which frontend each desktop uses. See
+  [Amendment](#amendment-2026-12-31-frontends-on-rune).
+- Amended: 2026-12-31, on which apps keep the recipe pipeline. See
+  [Amendment](#amendment-2026-12-31-escape-hatch-apps-and-the-recipe-pipeline).
 - Related: Utah ADR-0001 (image-based installer,
   [projectbluefin/utah#1403](https://github.com/projectbluefin/utah/issues/1403)),
   [projectbluefin/utah#1437](https://github.com/projectbluefin/utah/pull/1437),
@@ -56,13 +60,13 @@ ISO carries. After the install, the machine must reboot.
 
    Sub-issues of [#4905](https://github.com/tuna-os/tunaOS/issues/4905) track
    the work.
-2. **Native frontend per desktop.**
-   - GNOME and Pantheon use gnome-setup. We share the branch with Utah and
-     send patches upstream.
-   - KDE, COSMIC, Niri and XFCE keep their native frontends. They become
-     full ports, not skins. gnome-setup is the reference for the flow and the
-     features. Each frontend follows the design and the conventions of its
-     own toolkit.
+2. **Native frontend per desktop** (amended 2026-12-31).
+   - GNOME, Pantheon, KDE, COSMIC, Niri and XFCE use the frontends on Rune of
+     [tuna-os/installer](https://github.com/tuna-os/installer). One shared core
+     holds the pages and the words, and each desktop draws them with its own
+     kit. gnome-setup is the model for the flow and the features.
+   - Tuna Desktop uses gnome-setup. We share the branch with Utah and send
+     patches upstream.
    - All frontends use one backend contract, one mock daemon and one screen
      contract
      ([bootc-installer#442](https://github.com/tuna-os/bootc-installer/issues/442)).
@@ -80,8 +84,11 @@ ISO carries. After the install, the machine must reboot.
    pipeline that runs `bootc install to-filesystem`, and upstream
    bootc-installer. Until then, the ISO, the recipe pipeline and
    bootc-installer stay the default. They also stay the only path that a
-   required check gates. wootc uses the recipe pipeline, so it stays until
-   wootc has moved.
+   required check gates. The recipe pipeline also stays until both apps in
+   [tuna-os/escape-hatch](https://github.com/tuna-os/escape-hatch) have moved
+   off it: Windows (formerly wootc) and the Mac bootstrap. The replacement for
+   both is to call `bootc install` directly, not `fishermand`
+   ([escape-hatch#952](https://github.com/tuna-os/escape-hatch/issues/952)).
 
 ## Exit criteria
 
@@ -106,8 +113,8 @@ The suite succeeds when all of these are true at the same time:
   works offline from the live session and after the install.
 - **No R2.** Nothing stores or serves the medium in R2. CI keeps evidence as
   GitHub Actions artifacts. The installer image lives on ghcr.io.
-- **Frontends.** gnome-setup and each native frontend pass the shared screen
-  contract. The contract includes the recovery-key and no-reboot screens.
+- **Frontends.** Each native frontend, and gnome-setup where a cell uses it,
+  passes the shared screen contract. The contract includes the recovery-key and no-reboot screens.
 - **No reboot.**
   - btrfs cells: a file that the user writes in the live session is still
     there after the install.
@@ -143,7 +150,10 @@ The suite succeeds when all of these are true at the same time:
 3. We move the four native frontends out of tuna-os/bootc-installer into an
    installer repository that we name at that time. Then we archive
    tuna-os/bootc-installer. fisherman stays, as the daemon. Its recipe
-   pipeline goes only after wootc has moved.
+   pipeline goes only after both apps in tuna-os/escape-hatch, Windows
+   (formerly wootc) and the Mac bootstrap, have moved off it to call
+   `bootc install` directly, not `fishermand`
+   ([escape-hatch#952](https://github.com/tuna-os/escape-hatch/issues/952)).
 
 ## If the suite does not succeed
 
@@ -186,3 +196,31 @@ update this ADR.
   We must set a retention rule.
 - The medium's ESP must hold the live kernel, because a CD boot cannot read
   a separate `/boot`.
+
+## Amendment, 2026-12-31: frontends on Rune
+
+Decision item 2 first said that GNOME and Pantheon use gnome-setup, and that
+KDE, COSMIC, Niri and XFCE keep native frontends.
+
+- **The maintainer decided, on 2026-12-31:** tunaOS GNOME gets our own
+  installer on Rune, which drives `fishermand`. It is modelled on gnome-setup,
+  with improvements. On the same day the maintainer asked that the other
+  frontends follow on Rune, with as much shared code as possible, while each
+  still feels native to its desktop.
+- **Pantheon** moves to the frontend on Rune too. Claude proposed this while it
+  coordinated that work. The maintainer has not ruled on Pantheon media.
+- **Tuna Desktop** is not part of this amendment.
+- **The maintainer added, the same day:** stop improving the old installers and
+  move to the new one.
+
+The medium builds the frontends on Rune for these six desktops from one pin,
+`installer-medium/frontends/rune/PIN`. tuna-os/installer has
+[its own record of this decision](https://github.com/tuna-os/installer/blob/dev/docs/decisions/rune-frontends.md).
+
+## Amendment, 2026-12-31: escape-hatch apps and the recipe pipeline
+
+Decision item 5 and retirement step 3 first named only wootc, which is now the
+Windows app in tuna-os/escape-hatch. The Mac bootstrap image there also installs
+through a recipe file, and pins its fisherman revision in
+`macos/bootstrap-image/fisherman.rev`. Both apps now hold the recipe pipeline
+([#6506](https://github.com/tuna-os/tunaOS/issues/6506)).

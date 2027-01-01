@@ -20,8 +20,10 @@ FROM scratch AS context
 COPY manifests /manifests
 COPY tunaos.toml /tunaos.toml
 COPY build_scripts /build_scripts
+COPY config/package-keys /config/package-keys
 COPY system_files /files
 COPY system_files_overrides /overrides
+COPY icefish/keys/tuna-os.pub /icefish/keys/tuna-os.pub
 # Only Tuna's curated files: install-desktop.sh applies experiences/<desktop>
 # whenever it is present, and the other desktops' trees are not part of this
 # image today.
@@ -126,7 +128,12 @@ ENV BASE_IMAGE=${BASE_IMAGE} \
 # "Failed to run useradd: Child process exited with code 6" (useradd's
 # 'group does not exist'; iso-builder run 42920148544, both legs). The
 # getent check below fails the image build instead of the first boot.
-RUN set -eu; \
+#
+# --allow-downgrade: tumbleweed:latest can be one release ahead of the
+# published OSS repo (2026-12-25: crypto-policies 10.1 in the image, 9.1 in
+# the repo, and crypto-policies-scripts requires the exact version). Without
+# it `install -y` cancels at the solver prompt and every sailfin build stops.
+RUN --mount=type=bind,from=context,source=/,target=/run/context set -eu; \
     retry_zypper() { \
       attempt=1; \
       until zypper "$@"; do \
@@ -139,20 +146,22 @@ RUN set -eu; \
         attempt=$((attempt + 1)); \
       done; \
     }; \
-    retry_zypper --non-interactive addrepo -fG \
+    rpm --import /run/context/config/package-keys/opensuse-virtualization-containers.asc && \
+    retry_zypper --non-interactive addrepo -f \
       "https://download.opensuse.org/repositories/Virtualization:/containers/openSUSE_Tumbleweed/" \
       virtualization-containers && \
-    retry_zypper --non-interactive --gpg-auto-import-keys refresh && \
-    retry_zypper install -y \
+    retry_zypper --non-interactive refresh && \
+    retry_zypper install -y --allow-downgrade \
     bootc \
     btrfs-progs ca-certificates ca-certificates-mozilla cpio cryptsetup curl dejavu-fonts device-mapper dosfstools dracut e2fsprogs flatpak fontconfig glib2 \
     kernel-default kernel-firmware-all openssh ostree plymouth plymouth-dracut plymouth-plugin-label-ft plymouth-plugin-script skopeo sudo \
-    systemd systemd-boot tpm2.0-tools libtss2-tcti-device0 udev xfsprogs zstd chrony system-group-wheel && \
+    glibc-locale-base systemd systemd-boot tpm2.0-tools libtss2-tcti-device0 udev xfsprogs zstd chrony system-group-wheel && \
     update-ca-certificates && \
     retry_zypper --non-interactive removerepo virtualization-containers && \
     retry_zypper install -y -t pattern enhanced_base && \
+    rpm --import /run/context/config/package-keys/packman.asc && \
     retry_zypper --non-interactive addrepo --check --refresh --priority 90 --name packman-essentials https://ftp.gwdg.de/pub/linux/misc/packman/suse/openSUSE_Tumbleweed/Essentials packman-essentials && \
-    retry_zypper --non-interactive --gpg-auto-import-keys refresh && \
+    retry_zypper --non-interactive refresh && \
     retry_zypper --non-interactive dup --from packman-essentials --allow-vendor-change && \
     retry_zypper --non-interactive install -y \
         ffmpeg-8 \
@@ -182,6 +191,7 @@ RUN set -eu; \
 # Then the image-wide additions from tunaos.toml (build_scripts/30-image-packages.sh).
 RUN --mount=type=bind,from=context,source=/,target=/run/context \
     /run/context/build_scripts/install-remora.sh && \
+    /run/context/build_scripts/install-rpak.sh && \
     /run/context/build_scripts/30-image-packages.sh
 RUN echo "uninitialized" > /etc/machine-id
 RUN mkdir -p /usr/lib/systemd/system/sshd.service.d && \
@@ -352,6 +362,12 @@ RUN --mount=type=tmpfs,dst=/tmp \
   --mount=type=bind,from=context,source=/,target=/run/context \
   /run/context/build_scripts/99-cleanup.sh
 
+# Release-key signature policy (#4695). A no-op unless the build turns it on.
+# Keep it after every writer of policy.json.
+ARG TUNAOS_ENFORCE_SIGPOLICY=0
+RUN --mount=type=bind,from=context,source=/,target=/run/context \
+    /run/context/build_scripts/bootc/sigpolicy.sh
+
 # Cache-bust: the build_scripts RUNs in the desktop stages below are invoked via
 # a bind mount, whose content is NOT part of buildah's layer cache key — so
 # editing install-desktop.sh etc. would silently reuse a stale cached layer.
@@ -365,7 +381,19 @@ ENV BUILD_SCRIPTS_HASH=${BUILD_SCRIPTS_HASH}
 # (Matches the main Containerfile's base stage: label it bootable, no lint —
 # the lint gate lives on the desktop stages.)
 FROM system AS base-no-de
+# The default language of an installed system (tunaOS#6518).
+RUN --mount=type=bind,from=context,source=/,target=/run/context \
+    /run/context/build_scripts/default-locale.sh
 LABEL containers.bootc=1 ostree.bootable=1
+
+# The DMS shell of the niri image, from source: Tumbleweed has no package of it
+# (build-dms.sh says why no prebuilt one fits). For every other desktop the
+# output is an empty directory. FROM system, so that the layer cache expires with
+# the desktop stage: DMS must be compiled against the Qt that stage installs.
+FROM system AS dms-build
+ARG DESKTOP_FLAVOR
+RUN --mount=type=bind,from=context,source=/,target=/run/context \
+    DESKTOP_FLAVOR=${DESKTOP_FLAVOR} /run/context/build_scripts/opensuse/build-dms.sh /dms
 
 # Desktop stage — manifest-driven; the DESKTOP_FLAVOR build-arg selects the DE.
 FROM system AS desktop
@@ -373,6 +401,7 @@ ARG DESKTOP_FLAVOR
 ARG TUNAOS_IMAGE_FLAVOR
 ENV TUNAOS_IMAGE_FLAVOR=${TUNAOS_IMAGE_FLAVOR}
 ENV DESKTOP_FLAVOR=${DESKTOP_FLAVOR}
+COPY --from=dms-build /dms/ /
 RUN --mount=type=bind,from=context,source=/,target=/run/context \
     /run/context/build_scripts/desktop/install-desktop.sh ${DESKTOP_FLAVOR}
 
@@ -408,6 +437,10 @@ RUN update-ca-certificates && \
     test -s /var/lib/ca-certificates/ca-bundle.pem && \
     printf 'd /var/lib/ca-certificates 0755 root root - -\nd /var/lib/ca-certificates/pem 0755 root root - -\nd /var/lib/ca-certificates/openssl 0755 root root - -\n' \
       > /usr/lib/tmpfiles.d/tunaos-ca-certificates.conf
+
+# The default language of an installed system (tunaOS#6518).
+RUN --mount=type=bind,from=context,source=/,target=/run/context \
+    /run/context/build_scripts/default-locale.sh
 
 LABEL containers.bootc=1 ostree.bootable=1
 RUN bootc container lint

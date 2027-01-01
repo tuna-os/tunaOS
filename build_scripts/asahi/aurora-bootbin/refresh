@@ -1,0 +1,5 @@
+#!/bin/sh
+# Runs at each boot, after aurora-stage2-commit: compose Stage 2 from the
+# deployment that booted. A machine that is not a Mac has nothing to update.
+grep -qz '^apple,' /proc/device-tree/compatible 2>/dev/null || exit 0
+exec /usr/bin/update-aura

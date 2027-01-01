@@ -115,8 +115,7 @@ clone URL. Corral builds set `origin` to `GITHUB_REPOSITORY` first. The sample
 arguments in the `Justfile` name TunaOS variants. Pass your own.
 
 Workflows and scripts that read or write published images (`bootc-lifecycle`,
-`catalog-facts`, `live-overlay`, `live-initramfs`,
-`publish-iso-groups`, `verify-asahi`, `asahi-hw-nightly`, the buildcache name,
+`catalog-facts`, `live-overlay`, `live-initramfs`, `verify-asahi`, `asahi-hw-nightly`, the buildcache name,
 `package-parity.sh`, `build-custom`) take the destination from `[build.publish]`,
 else `ghcr.io/<repository owner>`, through `scripts/publish-destination.sh`.
 
@@ -462,6 +461,11 @@ the URL of a `.flatpakrepo` file, and the image registers the remote as
 `tuna-os`. An empty value registers no remote. TunaOS sets it empty. Its apps
 are on FlatPark. The live ISO builds its installer apps in from pinned images
 (`image-versions.yaml`), not from a remote.
+
+The remote must be signed. Its `.flatpakrepo` file must have a `GPGKey`. A
+file with `Url=oci+...` must also have a `SignatureLookaside`. The image build
+fails without them
+([troubleshooting](ci-troubleshooting/failures/5266-build-stops-on-unsigned-flatpak-remote.md)).
 
 `[flatpak_remotes.flatpark]` adds the FlatPark remote beside Flathub. `url` is
 its `.flatpakrepo` file and `gpg_fingerprint` is the key that file must embed.

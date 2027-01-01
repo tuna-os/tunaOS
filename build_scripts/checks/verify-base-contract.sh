@@ -109,8 +109,8 @@ _contract_items() {
 	fi
 	_contract_first initramfs-generator /usr/bin/dracut /usr/sbin/update-initramfs /usr/bin/mkinitcpio
 	_contract_first boot-loader-tool /usr/bin/bootupctl /usr/libexec/bootupd /usr/bin/bootupd /usr/sbin/grub-install /usr/sbin/grub2-install /usr/bin/bootctl
-	_contract_first package-manager /usr/bin/rpm /usr/bin/dpkg /usr/bin/pacman /usr/bin/zypper /usr/bin/emerge
-	_contract_all package-manager-frontend /usr/bin/dnf /usr/bin/apt-get
+	_contract_first package-manager /usr/bin/rpm /usr/bin/dpkg /usr/bin/pacman /usr/bin/zypper /usr/bin/emerge /usr/bin/apk
+	_contract_all package-manager-frontend /usr/bin/dnf /usr/bin/apt-get /usr/bin/apk
 	_contract_first network-unit /usr/lib/systemd/system/NetworkManager.service /usr/lib/systemd/system/systemd-networkd.service /lib/systemd/system/NetworkManager.service /lib/systemd/system/systemd-networkd.service
 	_contract_first image-store-tool /usr/bin/ostree
 	_contract_first update-tool /usr/bin/bootc

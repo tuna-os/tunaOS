@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Fail when a program needs a newer glibc than the oldest cell has.
+#
+# Usage: rune/check-glibc PROGRAM
+#
+# The payload stage builds on Fedora 43 (glibc 2.42) and the program runs on
+# the cell. The oldest are EL10 and Ubuntu 24.04, with glibc 2.39. A program
+# that needs a newer symbol version does not start there, and the medium shows
+# no installer (gnome-setup on wolffish, image-installer run 48180423344).
+set -euo pipefail
+program="${1:?usage: check-glibc PROGRAM}"
+oldest=2.39
+needs="$(objdump -T "${program}" | grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/^GLIBC_//' | sort -Vu | tail -n 1)"
+[[ -n "${needs}" ]] || {
+	echo "check-glibc: ${program} names no glibc version" >&2
+	exit 1
+}
+if [[ "$(printf '%s\n' "${needs}" "${oldest}" | sort -V | tail -n 1)" != "${oldest}" ]]; then
+	echo "check-glibc: ${program} needs glibc ${needs}, and the oldest cell has ${oldest}:" >&2
+	objdump -T "${program}" | grep -F "GLIBC_${needs}" >&2
+	exit 1
+fi
+echo "check-glibc: ${program} needs glibc ${needs} (oldest cell: ${oldest})"

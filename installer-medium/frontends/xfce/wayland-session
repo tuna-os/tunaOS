@@ -27,6 +27,11 @@
 # what startxfce4 --wayland sets, and runs the xinitrc of XFCE with the
 # compositor that it names, on the user bus. xfwl4 sees
 # DBUS_SESSION_BUS_ADDRESS and starts no dbus-daemon of its own.
+#
+# The xinitrc of xfce4-session 4.21.3 ignores XFCE4_SESSION_COMPOSITOR and
+# runs xfce4-session with no compositor: `Cannot open display` in a restart
+# loop (brussels:xfce, image-installer run 52637888595). With such an xinitrc
+# this script runs xfwl4 itself, and xfwl4 starts xfce4-session (tunaOS#5126).
 set -eu
 # MEDIUM_LIVE_ROOT prefixes the xinitrc path. Only the tests set it.
 root="${MEDIUM_LIVE_ROOT:-}"
@@ -66,4 +71,12 @@ export XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS XFCE4_SESSION_COMPOSITOR \
 	SDL_VIDEODRIVER MOZ_ENABLE_WAYLAND XDG_DATA_DIRS XDG_CONFIG_DIRS
 
 echo "xfce-wayland-session: ${XFCE4_SESSION_COMPOSITOR} on the user bus ${bus}"
+if ! grep -q XFCE4_SESSION_COMPOSITOR "${xinitrc}"; then
+	# Only xfwl4 starts the session by itself (its default on a TTY).
+	[ "${1##*/}" = xfwl4 ] || {
+		echo "xfce-wayland-session: ${xinitrc} starts no compositor, and $1 starts no session" >&2
+		exit 1
+	}
+	exec "$@"
+fi
 exec /usr/bin/sh "${xinitrc}"

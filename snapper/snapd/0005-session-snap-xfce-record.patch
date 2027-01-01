@@ -1,0 +1,95 @@
+Snapper: what the Xfce session snap needs that no interface gives.
+
+Applies to canonical/ubuntu-core-desktop-snapd at
+f28d67970c715f6ff63223011304ceb3d3dc0340 (snapd snap 2.76.3+gf28d679), after
+0004.
+
+Each rule answers lines that the devmode gate recorded for
+xfce-desktop-session (run 52779447825, session-allowed.txt, issue #5608):
+
+- wayland permanent slot, /dev/shm/wlroots-??????: operation="chmod" (w) and
+  operation="file_mmap" (wr for labwc, r for xfsettingsd, xfdesktop and others)
+  on /dev/shm/wlroots-EFLFHf. The record's "open" lines were cut.
+- wayland permanent slot, /sys/kernel/security/apparmor/.access:
+  operation="file_perm" comm="dbus-daemon", r and w. The accessibility-provider
+  interface grants the same path for its own bus.
+- shutdown, login1 Ping: member="Ping" interface="org.freedesktop.DBus.Peer"
+  path="/org/freedesktop/login1".
+
+A rule in the wayland permanent slot applies to every app snap with a wayland
+slot, and the Ping rule to every snap with a connected shutdown plug.
+
+Not proven: the strict session that ran with these rules did not start
+(run 53019784619, cause not known).
+
+diff --git a/interfaces/builtin/shutdown.go b/interfaces/builtin/shutdown.go
+index 4289e8f..d1d1d4c 100644
+--- a/interfaces/builtin/shutdown.go
++++ b/interfaces/builtin/shutdown.go
+@@ -67,6 +67,14 @@ dbus (send)
+     interface=org.freedesktop.DBus.Introspectable
+     member=Introspect,
+ 
++# Session managers ping logind to see whether it can power off the system
++dbus (send)
++    bus=system
++    path=/org/freedesktop/login1
++    interface=org.freedesktop.DBus.Peer
++    member=Ping
++    peer=(label=unconfined),
++
+ # systemctl needs to be able to query scheduled shutdowns
+ dbus (send)
+     bus=system
+diff --git a/interfaces/builtin/shutdown_test.go b/interfaces/builtin/shutdown_test.go
+index 7a2368e..fcb01c7 100644
+--- a/interfaces/builtin/shutdown_test.go
++++ b/interfaces/builtin/shutdown_test.go
+@@ -79,6 +79,7 @@ func (s *ShutdownInterfaceSuite) TestConnectedPlugSnippet(c *C) {
+ 	c.Assert(err, IsNil)
+ 	c.Assert(apparmorSpec.SecurityTags(), DeepEquals, []string{"snap.other.app"})
+ 	c.Assert(apparmorSpec.SnippetForTag("snap.other.app"), testutil.Contains, `org.freedesktop.systemd1`)
++	c.Assert(apparmorSpec.SnippetForTag("snap.other.app"), testutil.Contains, "interface=org.freedesktop.DBus.Peer\n    member=Ping\n")
+ }
+ 
+ func (s *ShutdownInterfaceSuite) TestInterfaces(c *C) {
+diff --git a/interfaces/builtin/wayland.go b/interfaces/builtin/wayland.go
+index 9982fb3..4de8271 100644
+--- a/interfaces/builtin/wayland.go
++++ b/interfaces/builtin/wayland.go
+@@ -81,6 +81,14 @@ network netlink raw,
+ 
+ # MESA reads this dri config file
+ /etc/drirc r,
++
++# A compositor built on wlroots writes the keymap and the dmabuf format table to
++# /dev/shm/wlroots-XXXXXX, and the clients in its own snap map it.
++owner /dev/shm/wlroots-?????? rw,
++
++# A session snap runs its own session bus. dbus-daemon asks the kernel here what
++# AppArmor allows.
++/sys/kernel/security/apparmor/.access rw,
+ `
+ 
+ const waylandPermanentSlotSecComp = `
+diff --git a/interfaces/builtin/wayland_test.go b/interfaces/builtin/wayland_test.go
+index 1d19de0..c66bd96 100644
+--- a/interfaces/builtin/wayland_test.go
++++ b/interfaces/builtin/wayland_test.go
+@@ -128,6 +128,16 @@ func (s *WaylandInterfaceSuite) TestAppArmorSpec(c *C) {
+ 	c.Assert(spec.SnippetForTag("snap.wayland.app1"), testutil.Contains, "capability sys_tty_config,")
+ }
+ 
++func (s *WaylandInterfaceSuite) TestPermanentSlotSessionSnapRules(c *C) {
++	appSet, err := interfaces.NewSnapAppSet(s.coreSlot.Snap(), nil)
++	c.Assert(err, IsNil)
++	spec := apparmor.NewSpecification(appSet)
++	c.Assert(spec.AddPermanentSlot(s.iface, s.coreSlotInfo), IsNil)
++	snippet := spec.SnippetForTag(s.coreSlotInfo.Snap.Apps["app1"].SecurityTag())
++	c.Assert(snippet, testutil.Contains, "\nowner /dev/shm/wlroots-?????? rw,\n")
++	c.Assert(snippet, testutil.Contains, "\n/sys/kernel/security/apparmor/.access rw,\n")
++}
++
+ func (s *WaylandInterfaceSuite) TestAppArmorSpecOnClassic(c *C) {
+ 	// on a classic system with wayland slot coming from the core snap.
+ 	restore := release.MockOnClassic(true)

@@ -11,8 +11,11 @@ OPERATIONS = json.loads((Path(__file__).with_name('desktop_operations.json')).re
 # the fedora one for Rawhide: a profile declares it only where Noble's
 # archive differs, and every other apt base keeps `apt`.
 FAMILIES = {'apt', 'noble', 'pacman', 'cachyos', 'fedora', 'hummingbird', 'eln', 'el10', 'zypper', 'emerge', 'rawhide', 'apk'}
+# One package.use line: an unversioned atom and at least one flag.
+EMERGE_USE = re.compile(r'[A-Za-z0-9][A-Za-z0-9+_.-]*/[A-Za-z0-9][A-Za-z0-9+_.-]*( -?[A-Za-z0-9][A-Za-z0-9+_@-]*)+')
 LIST_FIELDS = {'required', 'optional', 'exclude', 'groups', 'group_exclude', 'optional_group'}
 PROFILE_FIELDS = {'display_manager', 'minimum_version', 'packages', 'emerge_accept_keywords',
+                  'emerge_package_use',
                   'versionlock', 'disable_desktop_files', 'after_install', 'after_inline'}
 NATIVE_FIELDS = LIST_FIELDS | {'include', 'repos', 'copr', 'ppa', 'before_install', 'display_manager', 'group_options'}
 
@@ -50,6 +53,21 @@ def validate_source_records(records, kind, family, where):
             elif family in {'el10', 'fedora', 'rawhide', 'eln', 'hummingbird', 'zypper'}:
                 allowed = {'name', 'baseurl', 'priority', 'unsigned'}
                 required = {'name', 'baseurl'}
+                # The dnf repo loop in install-desktop.sh skips a repo whose
+                # `arch` is not this machine's; the zypper loop does not.
+                if family != 'zypper':
+                    allowed.add('arch')
+                # With a package list the repository is a companion: only those
+                # packages come from it, and it does not ship
+                # (install-desktop.sh, _td_install_companions).
+                if isinstance(record, dict) and 'packages' in record:
+                    allowed = {'name', 'baseurl', 'packages', 'arch', 'release'}
+                    if family == 'zypper':
+                        allowed -= {'release'}
+                    if not str(record.get('baseurl', '')).startswith('https://repo.tunaos.org/'):
+                        raise PolicyError(item + ': a repository with packages must be a TunaOS HTTPS source')
+                    if not record['packages']:
+                        raise PolicyError(item + '.packages: expected at least one package')
             else:
                 raise PolicyError(item + ': repositories unsupported for this family')
         elif kind == 'binrepos' and family == 'emerge':
@@ -77,6 +95,10 @@ def validate_source_records(records, kind, family, where):
                 string_list([value], item + '.' + key)
         if 'name' in record:
             identifier(record['name'], item + '.name')
+        if 'arch' in record and record['arch'] not in {'x86_64', 'aarch64'}:
+            raise PolicyError(item + '.arch: expected x86_64 or aarch64')
+        if 'release' in record and not re.fullmatch(r'rawhide|[1-9][0-9]*', record['release']):
+            raise PolicyError(item + '.release: expected a Fedora release number or rawhide')
         if 'condition' in record and record['condition'] not in {'ubuntu', 'ubuntu-rolling', 'ubuntu-noble', 'debian-sid', 'debian-trixie'}:
             raise PolicyError(item + '.condition: unknown base selector')
         if kind == 'ppa' and record['condition'] != 'ubuntu':
@@ -151,6 +173,10 @@ def validate(document):
         for key, value in profile.items():
             if key in {'emerge_accept_keywords', 'versionlock', 'disable_desktop_files'}:
                 string_list(value, name + '.' + key)
+            elif key == 'emerge_package_use':
+                string_list(value, name + '.' + key)
+                if not all(EMERGE_USE.fullmatch(entry) for entry in value):
+                    raise PolicyError(f'{name}.{key}: expected "category/name flag ..." entries')
             elif key in {'after_install', 'after_inline'}:
                 operation_ids(value, 'after' if key == 'after_install' else 'inline', name + '.' + key)
             elif key == 'minimum_version' and (type(value) is not int or value < 1):

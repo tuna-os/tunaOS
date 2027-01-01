@@ -9,7 +9,8 @@
 // asks for an administrator).
 //
 // The first group is what fishermand asks pkcheck about (fisherman
-// docs/FISHERMAND.md). The second group is what gnome-setup needs next to it:
+// docs/FISHERMAND.md), and io.tunaos.Install.Migrate.Run is what
+// medium-migrate-varlink asks (tunaOS#4908). The second group is what gnome-setup needs next to it:
 // the language and keyboard pages talk to localed, and the post-install unit
 // of the finish step starts as medium-install-post@<disk>.service. Utah's
 // 50-utah-live-gnome-setup.rules grants the same pair.
@@ -26,6 +27,7 @@ var MEDIUM_INSTALL_ACTIONS = [
     "io.systemd.Shutdown.Halt",
     "io.systemd.Shutdown.KExec",
     "io.systemd.Shutdown.SoftReboot",
+    "io.tunaos.Install.Migrate.Run",
     "org.freedesktop.locale1.set-locale",
     "org.freedesktop.locale1.set-keyboard"
 ];

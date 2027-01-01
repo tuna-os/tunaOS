@@ -241,7 +241,7 @@ def test_a_missing_legacy_file_is_an_error(fork, tmp_path):
 
 def test_an_existing_different_package_table_is_never_merged(fork, tmp_path):
     source = (fork / "tunaos.toml").read_text(encoding="utf-8")
-    anchor = 'platforms = ["linux/amd64", "linux/amd64/v2", "linux/arm64"]\n\n[[variants.yellowfin.flavors]]'
+    anchor = 'aliases = ["almalinux-kitten"]\nplatforms = ["linux/amd64", "linux/amd64/v2", "linux/arm64"]\n\n[[variants.yellowfin.flavors]]'
     assert source.count(anchor) == 1
     (fork / "tunaos.toml").write_text(source.replace(
         anchor, anchor.replace("\n\n[[", '\n\n[variants.yellowfin.packages]\nadd = ["tree"]\n\n[[')), encoding="utf-8")

@@ -21,6 +21,8 @@ runs the same script for the medium.
 | 0009 | Recovery key page stays and says so when the enroll fails | Yes: a failed enroll led to Done with a key that unlocks nothing | Yes: strict bug fix |
 | 0010 | Failed-install page: one plain sentence and a Try again button | Yes: the page showed the raw `io.systemd.System (EIO)` text and no way forward (tunaOS#5116) | Yes, needs review: wording and the log pointer are distro specific |
 | 0011 | Disk row subtitle shows bus and device path, icon follows the bus | Yes: the disk page standard line (A3) wants bus and path so disks can be told apart (tunaOS#5115) | Yes: display-only change |
+| 0012 | `user` page: name, username and password, sent to `io.tunaos.Fisherman.ConfigureTarget` | Yes: `../gnome/pages-snapper.conf` names the page, and without it the install makes no account (tunaOS#5661) | Page: yes. Backend: needs review, because upstream has no service that takes the account |
+| 0013 | Disk passphrase page also when Secure Boot is off | Yes: the installer service seals no TPM key then (tuna-os/ohio#590) | Yes, with 0005 |
 
 Patches 0001-0005 match the commits on the `utah` branch of the
 hanthor/gnome-setup mirror, rebased onto the pin with README-only
@@ -59,15 +61,26 @@ offer is in `wt-installer/upstream-drafts/` (not sent).
 
 gnome-setup calls only `Run` and `ListCandidateDevices` on
 `io.systemd.SysInstall`, and `Enroll`, `ListSlots`, `MakeRecoveryKey`
-on `io.systemd.CryptEnroll`. The `fishermand` mock
-(tuna-os/fisherman#513) covers all five calls. We wrote the IDL files there
-from this client. No Utah patch exists only because
+on `io.systemd.CryptEnroll`. Patch 0012 adds one call for the `user` page:
+`ConfigureTarget` on `io.tunaos.Fisherman`, at
+`/run/fisherman/io.tunaos.Fisherman`. fishermand keeps the account and
+creates it when `Run` follows. The `fishermand` mock (tuna-os/fisherman#513)
+covers all six calls. We wrote the two systemd IDL files there from this client. No Utah patch exists only because
 sysinstall lacks something, so no patch drops in favor of fishermand.
 
 One exception stays: `src/interfaces/systemd_manager.rs` (new in
 0003) drives the real systemd manager over D-Bus to start the
 post-install unit. fishermand never proxies that; the medium provides
 real systemd, and the unit runs there.
+
+## Page names
+
+gnome-setup logs a page name that it does not know and skips the page. Before
+you add a name to a `pages.conf` in `../gnome`, make sure that
+`build_page_for_name` in `src/window.rs` has it.
+`tests/regressions/test_issue_5661_every_named_page_exists.py` checks this.
+Its list of upstream pages belongs to the pinned commit: update it when you
+move the pin.
 
 ## Re-pin
 
@@ -77,7 +90,7 @@ Upstream moves. To move the pin: read the new upstream HEAD, check the
 
 ## Coordination
 
-The medium build is `../gnome/build.sh`, which runs `apply-and-build`
+The medium build is `build.sh`, which runs `apply-and-build`
 with `-Dlive-marker-path=/run/tunaos/live -Dpost-wizard-command=`. The
 `medium-live-setup` service creates that marker on each live boot. The
 post-wizard step stays empty; `pages.conf` in `../gnome` names the

@@ -49,7 +49,16 @@ _cosmic_upstream() {
   "${REPO_ROOT}/build_scripts/desktop/cosmic-set-branding.sh" "$ROOT"
   run "$CHECK" cosmic --root "$ROOT"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"TUNAOS_DESKTOP_WALLPAPER_OK desktop=cosmic wallpaper=${WALL} greeter=cosmic-greeter greeter_status=open"* ]]
+  [[ "$output" == *"TUNAOS_DESKTOP_WALLPAPER_OK desktop=cosmic wallpaper=${WALL} greeter=cosmic-greeter greeter_status=checked"* ]]
+}
+
+@test "cosmic: a greeter that does not write the user's state first fails" {
+  _cosmic_upstream
+  "${REPO_ROOT}/build_scripts/desktop/cosmic-set-branding.sh" "$ROOT"
+  rm "${ROOT}/usr/lib/systemd/system/cosmic-greeter.service.d/50-tunaos-wallpaper.conf"
+  run "$CHECK" cosmic --root "$ROOT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cosmic-greeter.service does not run"* ]]
 }
 
 @test "cosmic: a per-mode id left at the package default fails" {
@@ -154,6 +163,19 @@ _xfce_upstream_fedora() {
   [ "$status" -ne 0 ]
 }
 
+# Debian sid's xfdesktop4 4.21.2-1 also migrates a saved xfce-teal.jpg to svg
+# (common/xfdesktop-common.c fixup_image_filename). The build of
+# flounder-sid:xfce stopped with "found 2" (run 51638902193, tunaOS#6174). The
+# strings below are those of that binary.
+@test "xfce: xfdesktop 4.21.2's legacy xfce-teal.jpg is not a DEFAULT_BACKDROP candidate" {
+  mkdir -p "${ROOT}/usr/bin"
+  printf '\0/usr/share/backgrounds/xfce/xfce-stripes.png\0/usr/share/backgrounds/xfce/xfce-teal.jpg\0/usr/share/backgrounds/xfce/xfce-teal.png\0/usr/share/backgrounds/xfce/xfce-verticals.png\0/usr/share/images/desktop-base/default\0/usr/share/locale\0/usr/share/pixmaps/xfdesktop/xfdesktop-fallback-icon.png\0/usr/share/xfce4/applications/xfdesktop.desktop\0' \
+    >"${ROOT}/usr/bin/xfdesktop"
+  run "$CHECK" --xfce-default-backdrop --root "$ROOT"
+  [ "$status" -eq 0 ]
+  [ "$output" = "/usr/share/images/desktop-base/default" ]
+}
+
 @test "xfce: where GDM is the display manager (bonito:xfce), it gets the variant lettermark" {
   _xfce_upstream_fedora
   mkdir -p "${ROOT}/usr/lib/systemd/system"
@@ -229,7 +251,7 @@ EOF
 @test "both install call sites brand and check COSMIC, XFCE and Pantheon" {
   local install="${REPO_ROOT}/build_scripts/desktop/install-desktop.sh"
   local runtime="${REPO_ROOT}/build_scripts/desktop/configure-desktop-runtime.sh"
-  grep -qF 'cosmic | xfce)' "$install"
+  grep -qF 'cosmic | xfce | pantheon)' "$install"
   grep -qF '"${_TD_CTX}/build_scripts/desktop/${_TD_DESKTOP}-set-branding.sh"' "$install"
   grep -qF '"${_TD_CTX}/build_scripts/checks/verify-desktop-wallpaper.sh" "${_TD_DESKTOP}"' "$install"
   grep -qF 'cosmic | xfce | pantheon)' "$runtime"

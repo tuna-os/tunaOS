@@ -9,8 +9,8 @@ See [VERSIONING.md](docs/VERSIONING.md) for the full tagging scheme.
 
 | Variant | Base OS | Status |
 |---|---|---|
-| Yellowfin | AlmaLinux Kitten 10 | ✅ Mature |
-| Albacore | AlmaLinux 10 | ✅ Mature |
+| Yellowfin | AlmaLinux Kitten 10 | ⚠️ Beta |
+| Albacore | AlmaLinux 10 | ⚠️ Beta |
 | Skipjack | CentOS Stream 10 | ⚠️ Beta |
 | Bonito | Fedora 44 | ⚠️ Beta |
 | Bonito Rawhide | Fedora Rawhide | ⚠️ Beta |
@@ -22,7 +22,7 @@ See [VERSIONING.md](docs/VERSIONING.md) for the full tagging scheme.
 | Flounder Sid | Debian Sid (unstable, rolling) | ⚠️ Beta |
 | Hummingbird | Fedora Hummingbird (hardened rolling Rawhide) | 🧪 Experimental |
 | Gurnard | Ubuntu 24.04 Noble | 🧪 Experimental |
-| Wahoo | Fedora ELN (EL11 preview, rolling) | 🧪 Experimental, dispatch-only |
+| Wahoo | Fedora ELN (EL11 preview, rolling) | 🧪 Experimental |
 | Redfin | Red Hat Enterprise Linux 10 | 🔒 Local-build only |
 
 `Mature` means general availability. `Beta` means the image is available for
@@ -56,10 +56,41 @@ TunaOS images are:
 - Scanned for vulnerabilities via GitHub's built-in scanning
 - Published with signed SPDX SBOM attestations
 
-There is no long-lived TunaOS signing key or password to leak or rotate.
 Fulcio issues a short-lived certificate for the GitHub Actions OIDC identity,
 and the signature is recorded in Sigstore's transparency infrastructure. See
 [`docs/VERIFY-ARTIFACTS.md`](docs/VERIFY-ARTIFACTS.md) for verification commands.
+
+TunaOS also has one long-lived release key, because the container policy on a
+device cannot match the keyless identity. The private half is the
+`COSIGN_PRIVATE_KEY` Actions secret; the public half is
+[`icefish/keys/tuna-os.pub`](icefish/keys/tuna-os.pub).
+
+| Image | Release-key signature | Checked on the device |
+|---|---|---|
+| Icefish | Yes | Yes |
+| Variant images | Yes, when a publish from the default branch promotes the image | No ([#4695](https://github.com/tuna-os/tunaOS/issues/4695)) |
+| Snapper | No | No |
+
+An installed variant system still accepts an unsigned `ghcr.io/tuna-os` image,
+also with `--enforce-container-sigpolicy`.
+
+A device policy for variant images exists
+([`build_scripts/bootc/sigpolicy.sh`](build_scripts/bootc/sigpolicy.sh)), but it
+is **off by default** and no publish turns it on. A local build can, with
+`TUNAOS_ENFORCE_SIGPOLICY=1`, to test it. It requires the release-key signature
+for each variant image repository, not for all of `ghcr.io/tuna-os`. Before a
+publish turns it on:
+
+1. Promotion must not move a tag before the key signature exists. Promote now
+   copies the image to a `<flavor>-signing` staging tag, signs and verifies
+   that digest, and only then copies the same digest to the consumer tags. If
+   signing fails, no consumer tag moves. No published image has been checked
+   this way yet.
+2. A VM test must show that `bootc upgrade` and
+   `bootc switch --enforce-container-sigpolicy` accept a signed image and reject
+   an unsigned one.
+3. Users must be told that older tags without a key signature, and `-candidate`
+   tags, are refused once enforcement is on.
 
 ## Supply Chain Security
 
@@ -72,6 +103,11 @@ and the signature is recorded in Sigstore's transparency infrastructure. See
   authentication (for example, `http.extraheader`) when a private checkout
   is required
 - RPM packages from official AlmaLinux/CentOS/Fedora repositories and verified COPRs
+- Preinstalled Flatpak apps come from Flathub and FlatPark over GPG-signed
+  remotes. These are the signing keys of those projects, not TunaOS keys. The
+  FlatPark key is pinned by fingerprint in `tunaos.toml`. The image build fails
+  for a remote with no signature requirement. TunaOS runs no Flatpak remote of
+  its own.
 
 ## Disclosure Policy
 

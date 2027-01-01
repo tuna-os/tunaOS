@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Wrapper for dnf when a bihar per-slot package cache is bind-mounted at
+# /run/ci-dnf-cache (outside /var). Redirects dnf cachedir and enables
+# keepcache without modifying /etc/dnf/dnf.conf in the built image.
+
+set -euo pipefail
+
+CACHE_DIR="${TUNAOS_CI_DNF_CACHEDIR:-/run/ci-dnf-cache}"
+while [[ "${CACHE_DIR}" != "/" && "${CACHE_DIR}" == */ ]]; do
+	CACHE_DIR="${CACHE_DIR%/}"
+done
+MOUNTINFO_PATH="${TUNAOS_CI_DNF_MOUNTINFO:-/proc/self/mountinfo}"
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+REAL_DNF=""
+IFS=':' read -ra _path_entries <<<"${PATH:-}"
+for _dir in "${_path_entries[@]}"; do
+	[[ -n "${_dir}" && "${_dir}" != "${SELF_DIR}" ]] || continue
+	if [[ -x "${_dir}/dnf" ]]; then
+		REAL_DNF="${_dir}/dnf"
+		break
+	fi
+done
+if [[ -z "${REAL_DNF}" ]]; then
+	if [[ -x /usr/bin/dnf ]]; then
+		REAL_DNF="/usr/bin/dnf"
+	else
+		echo "ERROR: ci-dnf-bin/dnf could not locate the real dnf binary on PATH" >&2
+		exit 127
+	fi
+fi
+
+_cache_mounted=false
+if [[ -n "${CACHE_DIR}" && -d "${CACHE_DIR}" && -r "${MOUNTINFO_PATH}" ]]; then
+	while IFS=' ' read -r _ _ _ _ _mnt _ || [[ -n "${_mnt:-}" ]]; do
+		if [[ "${_mnt:-}" == "${CACHE_DIR}" ]]; then
+			_cache_mounted=true
+			break
+		fi
+	done <"${MOUNTINFO_PATH}"
+fi
+if [[ "${_cache_mounted}" != true ]]; then
+	exec "${REAL_DNF}" "$@"
+fi
+
+# Never redirect version/help queries or `dnf clean all` (used by 99-cleanup.sh
+# to clean the image's /var/cache/dnf) to the persistent runner cache. `clean
+# packages` deletes the same cached RPMs, so it gets the same treatment. An
+# option may take a separate value (`dnf -y --enablerepo foo clean all`, as in
+# lib/packages.sh), so the subcommand is not always the first positional:
+# look for `clean` directly followed by `all` or `packages` among the
+# positionals instead.
+positionals=()
+for _arg in "$@"; do
+	case "${_arg}" in
+	--version | -h | --help)
+		exec "${REAL_DNF}" "$@"
+		;;
+	-*) ;;
+	*) positionals+=("${_arg}") ;;
+	esac
+done
+
+for ((_i = 0; _i + 1 < ${#positionals[@]}; _i++)); do
+	if [[ "${positionals[_i]}" == "clean" ]]; then
+		case "${positionals[_i + 1]}" in
+		all | packages) exec "${REAL_DNF}" "$@" ;;
+		esac
+	fi
+done
+
+exec "${REAL_DNF}" --setopt="cachedir=${CACHE_DIR}" --setopt=keepcache=1 "$@"

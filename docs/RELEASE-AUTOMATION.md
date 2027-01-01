@@ -14,6 +14,10 @@ whose omissions are visible to CI and whose published output is verifiable.
   release for each admitted stream. A legitimate no-build day may remain
   green. But the Releases page must fail the workflow after the configured
   freshness window of eight days (`MAX_RELEASE_AGE_DAYS`).
+- **Stale SBOM**: a release is cut from the newest usable SBOM of the last
+  seven days (`SBOM_LOOKBACK_DAYS`). When that SBOM is three days old or older
+  (`SBOM_STALE_DAYS`), the release still publishes and the run fails. The stream
+  stops when the SBOM passes seven days.
 - **Asset completeness**: every non-dry-run release must contain at least one
   uploaded asset and an SPDX SBOM asset. The workflow verifies the published
   GitHub Release through the API after creation. Thus, a call of the action

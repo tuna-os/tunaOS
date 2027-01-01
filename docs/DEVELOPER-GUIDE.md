@@ -54,12 +54,12 @@ flowchart LR
   installs; [INSTALLER-FRONTENDS.md](INSTALLER-FRONTENDS.md) tracks their
   parity matrix.
 
-## 2. The build matrix: 162 cells
+## 2. The build matrix: 167 cells
 
 **`tunaos.toml`** drives everything CI does: 15 variants ×
 their flavors (5 desktops + `base` + hardware tiers) × declared platforms
 (amd64 / amd64-v2 / arm64). A **cell** is one `(variant, flavor)` pair —
-`yellowfin:gnome`, `bonito:kde-nvidia` — and there are 162 of them with
+`yellowfin:gnome`, `bonito:kde-nvidia` — and there are 167 of them with
 `build_image: true`. Every scoreboard, gate, and denominator in the project
 derives from this file, on purpose. A flavor that isn't declared here doesn't
 exist. Tests enforce that the workflows regenerate from this file, and do not
@@ -94,7 +94,7 @@ flowchart LR
     M --> S["Sign<br/>cosign"]
     M --> SB["Generate SBOM<br/>syft, memory-bounded<br/>(manifest fallback)"]
     M --> GT["Gate<br/>qcow2 via bootc install<br/>boot + verify in QEMU"]
-    S --> PR["Promote<br/>:tag-candidate → :tag-testing, :tag"]
+    S --> PR["Promote<br/>tested digest → :tag-testing, :tag"]
     GT -.->|"advisory today"| PR
     PR -.->|"run completes"| AT["attest-sbom.yml<br/>separate workflow_run<br/>in-toto attestation"]
 ```
@@ -103,7 +103,8 @@ The important details, each one paid for with a real incident:
 
 - **Two tags per cell.** Builds land on `:<tag>-candidate`; **Promote** copies
   to the published `:<tag>` only after the pipeline passes. Users pull only
-  the promoted tags.
+  the promoted tags. The gates and Promote use the digest that the Manifest
+  job pushed, not the tag. Only a run on the default branch promotes.
 - **Rechunk**: `chunkah` re-layers the image into ostree-friendly chunks so
   `bootc upgrade` downloads deltas, not the world — same technique as
   Bluefin.
@@ -199,12 +200,21 @@ Its `sleep` returns at once and records the duration. Its `date +%s` moves
 forward by the same duration. Thus the test checks backoff, deadlines and
 the last try without a real wait.
 
-The required `Unit Tests` check runs two BATS **files** at a time.
+The required `Unit Tests` check covers three jobs of `test.yml` that run side by
+side: `Test suite (bats)`, `Test suite (pytest 1/2)` and
+`Test suite (pytest 2/2)`. It fails when one of them fails, is cancelled or is
+skipped. `scripts/pytest_shard.py` splits pytest by file, and balances the
+shards with `tests/pytest-shard-durations.json`. A new file is assigned
+automatically. To run one shard locally, use
+`python3 -m pytest -p scripts.pytest_shard --shard=1/2 tests/`. The artwork
+check, the countme tests and the file counts run on shard 1. The BATS job runs four **files** at a time.
 Cases within each file stay serial. Each file has its own `TMPDIR`, TAP
 report, exit record and log.
 If the check cannot create private scratch space, it runs the files serially.
 
-A failed file does not stop the remaining files or pytest.
+A failed file does not stop the remaining files or pytest. Each job uploads
+its own failure artifact (`test-failures-bats-*`, `test-failures-pytest-1-*`,
+`test-failures-pytest-2-*`), which has no results for the others.
 Use `BATS_TEST_TMPDIR` for fixtures and copied scripts'
 caches. `test_lib.bats` must not change the real library's
 `/tmp/tunaos-build-env` while the KDE tests source it. Compact failure
@@ -229,7 +239,7 @@ These samples do not measure aggregate savings or post-change times.
 
 | UTC | What |
 | --- | --- |
-| 22:20 | `check-base-image-pins` — every pinned base digest must still resolve (#1788: upstream GC'd three at once) |
+| 22:10 | `check-base-image-pins` — every pinned base digest must still resolve (#1788: upstream GC'd three at once). Its `age` job keeps one issue with the variants whose base image is older than 14 days (#6068). Grouper and Stingray count only while their tag has a newer image, because their builds update the packages (#6085) |
 | staggered, 00:00-23:00 | All 14 `build-<variant>.yml` nightlies, each pinned to its own cron hour to spread runner load |
 | 08:00 | Desktop contract sweep — pulls every **published** desktop image; §6 |
 | 13:30 | README build-status refresh → automation PR |
@@ -304,12 +314,12 @@ flowchart LR
         LUKS["LUKS E2E<br/>(install axis)"]
         ISO["installer smoke<br/>(ISO axis)"]
         LC["bootc-lifecycle<br/>(upgrade/rollback axis)"]
-        PIN["pin check 22:20<br/>(rebuildable axis)"]
+        PIN["pin check 22:10<br/>(rebuildable axis)"]
     end
     CRIT[".github/green-criteria.yml<br/>enforcement per criterion"]
     GEN["scripts/gen-matrix-status.py<br/>composite scorer"]
     MS["docs/MATRIX-STATUS.md<br/>Composite green — the bar"]
-    RM["README<br/>Built X/162 · composite green Y/162"]
+    RM["README<br/>Built X/167 · composite green Y/167"]
 
     evidence --> GEN
     CRIT --> GEN

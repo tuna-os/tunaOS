@@ -50,6 +50,12 @@ class Image:
                         self.context / "build_scripts/lib/variant-identity.tsv")
         for adapter in ("identity.env", "variant-aliases.tsv"):
             shutil.copyfile(ROOT / "build_scripts/lib" / adapter, self.context / "build_scripts/lib" / adapter)
+        for rel in ("tunaos.toml", "scripts/lib/tunaos_config.py", "scripts/lib/installer_medium.py",
+                    "installer-medium/evidence/images.json"):
+            dst = self.context / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / rel, dst)
+        shutil.copytree(ROOT / "scripts/lib/_vendor", self.context / "scripts/lib/_vendor")
         for path in ("build_scripts/90-image-info.sh", "build_scripts/desktop/select-wallpaper.sh",
                      "build_scripts/checks/verify-installer-catalog.sh",
                      "build_scripts/tunaos-login-banner.sh",
@@ -62,6 +68,7 @@ class Image:
             target_path = self.context / path
             target_path.write_text(source)
             target_path.chmod(0o755)
+        shutil.copytree(ROOT / "system_files/usr/share/tunaos/fastfetch", self.root / "usr/share/tunaos/fastfetch")
         shutil.copyfile(WALLS / f"{variant}.jpg", self.walls / f"{variant}.jpg")
         self.reset_copy()
 
@@ -108,6 +115,21 @@ def test_real_art_survives_final_identity_writer(tmp_path, variant, flavor):
     image.info()
     assert image.output() == (WALLS / f"{variant}.jpg").read_bytes()
     assert (image.walls / f"{variant}.jpg").read_bytes() == (WALLS / f"{variant}.jpg").read_bytes()
+
+
+@pytest.mark.parametrize("variant", IDS)
+def test_fastfetch_shows_the_variants_own_art(tmp_path, variant):
+    """The config is JSON after its comment line, and its logo is the committed one."""
+    image = Image(tmp_path, variant)
+    image.info()
+    comment, body = (image.root / "etc/xdg/fastfetch/config.jsonc").read_text(encoding="utf-8").split("\n", 1)
+    assert comment.startswith("//")
+    written = json.loads(body)
+    logos = ROOT / "system_files/usr/share/tunaos/fastfetch"
+    assert written["logo"] == json.loads((logos / f"{variant}.logo.json").read_text(encoding="utf-8"))
+    assert (logos / Path(written["logo"]["source"]).name).is_file()
+    # A wrapped line runs through the art beside it.
+    assert written["display"]["disableLinewrap"] is True
 
 
 def test_identity_writer_fails_when_the_variant_has_no_wallpaper(tmp_path):
@@ -193,8 +215,10 @@ def test_a_project_name_that_collides_with_recipe_data_only_renames_display_text
         "Reboot your machine to enter your new Marlin workstation environment!"
     assert written["tour"]["welcome"]["title"] == "Welcome to Marlin"
     # Data keeps its value: references, paths and step names.
-    for key in ("log_file", "credits_data", "steps", "bootloader", "filesystem"):
+    for key in ("log_file", "credits_data", "bootloader", "filesystem"):
         assert written[key] == original[key], key
+    # A KDE image: the installer makes the account (tunaOS#6510).
+    assert written["steps"] == {**original["steps"], "user": {"template": "user"}}
     assert written["imgref"] == image.env["TUNAOS_PUBLISHED_IMAGE_REF"]
     assert written["local_imgref"] == f"containers-storage:{image.env['TUNAOS_PUBLISHED_IMAGE_REF']}"
     # A URL in a slide is not the project name: the rendered home URL keeps "tunaos".
@@ -303,8 +327,9 @@ def test_project_display_rewrite_preserves_custom_labels_and_data(tmp_path, proj
         '[Marlin](/docs?brand=TunaOS) <a href="/docs#TunaOS">Marlin</a>')
     assert result['tour']['features']['image'] == recipe['tour']['features']['image']
     assert result['tour']['features']['custom'] == 'TunaOS'
-    for key in ('log_file', 'credits_data', 'steps', 'bootloader', 'filesystem'):
+    for key in ('log_file', 'credits_data', 'bootloader', 'filesystem'):
         assert result[key] == recipe[key]
+    assert result['steps'] == {**recipe['steps'], 'user': {'template': 'user'}}
     assert result['imgref'] == image.env['TUNAOS_PUBLISHED_IMAGE_REF']
     assert result['local_imgref'] == f"containers-storage:{image.env['TUNAOS_PUBLISHED_IMAGE_REF']}"
     for path, original, expected in zip(meta_paths, metadata, ('Marlin', 'Marlin Light', 'My Custom TunaOS Light Theme')):

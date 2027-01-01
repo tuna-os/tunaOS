@@ -61,7 +61,10 @@ def test_promote_waits_for_the_hardware_gate():
     runs = "\n".join(step.get("run", "") for step in gate["steps"])
     assert "scripts/verify-hardware-overlay.sh" in runs
     assert "scripts/hardware-overlay-install-smoke.sh" in runs
-    assert "${DEFAULT_TAG}-candidate" in runs
+    # The bytes Promote copies: another run can move the -candidate tag.
+    assert '"${IMAGE_REF}"' in runs
+    assert "-candidate" not in runs
+    assert "needs.manifest.outputs.digest" in gate["env"]["IMAGE_REF"]
 
 
 def test_every_stage_passes_the_flavor_hardware_profile():

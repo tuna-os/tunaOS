@@ -1,0 +1,4 @@
+{
+  "description": "The Debian profile wins over the generic one. Its only repository is for another system.",
+  "flavor": "kde"
+}

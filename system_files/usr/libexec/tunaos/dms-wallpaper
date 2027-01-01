@@ -10,8 +10,12 @@ set -u
 marker="${XDG_STATE_HOME:-$HOME/.local/state}/tunaos/dms-wallpaper-set"
 [[ -e "$marker" ]] && exit 0
 command -v dms >/dev/null 2>&1 || exit 0
-wallpaper=/usr/share/backgrounds/tunaos/tunaos-default.jpg
-[[ -f "$wallpaper" ]] || exit 0
+# icefish has no /usr/share: its unit names the file.
+wallpaper="${TUNAOS_WALLPAPER:-/usr/share/backgrounds/tunaos/tunaos-default.jpg}"
+if [[ ! -f "$wallpaper" ]]; then
+	echo "tunaos-dms-wallpaper: ${wallpaper} does not exist; wallpaper left unset" >&2
+	exit 0
+fi
 
 # The shell takes a few seconds to start answering IPC after login.
 for _ in $(seq 1 30); do

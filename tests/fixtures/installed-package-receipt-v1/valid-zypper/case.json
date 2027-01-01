@@ -1,0 +1,6 @@
+{
+  "description": "One required package on sailfin (zypper).",
+  "variant": "sailfin",
+  "manager": "zypper",
+  "package": "jq"
+}

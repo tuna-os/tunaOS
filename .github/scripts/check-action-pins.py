@@ -4,7 +4,8 @@
 A ref passes when it is a full commit SHA, or when it is a tag or branch
 that .github/workflows/actions.lock locks to a commit (`gh actions-lock`
 writes the lockfile; the actions-security workflow verifies it). A
-workflow ref must be listed for that workflow; a composite action ref must
+workflow ref must be listed for that workflow (a SHA ref too, when the
+workflow has a lock entry); a composite action ref must
 be a locked dependency. Cross-repository reusable workflow calls are not
 covered by the lockfile and must stay SHA-pinned.
 """
@@ -76,10 +77,24 @@ def main() -> int:
                 continue
 
             name, ref = reference.rsplit("@", 1)
+            key = lock_key(name, ref)
             if SHA_RE.fullmatch(ref):
+                # GitHub refuses to parse a workflow whose lockfile entry does
+                # not list every action it uses ("Invalid dependency lockfile
+                # ... references actions not present in the lockfile").
+                entry = locked_workflows.get(path.as_posix())
+                if (
+                    entry is not None
+                    and path.parent == LOCKFILE.parent
+                    and "/.github/workflows/" not in name
+                    and key not in entry
+                ):
+                    errors.append(
+                        f"{path}:{line_number}: SHA ref not in the workflow's "
+                        f"{LOCKFILE} entry: {reference}"
+                    )
                 continue
 
-            key = lock_key(name, ref)
             if "/.github/workflows/" in name:
                 locked = False
             elif path.parent == LOCKFILE.parent:

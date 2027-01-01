@@ -30,6 +30,9 @@ print(cell[sys.argv[3]])' "${ROOT}" "${CELL}" "$1"
 FILESYSTEM="$(row filesystem)"
 BOOTLOADER="$(row bootloader)"
 BACKEND="$(row backend)"
+# An image-declared set is larger: the 40 refs of ohio:tuna take 5.9 GB
+# (`du -sh /var/lib/flatpak` in tuna-os/ohio run 52963570093, 2026-12-31).
+[[ "$(row flatpak_set)" != "image" ]] || MEDIUM_FLATPAK_RESERVE_MB="${MEDIUM_FLATPAK_RESERVE_MB:-10240}"
 TAG="medium-live-${CELL%%:*}-${CELL##*:}"
 LIVE_IMAGE="${MEDIUM_LIVE_TAG:-${TAG}}"
 SOURCE_IMAGE="$("${HERE}/resolve-cell-image.sh" "${CELL}")"
@@ -65,7 +68,7 @@ BOOT_MIB="${MEDIUM_BOOT_MIB:-2048}"
 # overrides. Otherwise medium-size.py measures the unpacked root of the image
 # and reads the ostree release that runs the install (tunaOS#5268): objects
 # x1.25 + MEDIUM_FLATPAK_RESERVE_MB for the deployed Flatpak set (baked after
-# this step; default 6144: Bazaar, Firefox and the GNOME 51 and Freedesktop
+# this step; default 6144, or 10240 for `flatpak_set = "image"`: Bazaar, Firefox and the GNOME 51 and Freedesktop
 # 25.08 runtimes they run on are about 2.2 GB installed, and the GTK Office
 # Suite and Compass add the GNOME 50 and Freedesktop 26.08 runtimes and about
 # 0.35 GB of apps, measured from the remote's published sizes on 2026-11-29),

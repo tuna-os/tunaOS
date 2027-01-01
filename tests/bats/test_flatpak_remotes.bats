@@ -41,7 +41,7 @@ WantedBy=multi-user.target
 EOF
 	ln -s "/usr/lib/systemd/system/${FEDORA_UNIT}" \
 		"${ROOT}/etc/systemd/system/multi-user.target.wants/${FEDORA_UNIT}"
-	printf '[Flatpak Repo]\nTitle=Flathub\nUrl=https://dl.flathub.org/repo/\n' \
+	printf '[Flatpak Repo]\nTitle=Flathub\nUrl=https://dl.flathub.org/repo/\nGPGKey=AAAA\n' \
 		>"${ROOT}/etc/flatpak/remotes.d/flathub.flatpakrepo"
 	export TUNAOS_FLATPAK_CHECK_ROOT="${ROOT}"
 	export TUNAOS_IDENTITY_ENV="${REPO_ROOT}/build_scripts/lib/identity.env"
@@ -78,7 +78,7 @@ apply_unit_policy() {
 
 @test "a fork's tuna-os drop-in passes only when its remote_url is set" {
 	apply_unit_policy
-	printf '[Flatpak Repo]\nTitle=Acme Flatpaks\nUrl=oci+https://acme.example/flatpak\n' \
+	printf '[Flatpak Repo]\nTitle=Acme Flatpaks\nUrl=oci+https://acme.example/flatpak\nGPGKey=AAAA\nSignatureLookaside=https://acme.example/flatpak/sigstore\n' \
 		>"${ROOT}/etc/flatpak/remotes.d/tuna-os.flatpakrepo"
 	sed 's|^TUNAOS_FLATPAK_REMOTE_URL=.*|TUNAOS_FLATPAK_REMOTE_URL=https://acme.example/flatpak/acme.flatpakrepo|' "${TUNAOS_IDENTITY_ENV}" >"${BATS_TEST_TMPDIR}/identity.env"
 	TUNAOS_IDENTITY_ENV="${BATS_TEST_TMPDIR}/identity.env" run "${CHECK}"
@@ -181,6 +181,23 @@ with_pin() {
 	[[ "$output" == *"not only the pinned ${pin}"* ]]
 }
 
+# Debian installs gpg without gpg-agent (only a Recommends there). gpg 2.4 then
+# imports the public keys and still exits 2, which stopped flounder-sid:tuna.
+@test "the pin step works where gpg has no gpg-agent" {
+	apply_unit_policy
+	pin="$(flatpark_dropin 1 2)"
+	with_pin "${pin}"
+	mkdir -p "${BATS_TEST_TMPDIR}/bin"
+	printf '#!/bin/sh\nexec %s --agent-program /nonexistent/gpg-agent "$@"\n' "$(command -v gpg)" \
+		>"${BATS_TEST_TMPDIR}/bin/gpg"
+	chmod +x "${BATS_TEST_TMPDIR}/bin/gpg"
+	PATH="${BATS_TEST_TMPDIR}/bin:${PATH}" run "${REPO_ROOT}/build_scripts/lib/flatpakrepo-pin.sh" \
+		"${ROOT}/etc/flatpak/remotes.d/flatpark.flatpakrepo" "${pin}"
+	[ "$status" -eq 0 ]
+	PATH="${BATS_TEST_TMPDIR}/bin:${PATH}" run "${CHECK}"
+	[ "$status" -eq 0 ]
+}
+
 # flatpak reads a drop-in with GKeyFile, so the key it uses is the last GPGKey
 # of [Flatpak Repo]. The line can be indented or have a space before "=", the
 # group can occur again, and a GPGKey of another group is no key.
@@ -251,43 +268,40 @@ fork_oci_remote() {
 	export TUNAOS_IDENTITY_ENV="${BATS_TEST_TMPDIR}/identity.env"
 }
 
-# tunaOS#5266: a remote must require a publisher signature. Report-only until
-# the signing key exists; TUNAOS_FLATPAK_SIGNATURE_MODE=enforce makes it fail.
-@test "unsigned remotes are reported and the check still passes by default" {
+# tunaOS#5266: a remote must require a publisher signature.
+@test "an unsigned fork oci remote fails the check by default" {
 	apply_unit_policy
 	fork_oci_remote
+	unset TUNAOS_FLATPAK_SIGNATURE_MODE
 	run "${CHECK}"
-	[ "$status" -eq 0 ]
-	[[ "$output" == *"remote 'tuna-os' (oci+https://acme.example/flatpak) has no GPGKey and SignatureLookaside"* ]]
-	[[ "$output" == *"remote 'flathub'"*"has no GPGKey"* ]]
-}
-
-@test "in enforce mode an unsigned oci remote fails the check" {
-	apply_unit_policy
-	fork_oci_remote
-	TUNAOS_FLATPAK_SIGNATURE_MODE=enforce run "${CHECK}"
 	[ "$status" -ne 0 ]
-	[[ "$output" == *"remote 'tuna-os'"*"no GPGKey and SignatureLookaside"* ]]
+	[[ "$output" == *"remote 'tuna-os' (oci+https://acme.example/flatpak) has no GPGKey and SignatureLookaside"* ]]
+	[[ "$output" != *"remote 'flathub'"* ]]
 	[[ "$output" == *TUNAOS_FLATPAK_REMOTES_FAIL* ]]
 }
 
-@test "in enforce mode an oci remote with a key but no lookaside fails" {
+@test "warn mode reports an unsigned remote and the check passes" {
 	apply_unit_policy
 	fork_oci_remote
-	printf 'GPGKey=AAAA\n' >>"${ROOT}/etc/flatpak/remotes.d/flathub.flatpakrepo"
-	printf 'GPGKey=AAAA\n' >>"${ROOT}/etc/flatpak/remotes.d/tuna-os.flatpakrepo"
-	TUNAOS_FLATPAK_SIGNATURE_MODE=enforce run "${CHECK}"
-	[ "$status" -ne 0 ]
-	[[ "$output" == *"remote 'tuna-os'"*"has no SignatureLookaside"* ]]
-	[[ "$output" != *"remote 'flathub'"* ]]
+	TUNAOS_FLATPAK_SIGNATURE_MODE=warn run "${CHECK}"
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"WARN"*"remote 'tuna-os'"*"no GPGKey and SignatureLookaside"* ]]
 }
 
-@test "in enforce mode remotes with a key (and a lookaside for oci) pass" {
+@test "an oci remote with a key but no lookaside fails" {
 	apply_unit_policy
 	fork_oci_remote
-	printf 'GPGKey=AAAA\n' >>"${ROOT}/etc/flatpak/remotes.d/flathub.flatpakrepo"
-	printf 'GPGKey=AAAA\nSignatureLookaside=https://tunaos.org/flatpak/sigstore\n' >>"${ROOT}/etc/flatpak/remotes.d/tuna-os.flatpakrepo"
-	TUNAOS_FLATPAK_SIGNATURE_MODE=enforce run "${CHECK}"
+	printf 'GPGKey=AAAA\n' >>"${ROOT}/etc/flatpak/remotes.d/tuna-os.flatpakrepo"
+	run "${CHECK}"
+	[ "$status" -ne 0 ]
+	[[ "$output" == *"remote 'tuna-os'"*"has no SignatureLookaside"* ]]
+}
+
+@test "remotes with a key (and a lookaside for oci) pass" {
+	apply_unit_policy
+	fork_oci_remote
+	printf 'GPGKey=AAAA\nSignatureLookaside=https://acme.example/flatpak/sigstore\n' >>"${ROOT}/etc/flatpak/remotes.d/tuna-os.flatpakrepo"
+	run "${CHECK}"
 	[ "$status" -eq 0 ]
 	[[ "$output" != *WARN* ]]
 }
@@ -308,4 +322,19 @@ fork_oci_remote() {
 	[ "$status" -ne 0 ]
 	[[ "$output" == *"has remote 'fedora'"* ]]
 	[[ "$output" == *TUNAOS_FLATPAK_REMOTES_FAIL* ]]
+}
+
+# Debian's gpg package does not depend on gpg-agent. gpg then imports the public
+# key and still exits 2, which stopped flounder-sid:tuna in the pin step.
+@test "the flatpark pin step works with a gpg that has no gpg-agent" {
+	pin="$(flatpark_dropin 1)"
+	real_gpg="$(command -v gpg)"
+	mkdir -p "${BATS_TEST_TMPDIR}/noagent"
+	printf '#!/bin/sh\nexec "%s" --agent-program /nonexistent/gpg-agent "$@"\n' "${real_gpg}" \
+		>"${BATS_TEST_TMPDIR}/noagent/gpg"
+	chmod +x "${BATS_TEST_TMPDIR}/noagent/gpg"
+	PATH="${BATS_TEST_TMPDIR}/noagent:${PATH}" run "${REPO_ROOT}/build_scripts/lib/flatpakrepo-pin.sh" \
+		"${ROOT}/etc/flatpak/remotes.d/flatpark.flatpakrepo" "${pin}"
+	echo "$output"
+	[ "$status" -eq 0 ]
 }

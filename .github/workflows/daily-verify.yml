@@ -1,9 +1,10 @@
 name: Daily Image Verification
 permissions:
   contents: read
+# Manual only. desktop-contract-sweep.yml runs these checks daily on every cell
+# it pulls (`bootc_status`), so a second scheduled pull added nothing (#5856).
+# To revert, restore `schedule: - cron: '0 4 * * *'` here.
 on:
-  schedule:
-    - cron: '0 4 * * *' # 4 AM UTC daily
   workflow_dispatch:
     inputs:
       variant:
@@ -102,9 +103,11 @@ jobs:
           GITHUB_SERVER_URL: ${{ github.server_url }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_RUN_ID: ${{ github.run_id }}
-          OWNER: ${{ github.repository_owner }}
         run: |
-          IMAGE_REF="ghcr.io/${OWNER}/${VARIANT}:${FLAVOR}"
+          # The published name is not always <variant>:<flavor>:
+          # bonito-rawhide:kde publishes as bonito:kde-rawhide.
+          IMAGE_REF="$(bash ./scripts/published-image-ref.sh "$VARIANT" "$FLAVOR" ghcr)"
+          echo "image_ref=${IMAGE_REF}" >> "$GITHUB_OUTPUT"
           echo "==> Verifying ${IMAGE_REF}"
 
           # 1. Check the image exists and pull its manifest
@@ -147,9 +150,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VARIANT: ${{ matrix.variant }}
           FLAVOR: ${{ matrix.flavor }}
+          IMAGE_REF: ${{ steps.run_verify.outputs.image_ref }}
         run: |
           TITLE="Daily Verification Failed: ${VARIANT}:${FLAVOR}"
-          IMAGE_URI="ghcr.io/${GITHUB_REPOSITORY_OWNER}/${VARIANT}:${FLAVOR}"
+          # Empty when the job failed before the verify step resolved it.
+          IMAGE_URI="${IMAGE_REF:-not resolved}"
           RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
 
           BODY=$(cat <<ISSUE_EOF

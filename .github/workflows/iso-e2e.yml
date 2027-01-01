@@ -41,18 +41,24 @@ on:
         required: false
         default: 'gnome'
         type: string
+      allow_btrfs:
+        description: 'Force the btrfs root opt-in; unchecked keeps the cell default (tunaOS#4906)'
+        required: false
+        default: false
+        type: boolean
   # PR trigger only when the harness itself changes. It builds the fixed
   # cell below on the runner; building a per-PR ISO to test arbitrary
   # Containerfile/build_scripts changes is a different, larger job.
   pull_request:
     paths:
       - 'scripts/iso-e2e.sh'
+      - 'scripts/check-offline-store-verify.sh'
       - 'live-iso/common/src/tunaos-live-ready.service'
       - '.github/workflows/iso-e2e.yml'
   # Weekly catch-all: ensures the harness keeps working even when no PR has
   # touched ISO-affecting files for a while.
   schedule:
-    - cron: '0 6 * * 1'   # Monday 06:00 UTC
+    - cron: '26 6 * * 1'   # Monday 06:26 UTC
 
 permissions:
   contents: read
@@ -130,8 +136,8 @@ jobs:
     # 97638529947, cancelled at 00:48:29 after starting its build at
     # 00:18:40. `cancelled` reads like infrastructure flake, so a sweep of
     # six cells reported nothing usable about any of them.
-    # The build step declares 60 and the readiness step 20.
-    timeout-minutes: 90
+    # The build step declares 60, preflight 15, readiness 20 and the tail 5.
+    timeout-minutes: 100
     strategy:
       # Don't cancel the other leg if one fails — we want to see both signals.
       fail-fast: false
@@ -177,6 +183,7 @@ jobs:
           VARIANT: ${{ matrix.variant }}
           FLAVOR: ${{ matrix.flavor }}
           TACKLEBOX_FROM_SOURCE: "1"
+          TUNAOS_INSTALLER_ALLOW_BTRFS: ${{ inputs.allow_btrfs && '1' || '' }}
         run: |
           set -euo pipefail
           sudo apt-get update
@@ -260,17 +267,33 @@ jobs:
           # tacklebox will look for it.
           sudo just build "$VARIANT" "$FLAVOR" linux/amd64 1 "$FLAVOR"
           . scripts/lib/sudo-env.sh
-          sudo "$(tunaos_sudo_preserve_env)" env "PATH=$PATH" just iso "$VARIANT" "$FLAVOR" local "$FLAVOR"
+          # The ISO build log is evidence: the gate below reads it (tunaOS#6107),
+          # and it is staged and uploaded with the serial log.
+          mkdir -p iso-e2e-out
+          sudo "$(tunaos_sudo_preserve_env)" env "PATH=$PATH" just iso "$VARIANT" "$FLAVOR" local "$FLAVOR" 2>&1 |
+            tee iso-e2e-out/iso-build.log
           ISO="$(find . -maxdepth 3 -name '*.iso' -newermt '-2 hours' -print -quit)"
           if [[ -z "$ISO" ]]; then
             echo "::error::build produced no ISO for ${VARIANT}:${FLAVOR}"
             exit 1
           fi
+          ./scripts/check-offline-store-verify.sh "$ISO" iso-e2e-out/iso-build.log
           {
             echo "ISO_PATH=$(realpath "$ISO")"
             echo "VARIANT=${VARIANT}"
             echo "FLAVOR=${FLAVOR}"
           } >> "$GITHUB_ENV"
+
+      # Prove every embedded blob verifies before booting a VM (tunaOS#4904):
+      # run the fisherman shipped in the live rootfs against disk
+      # /never-a-device. scripts/live-media-preflight.sh passes only on
+      # fisherman's post-validation disk error. An ISO without a
+      # media-input.json receipt reports "not run": its images are checked for
+      # truncation only, and the blobs of its offline payload are NOT verified.
+      - name: Live media preflight
+        timeout-minutes: 15
+        run: |
+          sudo ./scripts/live-media-preflight.sh --iso "${ISO_PATH}"
 
       - name: Run readiness e2e
         id: e2e
@@ -282,7 +305,7 @@ jobs:
           KVM_FLAG=""
           [[ -r /dev/kvm && -w /dev/kvm ]] || KVM_FLAG="--no-kvm"
           set +e
-          sudo --preserve-env=KVM_FLAG,VARIANT,FLAVOR \
+          sudo --preserve-env=KVM_FLAG,VARIANT,FLAVOR,GITHUB_STEP_SUMMARY \
             ./scripts/iso-e2e.sh "${ISO_PATH}" \
               --output iso-e2e-out \
               --timeout 600 \
@@ -344,6 +367,39 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # The lines that say how the live root was labelled, on their own, so a
+      # run can be read from its artifact (tunaOS#6166). This follows staging,
+      # which recreates iso-e2e-stage. The named lines are listed first, so
+      # that other SELinux output cannot push them past the bound.
+      - name: Keep the SELinux build lines
+        if: always()
+        continue-on-error: true
+        run: |
+          log=iso-e2e-out/iso-build.log
+          mkdir -p iso-e2e-stage
+          out=iso-e2e-stage/iso-build-selinux.log
+          named=(-e '[offline-store] verifying layers of' -e 'squashfs carries SELinux labels'
+            -e 'selinux-pseudo failed' -e 'mksquashfs -pf rejected'
+            -e 'no SELinux labels for this squashfs' -e 'selinux pseudo file:')
+          # --verbose also prints the squash script's source: not results.
+          results() { grep -avF '>>"$PF.report"' "$log"; }
+          {
+            if [[ -f "$log" ]]; then
+              echo "## labelling and offline-store lines (first 100)"
+              results | grep -aF "${named[@]}" | head -n 100 | cut -c1-500 | grep -a . || echo "no match"
+              echo "## other SELinux and enforcing=0 lines (first 100)"
+              results | grep -aF -e 'SELinux' -e 'enforcing=0' | grep -avF "${named[@]}" |
+                head -n 100 | cut -c1-500 | grep -a . || echo "no match"
+            else
+              echo "build log not found: ${log}"
+            fi
+          } >"$out"
+          {
+            echo "### SELinux build lines"
+            echo ""
+            sed 's/^/    /' "$out"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload artifacts
         if: always()
         uses: actions/upload-artifact@v7.0.2
@@ -355,6 +411,8 @@ jobs:
           # as PNG). Same evidence, a fraction of the bytes.
           path: |
             iso-e2e-stage/serial.log
+            iso-e2e-stage/iso-build.log
+            iso-e2e-stage/iso-build-selinux.log
             iso-e2e-stage/staging-manifest.txt
             iso-e2e-stage/*.png
             evidence/${{ matrix.variant }}/${{ matrix.flavor }}/amd64/

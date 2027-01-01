@@ -14,7 +14,7 @@ permissions:
 
 concurrency:
   group: update-readme-build-status
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
 jobs:
   update:

@@ -1,6 +1,6 @@
 """BrowserIsoQualificationReceipt/v1: the evidence behind an ISO cutover (#3381).
 
-tuna-os/iso-builder emits one receipt per browser-built ISO that passed both
+tuna-os/escape-hatch emits one receipt per browser-built ISO that passed both
 strict guest legs (plain and LUKS) of the pinned tunaOS harness, and attests it
 with actions/attest-build-provenance. scripts/collect-qualification-receipt.py
 authenticates that attestation and commits the receipt's exact canonical bytes
@@ -31,17 +31,20 @@ SCHEMA = "BrowserIsoQualificationReceipt/v1"
 QUALIFIED = "browser-qualified"
 BASIS_PLATFORM = "linux/amd64"
 PRODUCER = {
+    "repository": "tuna-os/escape-hatch",
+    "workflow": ".github/workflows/iso-builder-ci.yml",
+    "ref": "refs/heads/main",
+}
+# The builder's home before it moved. It is valid only for the receipts that
+# were committed then, by digest: RETIRED_PRODUCER_RECEIPTS lists them all.
+RETIRED_PRODUCER = {
     "repository": "tuna-os/iso-builder",
     "workflow": ".github/workflows/ci.yml",
     "ref": "refs/heads/main",
 }
-# The strict harness ran from a tunaOS checkout pinned in iso-builder's ci.yml
-# until it moved into iso-builder itself (harness/, from tunaOS 371bd482,
-# tunaOS#5078, #5522; iso-builder#724). Earlier receipts name tunaOS at that pin; a
-# later one names iso-builder, and then only at its own producer commit,
-# because the harness ships with the producer.
+RETIRED_PRODUCER_RECEIPTS = ROOT / "iso-qualification" / "retired-producer-receipts.txt"
+# The producer's workflow runs the strict harness from a pinned tunaOS checkout.
 HARNESS_REPOSITORY = "tuna-os/tunaOS"
-HARNESS_IN_PRODUCER = PRODUCER["repository"]
 MODES = ("plain", "luks")
 REQUIRED_TRUE = (
     "installed_boot", "desktop_contract", "cold_boot", "warm_boot",
@@ -68,6 +71,12 @@ def canonical(receipt: dict[str, Any]) -> bytes:
 
 def digest(data: bytes) -> str:
     return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+@lru_cache(maxsize=None)
+def _retired_producer_receipts() -> frozenset[str]:
+    lines = RETIRED_PRODUCER_RECEIPTS.read_text(encoding="utf-8").splitlines()
+    return frozenset(f"sha256:{line}" for line in lines if line and not line.startswith("#"))
 
 
 @lru_cache(maxsize=None)
@@ -198,7 +207,8 @@ def validate(receipt: dict[str, Any]) -> dict[str, Any]:
     _count(iso.get("sizeBytes"), "iso.sizeBytes", 1)
 
     producer = _object(receipt.get("producer"), "producer")
-    for field, expected in PRODUCER.items():
+    retired = digest(canonical(receipt)) in _retired_producer_receipts()
+    for field, expected in (RETIRED_PRODUCER if retired else PRODUCER).items():
         _require(producer.get(field) == expected, f"producer.{field} must be {expected!r}")
     _require(isinstance(producer.get("sha"), str) and bool(COMMIT.fullmatch(producer["sha"])),
              "producer.sha must be a 40-hex commit")
@@ -210,13 +220,10 @@ def validate(receipt: dict[str, Any]) -> dict[str, Any]:
              "producer.isoArtifactName must be iso-<slug>-run<runId>-a<runAttempt>")
 
     harness = _object(receipt.get("harness"), "harness")
-    _require(harness.get("repository") in (HARNESS_REPOSITORY, HARNESS_IN_PRODUCER),
-             f"harness.repository must be {HARNESS_REPOSITORY!r} or {HARNESS_IN_PRODUCER!r}")
+    _require(harness.get("repository") == HARNESS_REPOSITORY,
+             f"harness.repository must be {HARNESS_REPOSITORY!r}")
     _require(isinstance(harness.get("revision"), str) and bool(COMMIT.fullmatch(harness["revision"])),
              "harness.revision must be a 40-hex commit")
-    if harness["repository"] == HARNESS_IN_PRODUCER:
-        _require(harness["revision"] == producer["sha"],
-                 f"a {HARNESS_IN_PRODUCER} harness must be the producer commit (producer.sha)")
 
     inputs = _object(receipt.get("inputs"), "inputs")
     for field in ("source", "overlay", "installer", "engine"):

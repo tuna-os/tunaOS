@@ -12,9 +12,13 @@ the GRUB of albacore:gnome, 2026-11-25: `echo $prefix` = (cd0)/EFI/almalinux,
 `ls` = (cd0) (cd0,gpt2) (cd0,gpt1)). This stub goes on with the grub.cfg of
 the ESP. A USB boot never reads it: there the prefix is on the ESP.
 
-The writer adds EFI/VENDOR/GRUB.CFG to the root directory, in sectors that
-are empty and before the first partition. It changes no other byte. GRUB
-matches plain ISO 9660 names without case.
+Ventoy's GRUB2 mode uses its own GRUB, which looks for grub.cfg at fixed
+paths of the ISO 9660 file system (tunaOS#5908). EFI/BOOT/GRUB.CFG goes on
+with the plain config that add-live-entry.sh writes on the ESP.
+
+The writer adds EFI/VENDOR/GRUB.CFG and EFI/BOOT/GRUB.CFG to the root
+directory, in sectors that are empty and before the first partition. It changes
+no other byte. GRUB matches plain ISO 9660 names without case.
 """
 
 import struct
@@ -69,6 +73,19 @@ def config(vendor):
     ).encode()
 
 
+def ventoy_stub():
+    path = "/EFI/tunaos-live/ventoy.cfg"
+    return (
+        "# tunaOS installer medium, Ventoy GRUB2 mode: go on with the configuration of the ESP.\n"
+        f"if [ -f ($root,gpt1){path} ]; then\n"
+        "set root=$root,gpt1\n"
+        "else\n"
+        f"search --file --set=root {path}\n"
+        "fi\n"
+        f"configfile {path}\n"
+    ).encode()
+
+
 def add_stub(image, vendor, first_partition):
     """Write the stub into `image` (a writable binary file object)."""
 
@@ -83,9 +100,14 @@ def add_stub(image, vendor, first_partition):
     name = vendor.upper().encode("ascii")
     if not 0 < len(name) <= MAX_NAME or not all(c.isalnum() or c in "-_" for c in vendor):
         raise ValueError(f"not a directory name for ISO 9660: {vendor!r}")
-    body = config(vendor)
-    efi, sub, data = FIRST_FREE, FIRST_FREE + 1, FIRST_FREE + 2
-    last = data + (len(body) - 1) // SECTOR
+    if name == b"BOOT":
+        raise ValueError("a vendor called BOOT would take the path of the Ventoy stub")
+    stubs = sorted({name: config(vendor), b"BOOT": ventoy_stub()}.items())
+    # One sector for EFI, then for each stub one for its directory and its file.
+    efi = FIRST_FREE
+    last = efi + 2 * len(stubs)
+    if any(len(body) > SECTOR for _, body in stubs):
+        raise ValueError("a stub does not fit one sector")
     if (last + 1) * SECTOR > first_partition:
         raise ValueError("no room before the first partition")
     if any(read(FIRST_FREE, last - FIRST_FREE + 1)):
@@ -107,11 +129,18 @@ def add_stub(image, vendor, first_partition):
     if used + len(new) > SECTOR:
         raise ValueError("the root directory is full")
     grown = both32(used + len(new))
+    children, files = [], []
+    for index, (folder, body) in enumerate(stubs):
+        sub, data = efi + 1 + 2 * index, efi + 2 + 2 * index
+        children.append(record(folder, sub, SECTOR, True))
+        files += [
+            (sub * SECTOR, directory(sub, efi, [record(b"GRUB.CFG;1", data, len(body), False)])),
+            (data * SECTOR, body),
+        ]
     writes = [
         (root * SECTOR + used, new),
-        (efi * SECTOR, directory(efi, root, [record(name, sub, SECTOR, True)])),
-        (sub * SECTOR, directory(sub, efi, [record(b"GRUB.CFG;1", data, len(body), False)])),
-        (data * SECTOR, body),
+        (efi * SECTOR, directory(efi, root, children)),
+        *files,
         # The new size: in the volume descriptor, and in the records that the
         # root directory has of itself and of its parent, which is itself.
         (PVD * SECTOR + 156 + 10, grown),
@@ -146,7 +175,7 @@ def main(argv):
         raise SystemExit("usage: iso-grub-stub.py IMAGE VENDOR")
     with Path(argv[1]).open("r+b") as image:
         add_stub(image, argv[2], first_partition(image))
-    print(f"iso-grub-stub: EFI/{argv[2]}/grub.cfg in the ISO 9660 file system of {argv[1]}")
+    print(f"iso-grub-stub: EFI/{argv[2]}/grub.cfg and EFI/BOOT/grub.cfg in the ISO 9660 file system of {argv[1]}")
 
 
 if __name__ == "__main__":

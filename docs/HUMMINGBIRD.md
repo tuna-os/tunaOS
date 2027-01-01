@@ -141,7 +141,7 @@ ABI-skewed: the `GLIBC_2.44` row above shows that skew already. Do not add one.
 
 Until then, the Gate stops the publication of the empty image. The status
 page must report that as red. It must not report it as untested (see
-`docs/ci-troubleshooting/failure-catalog.md` row 44).
+`docs/ci-troubleshooting/failures/row-044-*.md`, row 44 of the old catalog).
 
 ### COSMIC reads utah-packages as a gap filler (measured 2026-12-01)
 
@@ -176,7 +176,9 @@ main transaction, with the `tunaos-hummingbird` builds excluded.
 The operation also names
 `libjxl`. The `glycin-loaders` package in `tunaos-hummingbird` provides
 `libjxl.so.0.11` for a private copy, so dnf does not pull `libjxl` for
-`libavcodec-free`, and `ffmpeg` cannot start without it.
+`libavcodec-free`, and `ffmpeg` cannot start without it. The operation also excludes `libjxl*` from `tunaos-hummingbird`:
+utah's `libavcodec-free` needs `libjxl.so.0.12`, and the `libjxl` 0.11.2 in
+`tunaos-hummingbird` otherwise conflicts with it (run 48309629380).
 
 The same transaction excludes the `tunaos-hummingbird` `libjxl` build (0.11.2). utah's
 `libavcodec-free` needs `libjxl.so.0.12`, and dnf cannot install both builds.

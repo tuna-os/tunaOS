@@ -1,53 +1,40 @@
 #!/usr/bin/env bats
-# bonito:xfce's 2026-12-04 nightly (tunaOS run 47266027816) baked a
-# flathub.flatpakrepo with no Url= line, and verify-flatpak-remotes.sh stopped
-# the build with "points flathub at , not https://dl.flathub.org/repo/".
-# 26-packages-post.sh installed whatever `curl --fail -Z` left behind.
-# lib/fetch-flathub-repo.sh now installs the descriptor only when it points at
-# Flathub and embeds a key, retries otherwise, and fails at the download step.
-#
-# Falsification: drop the Url= check from the helper and the truncated fixture
-# below is installed, so "refuses a descriptor without Url=" fails.
+# On 2026-12-04 https://dl.flathub.org/repo/flathub.flatpakrepo answered with a
+# redirect loop and failed the marlin nightly (run 47260493206) and the Icefish
+# niri build (run 47344200167) (#5496). The descriptor is now committed, and
+# builds install that copy without the network.
 
 REPO_ROOT="$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)"
 HELPER="${REPO_ROOT}/build_scripts/lib/fetch-flathub-repo.sh"
+VENDORED="${REPO_ROOT}/build_scripts/lib/flathub.flatpakrepo"
+PIN=3371dd250e61d9e1633630073fefda153cd4426f72f4afa0c3373ae2e8fea03a
 
-setup() {
-	export FLATHUB_DESCRIPTOR_ATTEMPTS=1
-	DEST="${BATS_TEST_TMPDIR}/flathub.flatpakrepo"
-}
-
-@test "installs a descriptor that points at Flathub" {
-	printf '[Flatpak Repo]\nTitle=Flathub\nUrl=https://dl.flathub.org/repo/\nGPGKey=AAAA\n' >"${BATS_TEST_TMPDIR}/good"
-	FLATHUB_DESCRIPTOR_URL="file://${BATS_TEST_TMPDIR}/good" run "${HELPER}" "${DEST}"
+@test "installs the committed descriptor with no network" {
+	mkdir "${BATS_TEST_TMPDIR}/bin"
+	printf '#!/bin/sh\nexit 47\n' >"${BATS_TEST_TMPDIR}/bin/curl"
+	chmod +x "${BATS_TEST_TMPDIR}/bin/curl"
+	dest="${BATS_TEST_TMPDIR}/out.flatpakrepo"
+	PATH="${BATS_TEST_TMPDIR}/bin:${PATH}" run "${HELPER}" "${dest}"
 	[ "${status}" -eq 0 ]
-	grep -qx 'Url=https://dl.flathub.org/repo/' "${DEST}"
-	[ "$(stat -c %a "${DEST}")" = 644 ]
+	cmp "${VENDORED}" "${dest}"
+	[ "$(stat -c %a "${dest}")" = 644 ]
 }
 
-@test "refuses a descriptor without Url=" {
-	printf '[Flatpak Repo]\nTitle=Flathub\nGPGKey=AAAA\n' >"${BATS_TEST_TMPDIR}/bad"
-	FLATHUB_DESCRIPTOR_URL="file://${BATS_TEST_TMPDIR}/bad" run "${HELPER}" "${DEST}"
-	[ "${status}" -ne 0 ]
-	[[ "${output}" == *"no descriptor with Url=https://dl.flathub.org/repo/"* ]]
-	[ ! -e "${DEST}" ]
+@test "the committed descriptor is Flathub's, with a key" {
+	echo "${PIN}  ${VENDORED}" | sha256sum -c -
+	grep -qx 'Url=https://dl.flathub.org/repo/' "${VENDORED}"
+	grep -q '^GPGKey=.' "${VENDORED}"
 }
 
-@test "refuses a descriptor that points elsewhere or has no key" {
-	printf '[Flatpak Repo]\nUrl=https://example.org/repo/\nGPGKey=AAAA\n' >"${BATS_TEST_TMPDIR}/other"
-	FLATHUB_DESCRIPTOR_URL="file://${BATS_TEST_TMPDIR}/other" run "${HELPER}" "${DEST}"
-	[ "${status}" -ne 0 ]
-	printf '[Flatpak Repo]\nUrl=https://dl.flathub.org/repo/\n' >"${BATS_TEST_TMPDIR}/nokey"
-	FLATHUB_DESCRIPTOR_URL="file://${BATS_TEST_TMPDIR}/nokey" run "${HELPER}" "${DEST}"
-	[ "${status}" -ne 0 ]
-	[ ! -e "${DEST}" ]
-}
-
-@test "26-packages-post and tuna-flatpak-remote fetch Flathub only through the helper" {
+@test "no image build downloads the Flathub descriptor" {
+	cd "${REPO_ROOT}"
 	run grep -n 'dl.flathub.org/repo/flathub.flatpakrepo' \
-		"${REPO_ROOT}/build_scripts/26-packages-post.sh" \
-		"${REPO_ROOT}/build_scripts/desktop/tuna-flatpak-remote.sh"
-	[ "${status}" -ne 0 ]
-	grep -q 'lib/fetch-flathub-repo.sh' "${REPO_ROOT}/build_scripts/26-packages-post.sh"
-	grep -q 'lib/fetch-flathub-repo.sh' "${REPO_ROOT}/build_scripts/desktop/tuna-flatpak-remote.sh"
+		build_scripts/26-packages-post.sh \
+		build_scripts/desktop/tuna-flatpak-remote.sh \
+		build_scripts/lib/fetch-flathub-repo.sh \
+		Containerfile.ubuntu
+	[ "${status}" -eq 1 ]
+	grep -q 'lib/fetch-flathub-repo.sh' build_scripts/26-packages-post.sh
+	grep -q 'lib/fetch-flathub-repo.sh' build_scripts/desktop/tuna-flatpak-remote.sh
+	grep -qF 'flathubRepo = ../../build_scripts/lib/flathub.flatpakrepo;' icefish/modules/icefish-base.nix
 }

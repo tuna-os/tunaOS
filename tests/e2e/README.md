@@ -18,6 +18,44 @@ substantial E2E coverage, just not under this path:
   below against the `:gnome-candidate` digest. A cell whose candidate already
   is `:testing` is skipped, not passed.
 
+## Btrfs root sweep (#4906)
+
+Both ISO E2E and LUKS E2E take an `allow_btrfs` boolean input. It defaults to
+`false`, which keeps the cell's default: only the cells in `tunaos.toml`
+`[installer] btrfs_cells` opt in to btrfs. `true` opts one cell in:
+
+```bash
+gh workflow run luks-e2e.yml --repo tuna-os/tunaos \
+  -f variant=bonito -f flavor=gnome -f allow_btrfs=true
+gh workflow run iso-e2e.yml --repo tuna-os/tunaos \
+  -f variant=bonito -f flavors=gnome -f allow_btrfs=true
+```
+
+The opt-in does not force btrfs. It only lets
+[`installer-recipe-backend.sh`](../../live-iso/common/src/installer-recipe-backend.sh)
+choose it, and a run can pass on another filesystem:
+
+- A composefs image gets ext4 unless every kernel release in it has the fs-verity
+  fix (254e15591ee4): 7.3.8 or later in 7.3, or 7.4-rc2 or later.
+- EL images and wahoo (`ID=eln`) keep xfs, or ext4 with composefs. So does an
+  image whose OS family the probe does not know.
+
+Only a LUKS E2E run that installs a btrfs root qualifies a cell for
+`btrfs_cells`. Check that `luks-evidence.log`, in the
+`luks-e2e-<variant>-<flavor>` artifact, has this line:
+
+```text
+TUNAOS_LUKS_E2E_ROOT_FILESYSTEM btrfs
+```
+
+A green run alone is not enough. LUKS E2E fails when the harness has the opt-in
+and the ISO recipe lacks it. It can still pass without btrfs when the probe
+falls back, or when neither the ISO build nor the harness gets the opt-in.
+
+ISO E2E gives no btrfs evidence. It boots the live ISO and installs nothing, so
+it creates no root filesystem and does not check the recipe. It only shows that
+an ISO built with the opt-in boots.
+
 ## Installed update and rollback pilot
 
 [`scripts/installed-lifecycle-pilot.py`](../../scripts/installed-lifecycle-pilot.py)

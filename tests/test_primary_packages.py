@@ -29,7 +29,7 @@ def test_complete_ordered_profile_parity(name):
 
 
 def test_live_primary_source_owns_all_profiles():
-    assert len(r.legacy_profiles(live()))==18
+    assert len(r.legacy_profiles(live()))==19
     d=live()
     d['desktops']['gnome-debian']['packages']['apt']['required'].append('fixture-native-tool')
     # apk selects the -wolfi profile when one exists, as pacman selects -arch.
@@ -113,7 +113,7 @@ def test_supported_verifier_is_explicit():
     assert r.resolve(live(),'gnome',manager='apt',os_id='debian')['verification_supported']
     assert not r.resolve(live(),'gnome',manager='dnf',os_id='fedora',fedora=True)['verification_supported']
     with pytest.raises(r.PolicyError,match='unsupported'):
-        r.resolve(live(),'pantheon',manager='emerge',os_id='gentoo')
+        r.resolve(live(),'niri',manager='emerge',os_id='gentoo')
 
 def test_fixture_htop_intent_is_idempotent_and_measured():
     evidence={'debian':{'htop':['htop']},'gentoo':{'htop':['sys-process/htop']}}
@@ -468,7 +468,7 @@ def test_build_engine_passes_isolated_context_and_containerfile(tmp_path):
     script='''set -e
 builder() { printf '%s\\n' "$@"; }
 BUILDER=builder PLATFORM=linux/amd64 DESKTOP_FLAVOR=gnome PRE_CHUNK_TAG=fixture PULL_FLAG=--pull=never
-BUILD_ARGS=(--build-arg FIXTURE=1)
+BUILD_ARGS=(--build-arg FIXTURE=1) BUILD_LOG=/dev/null
 BUILD_CONTEXT="$1"
 BUILD_CONTAINERFILE="$1/Containerfile.debian"
 '''+block+'\nbuild_primary_image\n'

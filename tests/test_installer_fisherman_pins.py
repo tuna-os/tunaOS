@@ -93,7 +93,7 @@ def test_the_gitmodules_parser_reads_the_right_submodule() -> None:
     assert mod.audit({"gnome": got})
 
 
-# bootc-installer@prod after #351: four frontends include one shared module
+# bootc-installer after #351: four frontends include one shared module
 # file, gnome declares the module inline. Both use the `fisherman` submodule.
 SHARED_MODULE = json.dumps(
     {"name": "fisherman", "sources": [{"type": "dir", "path": "../../fisherman"}]}
@@ -133,7 +133,7 @@ def test_collect_follows_dir_sources_to_the_production_gitlink(monkeypatch):
     def fake_api(url):
         if "/contents/" in url:
             gitlinks.append(url)
-            assert url.endswith("/contents/fisherman?ref=prod")
+            assert url.endswith("/contents/fisherman?ref=dev")
             return {"sha": committed}
         if "/compare/" in url:
             return {"status": "ahead"}
@@ -161,6 +161,32 @@ def test_a_dir_source_without_a_submodule_fails_closed(monkeypatch) -> None:
     problems = mod.audit(sources)
     assert len(problems) == 5
     assert all("not a submodule" in problem for problem in problems)
+
+
+def test_fisherman_inside_the_installer_repository_passes(monkeypatch) -> None:
+    head = "a" * 40
+    files = {k: v for k, v in PROD_FILES.items() if k != ".gitmodules"}
+    files["fisherman/fisherman/go.mod"] = "module github.com/tuna-os/fisherman\n"
+
+    def fake_fetch(_repo, path, _ref):
+        if path not in files:
+            raise urllib.error.HTTPError(path, 404, "Not Found", None, None)
+        return files[path]
+
+    def fake_api(url):
+        assert url.startswith("https://api.github.com/repos/tuna-os/installer/")
+        return {"status": "ahead"} if "/compare/" in url else {"sha": head}
+
+    monkeypatch.setattr(mod, "fetch", fake_fetch)
+    monkeypatch.setattr(mod, "api_json", fake_api)
+    sources = mod.collect()
+    assert {s["resolved"] for s in sources.values()} == {head}
+    assert mod.audit(sources) == []
+
+
+def test_only_the_in_tree_folder_may_name_the_installer_repository() -> None:
+    url = "https://github.com/tuna-os/installer"
+    assert mod.audit({"kde": {"url": url, "commit": "a" * 40}})
 
 
 def test_a_dir_source_outside_the_repository_fails_closed() -> None:

@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# GNOME live session: gnome-setup, autostarted (tunaOS#4905).
+# GNOME live session: our installer on Rune (tuna-os/installer, gnome-rune/),
+# autostarted (tunaOS#4905). Tuna Desktop and the Snapper medium keep
+# gnome-setup.
 # Contract: frontends/README.md. Run by install-frontend.sh.
 set -euo pipefail
 # shellcheck disable=SC1091
@@ -9,7 +11,11 @@ source "${MEDIUM_FRONTENDS}/gnome/install-gnome-setup.sh"
 # tuna/install.sh runs this file with MEDIUM_FRONTEND_NAME=tuna: Tuna Desktop
 # is gnome-shell behind GDM, so the same files apply under its own name.
 fe_init "$1" "${MEDIUM_FRONTEND_NAME:-gnome}"
-fe_install_gnome_setup
+frontend="${MEDIUM_GNOME_FRONTEND:-rune}"
+[[ "${FE_DESKTOP}" != tuna ]] || frontend=gnome-setup
+if [[ "${frontend}" == gnome-setup ]]; then
+	fe_install_gnome_setup
+fi
 
 # GNOME starts in the Activities overview, and an autostart window maps behind
 # Shell chrome without focus or keyboard input (desktop-gnome.sh, run
@@ -51,21 +57,36 @@ fe_install 0644 "${MEDIUM_FRONTENDS}/gnome/live-settings.keyfile" \
 fe_install 0755 "${MEDIUM_FRONTENDS}/gnome/live-settings" \
 	/usr/lib/medium-live/live-setup.d/40-gnome-live-settings
 
+if [[ "${frontend}" == gnome-setup ]]; then
+	app_id=org.gnome.Setup
+	installer=/usr/libexec/medium-live-gnome-setup
+else
+	app_id=org.bootcinstaller.Installer
+	# shellcheck disable=SC1091
+	source "${MEDIUM_FRONTENDS}/rune/install-rune.sh"
+	fe_install_rune gnome "${app_id}"
+	installer="${FE_RUNE_LAUNCHER}"
+fi
+
 # A failure to load the convenience extension must not stop the install.
-fe_write 0755 /usr/libexec/medium-live-installer-gnome <<'LAUNCHEOF'
+fe_write 0755 /usr/libexec/medium-live-installer-gnome <<LAUNCHEOF
 #!/usr/bin/bash
 gnome-extensions enable tunaos-live-installer@tunaos.org ||
     echo "medium-live-installer-gnome: could not suppress the startup overview" >&2
-exec /usr/libexec/medium-live-gnome-setup "$@"
+exec ${installer} "\$@"
 LAUNCHEOF
 
-# org.gnome.Setup owns its bus name once it runs. A bus name proves the
-# process started, not that a frame reached the screen, so the signal is the
-# weakest honest claim (README, "Readiness stamp").
-fe_autostart "Install to disk" --icon org.gnome.Setup \
-	--stamp org.gnome.Setup:SetupWindow:bus-name --bus-name org.gnome.Setup \
-	-- /usr/libexec/medium-live-installer-gnome
-fe_stamp launcher
+if [[ "${frontend}" == gnome-setup ]]; then
+	# org.gnome.Setup owns its bus name once it runs. A bus name proves the
+	# process started, not that a frame reached the screen, so the signal is the
+	# weakest honest claim (README, "Readiness stamp").
+	fe_autostart "Install to disk" --icon "${app_id}" \
+		--stamp org.gnome.Setup:SetupWindow:bus-name --bus-name org.gnome.Setup \
+		-- /usr/libexec/medium-live-installer-gnome
+	fe_stamp launcher
+else
+	fe_autostart "Install to disk" --icon "${app_id}" -- /usr/libexec/medium-live-installer-gnome
+fi
 
 if [[ "${FE_DESKTOP}" == tuna ]]; then
 	# shellcheck disable=SC1091

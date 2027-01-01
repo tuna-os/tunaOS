@@ -25,18 +25,26 @@ ARG BREW_IMAGE_REF="ghcr.io/ublue-os/brew:unpinned-must-override"
 # (tuna-os/tunaos-packages#629).
 ARG UTAH_PACKAGES_IMAGE_REF="ghcr.io/projectbluefin/utah-packages:unpinned-must-override"
 # tuna-os/tunaos-packages: this project's own GNOME 50 for EL10, from the
-# gnome50-el10-x86_64 build chain, in the same shape -- a createrepo_c
+# gnome50-el10-{x86_64,aarch64} build chains, in the same shape -- a createrepo_c
 # repository inside an OCI image (/repository), pinned by digest in
 # image-versions.yaml. Only the gnome stage of an EL10 build reads it, through
 # the file:// repo declared in manifests/desktops/gnome.yaml's el10 section.
 # Bind-mounted, never copied: EL10 images do not carry the RPMs they were
 # built from.
 ARG GNOME50_EL10_PACKAGES_IMAGE_REF="ghcr.io/tuna-os/tunaos-packages:unpinned-must-override"
+ARG GNOME50_EL10_PACKAGES_AARCH64_IMAGE_REF="ghcr.io/tuna-os/tunaos-packages:unpinned-must-override"
+# Selects the EL10 GNOME repository, so an arm64 build never mounts the x86_64
+# one (tunaOS#5973). scripts/build-image-inner.sh passes it: buildah 1.46.1 fills
+# the automatic value with the HOST's architecture in the FROM below. The gnome
+# stage checks what it mounted.
+ARG TARGETARCH
 
 FROM ${COMMON_IMAGE_REF} AS common
 FROM ${BREW_IMAGE_REF} AS brew
 FROM ${UTAH_PACKAGES_IMAGE_REF} AS utah-packages
-FROM ${GNOME50_EL10_PACKAGES_IMAGE_REF} AS gnome50-el10-packages
+FROM ${GNOME50_EL10_PACKAGES_IMAGE_REF} AS gnome50-el10-packages-amd64
+FROM ${GNOME50_EL10_PACKAGES_AARCH64_IMAGE_REF} AS gnome50-el10-packages-arm64
+FROM gnome50-el10-packages-${TARGETARCH} AS gnome50-el10-packages
 
 # Context layer combines build-time dependencies and configuration files.
 # NOTE: no zirconium content here — the context stage feeds EVERY desktop
@@ -49,6 +57,7 @@ COPY system_files /files
 COPY --from=brew /system_files /files
 COPY --from=common /system_files/shared /files
 COPY system_files_overrides /overrides
+COPY icefish/keys/tuna-os.pub /icefish/keys/tuna-os.pub
 COPY build_scripts /build_scripts
 COPY manifests /manifests
 COPY tunaos.toml /tunaos.toml
@@ -110,6 +119,13 @@ ARG BUILD_SCRIPTS_HASH
 ENV BUILD_SCRIPTS_HASH=${BUILD_SCRIPTS_HASH}
 # Force layer cache invalidation when build scripts change
 RUN echo "${BUILD_SCRIPTS_HASH}" > /dev/null
+
+# Skipjack's package upgrade in 10-base-packages.sh must run again each week, but its
+# text never changes and --cache-from has no time limit. The build engine sets
+# this to the UTC ISO year and week, which changes the cache key (#6085).
+ARG PACKAGE_REFRESH_WEEK
+ENV PACKAGE_REFRESH_WEEK=${PACKAGE_REFRESH_WEEK}
+RUN echo "${PACKAGE_REFRESH_WEEK}" > /dev/null
 
 # Ensure /opt is a real directory so tmpfs mounts work in all subsequent stages
 RUN rm -rf /opt && mkdir /opt
@@ -188,6 +204,12 @@ RUN --mount=type=tmpfs,dst=/opt --mount=type=tmpfs,dst=/tmp \
 # boot without the composefs karg drops to an emergency shell).
 RUN printf '[composefs]\nenabled = no\n\n[sysroot]\nreadonly = true\n' > /usr/lib/ostree/prepare-root.conf
 
+# Release-key signature policy (#4695). A no-op unless the build turns it on.
+# Keep it after every writer of policy.json.
+ARG TUNAOS_ENFORCE_SIGPOLICY=0
+RUN --mount=type=bind,from=context,source=/,target=/run/context \
+    /run/context/build_scripts/bootc/sigpolicy.sh
+
 # ==============================================================================
 # Desktop Variant Stages
 # Each stage ends with the /opt symlink so chunkah can be run against them.
@@ -209,6 +231,7 @@ RUN --mount=type=tmpfs,dst=/opt --mount=type=tmpfs,dst=/tmp \
   --mount=type=bind,from=context,source=/,target=/run/context \
   --mount=type=bind,from=utah-packages,source=/repository,target=/run/utah-packages \
   --mount=type=bind,from=gnome50-el10-packages,source=/repository,target=/run/gnome50-el10-packages \
+  /run/context/build_scripts/checks/mounted-repo-arch.sh /run/gnome50-el10-packages && \
   /run/context/build_scripts/desktop/install-desktop.sh gnome
 # Desktop packages (e.g. redhat-release / almalinux-release / centos-stream-release)
 # can overwrite /usr/lib/os-release during install-desktop.sh, blowing away
