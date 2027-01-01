@@ -459,6 +459,9 @@ What the last step does:
 - It puts back each file of `/etc` that nobody changed after the live setup. A
   file that the install changed stays, for example one with the automatic login
   of the new account. If it still names `liveuser`, it goes back.
+- It removes `/etc/cups/subscriptions.conf` and `subscriptions.conf.O` when they
+  name `liveuser`. cupsd writes them during the live session, after `record`, so
+  the record does not list them. Clients make their subscriptions again.
 - The language, the time zone, the keyboard and the names of the computer stay.
 - It moves files that the person saved in the live session to `Live session` in
   the home of the new account. Hidden files and settings are not kept. With no
@@ -470,6 +473,10 @@ If the account or the sudo rule is still there after that, the service fails.
 `systemd-user-sessions.service` requires it, so only root can log in, and the
 next start tries again. The `seed-reboot` record of the `btrfs_migrate` lane
 fails when anything of the live session is left.
+
+`bonito:kde` run 53031087783 failed on the two cups files. The fix is `unproven`
+until a new run passes. Pantheon is `not run`: there is no btrfs GRUB Pantheon
+cell. The systemd-boot/composefs path is left to #6497.
 
 ## Initrd slot
 
