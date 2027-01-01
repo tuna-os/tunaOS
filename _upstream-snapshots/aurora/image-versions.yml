@@ -3,19 +3,19 @@ images:
   - name: kde
     image: quay.io/fedora-remix-atomic-desktops-preview/kde
     tag: 45
-    digest: sha256:ec7aae68668e3b7e4ac4a4f4ca991513e38da1eb0243ade72e3e71f36181ead9
+    digest: sha256:d78cce8b9debe9e26cc46dbc0d5e62e7c13c7b241d6100a25d0f1f0cb8d7667e
 
   # https://github.com/get-aurora-dev/common
   - name: common
     image: ghcr.io/get-aurora-dev/common
     tag: latest
-    digest: sha256:38bc5b9e2e6779deefba811f33a653f59a62cc9a205098836c8af9ae388a95e6
+    digest: sha256:3fe896fe7812588a84b95bb0cafb34d188d05c242695aa6887006f01b5e2af7a
 
   # https://github.com/ublue-os/brew
   - name: brew
     image: ghcr.io/ublue-os/brew
     tag: latest
-    digest: sha256:9f9c790be806940be501d8d1e5d078bb2ad15f32ced5b38bbc85bbc364b8663f
+    digest: sha256:f5b0c3d5be70de99294f41517ab95d1d63724ef46e04da8f904272985bffbe0d
 
   # https://github.com/coreos/chunkah
   - name: chunkah
