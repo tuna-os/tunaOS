@@ -110,6 +110,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `rpak-smoke.yml` | post-merge | rpak smoke | manual | — |
 | `scheduled-failure-alert.yml` | post-merge | Scheduled failure alert | workflow completion | — |
 | `scorecard.yml` | post-merge + scheduled | Scorecard supply-chain security | `38 0 * * 4`, branch_protection_rule | — |
+| `sigpolicy-vm.yml` | PR-deterministic + post-merge | Signature policy VM test | each PR, manual | — |
 | `snapshot-upstreams.yml` | post-merge + scheduled | Snapshot upstreams | `10 9 * * 1`, manual | — |
 | `test.yml` | PR-deterministic + post-merge | `builds` | merge queue, push, manual, caller cadence | `builds`: 2d |
 | `tuna-pr-images.yml` | PR-deterministic | Tuna PR images | each PR, caller cadence | — |

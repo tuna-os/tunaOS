@@ -88,7 +88,11 @@ publish turns it on:
    this way yet.
 2. A VM test must show that `bootc upgrade` and
    `bootc switch --enforce-container-sigpolicy` accept a signed image and reject
-   an unsigned one.
+   an unsigned one. The test exists:
+   [`sigpolicy-vm.yml`](.github/workflows/sigpolicy-vm.yml) runs
+   [`scripts/sigpolicy-vm-test.py`](scripts/sigpolicy-vm-test.py), with a
+   throwaway key and a registry on the runner. This condition stays open until a
+   CI run shows that it passes.
 3. Users must be told that older tags without a key signature, and `-candidate`
    tags, are refused once enforcement is on.
 
