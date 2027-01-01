@@ -73,14 +73,14 @@ def judge_safe(rc: int, receipt: str | None, package: str) -> str | None:
 
 
 def judge_protected(rc: int, log: str) -> str | None:
-    """None when the build was refused as `protected`, else the reason it did not."""
+    """None when every refusal code in the failed build is `protected`, else the reason it did not."""
     if rc == 0:
         return "the protected build succeeded; the protected package was removed"
     codes = error_codes(log)
-    if "protected" in codes:
+    if codes and all(code == "protected" for code in codes):
         return None
     return (
-        f"the protected build failed with {', '.join(codes) or 'no ::error:: code'}, not protected"
+        f"the protected build failed with {', '.join(codes) or 'no ::error:: code'}, not only protected"
     )
 
 

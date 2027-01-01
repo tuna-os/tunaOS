@@ -12,7 +12,7 @@ published) builds the stock base of `yellowfin` and `grouper`, then two images
 from it through `build_scripts/30-image-packages.sh`, with a temporary
 `image-packages.tsv` (`scripts/removal-build-check.py`). A safe removal must
 succeed and write `usr/share/tunaos/package-removal.tsv`; a protected package
-(`bootc`) must fail with `::error::protected`. Any other code fails the leg.
+(`bootc`) must fail with `::error::protected`. Any other code, alone or alongside `protected`, fails the leg.
 Grouper's stock base ends in `build_scripts/bootc/mount-system.sh`, which runs
 `rm -rf /var`. The check recreates apt's state directories
 (`/var/lib/apt/lists/partial`, `/var/cache/apt/archives/partial`, `/var/log/apt`)

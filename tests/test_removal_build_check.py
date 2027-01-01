@@ -30,6 +30,12 @@ def test_other_code_fails_protected_case():
     assert reason and "contract-unowned" in reason
 
 
+def test_mixed_codes_fail_protected_case():
+    log = "::error::protected: bootc\n::error::contract-unowned: /usr/bin/bootc\n"
+    reason = CHECK.judge_protected(1, log)
+    assert reason and "contract-unowned" in reason
+
+
 def test_protected_build_that_succeeds_or_has_no_code_fails():
     assert CHECK.judge_protected(0, "::error::protected: x") is not None
     assert "no ::error:: code" in CHECK.judge_protected(1, "boom")
