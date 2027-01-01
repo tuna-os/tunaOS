@@ -42,7 +42,8 @@ Known gaps in the validator, so no case here covers these:
   `CatalogError`. A keyring path that names a directory raises
   `IsADirectoryError`.
 - A lone surrogate in `source_text` raises `UnicodeEncodeError`.
-- A catalog with no source with the id `trixie` raises `StopIteration`.
+- A catalog with no source whose id is the catalog's release raises
+  `StopIteration`.
 - The values of `observed_at` and `upstream_artifact_commit` are not checked.
 - A file size can be a float, such as `27.0`.
 
@@ -53,5 +54,7 @@ These rejections work, but the corpus has no case for them:
 - An observation or keyring path that is not a regular file. A case needs a
   FIFO or a device, which git cannot store.
 - An input larger than 1 MiB. The file is too large to keep in the tree.
+- The Ubuntu rules, such as `sources_list_text`. All cases here are Debian;
+  `tests/test_package_catalog_grouper.py` covers Ubuntu.
 
 A pass on these fixtures is not build, boot or install evidence.

@@ -67,7 +67,7 @@ environment:
   XDG_DATA_HOME: $SNAP_USER_COMMON/.local/share
   XDG_STATE_HOME: $SNAP_USER_COMMON/.local/state
   PATH: "$SNAP/usr/bin:$SNAP/usr/libexec:$SNAP/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-  LD_LIBRARY_PATH: "$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/mutter-18:$SNAP/usr/lib:$SNAP/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$SNAP/lib"
+  LD_LIBRARY_PATH: "$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/mutter-18:$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/pulseaudio:$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/libproxy:$SNAP/usr/lib/gnome-settings-daemon-50:$SNAP/usr/lib:$SNAP/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$SNAP/lib"
   XDG_DATA_DIRS: "$SNAP/usr/share:/usr/share"
   XDG_CONFIG_DIRS: "$SNAP/etc/xdg"
   GSETTINGS_SCHEMA_DIR: "$SNAP/usr/share/glib-2.0/schemas"
@@ -88,6 +88,13 @@ layout:
     bind: $SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/mutter-18
   /usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/wingpanel-9:
     bind: $SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/wingpanel-9
+  /usr/share/backgrounds:
+    bind: $SNAP/usr/share/backgrounds
+  /etc/gtk-4.0:
+    bind: $SNAP/etc/gtk-4.0
+  # GTK 4 / gdk-pixbuf load images through glycin-loaders (/usr/libexec).
+  /usr/libexec/glycin-loaders:
+    bind: $SNAP/usr/libexec/glycin-loaders
   /usr/share/fonts:
     bind: $SNAP/usr/share/fonts
   /etc/fonts:
@@ -145,6 +152,7 @@ parts:
     plugin: nil
     build-packages:
       - libglib2.0-bin
+      - shared-mime-info
     stage-packages:
       - gala
       - io.elementary.wingpanel
@@ -156,7 +164,11 @@ parts:
       - io.elementary.panel.sound
       - elementary-default-settings
       - elementary-icon-theme
+      - adwaita-icon-theme
+      - hicolor-icon-theme
       - gsettings-desktop-schemas
+      - glycin-loaders
+      - bubblewrap
       - dbus-bin
       - dbus-daemon
       - dconf-gsettings-backend
@@ -174,4 +186,8 @@ parts:
       - shared-mime-info
     override-prime: |
       craftctl default
+      mkdir -p usr/share/backgrounds
       glib-compile-schemas usr/share/glib-2.0/schemas
+      # wingpanel IndicatorManager loads .so modules only when GIO classifies
+      # them as application/x-sharedlib, which needs the compiled MIME cache.
+      update-mime-database usr/share/mime

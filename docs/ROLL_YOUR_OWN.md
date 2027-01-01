@@ -81,7 +81,7 @@ next leftover; clear them in this order (measured on a fork that kept only
 | `[tuna_rollout.<id>]` | every rollout record needs its variant |
 | `[flavor_metadata.<flavor>]` for each flavor no remaining variant has | the table must cover exactly the flavor ids that remain |
 | The variant under `[[iso_builder.selection.facets.values]]` of the `base` facet, and each `desktop` or `edition` value that no remaining flavor uses | the ISO Builder cannot offer what the matrix lacks |
-| `[package_catalogs.<id>]` whose `variant` is the one you removed (`debian-trixie` names `flounder`) | a catalog needs its variant |
+| `[package_catalogs.<id>]` whose `variant` is the one you removed (`debian-trixie` names `flounder`, `ubuntu-resolute` names `grouper`) | a catalog needs its variant |
 | `iso_builder.default_selection` and `[[iso_builder.selection.recommendations]]`, if they name it | the default must be a cell that builds |
 
 Two leftovers are not `validate` errors. `[[sibling_images]]` lists TunaOS's own
@@ -285,8 +285,9 @@ repositories = [{ id = "acme", url = "https://repo.acme.example/el10", key_url =
 
 Use the native package name of each variant's package manager. Gentoo needs
 `category/name`, so put names that differ by distribution under the variant.
-Repositories work on dnf and zypper only, and each needs a GPG key. Removals
-are not supported yet. Run `python3 scripts/config.py generate-image-packages`;
+Repositories work on dnf and zypper only, and each needs a GPG key. No variant
+accepts `remove` yet: `yellowfin` and `grouper` have no passing
+[removal evidence](removal-evidence/README.md). Run `python3 scripts/config.py generate-image-packages`;
 `just check` fails if a name does not suit a variant's package manager. The
 list of base packages stays in `build_scripts/20-packages.sh`.
 

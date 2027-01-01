@@ -16,7 +16,10 @@
 #               the profile DTB, and the kernel-install hook that places it for
 #               later kernels is installed
 #   initramfs   every profile driver that is a module of this kernel, and every
-#               profile dracut module, is in the initramfs; no omitted driver is
+#               profile dracut module and firmware file, is in the initramfs;
+#               no omitted driver is
+#   files       every file of system_files_overrides/hardware-<id> is in the
+#               image unchanged
 #   packages    every profile dnf package is installed, each package the image
 #               adds over its parent is a profile package or one that they
 #               Require or Recommend, and nothing was removed
@@ -99,9 +102,19 @@ fi
 mapfile -t kargs < <(jq -r '.kargs[]?' <<<"$profile")
 mapfile -t arches < <(jq -r '.architectures[]?' <<<"$profile")
 dtb="$(jq -r '.devicetree.dtb // ""' <<<"$profile")"
-drivers="$(jq -r '((.initramfs.add_drivers // []) + (.initramfs.kms_drivers // [])) | unique | join(" ")' <<<"$profile")"
+drivers="$(jq -r '((.initramfs.add_drivers // []) + (.initramfs.kms_drivers // []) + (.initramfs.early_drivers // [])) | unique | join(" ")' <<<"$profile")"
 omitted="$(jq -r '(.initramfs.omit_drivers // []) | join(" ")' <<<"$profile")"
 dracut_modules="$(jq -r '(.initramfs.dracut_modules // []) | join(" ")' <<<"$profile")"
+initramfs_firmware="$(jq -r '(.initramfs.firmware // []) | join(" ")' <<<"$profile")"
+# The files that hardware-profile.sh copies into the image, one per line:
+# "<sha256> <path>", or "-> <target> <path>" for a link.
+overrides="${TUNAOS_HARDWARE_OVERRIDES:-system_files_overrides}/hardware-${id}"
+want_files=""
+if [[ -d "$overrides" ]]; then
+	want_files="$(cd "$overrides" && find . \( -type f -o -type l \) -printf '%y %l %P\n' | LC_ALL=C sort | while read -r type rest; do
+		if [[ "$type" == l ]]; then echo "-> ${rest}"; else echo "$(sha256sum <"$rest" | cut -d' ' -f1) /${rest}"; fi
+	done | sed -E 's#^(-> [^ ]+) #\1 /#')"
+fi
 want_kargs="kargs = [$(printf '"%s", ' "${kargs[@]}" | sed 's/, $//')]"
 want_arches="match-architectures = [$(printf '"%s", ' "${arches[@]}" | sed 's/, $//')]"
 
@@ -140,16 +153,30 @@ if [[ -z "$listing" ]]; then echo "FAIL initramfs: lsinitrd read nothing from ${
 	done
 	modules="$(sed -n '/^dracut modules:/,/^=\{10,\}/p' <<<"$listing")"
 	for m in $DRACUT_MODULES; do grep -qx "$m" <<<"$modules" || missing+=("dracut:$m"); done
+	for f in $INITRAMFS_FIRMWARE; do grep -qE "${f#/}(\.xz|\.zst)?$" <<<"$listing" || missing+=("$f"); done
 	leaked=()
 	for d in $OMITTED; do grep -qE "/${d//[-_]/[-_]}\.ko" <<<"$listing" && leaked+=("$d"); done
 	if ((${#missing[@]} + ${#leaked[@]})); then echo "FAIL initramfs: missing ${missing[*]:-none}; omitted but present ${leaked[*]:-none}"
-	else echo "PASS initramfs: ${present} profile modules and dracut modules ${DRACUT_MODULES:-none}; ${OMITTED:-no} drivers omitted, $(stat -c %s "${mod}/initramfs.img") bytes"; fi
+	else echo "PASS initramfs: $(wc -w <<<"$INITRAMFS_FIRMWARE") firmware files, ${present} profile modules and dracut modules ${DRACUT_MODULES:-none}; ${OMITTED:-no} drivers omitted, $(stat -c %s "${mod}/initramfs.img") bytes"; fi
+fi
+
+if [[ -n "$WANT_FILES" ]]; then
+	wrong=() right=0
+	while read -r first second third; do
+		if [[ "$first" == "->" ]]; then
+			if [[ "$(readlink "$third")" == "$second" && -e "$third" ]]; then right=$((right + 1)); else wrong+=("$third"); fi
+		elif [[ "$(sha256sum <"$second" 2>/dev/null | cut -d' ' -f1)" == "$first" ]]; then right=$((right + 1))
+		else wrong+=("$second"); fi
+	done <<<"$WANT_FILES"
+	if ((${#wrong[@]})); then echo "FAIL files: missing or changed: ${wrong[*]}"
+	else echo "PASS files: ${right} profile files are in the image unchanged"; fi
 fi
 EOF
 )"
 results="$("$PODMAN" run --rm --platform "$PLATFORM" --entrypoint /bin/bash \
 	-e ID="$id" -e DTB="$dtb" -e DRIVERS="$drivers" -e OMITTED="$omitted" \
 	-e DRACUT_MODULES="$dracut_modules" -e WANT_KARGS="$want_kargs" -e WANT_ARCHES="$want_arches" \
+	-e INITRAMFS_FIRMWARE="$initramfs_firmware" -e WANT_FILES="$want_files" \
 	-e WANT_KARGS_LIST="${kargs[*]}" "$image" -c "$inner")"
 printf '%s\n' "$results"
 grep -q '^FAIL ' <<<"$results" && failed=1

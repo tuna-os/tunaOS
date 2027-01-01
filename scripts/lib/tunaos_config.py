@@ -93,8 +93,9 @@ PACKAGE_DELTA_KEYS = ('add', 'optional', 'repositories')
 # Portage and unknown managers are rejected before anything runs.
 REMOVAL_FAMILIES = ('dnf', 'apt')
 REMOVAL_ARCH_SUFFIX = re.compile(r"\.(x86_64|aarch64|noarch|i[3-6]86|ppc64le|s390x|armv7hl|src)\Z")
-# Reviewed admission data: variant -> evidence record id (PR-8). Empty until a
-# cell has E1-E6 evidence attached; every removal is rejected while it is.
+# Reviewed admission data: variant -> docs/removal-evidence/<variant>.json (PR-8).
+# tests/test_removal_admission.py requires a pass at every level, for every
+# flavor and platform that the variant builds.
 REMOVAL_ADMISSION = {}
 PACKAGE_NAME = r"[A-Za-z0-9][A-Za-z0-9+_.-]*"
 PACKAGE_NAMES = {'apt': re.compile(r"[a-z0-9][a-z0-9+.-]*\Z"),
@@ -119,7 +120,7 @@ PLATFORM_ARCHITECTURES = {'linux/amd64': 'x86_64', 'linux/amd64/v2': 'x86_64', '
                           'linux/arm64': 'aarch64'}
 HARDWARE_KEYS = ('architectures', 'package_managers', 'kernel', 'kargs', 'packages', 'repos', 'conflicts',
                  'initramfs', 'devicetree', 'require')
-HARDWARE_INITRAMFS = ('kms_drivers', 'add_drivers', 'omit_drivers', 'dracut_modules')
+HARDWARE_INITRAMFS = ('kms_drivers', 'add_drivers', 'early_drivers', 'omit_drivers', 'dracut_modules', 'firmware')
 HARDWARE_REQUIRE = ('kconfig', 'kconfig_optional', 'modules', 'firmware')
 # Only dnf has a repository and kernel-swap implementation in hardware-profile.sh.
 HARDWARE_REPO_MANAGERS = ('dnf',)
@@ -411,7 +412,7 @@ def validate_hardware_profile(name, profile):
     if 'initramfs' in profile:
         table(profile['initramfs'], HARDWARE_INITRAMFS, (), where + '.initramfs')
         for key, values in profile['initramfs'].items():
-            hardware_list(values, f'{where}.initramfs.{key}', MODULE_NAME)
+            hardware_list(values, f'{where}.initramfs.{key}', FIRMWARE_PATH if key == 'firmware' else MODULE_NAME)
     if 'devicetree' in profile:
         devicetree = profile['devicetree']
         table(devicetree, ('dtb', 'select'), ('dtb',), where + '.devicetree')

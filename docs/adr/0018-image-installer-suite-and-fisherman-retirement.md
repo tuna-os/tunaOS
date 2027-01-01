@@ -1,12 +1,14 @@
 # ADR 0018: Image-based installer suite, and conditional retirement of the fisherman recipe path and bootc-installer
 
-- Status: accepted (conditional). The retirement takes effect only after the
-  suite meets every exit criterion below.
+- Status: accepted. The image-based medium is the default install path. The
+  exit criteria below are follow-up work, not a gate.
 - Date: 2026-11-22
 - Approval: the maintainer made the decisions in this ADR on 2026-11-22 and
   asked for this record. The epic records the decisions:
   [#4905](https://github.com/tuna-os/tunaOS/issues/4905).
 - Issue: [#4905](https://github.com/tuna-os/tunaOS/issues/4905)
+- Amended: 2026-12-17, on what is the default. See
+  [Amendment](#amendment-2026-12-17-the-medium-is-the-default).
 - Amended: 2026-12-31, on which frontend each desktop uses. See
   [Amendment](#amendment-2026-12-31-frontends-on-rune).
 - Amended: 2026-12-31, on which apps keep the recipe pipeline. See
@@ -80,7 +82,9 @@ ISO carries. After the install, the machine must reboot.
    is compatible with `io.systemd.SysInstall`, so gnome-setup works with no
    change. It adds `io.tunaos.Fisherman` for the native frontends
    ([fisherman#512](https://github.com/tuna-os/fisherman/issues/512)).
-5. **Retire the old path when the suite succeeds.** That is the recipe
+5. **Retire the old path when the suite succeeds.** (The
+   [amendment of 2026-12-17](#amendment-2026-12-17-the-medium-is-the-default)
+   replaces the default and the gate in this item.) The old path is the recipe
    pipeline that runs `bootc install to-filesystem`, and upstream
    bootc-installer. Until then, the ISO, the recipe pipeline and
    bootc-installer stay the default. They also stay the only path that a
@@ -92,6 +96,9 @@ ISO carries. After the install, the machine must reboot.
 
 ## Exit criteria
 
+These were the gate of the first decision. Since the
+[amendment of 2026-12-17](#amendment-2026-12-17-the-medium-is-the-default)
+they are follow-up work on [#4905](https://github.com/tuna-os/tunaOS/issues/4905).
 The suite succeeds when all of these are true at the same time:
 
 - **CI.** The parallel image-installer track
@@ -142,7 +149,8 @@ The suite succeeds when all of these are true at the same time:
 
 1. The new suite becomes the default medium. The ISO and recipe path stays
    available as a fallback for two `:stable` promotions
-   ([ADR 0016](0016-testing-and-stable-image-rings.md)).
+   ([ADR 0016](0016-testing-and-stable-image-rings.md)). The
+   [amendment of 2026-12-17](#amendment-2026-12-17-the-medium-is-the-default) says how to count them.
 2. We remove the ISO and recipe path from CI, the release workflows, the
    docs and the image pins. That includes `live-iso/`, the fisherman bats and
    regression tests, `scripts/iso-e2e.sh`, `scripts/check-installer-fisherman-pins.py`,
@@ -192,10 +200,34 @@ update this ADR.
 - Each desktop has a fixed Flatpak set, which CI bakes into the medium. The
   medium takes no per-user customisation. Users add apps from Flathub after
   the install. The suite retires the old customise flow.
-- ghcr.io storage grows by one signed image per promoted cell and ring.
-  We must set a retention rule.
+- ghcr.io storage grows by one signed image per published cell. Retention
+  keeps five dated media for each cell and never deletes the digest of the
+  undated tag ([IMAGE-INSTALLER.md](../IMAGE-INSTALLER.md#publish)).
 - The medium's ESP must hold the live kernel, because a CD boot cannot read
   a separate `/boot`.
+
+## Amendment, 2026-12-17: the medium is the default
+
+- **The maintainer decided, on 2026-12-17:** the image-based medium is the
+  default install path for every supported cell. This overrides the gate of
+  decision item 5. Each exit criterion that is still open is follow-up work.
+- **The maintainer decided, on 2026-12-22:** TunaOS publishes no ISO and no disk
+  image to download. People make install media in Escape Hatch or in the
+  browser builder, which write the signed medium from ghcr.io.
+- **The fallback** is the old live ISO, which the browser builder makes on the
+  user's own computer. It is for a cell that has no published medium. It is not
+  a download.
+- **Counting the fallback window.** Claude proposed this rule, and the
+  maintainer has not ruled on it. `:stable` promotions are per cell, so the
+  window is too. It starts when CI publishes the first medium of that cell with
+  the installer that this ADR names for its desktop. It ends after two
+  promotions of that cell. A cell with no such medium keeps its fallback.
+- **Publishing.** The Sunday run of `image-installer.yml` publishes the medium
+  of each cell that passes all seven stages from USB and CD, while the
+  repository variable `INSTALLER_MEDIUM_PUBLISH` is `true`. The owner sets that
+  variable. Without it, only a dispatch that the owner approved publishes.
+- **What does not change:** the retirement steps, and the recipe pipeline that
+  the apps in tuna-os/escape-hatch still use.
 
 ## Amendment, 2026-12-31: frontends on Rune
 

@@ -111,15 +111,21 @@ A regression test fails if the rule is missing.
   - A held variant (`build_image = false` on its `tuna` flavor). The run is green
     but builds nothing.
   - `grouper`. Its PR also changes `snapper/Containerfile`. Check Build Snapper.
+    It also needs the refresh below.
   - `flounder`. Its PR also changes the toolchain, and needs the refresh below.
 - When you hold a variant, end a hold or pin a new variant, update the two branch
   lists in the workflow, for both branch prefixes.
   `tests/test_renovate_gated_automerge.py` fails until they are correct.
 - The org limit of three open Renovate PRs also applies to these PRs. Merge or
   close them, or they hold back other updates.
-- A `debian:trixie` update fails Unit Tests until you refresh the package
-  observation. Use `scripts/observe-package-base.py`, then
-  `scripts/refresh-package-observation.py`.
+- A `debian:trixie` (`flounder`) or `ubuntu:resolute` (`grouper`) update fails
+  Unit Tests until you refresh the package observations. Run these commands in
+  this order, with `--catalog debian-trixie` or `--catalog ubuntu-resolute`:
+
+  ```sh
+  python3 scripts/observe-package-base.py --catalog ubuntu-resolute --write
+  python3 scripts/refresh-package-observation.py --catalog ubuntu-resolute --write
+  ```
 
 ### The daily bump workflow
 

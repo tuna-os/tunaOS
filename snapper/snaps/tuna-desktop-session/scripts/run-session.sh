@@ -29,6 +29,11 @@ if [ -s "$fc" ]; then
 	export FONTCONFIG_FILE="$fc"
 fi
 
+if [ ! -f "$XDG_CONFIG_HOME/gtk-4.0/gtk.css" ] && [ -f "$SNAP/etc/xdg/gtk-4.0/gtk.css" ]; then
+	mkdir -p "$XDG_CONFIG_HOME/gtk-4.0"
+	cp "$SNAP/etc/xdg/gtk-4.0/gtk.css" "$XDG_CONFIG_HOME/gtk-4.0/gtk.css"
+fi
+
 echo "tuna-desktop-session: starting tuna-session (uid $(id -u), runtime ${XDG_RUNTIME_DIR:-unset})"
 # The compositor names its socket tuna-nested-<pid> by default. snapd lets a
 # confined app reach only wayland-<number> (#6005).

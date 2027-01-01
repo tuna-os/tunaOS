@@ -10,9 +10,10 @@ result.
 
 The copy is not an initrd hook. `fishermand` runs `systemd-repart` with
 `CopyBlocks=` definitions on the medium's PARTUUIDs. The root lands in
-LUKS2 with a transient key. The daemon then enrolls the user passphrase and a
-recovery key, mounts the copy, writes its UUIDs, removes the live entry,
-and grows the root. See `fisherman/internal/repart` and
+LUKS2 with a transient key. The daemon then enrolls the user passphrase, if there
+is one, and a recovery key. With a TPM only, the recovery key replaces the install
+key. In `SysInstall.Run` the frontend enrolls the recovery key instead. The daemon
+then mounts the copy, writes its UUIDs, removes the live entry, and grows the root. See `fisherman/internal/repart` and
 `internal/postfix` in `tuna-os/fisherman` at the `fisherman_ref` that
 `tunaos.toml` pins.
 

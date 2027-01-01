@@ -7042,7 +7042,10 @@ package_managers = ["dnf", "pacman"]
 kernel = "stock"
 # Pointer authentication is broken in the firmware, and unused clocks and
 # power domains must stay on until their drivers load or display and USB drop.
-kargs = ["arm64.nopauth", "clk_ignore_unused", "pd_ignore_unused"]
+# Linux sees no TPM on this laptop: without tpm2_wait=0 the boot waits 90 seconds
+# for one, and an encrypted disk ends in emergency mode (measured on an X13s
+# with Ohio, #3368).
+kargs = ["arm64.nopauth", "clk_ignore_unused", "pd_ignore_unused", "systemd.tpm2_wait=0"]
 
 [hardware.x13s.packages]
 # Adreno 690 (qcom/a660_*) and the board's DSP, audio topology and battery
@@ -7066,10 +7069,23 @@ add_drivers = [
   "phy_qcom_snps_femto_v2", "pinctrl_sc8280xp_lpass_lpi", "pmic_glink",
   "pmic_glink_altmode", "pwm_bl", "pwrseq_core", "pwrseq_qcom_wcn", "q6apm_dai",
   "q6apm_lpass_dais", "q6prm", "q6prm_clocks", "qcom_pm8008_regulator",
-  "qcom_battmgr", "qcom_camss", "qcom_common", "qcom_pm8008", "qcom_pon",
-  "qcom_q6v5_pas", "qcom_rng", "qcom_spmi_adc5", "qcom_spmi_adc_tm5",
+  "qcom_battmgr", "qcom_common", "qcom_pm8008", "qcom_pon",
+  "qcom_rng", "qcom_spmi_adc5", "qcom_spmi_adc_tm5",
   "qcom_spmi_temp_alarm", "qcom_stats", "qcom_wdt", "qrtr", "qrtr_smd",
   "rtc_pm8xxx", "typec", "videocc_sm8350",
+]
+# The DSP driver asks for its firmware once. In an initramfs without that
+# firmware the request fails and is not repeated, so the DSPs stay off: no sound,
+# battery status or USB-C orientation. Starting the audio DSP also disconnects
+# USB-C disks for about 2 seconds, so load it before a USB root is mounted.
+# dracut does both itself from 111-2.fc45 on (rhbz#2524935); Fedora 44 has 108.
+early_drivers = ["qcom_q6v5_pas"]
+# The names come from the laptop's device tree, which dracut 108 does not read.
+firmware = [
+  "/usr/lib/firmware/qcom/sc8280xp/LENOVO/21BX/qcadsp8280.mbn",
+  "/usr/lib/firmware/qcom/sc8280xp/LENOVO/21BX/qccdsp8280.mbn",
+  "/usr/lib/firmware/qcom/sc8280xp/LENOVO/21BX/qcdxkmsuc8280.mbn",
+  "/usr/lib/firmware/qcom/sc8280xp/LENOVO/21BX/qcslpi8280.mbn",
 ]
 # GPUs this laptop does not have pull in their firmware (NVIDIA GSP alone is
 # about 100M); the boot set must fit an ESP shared with postmarketOS.
@@ -8001,6 +8017,99 @@ components = ["main"]
 declaration_url = "https://pkgs.tailscale.com/stable/debian/trixie.tailscale-keyring.list"
 declaration_sha256 = "5a1b21b30892bf22fb5d7c4f52fefe9b65efda2100e82abba2e0849da2a2264b"
 keyring_url = "https://pkgs.tailscale.com/stable/debian/trixie.noarmor.gpg"
+keyring = "config/package-keys/tailscale-trixie.gpg"
+keyring_sha256 = "3e03dacf222698c60b8e2f990b809ca1b3e104de127767864284e6c228f1fb39"
+primary_fingerprints = ["2596A99EAAB33821893C0A79458CA832957F5868"]
+clock_skew_seconds = 10
+freshness = { mode = "signed-date", max_age_seconds = 604800 }
+
+[package_catalogs.ubuntu-resolute]
+schema_version = 2
+coverage = "configured-target"
+variant = "grouper"
+family = "apt"
+os_id = "ubuntu"
+release = "resolute"
+platforms = ["linux/amd64"]
+flavors = ["gnome"]
+observed_base_image = "docker.io/library/ubuntu:resolute@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd"
+source_observation = "config/package-observations/grouper-amd64.json"
+source_observation_sha256 = "56e5412e86f5811d66b67e4e261e148baed984ae08e3b0303b4391ad361fba6d"
+target_observation = "config/package-observations/grouper-target-amd64.json"
+target_observation_sha256 = "79749b64e6ec3a9bf4797e2b60bf15e4c55dc2c881dd291ef65dec915a680de2"
+
+[[package_catalogs.ubuntu-resolute.sources]]
+id = "resolute"
+role = "base"
+uri = "https://archive.ubuntu.com/ubuntu/"
+suite = "resolute"
+origin = "Ubuntu"
+label = "Ubuntu"
+codename = "resolute"
+components = ["main", "restricted", "universe", "multiverse"]
+keyring = "config/package-keys/ubuntu-resolute.gpg"
+keyring_sha256 = "80a36b0a6de2f69f49d2df75ef473ccde121e9e190b9ea01d20a4f63778d5c31"
+primary_fingerprints = ["F6ECB3762474EDA9D21B7022871920D1991BC93C"]
+clock_skew_seconds = 10
+freshness = { mode = "pinned-release", inrelease_sha256 = "45f95ce276cdba3e41870516a130e03c58b8b7a79e9546b0efe9e526d255740c" }
+
+[[package_catalogs.ubuntu-resolute.sources]]
+id = "resolute-updates"
+role = "base"
+uri = "https://archive.ubuntu.com/ubuntu/"
+suite = "resolute-updates"
+origin = "Ubuntu"
+label = "Ubuntu"
+codename = "resolute"
+components = ["main", "restricted", "universe", "multiverse"]
+keyring = "config/package-keys/ubuntu-resolute.gpg"
+keyring_sha256 = "80a36b0a6de2f69f49d2df75ef473ccde121e9e190b9ea01d20a4f63778d5c31"
+primary_fingerprints = ["F6ECB3762474EDA9D21B7022871920D1991BC93C"]
+clock_skew_seconds = 10
+freshness = { mode = "signed-date", max_age_seconds = 604800 }
+
+[[package_catalogs.ubuntu-resolute.sources]]
+id = "resolute-backports"
+role = "base"
+uri = "https://archive.ubuntu.com/ubuntu/"
+suite = "resolute-backports"
+origin = "Ubuntu"
+label = "Ubuntu"
+codename = "resolute"
+components = ["main", "restricted", "universe", "multiverse"]
+keyring = "config/package-keys/ubuntu-resolute.gpg"
+keyring_sha256 = "80a36b0a6de2f69f49d2df75ef473ccde121e9e190b9ea01d20a4f63778d5c31"
+primary_fingerprints = ["F6ECB3762474EDA9D21B7022871920D1991BC93C"]
+clock_skew_seconds = 10
+freshness = { mode = "signed-date", max_age_seconds = 604800 }
+
+[[package_catalogs.ubuntu-resolute.sources]]
+id = "resolute-security"
+role = "base"
+uri = "https://security.ubuntu.com/ubuntu/"
+suite = "resolute-security"
+origin = "Ubuntu"
+label = "Ubuntu"
+codename = "resolute"
+components = ["main", "restricted", "universe", "multiverse"]
+keyring = "config/package-keys/ubuntu-resolute.gpg"
+keyring_sha256 = "80a36b0a6de2f69f49d2df75ef473ccde121e9e190b9ea01d20a4f63778d5c31"
+primary_fingerprints = ["F6ECB3762474EDA9D21B7022871920D1991BC93C"]
+clock_skew_seconds = 10
+freshness = { mode = "signed-date", max_age_seconds = 604800 }
+
+[[package_catalogs.ubuntu-resolute.sources]]
+id = "tailscale"
+role = "build"
+uri = "https://pkgs.tailscale.com/stable/ubuntu/"
+suite = "noble"
+origin = "Tailscale"
+label = "Tailscale"
+codename = "noble"
+components = ["main"]
+declaration_url = "https://pkgs.tailscale.com/stable/ubuntu/noble.tailscale-keyring.list"
+declaration_sha256 = "e95b581a3d0d34614731b867339b48e312c0db16e4b788b736d759f95669e7d9"
+keyring_url = "https://pkgs.tailscale.com/stable/ubuntu/noble.noarmor.gpg"
 keyring = "config/package-keys/tailscale-trixie.gpg"
 keyring_sha256 = "3e03dacf222698c60b8e2f990b809ca1b3e104de127767864284e6c228f1fb39"
 primary_fingerprints = ["2596A99EAAB33821893C0A79458CA832957F5868"]

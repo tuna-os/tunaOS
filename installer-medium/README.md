@@ -1,7 +1,8 @@
 # installer-medium: build the hybrid installer medium
 
 CI builds the hybrid medium once per cell and publishes it as an OCI image
-for the installer. CI signs the image. Builders only fetch, verify, and write it. Never run
+for the installer. CI signs the image. It is the
+[default install path](../docs/adr/0018-image-installer-suite-and-fisherman-retirement.md#amendment-2026-12-17-the-medium-is-the-default). Builders only fetch, verify, and write it. Never run
 an image build locally; CI owns `bootc install`, `systemd-repart`, and
 `btrfstune -S`.
 

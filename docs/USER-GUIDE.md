@@ -111,7 +111,7 @@ runs that back each cell.
 
 ## 3. Installing
 
-### Option A — ISO installer
+### Option A — USB installer (default)
 
 TunaOS does not publish ISO files. Make the installer yourself, in one of two
 ways:
@@ -311,6 +311,10 @@ Not yet tested on an X13s:
 - Secure Boot;
 - the EL2 devicetree;
 - upgrade and rollback.
+
+The camera is off, because with this kernel the first picture can reset the
+laptop. To test the image without changing the internal disk, follow
+[X13S-TEST-PLAN.md](X13S-TEST-PLAN.md).
 
 [X13S-SUPPORT.md](X13S-SUPPORT.md) has the build details and the work
 packages. Report results in

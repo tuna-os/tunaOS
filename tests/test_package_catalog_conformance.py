@@ -42,7 +42,12 @@ def test_case(name):
 @pytest.mark.parametrize('name', sorted(LIVE))
 def test_live_catalog_has_the_shape_of_the_valid_case(name):
     package_catalogs.validate(LIVE[name])
-    assert keys(LIVE[name]) == keys(read('valid-debian-trixie', 'catalog.json'))
+    # Source ids differ per distribution; the fields of each source role do not.
+    fields, sources = keys(LIVE[name])
+    case = read('valid-debian-trixie', 'catalog.json')
+    by_role = {source['role']: set(source) for source in case['sources']}
+    assert fields == set(case)
+    assert sources == {source['id']: by_role[source['role']] for source in LIVE[name]['sources']}
 
 
 def test_corpus_is_complete():

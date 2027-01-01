@@ -284,6 +284,9 @@ workflows:
         - 'actions/upload-artifact@v7.0.2'
         - 'github/codeql-action@v4.39.6'
         - 'ossf/scorecard-action@v2.6.0'
+    '.github/workflows/sigpolicy-vm.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'actions/upload-artifact@v7.0.2'
     '.github/workflows/snapshot-upstreams.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/test.yml':

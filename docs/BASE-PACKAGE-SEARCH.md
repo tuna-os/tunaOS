@@ -10,13 +10,28 @@ seen in the Debian trixie base (pinned), and the Tailscale repository that
 `build_scripts/20-packages.sh` adds. Those desktop profiles add
 no repositories. GnuPG must already be installed; the command never installs it.
 
+It also covers `grouper:gnome` on `linux/amd64` (catalog `ubuntu-resolute`).
+That set is the four suites of the pinned Ubuntu resolute base (`resolute`,
+`-updates`, `-backports`, `-security`, each with `main`, `restricted`,
+`universe` and `multiverse`), and the Tailscale `noble` repository that
+`build_scripts/20-packages.sh` adds on every Ubuntu.
+
+Not covered: `yellowfin:gnome` and every other dnf cell, every other Grouper
+flavor (`base` too), Stingray, Gurnard, every other variant, and arm64.
+
+```sh
+python3 scripts/search-base-packages.py htop \
+  --catalog ubuntu-resolute --variant grouper --flavor gnome \
+  --release resolute --platform linux/amd64
+```
+
 ```sh
 python3 scripts/search-base-packages.py htop \
   --catalog debian-trixie --variant flounder --flavor kde \
   --release trixie --platform linux/amd64
 ```
 
-All four sources must authenticate before the command prints any result. Each
+All configured sources (four for Flounder, five for Grouper) must authenticate before the command prints any result. Each
 source reports its role, metadata URL, signed release, native architecture,
 signed and retrieval timestamps, metadata and index SHA-256 digests, signers,
 and freshness result. The Tailscale source also reports the fetched declaration
@@ -27,8 +42,11 @@ search. There is no add or write option.
 
 `configuration_observed_at` names the reviewed extraction that binds the
 collector to the effective target. The observation pins
-`Containerfile.debian`, the invoked `build_scripts/10-base-packages.sh`, the
-sourced `build_scripts/lib.sh`, `build_scripts/20-packages.sh`,
+the Containerfile of the target (`Containerfile.debian`, or
+`Containerfile.ubuntu` with `build_scripts/ubuntu-kernel.sh`),
+`scripts/resolve-image.sh`, the invoked `build_scripts/10-base-packages.sh`, the
+sourced `build_scripts/lib.sh` and `build_scripts/lib/packages.sh`,
+`build_scripts/20-packages.sh`,
 `build_scripts/30-image-packages.sh`, `build_scripts/lib/image-packages.sh` and
 `build_scripts/desktop/install-desktop.sh` by file hash.
 
@@ -42,14 +60,16 @@ repository row, or a name that apt could read as an option, suite or file.
 It pins two more inputs by extract hash, not file hash. The extract of
 `scripts/build-image-inner.sh` is everything before its rechunk pass. The
 extract of `image-versions.yaml` is the `common` image entry. Renovate edits the
-other keys of that file daily, and no flounder stage uses them to set a package
+other keys of that file daily, and no covered stage uses them to set a package
 source. `tests/test_package_catalogs.py` lists every reader of the file and
 fails when a new one appears.
 
 The observation lists
 the APT source and trust files under `system_files`. It records the common image,
 pinned by digest, whose `/system_files/shared` tree the build copies into the
-target.
+target. For `grouper:gnome`, the `gnome` stage of `Containerfile.ubuntu` also
+copies the `/system_files/bluefin` tree. Before you accept a new `common`
+digest, check each copied tree for APT sources and keys.
 
 The collector also
 reads the selected desktop policy from the same parsed `tunaos.toml`. If a
@@ -69,7 +89,7 @@ listed collector may fetch and authenticate configured repositories.
 
 | Native manager | Index format | Trusted configured-source collector |
 |---|---|---|
-| apt | Debian `Packages` | Supported for reviewed flounder trixie `base`/`kde`/`xfce`, amd64 |
+| apt | Debian `Packages` | Supported for reviewed flounder trixie `base`/`kde`/`xfce` and grouper resolute `gnome`, amd64 |
 | dnf | RPM `primary.xml` | Unsupported; no repository-set/trust adapter |
 | pacman | repository database | Unsupported; no repository-set/trust adapter |
 | zypper | RPM `primary.xml` | Unsupported; no repository-set/trust adapter |
@@ -98,8 +118,8 @@ targets.
 ## Trust and freshness
 
 The base observation binds the immutable OCI index, platform manifest, layer
-identities, source-file inventory, OS identity, and the bytes of the Debian
-public keys. The target observation binds the reviewed build-source extraction
+identities, source-file inventory, OS identity, and the bytes of the Debian or
+Ubuntu public keys. The target observation binds the reviewed build-source extraction
 and source configuration files. Both observations are hash-pinned in
 `tunaos.toml`. Reviewers checked both extractions; they are claims, not
 signatures.
@@ -112,15 +132,17 @@ key. It needs byte identity with the reviewed hashes before it accepts the
 signed metadata. It never imports fetched keys into a user key store or
 changes system trust.
 
-Acquisition uses bounded HTTPS reads restricted to reviewed hosts. Debian
-indexes use by-hash paths with signed SHA-256 digests. Tailscale does not
+Acquisition uses bounded HTTPS reads restricted to reviewed hosts. Debian and
+Ubuntu indexes use by-hash paths with signed SHA-256 digests. Tailscale does not
 publish by-hash, so its direct `Packages.gz` paths must match the size and
 SHA-256 in the verified InRelease. XZ output/dictionary and gzip output have
 explicit limits. The collector emits output only after every source completes.
 
 Debian stable metadata can omit `Valid-Until`; the base observation pins its
 exact signed envelope. Debian updates and security metadata must have a signed
-expiry, no later than seven days after the signed `Date`. Tailscale publishes no
+expiry, no later than seven days after the signed `Date`. Ubuntu publishes no
+`Valid-Until`: the `resolute` release envelope is pinned, and the three moving
+suites use the signed `Date` with the same seven-day limit. Tailscale publishes no
 `Valid-Until`; its signed `Date` has a seven-day maximum age. All sources reject
 dates over ten seconds in the future. Correct local time is required.
 
@@ -147,7 +169,16 @@ python3 scripts/refresh-package-observation.py --catalog debian-trixie
 python3 scripts/refresh-package-observation.py --catalog debian-trixie --write
 ```
 
+Run the same commands with `--catalog ubuntu-resolute` for Grouper. It also
+pins `Containerfile.ubuntu` and `build_scripts/ubuntu-kernel.sh`, so a change to
+a shared build script needs a refresh of both catalogs.
+
 The first command lists each changed input and writes nothing. The second
 replaces the observation file and the `target_observation_sha256` pin in
 `tunaos.toml`. It needs no network. Read `git diff`, then run
-`python3 -m pytest tests/test_package_catalogs.py tests/test_search_base_packages.py`.
+this command:
+
+```sh
+python3 -m pytest tests/test_package_catalogs.py \
+  tests/test_package_catalog_grouper.py tests/test_search_base_packages.py
+```

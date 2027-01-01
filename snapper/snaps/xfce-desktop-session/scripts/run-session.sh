@@ -68,6 +68,12 @@ if [ ! -f "$labwc_dir/environment" ]; then
 		"$SNAP/usr/share/xfce4/labwc/labwc-environment" >"$labwc_dir/environment"
 fi
 
+# Seed branded GTK3 accent overrides when the user config has none.
+if [ ! -f "$XDG_CONFIG_HOME/gtk-3.0/gtk.css" ] && [ -f "$SNAP/etc/xdg/gtk-3.0/gtk.css" ]; then
+	mkdir -p "$XDG_CONFIG_HOME/gtk-3.0"
+	cp "$SNAP/etc/xdg/gtk-3.0/gtk.css" "$XDG_CONFIG_HOME/gtk-3.0/gtk.css"
+fi
+
 echo "xfce-desktop-session: starting labwc + xfce4-session (uid $(id -u), runtime ${XDG_RUNTIME_DIR:-unset})"
 # libseat logs nothing when it cannot read the session or connect to the system
 # bus: labwc only says "failed to open seat: Permission denied" (run

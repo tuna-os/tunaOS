@@ -173,16 +173,18 @@ tuna_greeter_contract() {
 
 # tuna_session_programs [ROOT]: the programs the installed release must have.
 #
-# v1.0.0-beta.5 made Runa the shell. Its package installs runa-tuna and
-# tuna-settings and no longer tuna-shell-host (packaging/arch/PKGBUILD at that
-# tag). One Runa program is enough to ask for both: a package that lost the
-# other is then an error, and one with neither must still have the older host.
+# v1.0.0-beta.5 dropped tuna-shell-host and made Runa the shell
+# (packaging/arch/PKGBUILD at that tag). Its first tunaOS package has the GTK
+# shell alone, which the compositor then starts (tuna-os/tunaos-packages#1703);
+# Runa follows (#1699). One Runa program is enough to ask for both, so that a
+# package which lost the other is an error.
 tuna_session_programs() {
-	local root="${1:-}"
+	local root="${1:-}" version
 	echo tuna-compositor tuna-session tuna-shell-gtk tuna-ibus-bridge tuna-wallpaper-svg
+	version="$("$root/usr/bin/tuna-compositor" --version)" || return 1
 	if [[ -e "$root/usr/bin/runa-tuna" || -e "$root/usr/bin/tuna-settings" ]]; then
 		echo runa-tuna tuna-settings
-	else
+	elif [[ "$version" =~ 1\.0\.0-beta\.[1-4]$ ]]; then
 		echo tuna-shell-host
 	fi
 }
@@ -1098,7 +1100,11 @@ tuna)
 		exit 1
 	fi
 	tuna_greeter_contract "$tuna_backend" || exit 1
-	for binary in $(tuna_session_programs); do
+	tuna_programs="$(tuna_session_programs)" || {
+		echo "tuna-compositor does not report its version" >&2
+		exit 1
+	}
+	for binary in $tuna_programs; do
 		require_command "$binary"
 		"$binary" --version
 		[[ "$(tuna_installed_file_owner "$tuna_backend" "/usr/bin/$binary")" == tuna-desktop ]] || {

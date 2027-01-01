@@ -95,6 +95,9 @@ UCD="${UCD_DIR:-${ROOT}/ucd}" # canonical/ubuntu-core-desktop checkout (workflow
 #                    session that upstream build.sh wires
 #   SESSION_PROCESS  the process of the logged-in user that proves the
 #                    session started (the boot and live gates)
+#   PICTURE_CHECKS   what the picture of the boot gate must show
+#                    (snapper/session_gate.py); empty only reports it
+#   VIRGL            1: the boot gate gives the guest a virgl GPU
 #   UPSTREAM_SNAPS   upstream session snaps built from their own recipe at a
 #                    pinned commit (snapper/snaps/<name>/upstream.env)
 #                    instead of downloaded
@@ -131,6 +134,8 @@ desktop_specs() {
 	UPSTREAM_SNAPS=()
 	SESSION=""
 	APT_DESKTOP=""
+	PICTURE_CHECKS=()
+	VIRGL=0
 	case "$DESKTOP" in
 	gnome)
 		gnome_specs
@@ -143,24 +148,28 @@ desktop_specs() {
 		LOCAL_SNAPS=(xfce-desktop-session)
 		SESSION="xfce-desktop-session XFCE"
 		SESSION_PROCESS=xfce4-panel
+		PICTURE_CHECKS=(wallpaper panel)
 		;;
 	cosmic)
 		gnome_specs
 		LOCAL_SNAPS=(cosmic-desktop-session)
 		SESSION="cosmic-desktop-session COSMIC"
 		SESSION_PROCESS=cosmic-panel
+		PICTURE_CHECKS=(wallpaper panel)
 		;;
 	niri)
 		gnome_specs
 		LOCAL_SNAPS=(niri-desktop-session)
 		SESSION="niri-desktop-session niri"
-		# The compositor itself. niri skips software EGL renderers, so on a
-		# runner without a GPU it runs with no output and starts no bar (run
+		# The compositor itself. niri skips software EGL renderers, so with a
+		# plain virtio-vga it runs with no output and starts no bar (run
 		# 48401106450: "failed to initialize renderer ... software EGL
-		# renderers are skipped"); the gate proves the session, not the
-		# display, as Icefish's hosted niri job does. `[^-]` keeps out the
-		# parent's command line, "dbus-run-session ... -- niri --session".
+		# renderers are skipped"). The boot gate gives it a virgl GPU (VIRGL);
+		# the lifecycle and live tests check the process only. `[^-]` keeps
+		# out the parent's command line, "dbus-run-session ... -- niri --session".
 		SESSION_PROCESS='[^-] niri --session'
+		PICTURE_CHECKS=(wallpaper panel)
+		VIRGL=1
 		;;
 	tuna)
 		gnome_specs
@@ -176,6 +185,7 @@ desktop_specs() {
 		SESSION="pantheon-desktop-session Pantheon"
 		SESSION_PROCESS=io.elementary.wingpanel
 		APT_DESKTOP=tuna
+		PICTURE_CHECKS=(wallpaper panel)
 		;;
 	kde)
 		if [ "$ARCH" = arm64 ]; then
@@ -460,6 +470,9 @@ snaps() {
 			"$(unsquashfs -cat "$LOCAL/${name}.snap" meta/snap.yaml | sed -n 's/^version: //p' | head -1)" \
 			"$(sha256sum "$LOCAL/${name}.snap" | cut -c1-16)" | tee -a "$EV/facts.txt"
 		unsquashfs -cat "$LOCAL/${name}.snap" meta/snap.yaml >"$EV/snap-${name}.yaml"
+		log "libraries of ${name}"
+		# As root: snapcraft ran as root, and some files have no read mode for others.
+		sudo python3 -I "$HERE/snap_libs.py" "$src/prime"
 	done
 	for name in "${UPSTREAM_SNAPS[@]}"; do
 		build_upstream "$name"
@@ -603,7 +616,7 @@ unasserted() {
 		;;
 	esac
 	out="$W/unasserted/$(basename "$f")"
-	if [ ! -f "$out" ]; then
+	if [ ! -f "$out" ] || [ "$f" -nt "$out" ]; then
 		d="$W/unasserted/root-$(basename "$f" .snap)"
 		sudo mkdir -p "$W/unasserted"
 		sudo rm -rf "$d"
@@ -625,11 +638,17 @@ BRAND="$W/branding"
 brand_generate() {
 	[ -f "$BRAND/snap-files.tsv" ] && return 0
 	python3 -I "$HERE/branding.py" --root "$ROOT" --out "$BRAND"
+	# For the sessions that cannot draw the SVG (the rows in branding.py).
+	[ ! -f "$BRAND/logo.svg" ] || rsvg-convert --height 128 --output "$BRAND/logo.png" "$BRAND/logo.svg"
 }
 
 brand_snap() {
 	local name="$1" d="$2" snap dest src touched=0
 	brand_generate
+	if [ "$name" = cosmic-desktop-session ]; then
+		# Per-output background entries shipped by cosmic-bg beat "all".
+		sudo rm -f "$d"/usr/share/cosmic/com.system76.CosmicBackground*/v1/output.*
+	fi
 	while IFS=$'\t' read -r snap dest src; do
 		[ "$snap" = "$name" ] || continue
 		sudo mkdir -p "$(dirname "$d/$dest")"
@@ -637,7 +656,17 @@ brand_snap() {
 		touched=1
 	done <"$BRAND/snap-files.tsv"
 	if [ "$touched" = 1 ] && [ -d "$d/usr/share/glib-2.0/schemas" ]; then
-		sudo glib-compile-schemas --strict "$d/usr/share/glib-2.0/schemas"
+		# Not --strict: the distribution's own overrides may name a schema that
+		# a session snap does not carry. A complaint about ours is an error.
+		local said
+		said="$(sudo glib-compile-schemas "$d/usr/share/glib-2.0/schemas" 2>&1)" || {
+			echo "::error::glib-compile-schemas failed in ${name}: ${said}" >&2
+			exit 1
+		}
+		if grep -q 'branding\.gschema\.override' <<<"$said"; then
+			echo "::error::the branding override does not fit the schemas of ${name}: ${said}" >&2
+			exit 1
+		fi
 	fi
 	[ "$touched" = 0 ] || echo "branded $name" | tee -a "$EV/facts.txt" >&2
 }
@@ -651,6 +680,17 @@ seed_overlay() {
 	sudo mkdir -p "$o/usr/share/snapper"
 	brand_generate
 	sudo install -m 0644 "$BRAND/os-release.env" "$BRAND/kdeglobals" "$o/usr/share/snapper/"
+	local logo_stem logo_src logo_ext
+	logo_stem="$(sed -n 's/^LOGO="\([^"]*\)"$/\1/p' "$BRAND/os-release.env" | head -1)"
+	for logo_src in "$BRAND"/logo.*; do
+		[ -f "$logo_src" ] || continue
+		logo_ext="${logo_src##*.}"
+		if [ -n "$logo_stem" ]; then
+			sudo install -D -m 0644 "$logo_src" "$o/usr/share/pixmaps/${logo_stem}.${logo_ext}"
+			sudo install -D -m 0644 "$logo_src" "$o/usr/share/icons/hicolor/scalable/apps/${logo_stem}.${logo_ext}"
+		fi
+		break
+	done
 	gadget_connections | sudo tee "$o/usr/share/snapper/connections.txt" >/dev/null
 	# The in-house session snaps' plugs that snapd does not auto-connect
 	# (issue #5608): a strict session without its seat never starts.
@@ -708,14 +748,14 @@ PY
 		esac
 		i=$((i + 1))
 	done
-	# The in-house snaps (`snaps` stage): local and unasserted already.
+	# The in-house snaps (`snaps` stage): local, branded through unasserted().
 	local name
 	for name in "${LOCAL_SNAPS[@]}"; do
 		[ -f "$LOCAL/${name}.snap" ] || {
 			echo "::error::in-house snap ${name} is not built (run: snapper/ci.sh snaps)" >&2
 			exit 1
 		}
-		snaps+=(--snap "$LOCAL/${name}.snap")
+		snaps+=(--snap "$(unasserted "$LOCAL/${name}.snap")")
 	done
 	# NetworkManager, as in the upstream models: the first-boot wizard and
 	# every session's network menu talk to it, and the base names it as the
@@ -978,18 +1018,65 @@ qemu_setup() {
 	fi
 }
 
+# The picture of the gate session, session.png. A virgl guest draws on the
+# host's GL surface, which a QEMU screendump cannot read, so grim in the
+# session snap takes it there.
+session_picture() {
+	if [ "$VIRGL" != 1 ]; then
+		shot session
+		return
+	fi
+	local socket
+	# The link of snapper-link-wayland; else the socket itself.
+	# shellcheck disable=SC2016 # the guest expands these
+	socket="$(sshg 'for s in /run/user/$(id -u)/wayland-0 /run/user/$(id -u)/snap.*/wayland-*; do [ -S "$s" ] && echo "$s" && break; done' || true)"
+	echo "session socket: ${socket:-none}" | tee -a "$EV/facts.txt"
+	sshg "WAYLAND_DISPLAY='$socket' snap run --shell ${SESSION%% *} -c 'grim -'" >"$EV/session.png" ||
+		echo "::warning::grim took no picture of the ${DESKTOP} session" >&2
+}
+
+# What is on the screen (#5652): the wallpaper of the config and the panel.
+picture_gate() {
+	local wallpapers=("$BRAND"/wallpaper.*) rc=0
+	if [ ! -s "$EV/session.png" ]; then
+		echo "::error::boot gate: no picture of the ${DESKTOP} session" >&2
+		exit 1
+	fi
+	python3 -I "$HERE/session_gate.py" "$EV/session.png" "${wallpapers[0]}" "${PICTURE_CHECKS[@]}" >"$EV/picture.txt" 2>&1 || rc=$?
+	cat "$EV/picture.txt"
+	if [ "$rc" != 0 ]; then
+		echo "::error::boot gate: the ${DESKTOP} session runs, but its picture does not show the desktop (${PICTURE_CHECKS[*]}; see picture.txt)" >&2
+		exit 1
+	fi
+}
+
 boot() {
+	desktop_specs
+	brand_generate
 	log "boot under QEMU ($ARCH) for up to ${BOOT_MINUTES} min"
-	rm -f "$W/vars.fd" "$W/qmp.sock" "$EV/serial.log"
+	rm -f "$W/vars.fd" "$W/qmp.sock" "$EV/serial.log" "$EV/session.png"
 	qemu_setup
-	"$QEMU_CMD" "${QEMU_ARGS[@]}" \
+	local display=(-display none) xvfb=""
+	if [ "$VIRGL" = 1 ]; then
+		# virgl on the host's llvmpipe, on a virtual X screen: the runner has no
+		# render node, which `-display egl-headless` needs. The guest still sees
+		# a GPU and not a software renderer.
+		QEMU_ARGS=("${QEMU_ARGS[@]/#virtio-vga/virtio-vga-gl}")
+		QEMU_ARGS=("${QEMU_ARGS[@]/#virtio-gpu-pci/virtio-gpu-gl-pci}")
+		display=(-vga none -display "gtk,gl=on")
+		Xvfb :97 -screen 0 1280x800x24 >"$EV/xvfb.log" 2>&1 &
+		xvfb=$!
+		export DISPLAY=:97 LIBGL_ALWAYS_SOFTWARE=1 GDK_BACKEND=x11
+		sleep 2
+	fi
+	"$QEMU_CMD" "${QEMU_ARGS[@]}" "${display[@]}" \
 		-drive "file=$W/disk.raw,if=virtio,format=raw,cache=unsafe" \
-		-display none \
 		-qmp "unix:$W/qmp.sock,server=on,wait=off" \
-		-netdev user,id=net0 -device virtio-net-pci,netdev=net0 \
+		-netdev user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22 -device virtio-net-pci,netdev=net0 \
 		-serial "file:$EV/serial.log" &
 	local qemu=$! i up=0
-	trap 'kill '"$qemu"' 2>/dev/null || true' EXIT
+	# shellcheck disable=SC2064 # the process ids of now
+	trap "kill $qemu $xvfb 2>/dev/null || true" EXIT
 	for i in $(seq 1 $((BOOT_MINUTES * 2))); do
 		sleep 30
 		kill -0 "$qemu" 2>/dev/null || {
@@ -1003,7 +1090,7 @@ boot() {
 		fi
 		# Two more minutes for the shell to paint and another report.
 		if [ "$up" != 0 ] && [ $((i - up)) -ge 4 ]; then
-			shot session
+			session_picture
 			break
 		fi
 		if grep -a -q -E 'Kernel panic|You are in emergency mode|Entering emergency mode' "$EV/serial.log" 2>/dev/null; then
@@ -1016,6 +1103,7 @@ boot() {
 	shot final
 	kill "$qemu" 2>/dev/null || true
 	wait "$qemu" 2>/dev/null || true
+	[ -z "$xvfb" ] || kill "$xvfb" 2>/dev/null || true
 	trap - EXIT
 	log "serial: boot milestones"
 	grep -a -E 'Linux version|bootc-root-setup|FAILED|DEPEND|emergency|SNAPPER-SESSION-UP|SNAPPER-REPORT-BEGIN' "$EV/serial.log" | cut -c1-240 | head -80 || true
@@ -1029,6 +1117,7 @@ boot() {
 		exit 1
 	fi
 	session_denials_gate
+	picture_gate
 	echo "boot gate passed: ${DESKTOP} session up"
 }
 

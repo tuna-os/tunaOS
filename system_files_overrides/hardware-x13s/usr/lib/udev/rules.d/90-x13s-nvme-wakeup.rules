@@ -1,0 +1,4 @@
+# Keep the NVMe's PCIe link up during suspend. The Qualcomm PCIe host cuts it
+# otherwise, and the laptop hangs or resets. The NVMe signals no wake events, so
+# this wakes nothing. Found by https://github.com/ericsandu/x13s-omarchy.
+ACTION=="add|change", SUBSYSTEM=="pci", ATTR{class}=="0x010802", ATTR{power/wakeup}="enabled"

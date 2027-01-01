@@ -1,0 +1,10 @@
+[Unit]
+Description=Set the ThinkPad X13s Bluetooth address
+After=bluetooth.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/libexec/tunaos/x13s-bt-address
+
+[Install]
+WantedBy=bluetooth.service

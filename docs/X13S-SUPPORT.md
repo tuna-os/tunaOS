@@ -108,7 +108,7 @@ Each item copies what postmarketOS boots this laptop with:
 |---|---|---|
 | GPU firmware (`qcom/a660_*`), DSP, audio topology and battery firmware (`qcom/sc8280xp/LENOVO/21BX/`) | `qcom-firmware` | `linux-firmware-qcom` |
 | Device tree | `/usr/lib/modules/$kver/devicetree`. ostree writes a `devicetree` line into each boot entry. | The kernel is wrapped in systemd-stub with the DTB in a `.dtbauto` section. The stub selects it by hardware ID. bootc's composefs entries have no `devicetree` line. |
-| `arm64.nopauth clk_ignore_unused pd_ignore_unused` | `/usr/lib/bootc/kargs.d/10-x13s.toml` | same |
+| `arm64.nopauth clk_ignore_unused pd_ignore_unused systemd.tpm2_wait=0` | `/usr/lib/bootc/kargs.d/10-x13s.toml` | same |
 | Display, keyboard, NVMe and USB drivers before the root unlocks | `/usr/lib/dracut/dracut.conf.d/90-x13s.conf`, from the postmarketOS `modules-initfs` list, plus the dracut `crypt` module | same |
 
 The same dracut file leaves out drivers for GPUs that this laptop does not
@@ -128,19 +128,29 @@ ISO only). The keyboard and touchpad use `CONFIG_I2C_HID_OF`, which is present.
 These come from a live boot of an Ohio (`tuna-os/ohio`) X13s ISO on one
 laptop on 2026-12-30. No TunaOS image was booted there.
 
-| Requirement | State in `bonito:gnome-x13s` |
-|---|---|
-| A DMA buffer source that desktop apps can open (udmabuf or the system DMA heap), for camera pictures | `CONFIG_UDMABUF` is in `require.kconfig`. The camera is unproven on this image |
-| Do not wait for a TPM (`systemd.tpm2_wait=0`) or a `persist` partition | Not handled; unproven whether this image waits |
-| Set a Bluetooth address; the chip has none | Not handled |
-| Start the audio DSP for sound and battery status, without losing a USB root disk (the disk disconnected for about 2 seconds) | Unproven |
-| Suspend and wake | Failed on Ohio, cause unknown; the test skipped the normal sleep steps |
+The same laptop then ran Ohio from its internal disk (results in
+[#3368](https://github.com/tuna-os/tunaOS/issues/3368)). The fixes below come from
+there. They are in the source of this image. None is proven on a TunaOS image.
 
-For the camera, Ohio's kernel has no udmabuf. There, loading the
-`system_heap` module and giving desktop apps access to it gave a picture at
-30 frames per second (not yet tried after a restart). This image takes the
-udmabuf path instead: systemd's `70-uaccess.rules` grants `/dev/udmabuf` to
-the logged-in user and has no such rule for `/dev/dma_heap`.
+| Requirement | What `bonito:gnome-x13s` does |
+|---|---|
+| Do not wait for a TPM. An encrypted Ohio disk ended in emergency mode | `systemd.tpm2_wait=0` in the kernel arguments |
+| Sleep and wake. The laptop reset until the internal disk kept its link | `90-x13s-nvme-wakeup.rules`. Fedora's 7.3.10 source also has the kernel fix (`keepalive` on CN1 and PCI0 in `interconnect/qcom/sc8280xp.c`), so the rule may be unnecessary. It can cost battery in sleep. Remove it only after a sleep test without it |
+| Start the DSPs for sound, battery status and USB-C, and do it before a USB root disk is mounted | `early_drivers` and `firmware` in `[hardware.x13s.initramfs]`. See [the failure entry](ci-troubleshooting/failures/3368-x13s-dsp-firmware-not-in-initramfs.md) |
+| Keep apps away from the hardware video encoder, which resets the laptop | `72-x13s-video-encoder.rules`. Decoding stays on |
+| Set a Bluetooth address; the chip has none | `x13s-bt-address.service` makes one from the machine ID. `/etc/x13s/bt-address.conf` overrides it |
+| Keep one Wi-Fi address; the card has none | `90-x13s-wifi.conf` uses one address for each network |
+| Camera | Off: `x13s-camera.conf` blocks `qcom_camss` (see below) |
+
+**The camera is off on purpose.** On kernel 7.3.11 the first picture reset the
+laptop until two fixes were added. They were sent to the kernel lists on
+2026-12-29. Ohio's arm64 kernel carries them. Fedora's 7.3.10 and 7.3.11 sources do
+not: the `camss` node in `sc8280xp.dtsi` has no `required-opps`. Remove the file
+when the kernel in the image has both fixes. The picture path then uses udmabuf:
+`CONFIG_UDMABUF` is in `require.kconfig`, and systemd's `70-uaccess.rules` grants
+`/dev/udmabuf` to the logged-in user.
+
+To test the image on a laptop, follow [X13S-TEST-PLAN.md](X13S-TEST-PLAN.md).
 
 ## Stock Fedora payload measured before admission
 
