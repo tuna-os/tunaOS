@@ -24,6 +24,7 @@
 #   The plugs and bus names below answer the record of the devmode gate of run
 #   53082766604:
 #   docs/ci-troubleshooting/failures/5608-tuna-strict-session-gate.md.
+# - run-session.sh sets TUNA_PAM_SERVICE=login for the lock screen.
 # - scripts/systemctl, which exits 1, is what the session finds as
 #   `systemctl`: the session has no systemd user manager to talk to.
 name: tuna-desktop-session
@@ -196,6 +197,9 @@ apps:
       - network-manager
       - polkit-agent
       - shutdown
+      # The lock screen checks the password with PAM. Not in the record: the
+      # gate never locks the session.
+      - pam-unix-chkpwd
     slots:
       - wayland
       - dbus-notifications

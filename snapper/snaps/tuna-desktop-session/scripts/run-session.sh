@@ -25,6 +25,10 @@ export MOZ_ENABLE_WAYLAND=1
 export PATH="$SNAP/usr/libexec/tuna-desktop-session/bin:$PATH"
 unset GDK_PIXBUF_MODULE_FILE
 
+# The lock screen asks PAM for `tuna-lock`, whose file only includes `login`.
+# That file is inside the snap, and PAM reads the host's /etc/pam.d.
+export TUNA_PAM_SERVICE=login
+
 # Fonts: the snap's fontconfig, pointed at the snap's fonts.
 fc="$XDG_CACHE_HOME/fonts-${SNAP_REVISION:-x}.conf"
 if [ ! -s "$fc" ] && [ -f "$SNAP/etc/fonts/fonts.conf" ]; then

@@ -631,9 +631,18 @@ def test_the_recorded_plugs_are_declared_and_connected(snap, recorded):
         assert f"{snap}:{plug} {slot}" in lines, lines
 
 
+def test_the_tuna_lock_screen_can_check_the_password():
+    # tuna-compositor locks when idle and checks the password with PAM, which
+    # runs unix_chkpwd or pam_extrausers_chkpwd. The gate never locks, so the
+    # devmode record has no line for it.
+    assert "pam-unix-chkpwd" in recipe(TUNA)["apps"][TUNA]["plugs"]
+    lines = seeded_connections(TUNA)
+    assert f"{TUNA}:pam-unix-chkpwd :pam-unix-chkpwd" in lines, lines
+
+
 def test_the_xfce_session_gets_no_tuna_grant():
     lines = seeded_connections(SESSION)
-    for plug in ("network-manager", "polkit-agent"):
+    for plug in ("network-manager", "polkit-agent", "pam-unix-chkpwd"):
         assert not [line for line in lines if f":{plug} " in line], lines
 
 
@@ -655,7 +664,8 @@ def test_the_tuna_session_keeps_systemctl_and_the_gnome_loaders_out(tmp_path):
         "#!/bin/sh\n"
         "command -v systemctl\n"
         "systemctl --user start x || echo systemctl-failed\n"
-        'echo "pixbuf=${GDK_PIXBUF_MODULE_FILE-unset}"\n',
+        'echo "pixbuf=${GDK_PIXBUF_MODULE_FILE-unset}"\n'
+        'echo "pam=${TUNA_PAM_SERVICE-unset}"\n',
         encoding="utf-8",
     )
     (stubs / "dbus-run-session").chmod(0o755)
@@ -686,6 +696,9 @@ def test_the_tuna_session_keeps_systemctl_and_the_gnome_loaders_out(tmp_path):
     ), lines
     assert "systemctl-failed" in lines
     assert "pixbuf=unset" in lines
+    # The package's `tuna-lock` file only includes `login`, and it is inside
+    # the snap, where PAM does not look: name the host's service.
+    assert "pam=login" in lines
 
 
 def test_the_snapd_rule_for_the_tuna_record_is_for_tuna_only():
@@ -706,6 +719,9 @@ def test_the_snapd_rule_for_the_tuna_record_is_for_tuna_only():
     assert [line for line in code if line.endswith(",") and "@{PROC}" in line] == [
         "owner @{PROC}/@{pid}/attr/current r,"
     ]
+    assert "/etc/pam.d/{,*} r," in code
+    # `snap connect` needs a system slot for the plug on Snapper.
+    assert "implicitOnClassic:     true," in added["interfaces/builtin/pam_unix_chkpwd.go"][0]
 
 
 @pytest.mark.parametrize("total", [301, 384], ids=["run-52883354798", "run-52779447825"])

@@ -1,4 +1,4 @@
-Snapper: one read of the Tuna session snap that no interface gives it.
+Snapper: what the Tuna session snap needs and no interface gives it.
 
 Applies to canonical/ubuntu-core-desktop-snapd at
 f28d67970c715f6ff63223011304ceb3d3dc0340 (snapd snap 2.76.3+gf28d679), after
@@ -13,23 +13,67 @@ tuna-desktop-session, not for every snap with a wayland slot.
 
 Not proven: no strict session has run with this rule.
 
+The lock screen of tuna-compositor, which the gate does not exercise, checks
+the password with PAM inside the snap (tuna-desktop v1.0.0-beta.3,
+crates/compositor/src/pam.rs). The same snap rule lets libpam read its service
+and module files. pam-unix-chkpwd, which grants the password helpers, was
+offered only on Core; it is now offered on classic too, as 0001 does for
+polkit-agent. Not measured: no session has locked under strict.
+
+diff --git a/interfaces/builtin/pam_unix_chkpwd.go b/interfaces/builtin/pam_unix_chkpwd.go
+index 9832cc3..81d57d7 100644
+--- a/interfaces/builtin/pam_unix_chkpwd.go
++++ b/interfaces/builtin/pam_unix_chkpwd.go
+@@ -99,6 +99,7 @@ func init() {
+ 		name:                  "pam-unix-chkpwd",
+ 		summary:               pamUnixChkpwdSummary,
+ 		implicitOnCore:        true,
++		implicitOnClassic:     true,
+ 		baseDeclarationSlots:  pamUnixChkpwdBaseDeclarationSlots,
+ 		connectedPlugAppArmor: pamUnixChkpwdConnectedPlugAppArmor,
+ 		connectedPlugSecComp:  pamUnixChkpwdConnectedPlugSecComp,
+diff --git a/interfaces/builtin/pam_unix_chkpwd_test.go b/interfaces/builtin/pam_unix_chkpwd_test.go
+index db4808e..d224d2e 100644
+--- a/interfaces/builtin/pam_unix_chkpwd_test.go
++++ b/interfaces/builtin/pam_unix_chkpwd_test.go
+@@ -68,6 +68,11 @@ func (s *pamUnixChkpwdSuite) TestName(c *C) {
+ 	c.Assert(s.iface.Name(), Equals, "pam-unix-chkpwd")
+ }
+ 
++func (s *pamUnixChkpwdSuite) TestSlotIsImplicitOnClassic(c *C) {
++	// Without it `snap connect` finds no system slot on Snapper.
++	c.Check(interfaces.StaticInfoOf(s.iface).ImplicitOnClassic, Equals, true)
++}
++
+ func (s *pamUnixChkpwdSuite) TestSanitizeSlot(c *C) {
+ 	c.Assert(interfaces.BeforePrepareSlot(s.iface, s.slotInfo), IsNil)
+ }
 diff --git a/interfaces/builtin/wayland.go b/interfaces/builtin/wayland.go
-index a5f44ed..6b4a06f 100644
+index a5f44ed..e245b23 100644
 --- a/interfaces/builtin/wayland.go
 +++ b/interfaces/builtin/wayland.go
-@@ -106,6 +106,11 @@ owner /dev/shm/wlroots-?????? rw,
+@@ -106,6 +106,20 @@ owner /dev/shm/wlroots-?????? rw,
  /dev/udmabuf rw,
  `
  
 +// The Tuna compositor reads AppArmor labels to tell sandboxed clients apart.
 +const waylandTunaSessionAppArmor = `
 +owner @{PROC}/@{pid}/attr/current r,
++
++# Its lock screen runs PAM inside the snap. pam-unix-chkpwd grants the
++# password helpers, but not what libpam and its modules read first.
++/etc/pam.d/{,*} r,
++/etc/security/*.conf r,
++/etc/security/{access,faillock,group}.d/{,*} r,
++/etc/login.defs r,
++/etc/nologin r,
++/run/nologin r,
 +`
 +
  const waylandPermanentSlotSecComp = `
  # Description: Allow operating as a Wayland server. This gives privileged access
  # to the system.
-@@ -208,6 +213,9 @@ func (iface *waylandInterface) SecCompPermanentSlot(spec *seccomp.Specification,
+@@ -208,6 +222,9 @@ func (iface *waylandInterface) SecCompPermanentSlot(spec *seccomp.Specification,
  
  func (iface *waylandInterface) AppArmorPermanentSlot(spec *apparmor.Specification, slot *snap.SlotInfo) error {
  	spec.AddSnippet(waylandPermanentSlotAppArmor)
@@ -40,7 +84,7 @@ index a5f44ed..6b4a06f 100644
  }
  
 diff --git a/interfaces/builtin/wayland_test.go b/interfaces/builtin/wayland_test.go
-index 358e494..6b5843d 100644
+index 358e494..cfeb462 100644
 --- a/interfaces/builtin/wayland_test.go
 +++ b/interfaces/builtin/wayland_test.go
 @@ -21,6 +21,7 @@ package builtin_test
@@ -51,12 +95,20 @@ index 358e494..6b5843d 100644
  
  	. "gopkg.in/check.v1"
  
-@@ -142,6 +143,20 @@ func (s *WaylandInterfaceSuite) TestPermanentSlotSessionSnapRules(c *C) {
+@@ -142,6 +143,30 @@ func (s *WaylandInterfaceSuite) TestPermanentSlotSessionSnapRules(c *C) {
  	c.Assert(snippet, testutil.Contains, "\n/dev/udmabuf rw,\n")
  }
  
 +func (s *WaylandInterfaceSuite) TestPermanentSlotTunaSessionRules(c *C) {
-+	const rule = "\nowner @{PROC}/@{pid}/attr/current r,\n"
++	rules := []string{
++		"\nowner @{PROC}/@{pid}/attr/current r,\n",
++		// what PAM reads for the lock screen
++		"\n/etc/pam.d/{,*} r,\n",
++		"\n/etc/security/*.conf r,\n",
++		"\n/etc/login.defs r,\n",
++		"\n/etc/nologin r,\n",
++		"\n/run/nologin r,\n",
++	}
 +	for name, expected := range map[string]bool{"tuna-desktop-session": true, "wayland": false} {
 +		yaml := strings.Replace(waylandCoreYaml, "name: wayland", "name: "+name, 1)
 +		_, slotInfo := MockConnectedSlot(c, yaml, nil, "wayland")
@@ -65,7 +117,9 @@ index 358e494..6b5843d 100644
 +		spec := apparmor.NewSpecification(appSet)
 +		c.Assert(spec.AddPermanentSlot(s.iface, slotInfo), IsNil)
 +		snippet := spec.SnippetForTag(slotInfo.Snap.Apps["app1"].SecurityTag())
-+		c.Check(strings.Contains(snippet, rule), Equals, expected, Commentf(name))
++		for _, rule := range rules {
++			c.Check(strings.Contains(snippet, rule), Equals, expected, Commentf("%s: %q", name, rule))
++		}
 +	}
 +}
 +

@@ -627,9 +627,12 @@ seed_overlay() {
 			echo "${snap_name}:accountsservice accountsservice:accountsservice" | sudo tee -a "$o/usr/share/snapper/connections.txt" >/dev/null
 			;;
 		esac
-		# Tuna's shell is the polkit agent and has the network menu.
+		# Tuna's shell is the polkit agent and has the network menu, and its
+		# compositor has its own lock screen, which checks the password.
 		if [ "$snap_name" = "tuna-desktop-session" ]; then
-			echo "${snap_name}:polkit-agent :polkit-agent" | sudo tee -a "$o/usr/share/snapper/connections.txt" >/dev/null
+			for plug_name in polkit-agent pam-unix-chkpwd; do
+				echo "${snap_name}:${plug_name} :${plug_name}" | sudo tee -a "$o/usr/share/snapper/connections.txt" >/dev/null
+			done
 			echo "${snap_name}:network-manager network-manager:service" | sudo tee -a "$o/usr/share/snapper/connections.txt" >/dev/null
 		fi
 	done

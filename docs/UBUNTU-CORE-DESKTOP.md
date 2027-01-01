@@ -494,7 +494,7 @@ Status of each desktop:
 | Xfce | `xfce-desktop-session` | Xfce 4.20 and `labwc` from the Ubuntu 26.04 archive | The `devmode` snap passed the boot gate, the lifecycle test and the live boot (run 48433508870); the picture shows the panel, the desktop icons and the dock, with no wallpaper. The `strict` snap passed the boot gate, the lifecycle test and the live boot (run 53082766604), with no denial of the session snap; the pictures show the same parts. |
 | Niri | `niri-desktop-session` | niri 26.04, built with `cargo` from the upstream tag (Ubuntu 26.04 does not ship it), and `waybar`, `fuzzel` and `foot` from the archive | The boot gate, the lifecycle test and the live boot pass (run 48433508870). They check the compositor process. niri skips software EGL renderers, so a runner without a GPU shows no display, as in the Icefish job without a GPU. Display: unproven. |
 | COSMIC | `cosmic-desktop-session` | COSMIC 1.12, the packages that System76 builds for Ubuntu 26.04 from the pop-os `debian/` packaging (`apt.pop-os.org/release`, suite `resolute`) | Proven: the boot gate, the lifecycle test and the live boot pass (runs 48401106450 and 48433508870). The picture shows the panel and the dock. |
-| Tuna | `tuna-desktop-session` | `tuna-desktop` 1.0.0~beta.3, which the package factory builds for Ubuntu 26.04 (the `ubuntu` apt repository of the `tuna` desktop in `tunaos.toml`) | The `devmode` snap passed the boot gate, the lifecycle test and the live boot (runs 48401106450 and 48433508870). The picture shows the shell overview. The snap is now `strict`, which is unproven until `gate (tuna)` passes (#5608). |
+| Tuna | `tuna-desktop-session` | `tuna-desktop` 1.0.0~beta.3, which the package factory builds for Ubuntu 26.04 (the `ubuntu` apt repository of the `tuna` desktop in `tunaos.toml`) | The `devmode` snap passed the boot gate, the lifecycle test and the live boot (runs 48401106450 and 48433508870). The picture shows the shell overview. The snap is now `strict`, which is unproven until `gate (tuna)` passes (#5608). Lock and unlock under `strict` are unproven until a run shows them; the gate does not lock the session. |
 | Pantheon | `pantheon-desktop-session` | `gala`, `wingpanel` and the dock, which the package factory builds for Ubuntu 26.04 (the same repository), and mutter 50 from the archive | The boot gate, the lifecycle test and the live boot pass (runs 48401106450 and 48433508870), and the `wingpanel` process runs. The picture shows only the dock button, with no top panel and no wallpaper. Display: unproven. |
 | GNOME, KDE | `ubuntu-desktop-session`, `plasma-desktop-session` | The upstream recipes, unchanged, at the commits in `snapper/snaps/<name>/upstream.env` | Built by TunaOS CI in LXD, as upstream CI builds them (#5626). Proven: the GNOME and KDE gates pass with these builds (run 48556081520). |
 
@@ -502,7 +502,9 @@ Limits of the first in-house snaps:
 
 - The Xfce snap is `strict`, and `gate (xfce)` passed with it (run
   53082766604). The Tuna snap is `strict`, which is unproven until `gate (tuna)`
-  passes. The other in-house session snaps are `devmode` (#5608). For Tuna see
+  passes. The gate does not lock the session, so lock and unlock of `strict`
+  Tuna are unproven, also after it passes. The other in-house session snaps are
+  `devmode` (#5608). For Tuna see
   [its record](ci-troubleshooting/failures/5608-tuna-strict-session-gate.md).
   The `strict` Xfce session
   of run 53019784619 did not start: seccomp refused `lsm_get_self_attr` to the
