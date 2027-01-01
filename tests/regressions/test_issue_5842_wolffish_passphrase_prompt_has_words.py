@@ -28,16 +28,18 @@ GOOD = """\
 
 
 def _check(tmp_path: Path, listing: str) -> int:
-    loops = re.findall(r"for item in .*?done;", TEXT, re.S)
+    loops = re.findall(r"for item in .*?done;", TEXT, re.DOTALL)
     assert len(loops) == 1, loops
     path = tmp_path / "initramfs.list"
     path.write_text(listing, encoding="utf-8")
     script = loops[0].replace("/tmp/initramfs.list", str(path))
-    return subprocess.run(["sh", "-euc", script], capture_output=True, text=True, check=False).returncode
+    return subprocess.run(
+        ["sh", "-euc", script], capture_output=True, text=True, check=False
+    ).returncode
 
 
 def test_the_base_installs_a_font_before_the_initramfs():
-    base = re.sub(r"\\\n", " ", TEXT[TEXT.index("AS base\n"):TEXT.index("AS system\n")])
+    base = re.sub(r"\\\n", " ", TEXT[TEXT.index("AS base\n") : TEXT.index("AS system\n")])
     install = next(line for line in base.splitlines() if "apk add" in line and "plymouth" in line)
     assert {"fontconfig", "ttf-dejavu"} <= set(install.replace(";", " ").split())
 
