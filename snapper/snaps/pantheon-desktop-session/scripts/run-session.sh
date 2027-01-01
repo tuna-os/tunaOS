@@ -32,6 +32,13 @@ if [ -s "$fc" ]; then
 	export FONTCONFIG_FILE="$fc"
 fi
 
+# elementary's GTK4 stylesheet default lives in /etc/gtk-4.0/settings.ini; copy
+# into XDG_CONFIG_HOME too so user-level GTK4 overrides don't miss it.
+if [ ! -f "$XDG_CONFIG_HOME/gtk-4.0/settings.ini" ] && [ -f "$SNAP/etc/gtk-4.0/settings.ini" ]; then
+	mkdir -p "$XDG_CONFIG_HOME/gtk-4.0"
+	cp "$SNAP/etc/gtk-4.0/settings.ini" "$XDG_CONFIG_HOME/gtk-4.0/settings.ini"
+fi
+
 echo "pantheon-desktop-session: starting gala (uid $(id -u), runtime ${XDG_RUNTIME_DIR:-unset})"
 exec dbus-run-session --config-file="$SNAP/usr/share/pantheon-desktop-session/session.conf" -- \
-	sh -c 'io.elementary.settings-daemon & exec gala'
+	sh -c '(i=0; while [ $i -lt 30 ] && [ ! -S "${XDG_RUNTIME_DIR}/wayland-0" ]; do sleep 0.5; i=$((i + 1)); done; [ -S "${XDG_RUNTIME_DIR}/wayland-0" ] && WAYLAND_DISPLAY=wayland-0 io.elementary.settings-daemon) & exec gala'

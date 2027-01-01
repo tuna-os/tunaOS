@@ -70,6 +70,15 @@ def test_the_generated_files_follow_the_config(tmp_path):
         assert f'{key}="{config["defaults"]["branding"][url]}"' in files["os-release.env"]
     rgb = ",".join(str(int(branding["accent"][i:i + 2], 16)) for i in (1, 3, 5))
     assert f"AccentColor={rgb}" in files["kdeglobals"]
+    assert f'LOGO="{config["project"]["id"]}-snapper"' in files["os-release.env"]
+    assert "io.elementary.stylesheet." in files["zz_pantheon_branding.gschema.override"]
+    assert branding["accent"] in files["gtk3-branding.css"]
+    assert branding["accent"] in files["gtk4-branding.css"]
+    assert f"/usr/share/cosmic/{config['project']['id']}-snapper." in files["cosmic-bg.ron"]
+    assert branding["accent"].upper() in files["cosmic-theme-accent.ron"]
+    assert f"/usr/share/niri/{config['project']['id']}-snapper." in files["niri-branding.kdl"]
+    assert branding["accent"] in files["niri-branding.kdl"]
+    assert f"picture-uri='file:///usr/share/backgrounds/{config['project']['id']}-snapper." in files["95_tuna_branding.gschema.override"]
 
 
 def test_a_rebranded_config_rebrands_the_generated_files(tmp_path):
@@ -80,6 +89,20 @@ def test_a_rebranded_config_rebrands_the_generated_files(tmp_path):
     assert 'VENDOR_NAME="Examplefish OS"' in files["os-release.env"]
     assert "AccentColor=18,52,86" in files["kdeglobals"]
     assert 'ANSI_COLOR="38;2;18;52;86"' in files["os-release.env"]
+    assert "io.elementary.stylesheet.mint" in files["zz_pantheon_branding.gschema.override"]
+    assert "gtk-theme-name = io.elementary.stylesheet.mint" in files["pantheon-gtk4-settings.ini"]
+    assert "#123456" in files["gtk3-branding.css"]
+    assert "#123456" in files["niri-branding.kdl"]
+    assert 'Some("#123456FF")' in files["cosmic-opt-accent.ron"]
+    # Builder: hex string. Resolved theme: palette's Srgb (0x12/255, ...).
+    assert 'Some("#123456FF")' in files["cosmic-opt-hint.ron"]
+    assert files["cosmic-theme-hint.ron"] == "Some((red: 0.070588, green: 0.203922, blue: 0.337255))\n"
+    hints = dict(line.split("\t")[1:] for line in files["snap-files.tsv"].splitlines() if line.split("\t")[1].endswith("/window_hint"))
+    assert {src for dest, src in hints.items() if ".Builder/" in dest} == {"cosmic-opt-hint.ron"}
+    assert {src for dest, src in hints.items() if ".Builder/" not in dest} == {"cosmic-theme-hint.ron"}
+    assert "accent-color='teal'" in files["95_tuna_branding.gschema.override"]
+    assert "Examplefish OS" in files["niri-waybar-config.jsonc"]
+    assert '"pulseaudio"' not in files["niri-waybar-config.jsonc"], "the bar stays empty while PipeWire is down (#6044)"
 
 
 def test_every_snap_file_comes_from_the_generated_directory(tmp_path):
@@ -87,7 +110,11 @@ def test_every_snap_file_comes_from_the_generated_directory(tmp_path):
     files = generate(ROOT / "tunaos.toml", out)
     rows = [line.split("\t") for line in files["snap-files.tsv"].splitlines()]
     assert rows, "the generator says where its files go"
+    ci = (ROOT / "snapper/ci.sh").read_text(encoding="utf-8")
+    assert '--output "$BRAND/logo.png"' in ci, "brand_generate draws the PNG of the logo"
     for snap, dest, src in rows:
+        if src == "logo.png":
+            continue
         assert (out / src).is_file(), f"{snap}: {dest} names {src}, which the generator did not write"
         assert not dest.startswith("/"), dest
 

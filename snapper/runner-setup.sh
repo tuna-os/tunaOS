@@ -13,7 +13,8 @@ aarch64) qemu_pkgs=(qemu-system-arm qemu-efi-aarch64) ;;
 esac
 sudo apt-get update
 sudo apt-get install -y squashfs-tools podman "${qemu_pkgs[@]}" openssl \
-	dosfstools mtools fakeroot crudini zstd python3-yaml patchelf golang-go git libglib2.0-bin
+	dosfstools mtools fakeroot crudini zstd python3-yaml patchelf golang-go git libglib2.0-bin \
+	python3-pil librsvg2-bin binutils qemu-system-gui qemu-system-modules-opengl xvfb libegl1 libgl1-mesa-dri
 if [ -e /dev/kvm ]; then
 	echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
 		sudo tee /etc/udev/rules.d/99-kvm.rules
