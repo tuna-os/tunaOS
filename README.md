@@ -126,43 +126,44 @@ _Each cell reports the newest conclusive main-branch run that asserted it, so a 
 
 | Variant | Green image cells | Latest run | Failing | Not reached |
 | :--- | ---: | :--- | :--- | :--- |
-| 🐠 `yellowfin` | **19/19** | [❌ 2026-10-22](https://github.com/tuna-os/tunaOS/actions/runs/39724851741) | — | — |
-| 🐟 `albacore` | **19/19** | [✅ 2026-10-22](https://github.com/tuna-os/tunaOS/actions/runs/39742606903) | — | — |
-| 🍣 `skipjack` | **17/17** | [❌ 2026-10-22](https://github.com/tuna-os/tunaOS/actions/runs/39796515417) | — | — |
-| 🎏 `wahoo` | **4/5** | [❌ 2026-10-16](https://github.com/tuna-os/tunaOS/actions/runs/38906627617) | tuna | — |
-| 🎣 `bonito` | **17/17** | [✅ 2026-10-21](https://github.com/tuna-os/tunaOS/actions/runs/39630438457) | — | — |
-| 🐦 `hummingbird` | **1/3** | [❌ 2026-10-15](https://github.com/tuna-os/tunaOS/actions/runs/38660870261) | gnome | cosmic |
-| ⛵ `sailfin` | **7/7** | [✅ 2026-10-22](https://github.com/tuna-os/tunaOS/actions/runs/39865052345) | — | — |
-| 🌈 `guppy` | **3/4** | [❌ 2026-10-23](https://github.com/tuna-os/tunaOS/actions/runs/39948234797) | — | gnome |
-| 🐉 `bonito-rawhide` | **14/15** | [❌ 2026-10-22](https://github.com/tuna-os/tunaOS/actions/runs/39838360929) | — | gnome |
-| 🤖 `gurnard` | **2/2** | [✅ 2026-10-23](https://github.com/tuna-os/tunaOS/actions/runs/39931676521) | — | — |
-| 🪸 `grouper` | **8/8** | [✅ 2026-10-22](https://github.com/tuna-os/tunaOS/actions/runs/39849977660) | — | — |
-| 🚀 `marlin` | **17/17** | [❌ 2026-10-22](https://github.com/tuna-os/tunaOS/actions/runs/39827814045) | — | — |
-| 🐡 `flounder` | **6/6** | [✅ 2026-10-23](https://github.com/tuna-os/tunaOS/actions/runs/39875388237) | — | — |
-| ☢️ `flounder-sid` | **5/8** | [❌ 2026-10-23](https://github.com/tuna-os/tunaOS/actions/runs/39884547800) | — | gnome-nvidia,kde-nvidia,xfce-nvidia |
-
+| 🐠 `yellowfin` | **20/20** | [❌ 2027-01-01](https://github.com/tuna-os/tunaOS/actions/runs/53174298078) | — | — |
+| 🐟 `albacore` | **20/20** | [❌ 2027-01-01](https://github.com/tuna-os/tunaOS/actions/runs/53122241293) | — | — |
+| 🍣 `skipjack` | **18/18** | [✅ 2026-12-31](https://github.com/tuna-os/tunaOS/actions/runs/53020383584) | — | — |
+| 🎏 `wahoo` | **5/5** | [✅ 2026-12-26](https://github.com/tuna-os/tunaOS/actions/runs/51914803816) | — | — |
+| 🎣 `bonito` | **18/18** | [✅ 2027-01-01](https://github.com/tuna-os/tunaOS/actions/runs/53151747872) | — | — |
+| 🐦 `hummingbird` | **4/4** | [✅ 2026-12-26](https://github.com/tuna-os/tunaOS/actions/runs/51883287095) | — | — |
+| ⛵ `sailfin` | **7/7** | [✅ 2027-01-01](https://github.com/tuna-os/tunaOS/actions/runs/53175546103) | — | — |
+| 🌈 `guppy` | **5/6** | [✅ 2027-01-01](https://github.com/tuna-os/tunaOS/actions/runs/53059422240) | — | pantheon |
+| 🐉 `bonito-rawhide` | **13/15** | [✅ 2026-12-31](https://github.com/tuna-os/tunaOS/actions/runs/53015149838) | — | niri,niri-nvidia |
+| 🪸 `grouper` | **8/9** | [❌ 2026-12-31](https://github.com/tuna-os/tunaOS/actions/runs/53012625957) | — | pantheon |
+| 🐟 `stingray` | **6/6** | [✅ 2026-12-27](https://github.com/tuna-os/tunaOS/actions/runs/52077181675) | — | — |
+| 🐺 `wolffish` | **7/7** | [✅ 2027-01-01](https://github.com/tuna-os/tunaOS/actions/runs/53115652960) | — | — |
+| 🚀 `marlin` | **18/18** | [✅ 2027-01-01](https://github.com/tuna-os/tunaOS/actions/runs/53124598033) | — | — |
+| 🐡 `flounder` | **6/6** | [✅ 2027-01-01](https://github.com/tuna-os/tunaOS/actions/runs/53134571089) | — | — |
+| ☢️ `flounder-sid` | **8/8** | [✅ 2026-12-31](https://github.com/tuna-os/tunaOS/actions/runs/53021705736) | — | — |
 
 **Sibling image family.** These TunaOS products have their own build systems and release pipelines: BuildStream in their own repositories, Nix for Icefish (which this repository builds from `icefish/`), or snaps for Snapper. They are part of this image matrix, but remain separate from the distro × desktop cell counts and their green criteria. Published OCI references show the latest conclusive build on the build branch of the project, main unless the row names another branch. A green build older than 2 days shows ⚠️ and its age. A row marked local-only has no published image: CI checks its graph only.
 
 | Brand | Image or target | Project | Desktop | Availability | Latest build |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| <img width="28" alt="" src="https://tunaos.org/img/buildstream/tromso/tromso-logo.svg" /> | `ghcr.io/tuna-os/tromso` | [tromso](https://github.com/tuna-os/tromso) | KDE | Alpha · GHCR OCI reference | [✅ 2026-11-30](https://github.com/tuna-os/tromso/actions/runs/46425989670) |
-| <img width="28" alt="" src="https://tunaos.org/img/buildstream/brussels/brussels-logo.svg" /> | `ghcr.io/tuna-os/brussels` | [brussels](https://github.com/tuna-os/brussels) | XFCE | Alpha · GHCR OCI reference | [✅ 2026-12-01](https://github.com/tuna-os/brussels/actions/runs/46641629516) |
-| <img width="28" alt="" src="https://raw.githubusercontent.com/tuna-os/ohio/testing/files/tuna/branding/ohio-boot-logo.png" /> | `ghcr.io/tuna-os/ohio` | [ohio](https://github.com/tuna-os/ohio) | Tuna | Alpha · GHCR OCI reference | [✅ 2026-12-05](https://github.com/tuna-os/ohio/actions/runs/47564132536) on `testing` |
+| <img width="28" alt="" src="https://tunaos.org/img/buildstream/tromso/tromso-logo.svg" /> | `ghcr.io/tuna-os/tromso` | [tromso](https://github.com/tuna-os/tromso) | KDE | Alpha · GHCR OCI reference | [❌ 2027-01-01](https://github.com/tuna-os/tromso/actions/runs/53106918745) |
+| <img width="28" alt="" src="https://tunaos.org/img/buildstream/brussels/brussels-logo.svg" /> | `ghcr.io/tuna-os/brussels` | [brussels](https://github.com/tuna-os/brussels) | XFCE | Alpha · GHCR OCI reference | [✅ 2026-12-31](https://github.com/tuna-os/brussels/actions/runs/53042865838) |
+| <img width="28" alt="" src="https://raw.githubusercontent.com/tuna-os/ohio/testing/files/tuna/branding/ohio-boot-logo.png" /> | `ghcr.io/tuna-os/ohio` | [ohio](https://github.com/tuna-os/ohio) | Tuna | Alpha · GHCR OCI reference | [✅ 2026-12-31](https://github.com/tuna-os/ohio/actions/runs/53019291821) on `testing` |
 | <img width="28" alt="" src="https://tunaos.org/img/buildstream/athens/athens-logo.svg" /> | `ghcr.io/tuna-os/athens` | [athens](https://github.com/tuna-os/athens) | Pantheon | Experimental · GHCR OCI reference, testing tag only | [✅ 2026-12-31](https://github.com/tuna-os/athens/actions/runs/53024994130) on `bst` |
-| <img width="28" alt="" src="https://tunaos.org/img/icefish/icefish-logo.svg" /> | `ghcr.io/tuna-os/icefish` | [icefish](https://github.com/tuna-os/icefish) | GNOME, KDE, COSMIC, Niri, XFCE | Experimental · GHCR OCI reference, one tag per desktop; no ISO, no automatic rollback | ⬜ not fetched |
-|  | `ghcr.io/tuna-os/snapper` | [snapper](snapper/) | GNOME, KDE, XFCE, COSMIC, Niri, Tuna, Pantheon | Experimental · GHCR OCI reference, one tag per desktop; downstream snapd patch; no ISO | [✅ 2026-12-03](https://github.com/tuna-os/tunaOS/actions/runs/47019556878) |
+| <img width="28" alt="" src="https://tunaos.org/img/icefish/icefish-logo.svg" /> | `ghcr.io/tuna-os/icefish` | [icefish](icefish/) | GNOME, KDE, COSMIC, Niri, XFCE, Pantheon, Tuna | Experimental · GHCR OCI reference, one tag per desktop; no ISO, no automatic rollback | [✅ 2027-01-01](https://github.com/tuna-os/tunaOS/actions/runs/53184453319) |
+|  | `ghcr.io/tuna-os/snapper` | [snapper](snapper/) | GNOME, KDE, XFCE, COSMIC, Niri, Tuna, Pantheon | Experimental · GHCR OCI reference, one tag per desktop; downstream snapd patch; no ISO | [✅ 2027-01-01](https://github.com/tuna-os/tunaOS/actions/runs/53168015454) |
 
-**Built 139/147 · composite green 120/147 (94% built)** — The remainder has **2 failures** and **6 never reached** (stale: 5); no job asserted the latter. We show the two values separately. A cell with no job has no test, but it can still work.
+**Built 163/167 · composite green 160/167 (97% built)** — The remainder has **0 failures** and **4 never reached** (stale: 15); no job asserted the latter. We show the two values separately. A cell with no job has no test, but it can still work.
 
-**Factory health: 124/147 cells green**
+**Factory health: 160/167 cells green**
 
-**Install-tested: 110/110 · Lifecycle-tested: 41/52 · Never tested: 33**
+**Install-tested: 115/117 · Lifecycle-tested: 58/61 · Never tested: 22**
 
-**Known regressions: 11 `blocking`, 86 advisory**
+**Known regressions: 0 `blocking`, 129 advisory**
 
-**Last full sweep: 46 days ago (2026-09-01)**
-The score for composite green uses published cells, per [docs/MATRIX-STATUS.md](docs/MATRIX-STATUS.md). [`.github/green-criteria.yml`](.github/green-criteria.yml) provides the score. Today, these criteria prevent publication: `boots`, `builds`, `desktop`, `no_silent_omissions`, `parity`. A cell must satisfy each criterion.
+**Last full sweep: unknown (unknown)**
+
+The score for composite green uses published cells, per [docs/MATRIX-STATUS.md](docs/MATRIX-STATUS.md). [`.github/green-criteria.yml`](.github/green-criteria.yml) provides the score. Today, these criteria prevent publication: `arch_honesty`, `boots`, `builds`, `desktop`, `no_silent_omissions`, `parity`, `rebuildable`. A cell must satisfy each criterion.
 
 Skipped cells and cells with no test do not count as green. The full per-axis board is [docs/MATRIX-STATUS.md](docs/MATRIX-STATUS.md). This snapshot of CI shows one point in time. It does not promise a support tier.
 
