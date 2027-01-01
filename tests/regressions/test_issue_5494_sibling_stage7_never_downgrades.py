@@ -105,3 +105,23 @@ def test_a_tag_that_skopeo_cannot_read_is_skipped():
 
 def test_a_baseline_that_is_no_digest_gets_no_candidate():
     assert pick("", TAGS_1204)[0] == ""
+
+
+def test_a_testing_channel_sibling_never_gets_an_older_testing_build():
+    """ghcr.io/tuna-os/athens:testing has testing-YYYYMMDD tags only (#5129).
+
+    Read as a flavor name, `testing` gave the previous build: a downgrade.
+    """
+    module = load()
+    image = "ghcr.io/tuna-os/athens:testing"
+    tags = {"testing": NEWER, "testing-20261231": NEWER, "testing-20261230": NIGHTLY_1204}
+
+    def picked(baseline):
+        return module.pick(
+            "ghcr.io/tuna-os/athens", baseline, list(tags), lambda ref: tags[ref.rpartition(":")[2]],
+            flavor=module.flavor_of(image), dated_tag=module.dated_re(image),
+        )
+
+    assert picked(NEWER) == NEWER
+    assert picked(NIGHTLY_1204) == NEWER
+    assert module.dated_re("ghcr.io/tuna-os/brussels:latest") is module.NIGHTLY_RE

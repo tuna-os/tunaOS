@@ -360,6 +360,7 @@ def _copy_target_configuration(tmp_path):
     shutil.copy(ROOT / 'scripts/build-image-inner.sh', tmp_path / 'scripts/build-image-inner.sh')
     shutil.copy(ROOT / 'scripts/resolve-image.sh', tmp_path / 'scripts/resolve-image.sh')
     shutil.copy(ROOT / 'Containerfile.debian', tmp_path / 'Containerfile.debian')
+    shutil.copy(ROOT / 'Containerfile.ubuntu', tmp_path / 'Containerfile.ubuntu')
     shutil.copy(ROOT / 'image-versions.yaml', tmp_path / 'image-versions.yaml')
 
 
@@ -395,10 +396,10 @@ def test_target_configuration_binds_resolved_common_image(tmp_path):
 
 
 
-def _bind_copied_target(root, flavor='base'):
+def _bind_copied_target(root, flavor='base', catalog='debian-trixie'):
     document = __import__('lib.tunaos_config', fromlist=['load']).load()
     return package_catalogs.bind_target_configuration(
-        document['package_catalogs']['debian-trixie'], document, root, flavor)
+        document['package_catalogs'][catalog], document, root, flavor)
 
 
 def _edit_text(path, change):
@@ -416,17 +417,19 @@ def _bump_version(text, key):
     return bumped
 
 
-@pytest.mark.parametrize('flavor', ['base', 'kde', 'xfce'])
-def test_renovate_style_bump_of_unrelated_image_versions_keys_keeps_observation(tmp_path, flavor):
+@pytest.mark.parametrize('catalog,flavor', [
+    ('debian-trixie', 'base'), ('debian-trixie', 'kde'), ('debian-trixie', 'xfce'),
+    ('ubuntu-resolute', 'gnome')])
+def test_renovate_style_bump_of_unrelated_image_versions_keys_keeps_observation(tmp_path, catalog, flavor):
     # Renovate rewrites non-common digests and tool versions several times a
-    # day. None of them is read by Containerfile.debian's flounder stages.
+    # day. None of them sets a package source in a covered stage.
     import re
     _copy_target_configuration(tmp_path)
     _edit_text(tmp_path / 'image-versions.yaml', lambda text: re.sub(
         r'(  - name: (?!common\n)[\w-]+\n    image: \S+\n    tag: \S+\n    digest: sha256:)[0-9a-f]{64}',
         lambda match: match.group(1) + 'a' * 64, text))
     _edit_text(tmp_path / 'image-versions.yaml', lambda text: _bump_version(_bump_version(text, 'uupd'), 'jsonschema'))
-    assert _bind_copied_target(tmp_path, flavor)['common_image'].startswith('ghcr.io/projectbluefin/common@sha256:')
+    assert _bind_copied_target(tmp_path, flavor, catalog)['common_image'].startswith('ghcr.io/projectbluefin/common@sha256:')
 
 
 def test_edit_after_the_primary_build_keeps_observation(tmp_path):
@@ -507,23 +510,24 @@ def test_observation_extract_identity_is_exact(tmp_path, mutate):
 
 
 # The proof that narrowing image-versions.yaml to the `common` pin is safe: every
-# file that reads that file for a Containerfile.debian build, and why none of
-# its keys can add an apt source. A new reader fails this test until it is
-# classified here and, if it reaches the flounder stages, bound by the observation.
+# Containerfile and build script that names that file, and why none of its other
+# keys can add an apt source to a covered target (Containerfile.debian for
+# flounder, Containerfile.ubuntu for grouper). A new reader fails this test until
+# it is classified here and, if it reaches a covered stage, bound by the observation.
 IMAGE_VERSIONS_READERS = {
     'Containerfile.debian': 'COPYs the file into the context; its only *_REF ARGs are COMMON_IMAGE_REF and TUNAOS_PUBLISHED_IMAGE_REF (installer destination metadata)',
     'Containerfile.arch': 'other family',
     'Containerfile.el10': 'other family',
-    'Containerfile.ubuntu': 'other family',
+    'Containerfile.ubuntu': 'COPYs the file for build-libostree.sh and into the context; its only *_REF ARGs are COMMON_IMAGE_REF and TUNAOS_PUBLISHED_IMAGE_REF. The build engine also passes bootc and bootupd versions from it, which select prebuilt boot tools, not package sources',
     'build_scripts/10-base-packages.sh': 'whole-file bound; apt path reads only uupd (a GitHub release binary), libselinux is the yellowfin/skipjack dnf branch',
     'build_scripts/install-uupd.sh': 'downloads the uupd release binary and units; adds no repository or key',
     'build_scripts/90-image-info.sh': 'comment-only mention (names the bootc-installer pin); reads no key from the file',
     'build_scripts/desktop/kcm-ublue.sh': 'returns before reading when dnf is absent (apt images)',
     'build_scripts/desktop/install-desktop.sh': 'whole-file bound; comment-only mention',
-    'build_scripts/desktop/niri.sh': 'niri desktop only; not a flounder flavor of this catalog',
-    'build_scripts/install-zirconium.sh': 'niri desktop only; not a flounder flavor of this catalog',
-    'build_scripts/install-dms-qml-fallback.sh': 'niri desktop only; not a flounder flavor of this catalog',
-    'build_scripts/bootc/build-libostree.sh': 'invoked by Containerfile.ubuntu only',
+    'build_scripts/desktop/niri.sh': 'niri desktop only; not a flavor of either catalog',
+    'build_scripts/install-zirconium.sh': 'niri desktop only; not a flavor of either catalog',
+    'build_scripts/install-dms-qml-fallback.sh': 'niri desktop only; not a flavor of either catalog',
+    'build_scripts/bootc/build-libostree.sh': 'reads the ostree and composefs source versions in the throwaway bootc-builder stage; only its output tree reaches the target, and it writes no apt source or key there',
 }
 
 
@@ -538,6 +542,11 @@ def test_image_versions_readers_are_classified():
     assert re.findall(r'(?m)^ARG (\w+_REF)\b', debian) == ['COMMON_IMAGE_REF', 'TUNAOS_PUBLISHED_IMAGE_REF']
     assert 'build-libostree' not in debian and 'install-zirconium' not in debian
 
+    ubuntu = (ROOT / 'Containerfile.ubuntu').read_text()
+    assert re.findall(r'(?m)^ARG (\w+_REF)\b', ubuntu) == ['COMMON_IMAGE_REF', 'TUNAOS_PUBLISHED_IMAGE_REF']
+    libostree = (ROOT / 'build_scripts/bootc/build-libostree.sh').read_text()
+    assert not re.search(r'/etc/apt|sources\.list|/keyrings|trusted\.gpg|add-apt-repository', libostree)
+
     kcm = (ROOT / 'build_scripts/desktop/kcm-ublue.sh').read_text()
     assert kcm.index('command -v dnf') < kcm.index('/run/context/image-versions.yaml')
 
@@ -546,8 +555,10 @@ def test_image_versions_readers_are_classified():
     assert base.rindex('if [[ "$IMAGE_NAME" == "yellowfin" || "$IMAGE_NAME" == "skipjack" ]]', 0, pin) > base.rindex('\nfi\n', 0, pin)
 
     from lib import tunaos_config
-    flavors = tunaos_config.load()['package_catalogs']['debian-trixie']['flavors']
-    assert 'niri' not in flavors
+    catalogs = tunaos_config.load()['package_catalogs']
+    for name in ('debian-trixie', 'ubuntu-resolute'):
+        assert 'niri' not in catalogs[name]['flavors']
+
 
 def test_target_configuration_rejects_uncovered_desktop_repository():
     from lib import tunaos_config
@@ -570,7 +581,8 @@ def test_primary_hook_is_structural_only(monkeypatch):
     # for a build to validate and emit its unchanged matrix.
     for catalog in document['package_catalogs'].values():
         catalog['source_observation'] = 'absent/observation.json'
-        catalog['observed_base_image'] = 'docker.io/library/debian:trixie@sha256:' + 'f' * 64
+        image = f"docker.io/library/{catalog['os_id']}:{catalog['release']}"
+        catalog['observed_base_image'] = image + '@sha256:' + 'f' * 64
     monkeypatch.setattr(tunaos_config.package_catalog_schema(), '_public_file', lambda *a: pytest.fail('build read observation'))
     assert tunaos_config.matrix(tunaos_config.validate(document)) == baseline
     document.pop('package_catalogs')

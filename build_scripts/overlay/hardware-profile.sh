@@ -11,7 +11,8 @@
 #   3. installs the profile's packages, copies system_files_overrides/
 #      hardware-<id>/ and refuses its conflicting packages;
 #   4. writes /usr/lib/bootc/kargs.d/10-<id>.toml;
-#   5. writes /usr/lib/dracut/dracut.conf.d/90-<id>.conf;
+#   5. writes /usr/lib/dracut/dracut.conf.d/90-<id>.conf (drivers, early
+#      drivers, firmware and dracut modules);
 #   6. places the device tree for the image's boot layout, and installs the
 #      hooks that place it for every kernel installed later;
 #   7. rebuilds the initramfs the way the parent built it;
@@ -317,6 +318,13 @@ mapfile -t kms_drivers < <(values .initramfs.kms_drivers)
 mapfile -t wanted_drivers < <(values .initramfs.add_drivers)
 # Without dracut-config.sh nothing else adds the profile's display drivers.
 ((uses_dracut_config)) || wanted_drivers+=("${kms_drivers[@]}")
+# dracut's force_drivers: included, and loaded before udev starts.
+mapfile -t early_drivers < <(values .initramfs.early_drivers)
+early=()
+for module in "${early_drivers[@]}"; do
+	wanted_drivers+=("${module}")
+	if driver_is_module "${module}"; then early+=("${module}"); fi
+done
 loadable=()
 for module in "${wanted_drivers[@]}"; do
 	if driver_is_module "${module}" && [[ " ${loadable[*]} " != *" ${module} "* ]]; then
@@ -325,13 +333,24 @@ for module in "${wanted_drivers[@]}"; do
 done
 mapfile -t omit_drivers < <(values .initramfs.omit_drivers)
 mapfile -t dracut_modules < <(values .initramfs.dracut_modules)
+# Firmware that a device tree names, which dracut cannot learn from modinfo.
+# Each file is added under the name it has in the image (.xz and .zst too).
+mapfile -t initramfs_firmware < <(values .initramfs.firmware)
+firmware_files=()
+for firmware in "${initramfs_firmware[@]}"; do
+	for suffix in "" .xz .zst; do
+		if [[ -f "${R}${firmware}${suffix}" ]]; then firmware_files+=("${firmware}${suffix}"); fi
+	done
+done
 rebuild_initramfs=0
-if ((${#wanted_drivers[@]} + ${#omit_drivers[@]} + ${#dracut_modules[@]} + ${#kms_drivers[@]})); then
+if ((${#wanted_drivers[@]} + ${#omit_drivers[@]} + ${#dracut_modules[@]} + ${#kms_drivers[@]} + ${#initramfs_firmware[@]})); then
 	rebuild_initramfs=1
 	install -d -m 0755 "${dracut_dir}"
 	{
 		echo "# Hardware profile ${PROFILE_ID}, written by build_scripts/overlay/hardware-profile.sh."
 		((${#loadable[@]})) && echo "add_drivers+=\" ${loadable[*]} \""
+		((${#early[@]})) && echo "force_drivers+=\" ${early[*]} \""
+		((${#firmware_files[@]})) && echo "install_items+=\" ${firmware_files[*]} \""
 		((${#dracut_modules[@]})) && echo "add_dracutmodules+=\" ${dracut_modules[*]} \""
 		((${#omit_drivers[@]})) && echo "omit_drivers+=\" ${omit_drivers[*]} \""
 		true
@@ -535,6 +554,13 @@ trap 'rm -f "${tmp_report}"' EXIT
 				echo "PRESENT dracut module ${module}"
 			else
 				echo "MISSING dracut module ${module} (initramfs)"
+			fi
+		done
+		for firmware in "${initramfs_firmware[@]}"; do
+			if grep -qE "${firmware#/}(\.xz|\.zst)?$" <<<"${initramfs_list}"; then
+				echo "PRESENT ${firmware} (initramfs)"
+			else
+				echo "MISSING ${firmware} (initramfs)"
 			fi
 		done
 	fi

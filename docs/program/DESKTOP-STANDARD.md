@@ -71,8 +71,8 @@ The walkthrough pictures of the real install come from that run.
 The installer image comes from `main`. CI signs it. Tacklebox verifies it. The
 cell has a nightly schedule. Set `promoted` for a cell only when A to C hold.
 
-ADR 0018 then asks for 14 green nightlies. After that, the old installer path
-can end.
+The medium is the default install path. ADR 0018 still asks for 14 green
+nightlies, as follow-up work and not as a gate.
 
 ## Ownership
 

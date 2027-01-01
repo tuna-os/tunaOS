@@ -461,6 +461,9 @@ set or archive key, so those need a separate review.
 Run on the old digest, the command gives the committed observation byte for
 byte. For `2dc419c6…`, only the snapshot comments in `debian.sources` changed.
 
+A bump of the Grouper `ubuntu:resolute` base fails the same way, in
+`tests/test_package_catalog_grouper.py`. Use `--catalog ubuntu-resolute`.
+
 ### Gentoo desktop fails branding with unrendered identity tokens (#3980)
 
 **Symptom:** the package proof for modified GNOME stops after install with

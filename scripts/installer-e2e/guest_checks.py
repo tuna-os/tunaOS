@@ -116,6 +116,7 @@ def top_bar_clock(png):
 PANEL_ROWS = (1, 3, 5, 29)
 PANEL_SHARE = 0.75
 PANEL_HEIGHT = 32
+PANEL_EDGE_FULL = 0.95
 
 
 def cosmic_panel(png):
@@ -150,7 +151,12 @@ def cosmic_panel(png):
     # on the greeter.
     last, below = row(PANEL_HEIGHT - 1), row(PANEL_HEIGHT)
     edge = sum(max(abs(last[i + c] - below[i + c]) for c in range(3)) > 12 for i in range(0, len(last), 3))
-    return edge >= SCREEN_W * PANEL_SHARE and spans(18)
+    if edge >= SCREEN_W * PANEL_SHARE and spans(18):
+        return True
+    # A bright wallpaper shows through more (grouper:cosmic, run 53136027241:
+    # 58-63% of each row within 18, 86-88% within 40). A match that loose needs
+    # the edge on nearly every column: 100% there, 2% on the greeter.
+    return edge >= SCREEN_W * PANEL_EDGE_FULL and spans(40)
 
 
 SSH_TIMEOUT = 600

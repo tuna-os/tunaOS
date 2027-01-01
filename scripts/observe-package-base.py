@@ -4,10 +4,11 @@
 Reviewed refresh step for the error "base image changed; refresh the reviewed
 source observation before lookup", which follows a Renovate bump of the
 variant's `base_image`. It pulls the OCI index, the amd64 manifest and the
-single layer of `variants.<variant>.base_image` by digest from the registry,
-reads the APT source, os-release and archive-keyring files from the layer
-without running image code, and writes the source observation in the same
-schema. With --write it replaces the observation file and the
+layers of `variants.<variant>.base_image` by digest from the registry, reads the
+APT source, os-release and archive-keyring files from the first layer without
+running image code, and writes the source observation in the same schema. A
+Debian base has one layer. An Ubuntu base can have a second layer, which may add
+only files under `.rock/`, and its `/etc/apt/sources.list` is read too. With --write it replaces the observation file and the
 `observed_base_image` and `source_observation_sha256` pins in tunaos.toml,
 then checks the result with the same binding the search uses. Keys, sources
 and the pinned InRelease are not changed: a different keyring or source set
@@ -30,9 +31,7 @@ from lib import package_catalogs as catalogs
 from lib import tunaos_config
 
 
-SOURCE_PATH = 'etc/apt/sources.list.d/debian.sources'
 OS_RELEASE_PATH = 'usr/lib/os-release'
-KEYRING_PATH = 'usr/share/keyrings/debian-archive-keyring.pgp'
 INDEX_TYPES = ('application/vnd.oci.image.index.v1+json',
                'application/vnd.docker.distribution.manifest.list.v2+json')
 MANIFEST_TYPES = ('application/vnd.oci.image.manifest.v1+json',
@@ -62,12 +61,30 @@ def _member_path(name):
     return '/'.join(parts)
 
 
+def _check_later_layer_member(name, member):
+    """Layers after the rootfs may only add rockcraft metadata (Ubuntu images).
+
+    Anything else, whiteouts and links included, could change the files read
+    from the rootfs.
+    """
+    if name and not ((name == '.rock' and member.isdir())
+                     or (name.startswith('.rock/') and (member.isdir() or member.isreg()))):
+        raise catalogs.CatalogError(f'observed base has an unhandled later layer member: {name}')
+
+
 def observe(base_image, inrelease_sha256, now):
     """Return source-observation bytes for an exact docker.io library digest."""
     match = re.fullmatch(r'docker\.io/(library/[a-z0-9._-]+):([A-Za-z0-9._-]+)@(sha256:[0-9a-f]{64})', base_image)
     if match is None:
         raise catalogs.CatalogError('base image must be an exact docker.io/library reference by digest')
-    repository, _, index_digest = match.groups()
+    repository, release, index_digest = match.groups()
+    target = catalogs.TARGETS.get((repository.split('/', 1)[1], release))
+    if target is None:
+        raise catalogs.CatalogError('no reviewed target for this base image')
+    source_path, key_path = target['source_path'], target['key_path']
+    comment_only = target['comment_only_path']
+    wanted = (([comment_only] if comment_only else [])
+              + [source_path, OS_RELEASE_PATH, key_path])
     with urllib.request.urlopen('https://auth.docker.io/token?service=registry.docker.io'
                                 f'&scope=repository:{repository}:pull', timeout=60) as response:
         token = json.load(response)['token']
@@ -85,25 +102,30 @@ def observe(base_image, inrelease_sha256, now):
         raise catalogs.CatalogError('registry manifest does not match the index digest')
     manifest = json.loads(manifest_bytes)
     layers = manifest.get('layers')
-    if not isinstance(layers, list) or len(layers) != 1:
-        raise catalogs.CatalogError('observed base must have exactly one layer')
-    layer = layers[0]
-    blob = _registry_get(repository, f'blobs/{layer["digest"]}', token, limit=LAYER_LIMIT)
-    if 'sha256:' + hashlib.sha256(blob).hexdigest() != layer['digest'] or len(blob) != layer['size']:
-        raise catalogs.CatalogError('registry layer does not match the manifest')
+    # Debian images are one layer; Ubuntu adds a second with rockcraft metadata.
+    if not isinstance(layers, list) or not 1 <= len(layers) <= (2 if comment_only else 1):
+        raise catalogs.CatalogError('observed base must have exactly one layer'
+                                    if not comment_only else 'observed base has too many layers')
     contents, apt_members = {}, []
-    with tarfile.open(fileobj=io.BytesIO(blob), mode='r:*') as archive:
-        for member in archive:
-            name = _member_path(member.name)
-            if name == 'etc/apt/sources.list' or (name.startswith('etc/apt/sources.list.d/')
-                                                  and not member.isdir()):
-                apt_members.append({'path': name, 'type': member.type.decode(),
-                                    'size': member.size, 'linkname': member.linkname})
-            if name in (SOURCE_PATH, OS_RELEASE_PATH, KEYRING_PATH):
-                if not member.isreg():
-                    raise catalogs.CatalogError(f'observed base file is not a regular file: {name}')
-                contents[name] = archive.extractfile(member).read()
-    if set(contents) != {SOURCE_PATH, OS_RELEASE_PATH, KEYRING_PATH}:
+    for position, layer in enumerate(layers):
+        blob = _registry_get(repository, f'blobs/{layer["digest"]}', token, limit=LAYER_LIMIT)
+        if 'sha256:' + hashlib.sha256(blob).hexdigest() != layer['digest'] or len(blob) != layer['size']:
+            raise catalogs.CatalogError('registry layer does not match the manifest')
+        with tarfile.open(fileobj=io.BytesIO(blob), mode='r:*') as archive:
+            for member in archive:
+                name = _member_path(member.name)
+                if position:
+                    _check_later_layer_member(name, member)
+                    continue
+                if name == 'etc/apt/sources.list' or (name.startswith('etc/apt/sources.list.d/')
+                                                      and not member.isdir()):
+                    apt_members.append({'path': name, 'type': member.type.decode(),
+                                        'size': member.size, 'linkname': member.linkname})
+                if name in wanted:
+                    if not member.isreg():
+                        raise catalogs.CatalogError(f'observed base file is not a regular file: {name}')
+                    contents[name] = archive.extractfile(member).read()
+    if set(contents) != set(wanted):
         raise catalogs.CatalogError('observed base lacks a required source, os-release or keyring file')
     revision = entries[0].get('annotations', {}).get('org.opencontainers.image.revision', '')
     if not re.fullmatch(r'[0-9a-f]{40}', revision):
@@ -113,19 +135,20 @@ def observe(base_image, inrelease_sha256, now):
         'platform': 'linux/amd64',
         'manifest_sha256': manifest_digest.split(':', 1)[1],
         'layers': layers,
-        'files': {path: {'sha256': hashlib.sha256(content).hexdigest(), 'size': len(content)}
-                  for path, content in sorted(contents.items(), key=lambda item: (
-                      SOURCE_PATH, OS_RELEASE_PATH, KEYRING_PATH).index(item[0]))},
+        'files': {path: {'sha256': hashlib.sha256(contents[path]).hexdigest(),
+                         'size': len(contents[path])} for path in wanted},
         'apt_source_members': apt_members,
         'schema_version': 1,
         'observed_at': now.strftime('%Y-%m-%dT%H:%M:%SZ'),
         'base_inrelease_sha256': inrelease_sha256,
         'upstream_artifact_commit': revision,
-        'source_text': contents[SOURCE_PATH].decode('utf-8'),
+        'source_text': contents[source_path].decode('utf-8'),
         'os_release_text': contents[OS_RELEASE_PATH].decode('utf-8'),
         'image_index': index_bytes.decode('utf-8'),
         'image_manifest': manifest_bytes.decode('utf-8'),
     }
+    if comment_only:
+        observation['sources_list_text'] = contents[comment_only].decode('utf-8')
     return (json.dumps(observation, indent=2) + '\n').encode()
 
 
@@ -173,7 +196,7 @@ def main(argv=None):
         if base_image == catalog['observed_base_image']:
             print(f'{args.catalog}: base observation is current; nothing to do')
             return 0
-        base = next(s for s in catalog['sources'] if s['role'] == 'base' and s['id'] == 'trixie')
+        base = next(s for s in catalog['sources'] if s['id'] == catalog['release'])
         raw = observe(base_image, base['freshness']['inrelease_sha256'], datetime.now(timezone.utc))
         digest = hashlib.sha256(raw).hexdigest()
         root = args.config.resolve().parent

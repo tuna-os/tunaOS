@@ -5,7 +5,8 @@
 # boot the exact bytes as a CD-ROM AND as a USB disk under QEMU (OVMF,
 # swtpm), run the 7 stages with screenshots, then publish the installer OCI
 # image to ghcr.io BY DIGEST only after all stages pass. Keyless cosign
-# signature plus receipt; retention keeps the latest dated tags per cell.
+# signature plus receipt. The undated cell tag names the newest medium that
+# passed; retention keeps the latest dated tags per cell.
 # No R2: evidence travels as Actions artifacts, like the iso-builder CI.
 #
 # NOT a gate: nothing here is required and it publishes installer images,
@@ -140,7 +141,7 @@ on:
         type: choice
         options: [auto, atspi, ocr]
       publish:
-        description: "Publish the installer OCI image after all stages pass (off until the owner confirms the media types and one run is green)"
+        description: "Publish the installer OCI image after all stages pass (needs the owner's OK for each run)"
         required: false
         default: false
         type: boolean
@@ -231,9 +232,11 @@ on:
       - installer-medium/**
       - .github/workflows/image-installer.yml
   # Scheduled test after the testing build and Post-Testing E2E settle. The
-  # owner asked for it on 2026-12-01 (#4910). It only tests: a scheduled run
-  # never publishes. tunaos.org reads the records of these runs to colour the
-  # grid. Monday to Saturday runs the promoted cells, which keeps the nightly
+  # owner asked for it on 2026-12-01 (#4910). The Sunday run also publishes each
+  # cell that passes, while the repository variable INSTALLER_MEDIUM_PUBLISH is
+  # `true` (ADR 0018, amendment of 2026-12-17). Only the owner sets it. Without
+  # it, a scheduled run only tests. tunaos.org reads the records of these runs
+  # to colour the grid. Monday to Saturday runs the promoted cells, which keeps the nightly
   # that ADR 0018 counts. Sunday runs every cell of the grid (matrix.py
   # --grid), so a cell that is not promoted gets one result a week (#5855).
   # CELL_FILTER of the resolve job reads the Sunday cron string.
@@ -275,7 +278,7 @@ jobs:
       && (github.event.action != 'labeled' || github.event.label.name == 'run-installer-e2e')))
     # When the cells run on AWS this must too: this 10-second job waited 16
     # minutes in GitHub's queue and held the AWS job behind it (run 51037835036).
-    runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner == 'runs-on' || contains(fromJSON('["push","schedule"]'), github.event_name) && github.ref == 'refs/heads/main' && vars.VM_TEST_RUNNER == 'runs-on') && format('runs-on={0}/runner=small-amd64', github.run_id) || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner == 'runs-on' || contains(fromJSON('["push","schedule"]'), github.event_name) && github.ref == 'refs/heads/main' && vars.VM_TEST_RUNNER == 'runs-on' && !(github.event.schedule == '23 6 * * 0' && vars.INSTALLER_MEDIUM_PUBLISH == 'true')) && format('runs-on={0}/runner=small-amd64', github.run_id) || 'ubuntu-latest' }}
     timeout-minutes: 20
     permissions:
       contents: read
@@ -493,11 +496,13 @@ jobs:
     # decision 0004; delete the variable to go back). A pull request always
     # stays hosted, and so does a call from one. The pool is in tuna-os/ci
     # .github/runs-on.yml: EC2 machines with nested virtualization, so the VMs
-    # get /dev/kvm.
+    # get /dev/kvm. A Sunday run that publishes stays hosted: no medium from
+    # the AWS pool is ever published.
     runs-on: >-
       ${{ (github.event_name == 'workflow_dispatch' && inputs.runner == 'runs-on'
       || contains(fromJSON('["push","schedule"]'), github.event_name)
-      && github.ref == 'refs/heads/main' && vars.VM_TEST_RUNNER == 'runs-on')
+      && github.ref == 'refs/heads/main' && vars.VM_TEST_RUNNER == 'runs-on'
+      && !(github.event.schedule == '23 6 * * 0' && vars.INSTALLER_MEDIUM_PUBLISH == 'true'))
       && format('runs-on={0}/runner=kvm-amd64', github.run_id) || 'ubuntu-24.04' }}
     # The sum of the step budgets below (90 + build 60 + e2e 120 + failed-lane
     # log 2 + visual gate 1 + lane verdicts 1), which
@@ -520,7 +525,7 @@ jobs:
       # (2026-12-25 grant), leaving 320 for the other pools; kvm-amd64 is
       # spot-only (tuna-os/ci#163) so it gets the reserved share and
       # fallback pools absorb peaks. See tuna-os/ci#173.
-      max-parallel: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner == 'runs-on' || contains(fromJSON('["push","schedule"]'), github.event_name) && github.ref == 'refs/heads/main' && vars.VM_TEST_RUNNER == 'runs-on') && 24 || 25 }}
+      max-parallel: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner == 'runs-on' || contains(fromJSON('["push","schedule"]'), github.event_name) && github.ref == 'refs/heads/main' && vars.VM_TEST_RUNNER == 'runs-on' && !(github.event.schedule == '23 6 * * 0' && vars.INSTALLER_MEDIUM_PUBLISH == 'true')) && 24 || 25 }}
       matrix: ${{ fromJSON(needs.resolve.outputs.matrix) }}
     env:
       CELL: ${{ matrix.cell }}
@@ -530,8 +535,11 @@ jobs:
       CELL_GPU: ${{ matrix.gpu }}
       CELL_READY_TIMEOUT: ${{ matrix.live_ready_timeout || 300 }}
       WORK: /mnt/image-installer
-      # Dispatch publishes only when asked; a pull request and a scheduled
-      # run never do (a scheduled run is a test, not a release).
+      # Dispatch publishes only when asked; a pull request never does. The
+      # Sunday schedule publishes while INSTALLER_MEDIUM_PUBLISH is `true`.
+      # Weekly, not nightly: Escape Hatch and the browser builder pin a medium
+      # by digest and retention keeps five dated media, so five nights would
+      # delete a pin that a released app still holds.
       # A called run (tunaos_ref set) publishes only when the caller asks.
       # A run on a branch other than the default one builds and tests the
       # medium and publishes nothing (#4838). A called run reads the caller's
@@ -539,7 +547,7 @@ jobs:
       # A visual qualification medium is built from :testing: never published.
       # A medium with diagnosis kernel arguments is not the product medium:
       # it is never published. Nor is a btrfs seed medium (tunaOS#4908).
-      PUBLISH: ${{ github.event_name != 'pull_request' && github.event.repository.default_branch == github.ref_name && !inputs.live_kargs && !inputs.btrfs_seed && !inputs.btrfs_migrate && !inputs.fishermand_install && !inputs.installer_account && (inputs.keyboard || 'none') == 'none' && !inputs.visual_qualify && (inputs.boot || 'both') == 'both' && (inputs.disk_cache || 'default') == 'default' && (inputs.runner || 'hosted') == 'hosted' && inputs.publish }}
+      PUBLISH: ${{ github.event_name != 'pull_request' && github.event.repository.default_branch == github.ref_name && !inputs.live_kargs && !inputs.btrfs_seed && !inputs.btrfs_migrate && !inputs.fishermand_install && !inputs.installer_account && (inputs.keyboard || 'none') == 'none' && !inputs.visual_qualify && (inputs.boot || 'both') == 'both' && (inputs.disk_cache || 'default') == 'default' && (inputs.runner || 'hosted') == 'hosted' && (inputs.publish || github.event.schedule == '23 6 * * 0' && !inputs.tunaos_ref && vars.INSTALLER_MEDIUM_PUBLISH == 'true') }}
       TPM: ${{ (github.event_name != 'workflow_dispatch' && !inputs.tunaos_ref) || inputs.tpm }}
       SIBLING_IMAGE: ${{ matrix.sibling && matrix.image || '' }}
       BOOT: ${{ inputs.boot || 'both' }}
@@ -1030,6 +1038,13 @@ jobs:
           assert pulled["manifests"][0]["digest"] == digest, "cold pull digest drifted"
           print(f"cold verify: {digest} hashes to the qualified image")
           PY
+          # The undated cell tag names the newest medium that passed. It moves
+          # only here, after the signature, the attestation and the cold
+          # verify, so a failed run leaves it on the last good digest.
+          skopeo copy --all --preserve-digests "docker://$dest@$digest" "docker://$dest:$TAG"
+          moved=$(skopeo inspect --raw "docker://$dest:$TAG" | sha256sum | cut -d' ' -f1)
+          [[ "sha256:$moved" == "$digest" ]] \
+            || { echo "::error::$dest:$TAG is sha256:$moved, not the qualified $digest"; exit 1; }
           echo "ref=$ref" >> "$GITHUB_ENV"
           echo "digest=$digest" >> "$GITHUB_ENV"
 
@@ -1057,40 +1072,31 @@ jobs:
           DEST: ${{ steps.dest.outputs.dest }}
         run: |
           set -euo pipefail
+          # The rule and its guards are in installer-medium/publish/retain-tags.py.
           keep=5
-          dest="$DEST"
-          prefix="$TAG-"
-          mapfile -t tags < <(skopeo list-tags "docker://$dest" \
-            | jq -r --arg p "$prefix" '.tags[] | select(startswith($p))' | sort)
-          total=${#tags[@]}
-          if (( total <= keep )); then
-            echo "keeping all $total dated tags for $TAG"
-            exit 0
-          fi
           owner="${GITHUB_REPOSITORY%%/*}"
           # The package name is the path below the owner: `installer` here,
           # `<repo>-installer` for a sibling. The API wants each / as %2F.
-          package="${dest#*/*/}"
+          package="${DEST#*/*/}"
           package="${package//\//%2F}"
           api=""
           for candidate_api in "orgs/$owner" "users/$owner"; do
-            if versions=$(gh api "$candidate_api/packages/container/$package/versions?per_page=100" 2>/dev/null); then
+            # Every page: each medium has an index and two signature bundles
+            # beside it, so one page of 100 versions misses the old ones.
+            if gh api --paginate --slurp "$candidate_api/packages/container/$package/versions?per_page=100" \
+                > "$WORK/versions.json" 2>/dev/null; then
               api="$candidate_api"
               break
             fi
           done
           [[ -n "$api" ]] || { echo "::error::no container API for $owner"; exit 1; }
-          for (( i = 0; i < total - keep; i++ )); do
-            old="${tags[$i]}"
-            id=$(jq -r --arg t "$old" \
-              '.[] | select((.metadata.container.tags // []) | index($t)) | .id' <<<"$versions")
-            if [[ -z "$id" ]]; then
-              echo "::warning::no version id for installer:$old"
-              continue
-            fi
+          python3 installer-medium/publish/retain-tags.py "$DEST" "$TAG" "$keep" "$WORK/versions.json" \
+            > "$WORK/prune.jsonl"
+          while read -r row; do
+            id=$(jq -r .id <<<"$row")
             gh api --method DELETE "$api/packages/container/$package/versions/$id" --silent
-            echo "pruned installer:$old"
-          done
+            echo "pruned $row"
+          done < "$WORK/prune.jsonl"
 
       - name: Lane verdicts
         # Keep this step last. The log tail of run 50862565013 (snapper:gnome)

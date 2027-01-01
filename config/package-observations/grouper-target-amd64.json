@@ -1,0 +1,80 @@
+{
+  "schema_version": 2,
+  "variant": "grouper",
+  "flavors": [
+    "gnome"
+  ],
+  "platform": "linux/amd64",
+  "base_image": "docker.io/library/ubuntu:resolute@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd",
+  "observed_at": "2027-01-01T13:37:21Z",
+  "configuration_files": {
+    "Containerfile.ubuntu": {
+      "sha256": "6f6f8a8f94ccff337746e4e73452476db989e4709c52964cf230954839e76e8a",
+      "size": 34652
+    },
+    "scripts/resolve-image.sh": {
+      "sha256": "08dc7ac527799d1ef0936b34403384e974f428ce62966d6aaf3aef585f41bd6d",
+      "size": 5244
+    },
+    "build_scripts/10-base-packages.sh": {
+      "sha256": "fabcb836aed1a88eb3cd6b97cc6464b787665b6748d214553669fdf7800f36a7",
+      "size": 35925
+    },
+    "build_scripts/lib.sh": {
+      "sha256": "7be6400150a403484a5730d84ac513fe14c5d3cc69f3afe024ecfa6459bdf0e2",
+      "size": 4684
+    },
+    "build_scripts/lib/packages.sh": {
+      "sha256": "efcf6a6e6e0a3de452c20e3a9f73281fdea5b3fa89655a61e3c91d400cd3bbba",
+      "size": 36024
+    },
+    "build_scripts/20-packages.sh": {
+      "sha256": "7dd9ba810f5b40fb0d6ffab233e7f28c7973b8a5383667ccb59fad3f7efc69e7",
+      "size": 7400
+    },
+    "build_scripts/30-image-packages.sh": {
+      "sha256": "73f7d08409bad8badb446d602c55a34be4ceca7abe3d4051cf5a5ed4b751bbc2",
+      "size": 825
+    },
+    "build_scripts/lib/image-packages.sh": {
+      "sha256": "da7fec4191074dba16626881472aa3328f7b43f682f61bdeb486d2d84dace944",
+      "size": 6270
+    },
+    "build_scripts/desktop/install-desktop.sh": {
+      "sha256": "01385487ba84da36536546f6a22e54ccc1b17c8cef447d9d1a92b76c682b311c",
+      "size": 86590
+    },
+    "build_scripts/ubuntu-kernel.sh": {
+      "sha256": "da970ccc5a0c4c719402c219a742b080b184af35cc39f5110d953df7e569a451",
+      "size": 12532
+    }
+  },
+  "configuration_extracts": {
+    "scripts/build-image-inner.sh": {
+      "extract": "primary-build-section",
+      "sha256": "31454a9a354ece17fa2a6ff6ce220e10d44e0b2a55b34c21990814f60b35a15c",
+      "size": 24258
+    },
+    "image-versions.yaml": {
+      "extract": "common-image-pin",
+      "sha256": "4bde9d8be4523d9760191f4f0f2690ce6d238bd42348ab752fe9e1050d37a936",
+      "size": 157
+    }
+  },
+  "copied_package_source_files": {},
+  "common_image": "ghcr.io/projectbluefin/common@sha256:f7934f263b4357cba6ad253e7a3ce8d667cd478798a137be8f3a18c04806cbee",
+  "build_sources": [
+    {
+      "id": "tailscale",
+      "uri": "https://pkgs.tailscale.com/stable/ubuntu/",
+      "suite": "noble",
+      "components": [
+        "main"
+      ],
+      "declaration_url": "https://pkgs.tailscale.com/stable/ubuntu/noble.tailscale-keyring.list",
+      "keyring_url": "https://pkgs.tailscale.com/stable/ubuntu/noble.noarmor.gpg",
+      "declaration_sha256": "e95b581a3d0d34614731b867339b48e312c0db16e4b788b736d759f95669e7d9",
+      "keyring_sha256": "3e03dacf222698c60b8e2f990b809ca1b3e104de127767864284e6c228f1fb39"
+    }
+  ]
+}
