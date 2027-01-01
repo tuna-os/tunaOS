@@ -11,6 +11,7 @@ import base64
 import os
 import re
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -144,3 +145,45 @@ def test_firstboot_probe_writes_to_the_arm64_serial_console():
     probe = base64.b64decode(done.stdout.split("binary:snapper.probe=", 1)[1]).decode()
     assert "} >/dev/ttyAMA0" in probe
     assert "ttyS0" not in probe
+
+
+@pytest.mark.parametrize(("arch", "needs_usb_keyboard"), [("arm64", True), ("amd64", False)])
+def test_qemu_machine_has_a_keyboard_for_the_firstboot_keys(arch, needs_usb_keyboard):
+    # q35 has a PS/2 keyboard; the arm64 `virt` machine has no input device, so
+    # QMP send-key reaches nothing without one.
+    machine = "virt" if arch == "arm64" else "q35"
+    # The array holds "${accel[@]}" and "${fw[@]}", and no ")".
+    qemu_args = re.search(rf"QEMU_ARGS=\([^)]*-machine {machine} [^)]*\)", CI.read_text())
+    joined = " ".join(qemu_args[0].split())
+    assert ("-device qemu-xhci -device usb-kbd" in joined) is needs_usb_keyboard
+
+
+@pytest.mark.parametrize(("machine", "serial"), [("x86_64", "ttyS0"), ("aarch64", "ttyAMA0")])
+def test_image_kargs_name_the_serial_console_of_each_architecture(machine, serial):
+    # bootc applies a kargs.d file when match-architectures is absent or names
+    # the machine.
+    kargs: list[str] = []
+    for path in sorted((SNAPPER / "rootfs/usr/lib/bootc/kargs.d").glob("*.toml")):
+        data = tomllib.loads(path.read_text())
+        if machine in data.get("match-architectures", [machine]):
+            kargs += data["kargs"]
+    # The last console= is /dev/console.
+    assert kargs == ["console=tty0", f"console={serial},115200"]
+
+
+@pytest.mark.parametrize("desktop", ["xfce", "tuna", "pantheon"])
+def test_local_snaps_are_refused_on_a_host_that_is_not_26_04(desktop, tmp_path):
+    # In LXD the loopback package shim is out of reach and snapcraft logs move
+    # to $HOME: the in-house snaps pack on a 26.04 host only.
+    os_release = tmp_path / "os-release"
+    os_release.write_text('VERSION_ID="24.04"\n')
+    proc = run_ci(
+        f'true && OS_RELEASE="{os_release}" && sudo() {{ echo "sudo $*"; }} && '
+        "snapcraft() { :; } && snaps",
+        desktop=desktop,
+        arch="arm64",
+        tmp_path=tmp_path,
+    )
+    assert proc.returncode != 0
+    assert "Ubuntu 26.04 host" in proc.stderr
+    assert "sudo" not in proc.stdout

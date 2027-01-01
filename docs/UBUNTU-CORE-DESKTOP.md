@@ -571,8 +571,13 @@ Limits of the first in-house snaps:
 and `snapper-report` support both `amd64` and `arm64` (selected by `ARCH` or
 `uname -m`). Each in-house session recipe (`snapper/snaps/*/snap/snapcraft.yaml`)
 declares both `amd64` and `arm64` platforms. On `arm64`, `snapper/ci.sh snaps`
-rewrites the Ubuntu archive URL to `ports.ubuntu.com/ubuntu-ports` and uses LXD
-when the host OS is not Ubuntu 26.04.
+rewrites the Ubuntu archive URL to `ports.ubuntu.com/ubuntu-ports`. The
+`snaps` and `build` stages build for the host, so `ARCH` must match it. The
+in-house snaps pack on an Ubuntu 26.04 host only (`--destructive-mode`).
+
+The image names one serial console for each architecture in
+`usr/lib/bootc/kargs.d/`: `ttyS0` on `x86_64`, `ttyAMA0` on `aarch64`. The
+`arm64` QEMU machine gets a USB keyboard for the first-boot keys.
 
 Limits on `arm64`:
 

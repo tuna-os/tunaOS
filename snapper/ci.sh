@@ -408,18 +408,18 @@ snaps() {
 	desktop_specs
 	mkdir -p "$LOCAL"
 	local name src
+	# --destructive-mode packs for the release of the host. There is no LXD
+	# path: a build instance cannot reach the loopback package shim.
+	if [ ${#LOCAL_SNAPS[@]} -gt 0 ] &&
+		! grep -q '^VERSION_ID="26\.04"$' "${OS_RELEASE:-/etc/os-release}"; then
+		echo "snapper/ci.sh: packing ${LOCAL_SNAPS[*]} needs an Ubuntu 26.04 host" >&2
+		exit 1
+	fi
 	# The recipes of snapper/snaps/ first, with snapcraft from the stable
 	# channel; the upstream recipes after, with the edge channel they use.
 	if [ ${#LOCAL_SNAPS[@]} -gt 0 ]; then
 		command -v snapcraft >/dev/null || sudo snap install snapcraft --classic
 		snapcraft --version | tee -a "$EV/facts.txt"
-	fi
-	local host_ver
-	host_ver="$(sed -n 's/^VERSION_ID="\(.*\)"$/\1/p' /etc/os-release 2>/dev/null || true)"
-	local pack_cmd=(sudo snapcraft pack --destructive-mode --verbosity=brief)
-	if [ "$host_ver" != "26.04" ] && [ ${#LOCAL_SNAPS[@]} -gt 0 ]; then
-		lxd_setup
-		pack_cmd=(sudo -u "$USER" snapcraft pack --verbosity=brief)
 	fi
 	for name in "${LOCAL_SNAPS[@]}"; do
 		log "snapcraft pack ${name}"
@@ -432,13 +432,12 @@ snaps() {
 			sed -i 's|http://archive\.ubuntu\.com/ubuntu|http://ports.ubuntu.com/ubuntu-ports|g' "$src/snap/snapcraft.yaml"
 		fi
 		project_apt_repo "$src/snap"
-		[ "$host_ver" = "26.04" ] || sudo chown -R "$(id -u):$(id -g)" "$src"
 		# Three tries: an archive mirror can list a package version whose
 		# file it does not serve yet (run 48300773009: libheif1
 		# 1.21.2-3ubuntu0.8 "404 Not Found" while fetching stage-packages).
 		local try ok=""
 		for try in 1 2 3; do
-			if (cd "$src" && "${pack_cmd[@]}" --output "${name}.snap") 2>&1 |
+			if (cd "$src" && sudo snapcraft pack --destructive-mode --verbosity=brief --output "${name}.snap") 2>&1 |
 				tee -a "$EV/snapcraft-${name}.log"; then
 				ok=1
 				break
@@ -962,7 +961,10 @@ qemu_setup() {
 			echo "::error::no AAVMF/QEMU_EFI firmware found for arm64" >&2
 			exit 1
 		fi
-		QEMU_ARGS=("${accel[@]}" -m 6144 -smp 4 -machine virt "${fw[@]}" -device virtio-gpu-pci)
+		# `virt` has no keyboard of its own (q35 has PS/2), and firstboot types
+		# into the guest.
+		QEMU_ARGS=("${accel[@]}" -m 6144 -smp 4 -machine virt "${fw[@]}" -device virtio-gpu-pci
+			-device qemu-xhci -device usb-kbd)
 	else
 		QEMU_CMD="qemu-system-x86_64"
 		if [ -f /usr/share/OVMF/OVMF_CODE_4M.fd ]; then
