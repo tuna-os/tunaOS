@@ -3,6 +3,10 @@
 Run 53036475043 (wolffish:xfce, USB and CD): the installer started again twice
 during the walk. On the third account page every entry stayed empty and Next
 stayed off, because the count of typings per entry outlived the installer.
+
+Falsification: behavioural. A fake installer that starts again drives the real
+walk_native and Qmp.send_keys; with stage_walkers.py and qmp_client.py as they
+were before cd5faccac, all four tests fail.
 """
 
 import sys
