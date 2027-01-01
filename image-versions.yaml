@@ -283,7 +283,21 @@ downloads:
   #   root is not labelled (tunaOS#6107).
   # The other code changes in between are in the Go OCI unpacker
   # (#616, #621, #622) and `tacklebox remove` (#623).
-  tacklebox: "2f57899d6fd5923c494fe7597fcd8dae53b32f57"
+  #
+  # 1217a1d is tacklebox main after #663. Two changes in 2f57899..1217a1d
+  # matter for the live SELinux labels:
+  # - tacklebox#632 (a7877b5) writes the selinux-pseudo xattrs as 0t text. That
+  #   addresses the mksquashfs 4.6.1 `malloc(): corrupted top size` abort
+  #   measured at 2f57899 (runs 52000369419 and 52343180343, tunaOS#6107).
+  # - tacklebox#661 (2284b04) keeps SELinux labels on hardlinked files in
+  #   labelled squashfs roots.
+  # The other live- and ISO-path changes in the range: #637, #638, #640, #644
+  # (ISO verify fails on an unreadable BLS entry), #645, #646, #648, #649, #654,
+  # #655 (partition sizes and GPT room) and #656. #657, #660 and #663 are CI,
+  # test or docs only.
+  # The live-session enforce/label result at this pin is NOT yet measured: it
+  # needs an uncached iso-e2e.yml run (no `squashfs cache hit` line), tunaOS#6688.
+  tacklebox: "1217a1d52acd2fae4767c5bb73c8fb4e00088326"
   # 4b307e7 is the merge of tacklebox PR #428: tacklebox reads each
   # environment image's /usr/lib/bootc/kargs.d itself (bootc v1.17.1 rules),
   # puts the recipe's `kargs` after them, and copies
