@@ -340,7 +340,13 @@ in
       # The whole verdict is not asserted: the per-desktop checkers read FHS
       # paths (#5910).
       ${lib.optionalString (
-        brand.projectId == "tunaos" && lib.elem flavor [ "kde" "cosmic" "niri" "pantheon" ]
+        brand.projectId == "tunaos"
+        && lib.elem flavor [
+          "kde"
+          "cosmic"
+          "niri"
+          "pantheon"
+        ]
       ) ''t.assertIn("ok: TunaOS wallpaper present", branding)''}
       report("verify-base-contract --runtime",
              "bash /etc/${brand.projectId}/verify-base-contract --runtime")

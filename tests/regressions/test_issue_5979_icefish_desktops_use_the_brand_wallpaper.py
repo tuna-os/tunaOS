@@ -52,7 +52,8 @@ def test_the_vm_test_checks_the_running_session(desktop):
 def test_the_vm_test_asserts_the_wallpaper_row_of_verify_branding():
     """A report that nothing asserts cannot catch an image without the wallpaper."""
     vm = (ROOT / "icefish/tests/install-boot.nix").read_text()
-    assert 'elem flavor [ "kde" "cosmic" "niri" "pantheon" ]' in vm
+    # nixfmt decides how the list wraps, so compare without the line breaks.
+    assert 'elem flavor [ "kde" "cosmic" "niri" "pantheon" ]' in " ".join(vm.split())
     assert 't.assertIn("ok: TunaOS wallpaper present", branding)' in vm
     # The line the VM test looks for is the one the shared checker prints.
     checker = (ROOT / "build_scripts/checks/verify-branding.sh").read_text()
