@@ -616,16 +616,21 @@ seed_overlay() {
 			echo "${snap_name}:${plug_name} :${plug_name}" | sudo tee -a "$o/usr/share/snapper/connections.txt" >/dev/null
 		done
 		# Strictly confined sessions read /run/systemd/sessions/* via libseat
-		# (sd_session_is_active); login-session-control covers D-Bus only (#5608).
-		if [ "$snap_name" = "xfce-desktop-session" ]; then
-			echo "${snap_name}:login-session-observe :login-session-observe" | sudo tee -a "$o/usr/share/snapper/connections.txt" >/dev/null
-		fi
-		# What the devmode gate recorded for Xfce (run 52779447825, #5608).
-		if [ "$snap_name" = "xfce-desktop-session" ]; then
-			for plug_name in mount-observe shutdown; do
+		# (sd_session_is_active); login-session-control covers D-Bus only.
+		# The rest is what the devmode gate recorded for Xfce (run 52779447825)
+		# and for Tuna (run 53082766604), #5608.
+		case "$snap_name" in
+		xfce-desktop-session | tuna-desktop-session)
+			for plug_name in login-session-observe mount-observe shutdown; do
 				echo "${snap_name}:${plug_name} :${plug_name}" | sudo tee -a "$o/usr/share/snapper/connections.txt" >/dev/null
 			done
 			echo "${snap_name}:accountsservice accountsservice:accountsservice" | sudo tee -a "$o/usr/share/snapper/connections.txt" >/dev/null
+			;;
+		esac
+		# Tuna's shell is the polkit agent and has the network menu.
+		if [ "$snap_name" = "tuna-desktop-session" ]; then
+			echo "${snap_name}:polkit-agent :polkit-agent" | sudo tee -a "$o/usr/share/snapper/connections.txt" >/dev/null
+			echo "${snap_name}:network-manager network-manager:service" | sudo tee -a "$o/usr/share/snapper/connections.txt" >/dev/null
 		fi
 	done
 	echo "connections: $(wc -l <"$o/usr/share/snapper/connections.txt")" | tee -a "$EV/facts.txt"

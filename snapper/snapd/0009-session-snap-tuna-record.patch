@@ -1,0 +1,74 @@
+Snapper: one read of the Tuna session snap that no interface gives it.
+
+Applies to canonical/ubuntu-core-desktop-snapd at
+f28d67970c715f6ff63223011304ceb3d3dc0340 (snapd snap 2.76.3+gf28d679), after
+0008.
+
+The devmode gate recorded operation="open" and "file_perm" (r) of
+/proc/<pid>/attr/current by a thread named sandbox-metadat in
+tuna-desktop-session (run 53082766604, session-allowed.txt, issue #5608).
+
+The rule is for files of the same user, and only for the snap named
+tuna-desktop-session, not for every snap with a wayland slot.
+
+Not proven: no strict session has run with this rule.
+
+diff --git a/interfaces/builtin/wayland.go b/interfaces/builtin/wayland.go
+index a5f44ed..6b4a06f 100644
+--- a/interfaces/builtin/wayland.go
++++ b/interfaces/builtin/wayland.go
+@@ -106,6 +106,11 @@ owner /dev/shm/wlroots-?????? rw,
+ /dev/udmabuf rw,
+ `
+ 
++// The Tuna compositor reads AppArmor labels to tell sandboxed clients apart.
++const waylandTunaSessionAppArmor = `
++owner @{PROC}/@{pid}/attr/current r,
++`
++
+ const waylandPermanentSlotSecComp = `
+ # Description: Allow operating as a Wayland server. This gives privileged access
+ # to the system.
+@@ -208,6 +213,9 @@ func (iface *waylandInterface) SecCompPermanentSlot(spec *seccomp.Specification,
+ 
+ func (iface *waylandInterface) AppArmorPermanentSlot(spec *apparmor.Specification, slot *snap.SlotInfo) error {
+ 	spec.AddSnippet(waylandPermanentSlotAppArmor)
++	if slot.Snap.SnapName() == "tuna-desktop-session" {
++		spec.AddSnippet(waylandTunaSessionAppArmor)
++	}
+ 	return nil
+ }
+ 
+diff --git a/interfaces/builtin/wayland_test.go b/interfaces/builtin/wayland_test.go
+index 358e494..6b5843d 100644
+--- a/interfaces/builtin/wayland_test.go
++++ b/interfaces/builtin/wayland_test.go
+@@ -21,6 +21,7 @@ package builtin_test
+ 
+ import (
+ 	"fmt"
++	"strings"
+ 
+ 	. "gopkg.in/check.v1"
+ 
+@@ -142,6 +143,20 @@ func (s *WaylandInterfaceSuite) TestPermanentSlotSessionSnapRules(c *C) {
+ 	c.Assert(snippet, testutil.Contains, "\n/dev/udmabuf rw,\n")
+ }
+ 
++func (s *WaylandInterfaceSuite) TestPermanentSlotTunaSessionRules(c *C) {
++	const rule = "\nowner @{PROC}/@{pid}/attr/current r,\n"
++	for name, expected := range map[string]bool{"tuna-desktop-session": true, "wayland": false} {
++		yaml := strings.Replace(waylandCoreYaml, "name: wayland", "name: "+name, 1)
++		_, slotInfo := MockConnectedSlot(c, yaml, nil, "wayland")
++		appSet, err := interfaces.NewSnapAppSet(slotInfo.Snap, nil)
++		c.Assert(err, IsNil)
++		spec := apparmor.NewSpecification(appSet)
++		c.Assert(spec.AddPermanentSlot(s.iface, slotInfo), IsNil)
++		snippet := spec.SnippetForTag(slotInfo.Snap.Apps["app1"].SecurityTag())
++		c.Check(strings.Contains(snippet, rule), Equals, expected, Commentf(name))
++	}
++}
++
+ func (s *WaylandInterfaceSuite) TestAppArmorSpecOnClassic(c *C) {
+ 	// on a classic system with wayland slot coming from the core snap.
+ 	restore := release.MockOnClassic(true)

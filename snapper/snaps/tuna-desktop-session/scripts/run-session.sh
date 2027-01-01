@@ -19,6 +19,12 @@ export GDK_BACKEND=wayland,x11
 export QT_QPA_PLATFORM="wayland;xcb"
 export MOZ_ENABLE_WAYLAND=1
 
+# Strict confinement denies both (#5608, see the record in docs): the host's
+# systemctl, and the loader cache of the GNOME runtime that the environment
+# of the display manager names.
+export PATH="$SNAP/usr/libexec/tuna-desktop-session/bin:$PATH"
+unset GDK_PIXBUF_MODULE_FILE
+
 # Fonts: the snap's fontconfig, pointed at the snap's fonts.
 fc="$XDG_CACHE_HOME/fonts-${SNAP_REVISION:-x}.conf"
 if [ ! -s "$fc" ] && [ -f "$SNAP/etc/fonts/fonts.conf" ]; then

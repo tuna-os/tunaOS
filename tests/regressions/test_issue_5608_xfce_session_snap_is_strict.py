@@ -1,13 +1,11 @@
 """tunaOS#5608: the groundwork for strictly confined in-house session snaps.
 
-The Xfce session snap is `confinement: strict`; the other in-house snaps are
-still `devmode`. Strict Xfce is unproven until `gate (xfce)` passes. Run
-53019784619 did not start because seccomp refused `lsm_get_self_attr` to the
-session's dbus-daemon, which ends the private session bus. What is in place:
-snapper/ci.sh connects the plugs snapd does not auto-connect
-(login-session-control, login-session-observe, hardware-observe), the Xfce
-recipe holds the plugs and bus names that run 52779447825 recorded, and the boot
-gate fails on any AppArmor denial of the session snap's own profiles. A new
+The Xfce and Tuna session snaps are `confinement: strict`; the other in-house
+snaps are still `devmode`. Strict Xfce passed `gate (xfce)` in run
+53082766604. Strict Tuna is unproven until `gate (tuna)` passes. What is in
+place: snapper/ci.sh connects the plugs snapd does not auto-connect, each strict
+recipe holds the plugs and bus names that its devmode record showed, and the
+boot gate fails on any AppArmor denial of the session snap's own profiles. A new
 in-house snap lands here too: the first test names every snap it knows, so it
 forces the explicit strict-or-devmode choice.
 
@@ -16,7 +14,7 @@ array no earlier step of that process had set, and every gate with a session up
 failed without an error line (run 52670972520).
 
 Falsification: structural. Remove `desktop_specs` from session_denials_gate(),
-`login-session-observe` in the Xfce recipe or the connection lines in
+`login-session-observe` in a strict recipe or the connection lines in
 seed_overlay(), or loosen the denial filter so that `peer_label=` matches, and
 the matching test goes red.
 """
@@ -24,7 +22,7 @@ the matching test goes red.
 from __future__ import annotations
 
 import os
-import re
+import shutil
 import subprocess
 from pathlib import Path
 from xml.etree import ElementTree
@@ -43,10 +41,10 @@ CHECK = ROOT / "snapper" / "check-session-denials"
 
 # The in-house sessions set to strict. Each slice of #5608 adds its snap here
 # when it flips.
-STRICT = {"xfce-desktop-session"}
+STRICT = {"tuna-desktop-session", "xfce-desktop-session"}
 
 # The sessions whose recipe already declares the manual plugs below.
-PLUGGED = ("xfce-desktop-session",)
+PLUGGED = ("tuna-desktop-session", "xfce-desktop-session")
 
 # Plugs snapd never auto-connects: the session needs an explicit
 # `snap connect` of each to the system slot. `login-session-observe` is needed
@@ -84,7 +82,7 @@ def test_only_the_flipped_sessions_are_strict():
         assert recipe(snap)["confinement"] == want, snap
 
 
-def test_the_xfce_session_declares_the_seat_and_hardware_plugs():
+def test_the_strict_sessions_declare_the_seat_and_hardware_plugs():
     for snap in PLUGGED:
         plugs = recipe(snap)["apps"][snap]["plugs"]
         for plug in MANUAL_PLUGS:
@@ -99,31 +97,11 @@ def seed_overlay_body() -> str:
 
 
 def test_ci_connects_the_manual_plugs_of_each_seeded_session_snap():
-    seed = seed_overlay_body()
-    assert "LOCAL_SNAPS" in seed
-    assert "connections.txt" in seed
-    # Comments name the plugs too, so check the executable lines only.
-    code = "\n".join(
-        line for line in seed.splitlines() if not line.lstrip().startswith("#")
-    )
-    generic = re.search(r"for plug_name in ([^;\n]+); do", code)
-    assert generic, "no generic plug loop in seed_overlay()"
-    assert generic.group(1).split() == ["login-session-control", "hardware-observe"]
-    assert re.search(
-        r'echo "\$\{snap_name\}:\$\{plug_name\} :\$\{plug_name\}" \| sudo tee -a '
-        r'"\$o/usr/share/snapper/connections\.txt"',
-        code,
-    ), "the generic loop no longer appends the connection line"
-    # login-session-observe is Xfce-only: the other four recipes do not declare it.
-    xfce_only = re.search(
-        r'if \[ "\$snap_name" = "xfce-desktop-session" \]; then\s*\n'
-        r'\s*echo "\$\{snap_name\}:login-session-observe :login-session-observe" '
-        r'\| sudo tee -a "\$o/usr/share/snapper/connections\.txt"[^\n]*\n'
-        r"\s*fi",
-        code,
-    )
-    assert xfce_only, "the Xfce login-session-observe connect line is missing"
-    assert code.count("login-session-observe") == 2  # the echo's plug and slot
+    assert '"$o/usr/share/snapper/connections.txt"' in seed_overlay_body()
+    for snap in inhouse_snaps():
+        lines = seeded_connections(snap)
+        for plug in ("login-session-control", "hardware-observe"):
+            assert f"{snap}:{plug} :{plug}" in lines, lines
 
 
 def test_the_display_manager_starts_after_snapper_connect():
@@ -131,7 +109,7 @@ def test_the_display_manager_starts_after_snapper_connect():
     assert "After=snapper-connect.service" in bootcify
 
 
-def test_the_xfce_session_keeps_the_base_data_dirs():
+def test_the_strict_sessions_keep_the_base_data_dirs():
     # No failure was measured that needs the base /usr/share out of the search
     # path.
     for snap in PLUGGED:
@@ -592,20 +570,142 @@ def seeded_connections(snap: str) -> list[str]:
     return out.stderr.splitlines()
 
 
-def test_the_recorded_plugs_are_declared_and_connected():
-    plugs = recipe(SESSION)["apps"][SESSION]["plugs"]
-    lines = seeded_connections(SESSION)
-    for plug, slot in XFCE_RECORDED_CONNECTIONS.items():
+# What the devmode gate of run 53082766604 recorded for the Tuna session.
+TUNA_RECORDED_CONNECTIONS = {
+    "accountsservice": "accountsservice:accountsservice",
+    "login-session-observe": ":login-session-observe",
+    "mount-observe": ":mount-observe",
+    "network-manager": "network-manager:service",
+    "polkit-agent": ":polkit-agent",
+    "shutdown": ":shutdown",
+}
+TUNA_BUS_NAMES = {
+    "org.freedesktop.Notifications",
+    "org.freedesktop.a11y.Manager",
+    "org.freedesktop.impl.portal.desktop.tuna",
+    "org.gnome.Mutter.ColorManager",
+    "org.gnome.Mutter.DisplayConfig",
+    "org.gnome.Mutter.IdleMonitor",
+    "org.gnome.Mutter.InputCapture",
+    "org.gnome.Mutter.RemoteDesktop",
+    "org.gnome.Mutter.ScreenCast",
+    "org.gnome.Mutter.ServiceChannel",
+    "org.gnome.ScreenSaver",
+    "org.gnome.SessionManager",
+    "org.gnome.SettingsDaemon.Color",
+    "org.gnome.Shell",
+    "org.gnome.Shell.AudioDeviceSelection",
+    "org.gnome.Shell.Brightness",
+    "org.gnome.Shell.Introspect",
+    "org.gnome.Shell.Screencast",
+    "org.gnome.Shell.Screenshot",
+    "org.gnome.Shell.Wacom.PadOsd",
+    "org.kde.StatusNotifierWatcher",
+}
+TUNA = "tuna-desktop-session"
+
+
+def test_the_tuna_session_owns_the_bus_names_it_binds():
+    data = recipe(TUNA)
+    slots = data.get("slots", {})
+    owned = {
+        slots[name]["name"]
+        for name in data["apps"][TUNA]["slots"]
+        if name in slots
+        and slots[name]["interface"] == "dbus"
+        and slots[name]["bus"] == "session"
+    }
+    assert owned == TUNA_BUS_NAMES
+
+
+@pytest.mark.parametrize(
+    ("snap", "recorded"),
+    [(SESSION, XFCE_RECORDED_CONNECTIONS), (TUNA, TUNA_RECORDED_CONNECTIONS)],
+    ids=["xfce", "tuna"],
+)
+def test_the_recorded_plugs_are_declared_and_connected(snap, recorded):
+    plugs = recipe(snap)["apps"][snap]["plugs"]
+    lines = seeded_connections(snap)
+    for plug, slot in recorded.items():
         assert plug in plugs, plug
-        assert f"{SESSION}:{plug} {slot}" in lines, lines
+        assert f"{snap}:{plug} {slot}" in lines, lines
 
 
-@pytest.mark.parametrize("snap", sorted({"cosmic", "niri", "tuna", "pantheon"}))
-def test_the_recorded_plugs_are_connected_for_xfce_only(snap):
+def test_the_xfce_session_gets_no_tuna_grant():
+    lines = seeded_connections(SESSION)
+    for plug in ("network-manager", "polkit-agent"):
+        assert not [line for line in lines if f":{plug} " in line], lines
+
+
+@pytest.mark.parametrize("snap", sorted({"cosmic", "niri", "pantheon"}))
+def test_the_devmode_sessions_get_no_recorded_plug(snap):
     lines = seeded_connections(f"{snap}-desktop-session")
     assert lines
-    for plug in XFCE_RECORDED_CONNECTIONS:
+    for plug in {*XFCE_RECORDED_CONNECTIONS, *TUNA_RECORDED_CONNECTIONS}:
         assert not [line for line in lines if f":{plug} " in line], lines
+
+
+def test_the_tuna_session_keeps_systemctl_and_the_gnome_loaders_out(tmp_path):
+    # tuna-compositor runs `systemctl --user` from PATH, which strict denies.
+    # The call already failed in the devmode session ("display environment
+    # import failed"). tuna-shell-gtk read the GNOME runtime's loaders.cache.
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    (stubs / "dbus-run-session").write_text(
+        "#!/bin/sh\n"
+        "command -v systemctl\n"
+        "systemctl --user start x || echo systemctl-failed\n"
+        'echo "pixbuf=${GDK_PIXBUF_MODULE_FILE-unset}"\n',
+        encoding="utf-8",
+    )
+    (stubs / "dbus-run-session").chmod(0o755)
+    snap = tmp_path / "snap"
+    scripts = SNAPS / TUNA / "scripts"
+    # The snap's layout, as the launcher part of the recipe installs it.
+    for source, target in recipe(TUNA)["parts"]["launcher"]["organize"].items():
+        installed = snap / target
+        installed.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(scripts / source, installed)
+    env = {
+        "PATH": f"{stubs}:/usr/bin:/bin",
+        "SNAP": str(snap),
+        "GDK_PIXBUF_MODULE_FILE": "/snap/gnome-desktop-runtime/x1/loaders.cache",
+    }
+    for var in ("CONFIG", "CACHE", "DATA", "STATE"):
+        env[f"XDG_{var}_HOME"] = str(tmp_path / var.lower())
+    out = subprocess.run(
+        ["sh", str(scripts / "run-session.sh")],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert out.returncode == 0, out.stderr
+    lines = out.stdout.splitlines()
+    assert any(
+        line.startswith(str(snap)) and line.endswith("/systemctl") for line in lines
+    ), lines
+    assert "systemctl-failed" in lines
+    assert "pixbuf=unset" in lines
+
+
+def test_the_snapd_rule_for_the_tuna_record_is_for_tuna_only():
+    patch = ROOT / "snapper" / "snapd" / "0009-session-snap-tuna-record.patch"
+    added: dict[str, list[str]] = {}
+    current = ""
+    for line in patch.read_text(encoding="utf-8").splitlines():
+        if line.startswith("+++ b/"):
+            current = line[len("+++ b/") :]
+        elif line.startswith("+"):
+            added.setdefault(current, []).append(line[1:].strip())
+    code = [
+        line
+        for line in added["interfaces/builtin/wayland.go"]
+        if line and not line.startswith(("#", "//"))
+    ]
+    assert 'if slot.Snap.SnapName() == "tuna-desktop-session" {' in code
+    assert [line for line in code if line.endswith(",") and "@{PROC}" in line] == [
+        "owner @{PROC}/@{pid}/attr/current r,"
+    ]
 
 
 @pytest.mark.parametrize("total", [301, 384], ids=["run-52883354798", "run-52779447825"])
