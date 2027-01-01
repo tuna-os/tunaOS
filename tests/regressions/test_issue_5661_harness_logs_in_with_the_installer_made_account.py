@@ -31,6 +31,12 @@ def test_snapper_gnome_with_gnome_setup_logs_in():
     assert run_e2e.installer_made_account("org.gnome.Setup", "snapper:gnome")
 
 
+def test_icefish_with_gnome_setup_logs_in():
+    """NixOS's GDM never starts GNOME Initial Setup (#5291)."""
+    run_e2e = load()
+    assert run_e2e.installer_made_account("org.gnome.Setup", "icefish:gnome")
+
+
 def test_native_frontends_log_in():
     run_e2e = load()
     assert run_e2e.installer_made_account("org.tunaos.InstallerKde", "bonito:kde")

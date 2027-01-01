@@ -451,6 +451,21 @@ in
           "for i in $(seq 180); do"
           " for f in /run/user/*/tuna-installer-ready; do [ ! -e \"$f\" ] || { cat \"$f\"; exit 0; }; done;"
           " sleep 1; done; journalctl -b --no-pager | grep -iE 'installer|gnome-setup' | tail -40; exit 1")
+        # The installer e2e drives the live session through this script and the
+        # python that guest-python.env names (image-installer run 53168591361
+        # had none). Same command as scripts/installer-e2e/tree_dump.py.
+        import base64
+        with open("${../../scripts/installer-e2e/atspi_dump_guest.py}", "rb") as dump_file:
+            dump_script = base64.b64encode(dump_file.read()).decode()
+        tree_rc, tree_out = evidence("accessibility tree of the installer",
+          f"echo {dump_script} | base64 -d >/tmp/atspi_dump.py; uid=$(id -u liveuser);"
+          " as='runuser -u liveuser -- env XDG_RUNTIME_DIR=/run/user/'$uid"
+          "' DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/'$uid'/bus';"
+          " $as busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b true || true;"
+          " for i in $(seq 12); do for app in org.gnome.Setup setup; do"
+          " out=$($as $(cat /usr/share/medium-live/guest-python.env) python3 - dump $app </tmp/atspi_dump.py 2>&1) || true;"
+          " case $out in *'\"role\": \"'*button*) printf %.1500s \"$out\"; exit 0;; esac; done; sleep 5; done;"
+          " printf %.1500s \"$out\"; exit 1")
         # Not is-active: the frontend may already have started fishermand, which
         # fails here without the medium's pinned tools.
         sockets_rc, sockets_out = evidence("fishermand sockets not skipped at boot",
@@ -578,6 +593,7 @@ in
         t.assertNotEqual(machine.succeed("cat /sys/kernel/security/apparmor/profiles").strip(), "", "no AppArmor profile loaded")
         t.assertEqual(setup_rc, 0, f"medium-live-setup failed:\n{setup_state}")
         t.assertEqual(stamp_rc, 0, f"the live session never started the installer:\n{stamp_out}")
+        t.assertEqual(tree_rc, 0, f"no accessibility tree of the installer:\n{tree_out}")
         t.assertEqual(sockets_rc, 0, f"systemd skipped a fishermand socket at boot:\n{sockets_out}")
         t.assertEqual(libs_rc, 0, f"libraries of the pinned systemd tools:\n{libs_out}")
         t.assertEqual(fm_active.strip(), "active", f"fishermand.service is not active; its journal:\n{fm_journal}")
