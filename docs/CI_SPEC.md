@@ -99,6 +99,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `r2-dependency-report.yml` | post-merge + scheduled | R2 dependency report | `41 6 * * 1`, manual | — |
 | `randomized-tests.yml` | post-merge + scheduled | Randomized Tests | `30 3 * * *`, manual | — |
 | `ratchet.yml` | PR-deterministic + post-merge | Ratchet | each PR, merge queue, push, manual | — |
+| `removal-build-check.yml` | post-merge | Removal build check | manual | — |
 | `renovate-checksum-pins.yml` | post-merge | Renovate checksum pins | push | — |
 | `renovate-gated-automerge.yml` | post-merge | Renovate gated automerge | push, workflow completion | — |
 | `renovate-health.yml` | PR-deterministic + post-merge + scheduled | Renovate health | each PR, `19 9 * * 1`, manual | — |

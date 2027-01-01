@@ -1,0 +1,84 @@
+name: Removal build check
+
+# Real-image-build check of protected package removal (#6677, RFC 017).
+# One leg per variant builds the stock base with `just build`, then two derived
+# images FROM it through build_scripts/30-image-packages.sh with a temporary
+# image-packages.tsv of `remove` rows (scripts/removal-build-check.py): a safe
+# removal must succeed and write its receipt, a protected one must fail with
+# `::error::protected`. The committed tsv, tunaos.toml and REMOVAL_ADMISSION are
+# not changed.
+#
+# Manual only. Nothing is pushed, signed or published: read-only repository
+# access, no secret, images stay in the runner's local storage.
+#
+# Run:  gh workflow run removal-build-check.yml --ref <branch>
+on:
+  workflow_dispatch:
+    inputs:
+      variants:
+        description: JSON list of variants to check (yellowfin, grouper)
+        type: string
+        default: '["yellowfin","grouper"]'
+
+permissions:
+  contents: read
+
+jobs:
+  removal:
+    name: ${{ matrix.variant }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: ${{ fromJson(inputs.variants) }}
+    env:
+      VARIANT: ${{ matrix.variant }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Setup runner
+        uses: projectbluefin/actions/bootc-build/setup-runner@v1
+        with:
+          storage-backend: btrfs
+          update-podman: "true"
+          install-tools: '[]'
+
+      - name: Setup Homebrew
+        uses: Homebrew/actions/setup-homebrew@f830e99d47c69efee99f1ddbf18a8e3144d1b93e
+
+      - name: Install just
+        run: brew install just
+
+      - name: Setup yq
+        uses: ./.github/actions/setup-yq
+
+      - name: Build the stock base
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/removal-check-logs"
+          just="$(command -v just)"
+          # Rechunk does not change package state; the submodules are checked out.
+          sudo env SKIP_RECHUNK=1 SKIP_SUBMODULES=1 BUILDAH_CACHE_FLAGS=--layers \
+            "$just" build "$VARIANT" base linux/amd64 1 stock-base "" \
+            < /dev/null 2>&1 | tee "$RUNNER_TEMP/removal-check-logs/stock-base.log"
+
+      - name: Check removal in real image builds
+        run: |
+          set -euo pipefail
+          # Root's container storage holds the base image built above.
+          sudo env "PATH=$PATH" python3 scripts/removal-build-check.py \
+            "$VARIANT" "localhost/${VARIANT}:stock-base" "$RUNNER_TEMP/removal-check-logs"
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: removal-build-check-${{ matrix.variant }}
+          path: ${{ runner.temp }}/removal-check-logs
+          if-no-files-found: warn
+          retention-days: 30
