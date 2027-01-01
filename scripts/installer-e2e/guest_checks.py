@@ -364,6 +364,19 @@ def stats_devices(text):
     return re.findall(r"^\[(.*)\]\.write_io_errs\s", text, re.MULTILINE)
 
 
+# Fewer values than this is a bar that stands still (tunaOS#6499). A root of
+# 4 GiB gives seven: btrfs allocates the copy in chunks of 1 GiB at most.
+MIGRATE_MOVES = 3
+
+
+def progress_problems(values, what):
+    """[] when the progress VALUES of the copy, in percent, moved while it ran."""
+    between = sorted({v for v in values if isinstance(v, int) and 0 < v < 100})
+    if len(between) >= MIGRATE_MOVES:
+        return []
+    return [f"the progress of {what} stands still: {between or 'no value'} between 0 and 100"]
+
+
 def install_problems(facts):
     """What is wrong with the install that fishermand did; [] when it worked."""
     events = []
@@ -372,7 +385,12 @@ def install_problems(facts):
             events.append(json.loads(line))
         except ValueError:
             pass  # The error of the client, which run-exit reports.
-    problems = []
+    # fishermand gives the copy 5 to 90 % of install_os and reports its edges
+    # itself, so only what is well inside counts as a bar that moves.
+    step = [e["overallPct"] for e in events if e.get("stepId") == "install_os" and "overallPct" in e]
+    low, high = min(step, default=0), max(step, default=0)
+    inside = [v for v in step if 10 < (v - low) * 100 / max(high - low, 1) < 85]
+    problems = progress_problems(inside, "install_os")
     last = events[-1] if events else {}
     if last.get("event") != "complete":
         problems.append(f"the last event of the install is not complete: {json.dumps(last)[:500]}")
@@ -406,6 +424,8 @@ def migrate_problems(facts, replies, output, sprout, by_fishermand=False):
         problems += install_problems(facts)
     elif last != {"step": "done", "progress": 100}:
         problems.append(f"the last reply is not step done at 100: {last}")
+    else:
+        problems += progress_problems([r["progress"] for r in replies if r["step"] == "copy"], "the copy step")
     devices = stats_devices(facts.get("devices-after", ""))
     if len(devices) != 1 or devices[0] not in facts.get("mapper", "").split():
         problems.append(

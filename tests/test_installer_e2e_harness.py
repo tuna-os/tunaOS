@@ -3292,7 +3292,8 @@ MIGRATED = {
     "sha-before": "aa11",
     "boot-id-before": "b-1",
     "mapper": "/dev/mapper/medium-migrate0\n/dev/dm-0",
-    "replies": '{"step":"add_target","progress":0}\n\x1e{"step":"copy","progress":40}\n{"step":"done","progress":100}',
+    "replies": '{"step":"add_target","progress":0}\n\x1e{"step":"copy","progress":13}\n{"step":"copy","progress":40}\n'
+    '{"step":"copy","progress":71}\n{"step":"done","progress":100}',
     "run-exit": "0",
     "devices-after": _stats("/dev/mapper/medium-migrate0"),
     "sha-after": "aa11",
@@ -3335,7 +3336,7 @@ def test_the_migrate_record_passes_and_keeps_the_evidence(monkeypatch):
     sent = _guest(monkeypatch, (0, _sections(MIGRATED)))
     record = run_e2e.seed_migrate_record(_seed_args(), SPROUT)
     assert (record["id"], record["status"]) == ("seed-migrate", "pass"), record
-    assert record["replies"][0] == {"step": "add_target", "progress": 0} and len(record["replies"]) == 3
+    assert record["replies"][0] == {"step": "add_target", "progress": 0} and len(record["replies"]) == 5
     assert "zram0" in record["devices-before"] and "medium-migrate0" in record["devices-after"]
     assert record["elapsed-seconds"] >= 0 and "error" not in record
     assert len(sent) == 1  # The diagnostics are for a failure only.
@@ -3354,6 +3355,8 @@ def test_the_migrate_record_passes_and_keeps_the_evidence(monkeypatch):
         ({"run-exit": "1", "replies": 'ERROR: io.tunaos.Install.Migrate.Failed {"step": "copy"}'}, "Migrate.Failed"),
         ({"run-exit": "124"}, "did not end in"),
         ({"replies": '{"step":"copy","progress":99}'}, "last reply"),
+        # What a bar that stands still sends (run 52712199307, tunaOS#6499).
+        ({"replies": '{"step":"copy","progress":0}\n{"step":"done","progress":100}'}, "copy step stands still"),
         ({"write-exit": "1"}, "new file"),
         ({"finish-exit": "3", "finish": "ERROR: no ESP"}, "ERROR: no ESP"),
         ({"finish-exit": "", "finish": ""}, "no status"),
@@ -3367,9 +3370,16 @@ def test_each_failed_migrate_check_is_named(monkeypatch, changes, message):
     assert "error removing device" in record["journal"] and "BTRFS" in record["kernel"]
 
 
+def _install_os(*overall):
+    return "".join(f'{{"event": "progress", "stepId": "install_os", "overallPct": {v}}}\n' for v in overall)
+
+
+# The edges that fishermand reports itself: the step is 20 to 75 % of the bar.
+EDGES = (20, 21, 22, 69, 75)
+COMPLETE = '{"event": "complete", "overallPct": 100}'
 INSTALLED = {
     **{k: v for k, v in MIGRATED.items() if k not in ("replies", "finish", "finish-exit")},
-    "install-events": '{"event": "step_started", "stepId": "install_os"}\n{"event": "complete", "overallPct": 100}',
+    "install-events": _install_os(20, 21, 22, 29, 42, 55, 69, 75) + COMPLETE,
     "handoff": '{"mode": "migrate", "started": true, "sessionKeepsRunning": true}',
 }
 STAYS = '{"event": "warning", "message": "the account of the live session stay on the installed system"}\n'
@@ -3381,6 +3391,7 @@ STAYS = '{"event": "warning", "message": "the account of the live session stay o
         ({}, None),
         ({"install-events": '{"event": "failed", "message": "no space"}', "run-exit": "1"}, "no space"),
         ({"install-events": STAYS + INSTALLED["install-events"]}, "fishermand warns"),
+        ({"install-events": _install_os(*EDGES) + COMPLETE}, "install_os stands still"),
         ({"handoff": '{"mode": "reboot", "sessionKeepsRunning": false}'}, "handoff"),
         ({"handoff": ""}, "handoff"),
         ({"devices-after": _stats("/dev/zram0")}, "zram"),
@@ -4293,7 +4304,8 @@ def test_the_evidence_readers_accept_a_migrate_lane(tmp_path, capsys):
 MIGRATE_FAKES = {
     "findmnt": 'case "$*" in *FSTYPE*) echo "${ROOTFS-btrfs}" ;; *) echo /var ;; esac',
     "btrfs": """
-case "$*" in "device add"*) echo "$*" >>"$T/calls"; touch "$T/moved" ;; "device remove"*) echo "$*" >>"$T/calls" ;; esac
+case "$*" in *dump-super*) printf 'dev_item.bytes_used\\t1000\\n' ;;
+"device add"*) echo "$*" >>"$T/calls"; touch "$T/moved" ;; "device remove"*) echo "$*" >>"$T/calls" ;; esac
 case "$*" in
 "filesystem show"*) echo "ERROR: not a btrfs filesystem: /usr" >&2; exit 1 ;;
 "device stats"*)
@@ -4418,6 +4430,7 @@ def migrate_service(migrate_guest):
     step.write_text(
         '#!/bin/sh\n[ "$1" != --check ] || exit 0\necho "step: add_target"\nbtrfs device add "$1"\n'
         'echo "step: copy"\n[ ! -e "$T/fail" ] || { echo "ERROR: No space left"; exit 1; }\n'
+        '[ -e "$T/no-ioctl" ] || sleep 1\n'
     )
     step.chmod(0o755)
     (tmp / "bin/pkcheck").write_text("#!/bin/sh\n")
@@ -4430,7 +4443,9 @@ def migrate_service(migrate_guest):
             ["bash", "-c", f'exec 3<&{listener.fileno()}; exec "{sys.executable}" "{service}"'],
             pass_fds=[listener.fileno()],
             env={"PATH": f"{tmp}/bin:/usr/bin:/bin", "T": str(tmp), "LISTEN_FDS": "1", "MIGRATE_SCRIPT": str(step),
-                 "MIGRATE_RUN": str(tmp / "run"), "MIGRATE_POLL": "0.05"},
+                 "MIGRATE_RUN": str(tmp / "run"), "MIGRATE_POLL": "0.05",
+                 "PYTHONPATH": str(ROOT / "tests/fixtures/btrfs_ioctl"),
+                 "BTRFS_TARGET": f"{tmp}/dev/mapper/medium-migrate0"},
         )
         yield tmp
         proc.kill()

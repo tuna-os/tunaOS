@@ -57,6 +57,8 @@ at most 30 minutes, and runs `medium-migrate-finish`. The `seed-migrate` record
 passes only when all of these are true:
 
 - The last reply has `step` `done` and `progress` 100.
+- The `copy` replies have at least three different values between 0 and 100. With
+  `fishermand_install`, the same holds for `overallPct` inside `install_os`.
 - The live root has one btrfs device, the LUKS volume. The zram device and the
   seed are gone.
 - A file written before the migration has the same sha256.

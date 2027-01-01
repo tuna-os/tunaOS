@@ -10,6 +10,7 @@ import re
 import runpy
 import socket
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -28,7 +29,7 @@ FAKES = {
 echo "$*" >>"$T/calls"
 case "$*" in
 *dump-super*) printf 'flags\\t\\t0x3 ( WRITTEN | %s )\\ndev_item.bytes_used\\t1000\\n' "${SEEDFLAG-SEEDING}" ;;
-"filesystem show"*) printf '\\tdevid 1 size 9 used 9 path /dev/vda3\\n\\tdevid 3 size 9000 used 400 path /dev/mapper/root\\n' ;;
+"filesystem show"*) echo "ERROR: not a btrfs filesystem: /usr" >&2; exit 1 ;;
 "device remove /dev/vda3"*)
   if [ -e "$T/hold" ]; then while [ ! -e "$T/go" ]; do sleep 0.05; done; fi
   if [ -e "$T/fail" ]; then echo "ERROR: error removing device: No space left on device" >&2; exit 1; fi ;;
@@ -89,6 +90,8 @@ def live(tmp_path):
         "MIGRATE_UNDO": str(tmp_path / "undo"),
         "MIGRATE_SCRIPT": str(SCRIPT),
         "MIGRATE_POLL": "0.05",
+        "PYTHONPATH": str(Path(__file__).parent / "fixtures/btrfs_ioctl"),
+        "BTRFS_TARGET": "/dev/mapper/root",
     }
     return tmp_path, env
 
@@ -370,19 +373,38 @@ def test_run_streams_progress_and_ends_with_one_final_reply(service):
         r = c.recv()
         assert "error" not in r, r
         seen.append(r["parameters"])
-        if r["parameters"]["progress"] == 40:
+        if r["parameters"]["progress"] == 39:
             (tmp / "go").touch()
         if not r.get("continues"):
             break
     steps = [s["step"] for s in seen]
     assert list(dict.fromkeys(steps)) == ["add_target", "remove_sprout", "copy", "done"]
     percents = [s["progress"] for s in seen]
+    assert {13, 26, 39} <= set(percents)
     assert percents == sorted(percents) and percents[-1] == 100
     assert calls(tmp)[-1] == "device remove /dev/vda3 /var"
     # polkit judged this process, with its start time and its uid.
     asked = (tmp / "pkcheck").read_text()
     assert f"--action-id {IFACE}.Run" in asked
     assert re.search(rf"--process {os.getpid()},\d+,{os.getuid()}\b", asked)
+
+
+def test_unreadable_progress_is_logged_once_and_the_move_goes_on(live):
+    tmp, env = live
+    (tmp / "no-ioctl").touch()
+    (tmp / "hold").touch()
+    code = (
+        "import runpy, sys, threading, pathlib\n"
+        "m = runpy.run_path(sys.argv[1])['Migration']()\n"
+        "threading.Timer(0.5, pathlib.Path(sys.argv[2]).touch).start()\n"
+        "m.migrate('/dev/mapper/root')\n"
+        "print(m.events[-1])\n"
+    )
+    out = subprocess.run(
+        [sys.executable, "-c", code, str(SERVICE), str(tmp / "go")],
+        env=env, capture_output=True, text=True, check=True, timeout=30,
+    ).stdout
+    assert out.count("no progress:") == 1 and "('done', 100)" in out
 
 
 def test_a_slow_watcher_still_gets_every_step():
