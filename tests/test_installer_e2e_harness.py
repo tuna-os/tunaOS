@@ -48,6 +48,7 @@ proposed_hostname = load("proposed_hostname")
 evidence_checks = load("evidence_checks")
 driver_mod = load("driver")
 qmp_client = load("qmp_client")
+keyboard_lane = load("keyboard_lane")
 qemu_cmd = load("qemu_cmd")
 guest_checks = load("guest_checks")
 stage_walkers = load("stage_walkers")
@@ -5697,3 +5698,157 @@ def test_the_locale_state_probe_answers_what_the_unlock_check_reads(tmp_path):
     out = out.replace(str(conf), "/etc/vconsole.conf")
     assert "@@ keymap files\nde.map.gz\n" in out
     assert evidence_checks.unlock_keymap_fault(_localectl(keymap="de"), out) is None
+
+
+# The French keyboard lane (tunaOS#5090).
+def _keyboard_args(**more):
+    return types.SimpleNamespace(keyboard="fr", ssh_port=1, ssh_key="k", **more)
+
+
+# What the US positions give under a French layout, for the characters used here.
+_FR_READS = {"q": "a", "a": "q", "z": "w", "w": "z", "semicolon": "m", "6": "-"}
+
+
+def _read_as_french(keys):
+    out = ""
+    for key in keys:
+        if isinstance(key, tuple):
+            assert key[0] == "shift"
+            out += key[1] if key[1].isdigit() else _FR_READS.get(key[1], key[1]).upper()
+        else:
+            assert not key.isdigit() or key == "6", "an unshifted digit key is no digit in French"
+            out += _FR_READS.get(key, key)
+    return out
+
+
+@pytest.mark.parametrize("text", [guest_checks.E2E_PASSWORD, guest_checks.E2E_USER, "cbde-mqaz-WAQM-0123456789"])
+def test_french_keys_give_the_guest_the_exact_text(text):
+    assert _read_as_french(run_e2e.layout_keys(text, "fr")) == text
+    # Without --keyboard the keys are the ones the harness always sent.
+    assert run_e2e.layout_keys(text) == list(text)
+
+
+def test_a_character_with_no_french_key_is_an_error():
+    with pytest.raises(driver_mod.DriverError):
+        run_e2e.layout_keys("a{", "fr")
+
+
+class _Keys:
+    def __init__(self):
+        self.sent = []
+
+    def send_keys(self, *keys):
+        self.sent.extend(keys)
+
+    def type_line(self, text):
+        self.sent.append(f"line:{text}")
+
+
+def test_the_disk_prompt_is_photographed_and_typed_in_french(monkeypatch):
+    monkeypatch.setattr(run_e2e, "disk_prompt_on_screen", lambda *_a: True)
+    qmp, shots = _Keys(), []
+
+    def shot(name):
+        shots.append((name, len(qmp.sent)))
+
+    assert run_e2e.type_disk_passphrase(qmp, "p.ppm", "fr", shot)
+    assert _read_as_french(qmp.sent[:-1]) == guest_checks.E2E_PASSWORD and qmp.sent[-1] == "ret"
+    # One picture of the empty prompt, one of the typed prompt before Return.
+    assert [count for _, count in shots] == [0, len(qmp.sent) - 1]
+    plain = _Keys()
+    assert run_e2e.type_disk_passphrase(plain, "p.ppm")
+    assert plain.sent == [*guest_checks.E2E_PASSWORD, "ret"]
+
+
+def test_the_recovery_key_is_typed_in_french(monkeypatch):
+    monkeypatch.setattr(run_e2e, "disk_prompt_on_screen", lambda *_a: True)
+    french, plain = _Keys(), _Keys()
+    assert run_e2e.TpmFallback(["cbde-qwam"], 0, "fr").step(french, "p.ppm", 10_000)
+    assert _read_as_french(french.sent[:-1]) == "cbde-qwam" and french.sent[-1] == "ret"
+    assert run_e2e.TpmFallback(["cbde-qwam"], 0).step(plain, "p.ppm", 10_000)
+    assert plain.sent == ["line:cbde-qwam"]
+
+
+@pytest.mark.parametrize("x11, french", [("fr", True), ("us", False)])
+def test_the_greeter_gets_the_layout_of_the_installed_system(monkeypatch, x11, french):
+    monkeypatch.setattr(run_e2e, "ssh_run", lambda *_a, **_k: (0, f"  X11 Layout: {x11}\n"))
+    assert run_e2e.greeter_layout(_keyboard_args(), run_e2e.ssh_run) == ("fr" if french else None)
+
+
+def _localectl_answer(vc="fr", x11="fr"):
+    return lambda *_a, **_k: (0, f"   VC Keymap: {vc}\n  X11 Layout: {x11}\n")
+
+
+def test_the_live_session_gets_the_layout_and_a_new_installer():
+    restarts = []
+    assert run_e2e.set_live_keyboard(_keyboard_args(), _localectl_answer(), lambda: restarts.append(1) or "") is None
+    assert restarts == [1]
+
+
+@pytest.mark.parametrize("vc, x11", [("us", "fr"), ("fr", "us"), ("", "")])
+def test_a_layout_that_localectl_does_not_report_fails(vc, x11):
+    error = run_e2e.set_live_keyboard(_keyboard_args(), _localectl_answer(vc, x11), lambda: pytest.fail("restarted"))
+    assert "localectl does not report the keyboard fr" in error
+
+
+@pytest.mark.parametrize("answer", ["wayland\n", "layout:     fr\n", ""])
+def test_the_live_pages_type_nothing_into_an_unknown_layout(answer):
+    qmp = _Keys()
+    send = run_e2e.live_keys(_keyboard_args(), lambda *_a, **_k: (0, answer), qmp.send_keys)
+    send("tab", "ret")
+    with pytest.raises(driver_mod.DriverError, match="unknown string"):
+        send(*guest_checks.E2E_PASSWORD)
+    assert qmp.sent == ["tab", "ret"]
+
+
+def test_the_live_pages_type_while_the_x_server_has_us():
+    qmp = _Keys()
+    run_e2e.live_keys(_keyboard_args(), lambda *_a, **_k: (0, "layout:     us\n"), qmp.send_keys)("a", "b")
+    assert qmp.sent == ["a", "b"]
+    off = types.SimpleNamespace(keyboard=None)
+    assert run_e2e.live_keys(off, None, qmp.send_keys) == qmp.send_keys
+
+
+def test_the_keyboard_restart_keeps_the_recipe_of_the_image():
+    assert "BOOTC_CUSTOM_RECIPE" not in run_e2e.RESTART_INSTALLER
+    compile(run_e2e.RESTART_INSTALLER, "restart", "exec")
+
+
+def test_keyboard_is_off_by_default_and_needs_the_installer_pages(monkeypatch, capsys):
+    seen = []
+    monkeypatch.setattr(run_e2e, "run_cell", lambda args: seen.append(args.keyboard) or 0)
+    assert run_e2e.main(["--dry-run"]) == 0
+    assert run_e2e.main(["--dry-run", "--keyboard", "fr"]) == 0
+    assert seen == [None, "fr"]
+    for bad in (["--keyboard", "de"], ["--keyboard", "fr", "--no-atspi"]):
+        with pytest.raises(SystemExit):
+            run_e2e.main(["--dry-run", *bad])
+
+
+def test_the_workflow_wires_keyboard_and_never_publishes_it():
+    triggers, job = _workflow()
+    assert triggers["workflow_dispatch"]["inputs"]["keyboard"]["options"] == ["none", "fr"]
+    for event in ("workflow_dispatch", "workflow_call"):
+        assert triggers[event]["inputs"]["keyboard"]["default"] == "none"
+    terms = [t.strip() for t in job["env"]["PUBLISH"].strip("${} ").split("&&")]
+    assert "(inputs.keyboard || 'none') == 'none'" in terms
+    e2e = next(s for s in job["steps"] if s.get("name") == "End-to-end with screenshots")
+    assert "inputs.keyboard" in e2e["env"]["KEYBOARD"]
+    assert 'keyboard=(--keyboard "$KEYBOARD")' in e2e["run"] and '"${keyboard[@]}"' in e2e["run"]
+
+
+def test_run_e2e_loads_when_the_caller_did_not_load_keyboard_lane():
+    """Other test files load run_e2e by path, with a fixed list of siblings."""
+    code = (
+        "import importlib.util, sys\n"
+        "def load(name):\n"
+        "    spec = importlib.util.spec_from_file_location(name, f'{sys.argv[1]}/{name}.py')\n"
+        "    sys.modules[name] = module = importlib.util.module_from_spec(spec)\n"
+        "    spec.loader.exec_module(module)\n"
+        "for name in ('atspi_match', 'qmp_input', 'tree_dump', 'stages', 'ocr_fallback', 'driver',\n"
+        "             'qmp_client', 'proposed_hostname', 'evidence_checks', 'qemu_cmd',\n"
+        "             'guest_checks', 'stage_walkers', 'run_e2e'):\n"
+        "    load(name)\n"
+    )
+    done = subprocess.run([sys.executable, "-I", "-c", code, str(E2E)], capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr
