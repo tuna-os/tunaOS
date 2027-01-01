@@ -177,7 +177,7 @@ The "Cell" names are `tunaos-packages` planner ids (`scripts/plan-package-factor
 | `tideforge/ubuntu/` | `desktops.cosmic.packages.apt`, `desktops.pantheon.packages.apt`, `desktops.tuna.packages.apt` | APT is not an OCI client. Test an OCI-hosted flat repository as a `file:` apt source and run the build against it |
 | `tideforge/ubuntu-rolling/` | `desktops.tuna.packages.apt` | Same step as `tideforge/ubuntu/` |
 | `tideforge/debian-sid/` | `desktops.tuna.packages.apt` | Same step as `tideforge/ubuntu/` |
-| `tideforge/debian-trixie/` | `desktops.tuna.packages.apt` | Same step as `tideforge/ubuntu/` |
+| `tideforge/debian-trixie/` | `desktops.niri.packages.apt`, `desktops.tuna.packages.apt` | Same step as `tideforge/ubuntu/` |
 | `tideforge/ubuntu-noble/` | `desktops.tuna.packages.noble` | Same step as `tideforge/ubuntu/` |
 | `pacman/arch/$arch` | `arch-tunaos-repo.sh` | Pacman is not an OCI client. Test an OCI-hosted `file:` repository in the `tuna` stage |
 | `gentoo/binpkgs/amd64` | `desktops.tuna.packages.emerge` | Portage is not an OCI client. Test an OCI-hosted signed gpkg `file:` binrepo in the `tuna` stage |
@@ -185,7 +185,7 @@ The "Cell" names are `tunaos-packages` planner ids (`scripts/plan-package-factor
 | `tideforge/ubuntu/tideforge.gpg` | `desktops.cosmic.packages.apt`, `desktops.pantheon.packages.apt`, `desktops.tuna.packages.apt` | Commit the keyring with a pinned SHA-256 and read it from the repository |
 | `tideforge/ubuntu-rolling/tideforge.gpg` | `desktops.tuna.packages.apt` | Same step as the Ubuntu keyring |
 | `tideforge/debian-sid/tideforge.gpg` | `desktops.tuna.packages.apt` | Same step as the Ubuntu keyring |
-| `tideforge/debian-trixie/tideforge.gpg` | `desktops.tuna.packages.apt` | Same step as the Ubuntu keyring |
+| `tideforge/debian-trixie/tideforge.gpg` | `desktops.niri.packages.apt`, `desktops.tuna.packages.apt` | Same step as the Ubuntu keyring |
 | `tideforge/ubuntu-noble/tideforge.gpg` | `desktops.tuna.packages.noble` | Same step as the Ubuntu keyring |
 <!-- r2-inventory:end -->
 
