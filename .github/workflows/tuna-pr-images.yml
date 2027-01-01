@@ -16,7 +16,8 @@ name: Tuna PR images
 # The cells build in the merge queue: merge-queue-builds.yml calls this
 # workflow for an entry that the `paths` below select, and the queue waits for
 # them there. On a pull request the run starts but builds nothing, except for
-# the base image branches (renovate-gated-automerge.yml needs that run) and the
+# the base image branches (renovate-gated-automerge.yml needs that run), a
+# fork's pull request (read-only token; the queue skips fork code) and the
 # `full-matrix` label. Nothing publishes on either event.
 #
 # The same detector also gates the TUNA-2 canary cells: five desktop cells, one
@@ -147,13 +148,14 @@ jobs:
     name: Detect Tuna image inputs
     # The cells build in the merge queue. On a pull request they build only for
     # the base image branches, whose auto-merge is armed by that run
-    # (renovate-gated-automerge.yml), and on a pull request with the
-    # `full-matrix` label. The later jobs follow this one's outputs.
+    # (renovate-gated-automerge.yml), for a fork (the queue does not build its
+    # code), and with the `full-matrix` label. The later jobs follow this one's outputs.
     if: >-
       github.event_name == 'merge_group' || (github.event_name == 'pull_request'
       && !github.event.pull_request.draft
       && (startsWith(github.head_ref, 'renovate/base-image-')
       || startsWith(github.head_ref, 'automation/base-image-')
+      || github.event.pull_request.head.repo.full_name != github.repository
       || contains(github.event.pull_request.labels.*.name, 'full-matrix')))
     runs-on: ubuntu-slim
     permissions:

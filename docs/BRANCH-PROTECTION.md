@@ -119,8 +119,16 @@ active. Its rules are:
 On merge-queue entries the context `gnome-setup series builds` comes from
 `merge-queue-builds.yml`, and covers more than its name: that workflow runs
 the Icefish, Snapper and Tuna image builds that the entry touches, and its
-`gate` job fails the context when one of them fails. A new context name would
-need a ruleset change.
+`gate` job fails the context when an Icefish or Tuna build fails. Snapper is
+advisory: the queue does not wait for it. A new context name would need a
+ruleset change.
+
+The three builds do not run for an entry that holds fork code, its own or that
+of an entry ahead of it, or when the queue cannot be read. A fork's pull
+request builds on `pull_request` with a read-only token. A pull request of
+this repository that is queued behind a fork merges without these builds. The
+check runs from the entry's own workflow file, so it does not stop a fork that
+edits that file: review changes under `.github/` before you queue them.
 
 The check `gnome-setup series builds` joined the rule on 2026-11-26. The workflow
 `gnome-setup-series.yml` runs on every pull request and every merge-queue

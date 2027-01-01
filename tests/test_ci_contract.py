@@ -274,6 +274,8 @@ QUEUE_IF = {
 # the queue also waits for the heavy builds there.
 QUEUE_ENTRY = {"gnome-setup-series.yml": "merge-queue-builds.yml"}
 QUEUE_BUILDS = {"gnome-setup", "icefish", "snapper", "tuna"}
+# Built in the queue, but no merge waits for it.
+ADVISORY_BUILDS = {"snapper"}
 
 
 def _assert_queue_entry_reports(workflow: str, context: str) -> None:
@@ -284,7 +286,7 @@ def _assert_queue_entry_reports(workflow: str, context: str) -> None:
     # always(): a cancelled entry must fail, not pass by skipping.
     assert gate["if"] == ("${{ always() && (contains(needs.*.result, 'failure') || "
                           "contains(needs.*.result, 'cancelled')) }}")
-    assert set(gate["needs"]) == QUEUE_BUILDS | {"changes"}
+    assert set(gate["needs"]) == (QUEUE_BUILDS - ADVISORY_BUILDS) | {"changes"}
     assert {j for j, spec in jobs.items() if "uses" in spec} == QUEUE_BUILDS
     for name in QUEUE_BUILDS:
         called = ROOT / ".github/workflows" / jobs[name]["uses"].rsplit("/", 1)[1]

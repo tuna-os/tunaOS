@@ -122,12 +122,13 @@ def test_pull_requests_select_admitted_tuna_images_in_ci():
     assert workflow["permissions"]["contents"] == "read"
     detector = workflow["jobs"]["tuna_build_inputs"]
     # Queue entries; on a pull request only the base image branches, whose
-    # auto-merge needs that run, and the full-matrix label.
+    # auto-merge needs that run, a fork, and the full-matrix label.
     assert detector["if"] == (
         "github.event_name == 'merge_group' || (github.event_name == 'pull_request' "
         "&& !github.event.pull_request.draft "
         "&& (startsWith(github.head_ref, 'renovate/base-image-') "
         "|| startsWith(github.head_ref, 'automation/base-image-') "
+        "|| github.event.pull_request.head.repo.full_name != github.repository "
         "|| contains(github.event.pull_request.labels.*.name, 'full-matrix')))"
     )
     assert detector["permissions"] == {"contents": "read", "pull-requests": "read"}

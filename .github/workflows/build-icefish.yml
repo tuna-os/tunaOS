@@ -218,11 +218,12 @@ jobs:
 
   # The flavor images and VM tests run in the merge queue, not on a pull
   # request (merge-queue-builds.yml calls this workflow); `resolve`, `eval` and
-  # `packages` still answer on the pull request. The exception is Renovate's
+  # `packages` still answer on the pull request. The exceptions are Renovate's
   # flake.lock branch, whose auto-merge is armed by a successful run on the
-  # pull request (renovate-gated-automerge.yml).
+  # pull request (renovate-gated-automerge.yml), and a fork's pull request: it
+  # builds here, with a read-only token, and not in the queue.
   #
-  # A queue entry or that branch builds and boots only the flavors that it alters. Nix can
+  # A queue entry or such a pull request builds and boots only the flavors that it alters. Nix can
   # say which: the derivation path of an image is a hash of all that goes into
   # it. Most pull requests come here through an edit of tunaos.toml that
   # concerns another variant, and built eight images identical to main's
@@ -236,7 +237,8 @@ jobs:
     needs: resolve
     if: >-
       ${{ github.event_name == 'merge_group' || github.event_name == 'push'
-      || (github.event_name == 'pull_request' && github.head_ref == 'renovate/icefish-flake-lock') }}
+      || (github.event_name == 'pull_request' && (github.head_ref == 'renovate/icefish-flake-lock'
+      || github.event.pull_request.head.repo.full_name != github.repository)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     outputs:
@@ -276,7 +278,8 @@ jobs:
     # flavor runs.
     if: >-
       ${{ !cancelled() && !inputs.gpu_only && !inputs.boot_loop
-      && (github.event_name != 'pull_request' || github.head_ref == 'renovate/icefish-flake-lock')
+      && (github.event_name != 'pull_request' || github.head_ref == 'renovate/icefish-flake-lock'
+      || github.event.pull_request.head.repo.full_name != github.repository)
       && needs.resolve.result == 'success'
       && needs.changed.outputs.flavors != '[]' }}
     runs-on: ubuntu-24.04
@@ -406,7 +409,8 @@ jobs:
     needs: resolve
     if: >-
       ${{ !inputs.gpu_only && !inputs.boot_loop
-      && (github.event_name != 'pull_request' || github.head_ref == 'renovate/icefish-flake-lock') }}
+      && (github.event_name != 'pull_request' || github.head_ref == 'renovate/icefish-flake-lock'
+      || github.event.pull_request.head.repo.full_name != github.repository) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
