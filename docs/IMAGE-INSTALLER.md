@@ -208,6 +208,13 @@ layout from `chunk-publish.py` to `ghcr.io`, then signs the digest with
 keyless cosign. The receipt holds the digest, the config hash, and the
 verify output. Retention keeps the latest five dated tags per cell.
 
+A new image reaches people when Escape Hatch pins it. For an image built in
+its own repository, such as Ohio, take the pin from the `installer-pin:` line
+in the log of the publish step. It holds the manifest digest, the medium's
+sha256 and size, the receipt digest and the download size. The fields go in
+`helper/internal/catalog/siblings.go` and `iso-builder/app/public/siblings.js`
+of tuna-os/escape-hatch.
+
 ## Cost
 
 Each cell runs two boots in one job. The job budget caps a cell at six
