@@ -90,6 +90,8 @@ DELETE = object()
     (mutate(("require", "kconfig"), ["BOARD"]), "not a valid entry"),
     (mutate(("require", "firmware"), ["/etc/gpu.bin"]), "not a valid entry"),
     (mutate(("initramfs", "add_drivers"), ["msm", "msm"]), "duplicate"),
+    (mutate(("initramfs", "firmware"), ["vendor/gpu.bin"]), "not a valid entry"),
+    (mutate(("initramfs", "early_drivers"), ["a b"]), "not a valid entry"),
     (mutate(("architectures",), DELETE), "missing keys"),
 ])
 def test_invalid_profiles_are_rejected(change, message):
@@ -245,6 +247,32 @@ def test_overlay_applies_the_profile_on_a_fake_root(board):
     assert "\nMISSING " not in "\n" + report
     assert "OPTIONAL-MISSING CONFIG_EXTRA" in report
     assert "BUILTIN nvme" in report and "MODULE panel_edp" in report
+
+
+def early_profile():
+    return {**BOARD, "initramfs": {**BOARD["initramfs"], "add_drivers": [], "early_drivers": ["panel_edp"],
+                                   "firmware": ["/usr/lib/firmware/vendor/gpu.bin"]}}
+
+
+@pytest.mark.parametrize("packed", [True, False])
+def test_firmware_that_dracut_cannot_find_goes_into_the_initramfs(board, packed):
+    # #3368: a DSP driver in the initramfs without its firmware asks once, fails
+    # and leaves the DSP off for the whole session.
+    listing = "dracut modules:\\ncrypt\\n==========\\nusr/lib/modules/x/panel-edp.ko.zst\\n"
+    if packed:
+        listing += "-rw-r--r-- 1 root root 2 Jan 1 00:00 usr/lib/firmware/vendor/gpu.bin.zst\\n"
+    fake(board.bin, "lsinitrd", f'printf "%b" "{listing}"')
+    proc = board(early_profile())
+    conf = (board.root / "usr/lib/dracut/dracut.conf.d/90-board.conf").read_text().splitlines()
+    assert 'force_drivers+=" panel_edp "' in conf
+    assert 'install_items+=" /usr/lib/firmware/vendor/gpu.bin.zst "' in conf
+    report = (board.root / "usr/share/tunaos/hardware-board.txt").read_text()
+    if packed:
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        assert "PRESENT /usr/lib/firmware/vendor/gpu.bin (initramfs)" in report
+    else:
+        assert proc.returncode == 1
+        assert "MISSING /usr/lib/firmware/vendor/gpu.bin (initramfs)" in report
 
 
 @pytest.mark.parametrize("arch,managers,message", [

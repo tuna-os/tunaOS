@@ -119,7 +119,7 @@ PLATFORM_ARCHITECTURES = {'linux/amd64': 'x86_64', 'linux/amd64/v2': 'x86_64', '
                           'linux/arm64': 'aarch64'}
 HARDWARE_KEYS = ('architectures', 'package_managers', 'kernel', 'kargs', 'packages', 'repos', 'conflicts',
                  'initramfs', 'devicetree', 'require')
-HARDWARE_INITRAMFS = ('kms_drivers', 'add_drivers', 'omit_drivers', 'dracut_modules')
+HARDWARE_INITRAMFS = ('kms_drivers', 'add_drivers', 'early_drivers', 'omit_drivers', 'dracut_modules', 'firmware')
 HARDWARE_REQUIRE = ('kconfig', 'kconfig_optional', 'modules', 'firmware')
 # Only dnf has a repository and kernel-swap implementation in hardware-profile.sh.
 HARDWARE_REPO_MANAGERS = ('dnf',)
@@ -411,7 +411,7 @@ def validate_hardware_profile(name, profile):
     if 'initramfs' in profile:
         table(profile['initramfs'], HARDWARE_INITRAMFS, (), where + '.initramfs')
         for key, values in profile['initramfs'].items():
-            hardware_list(values, f'{where}.initramfs.{key}', MODULE_NAME)
+            hardware_list(values, f'{where}.initramfs.{key}', FIRMWARE_PATH if key == 'firmware' else MODULE_NAME)
     if 'devicetree' in profile:
         devicetree = profile['devicetree']
         table(devicetree, ('dtb', 'select'), ('dtb',), where + '.devicetree')

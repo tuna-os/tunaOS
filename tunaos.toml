@@ -6972,7 +6972,10 @@ package_managers = ["dnf", "pacman"]
 kernel = "stock"
 # Pointer authentication is broken in the firmware, and unused clocks and
 # power domains must stay on until their drivers load or display and USB drop.
-kargs = ["arm64.nopauth", "clk_ignore_unused", "pd_ignore_unused"]
+# Linux sees no TPM on this laptop: without tpm2_wait=0 the boot waits 90 seconds
+# for one, and an encrypted disk ends in emergency mode (measured on an X13s
+# with Ohio, #3368).
+kargs = ["arm64.nopauth", "clk_ignore_unused", "pd_ignore_unused", "systemd.tpm2_wait=0"]
 
 [hardware.x13s.packages]
 # Adreno 690 (qcom/a660_*) and the board's DSP, audio topology and battery
@@ -6996,10 +6999,23 @@ add_drivers = [
   "phy_qcom_snps_femto_v2", "pinctrl_sc8280xp_lpass_lpi", "pmic_glink",
   "pmic_glink_altmode", "pwm_bl", "pwrseq_core", "pwrseq_qcom_wcn", "q6apm_dai",
   "q6apm_lpass_dais", "q6prm", "q6prm_clocks", "qcom_pm8008_regulator",
-  "qcom_battmgr", "qcom_camss", "qcom_common", "qcom_pm8008", "qcom_pon",
-  "qcom_q6v5_pas", "qcom_rng", "qcom_spmi_adc5", "qcom_spmi_adc_tm5",
+  "qcom_battmgr", "qcom_common", "qcom_pm8008", "qcom_pon",
+  "qcom_rng", "qcom_spmi_adc5", "qcom_spmi_adc_tm5",
   "qcom_spmi_temp_alarm", "qcom_stats", "qcom_wdt", "qrtr", "qrtr_smd",
   "rtc_pm8xxx", "typec", "videocc_sm8350",
+]
+# The DSP driver asks for its firmware once. In an initramfs without that
+# firmware the request fails and is not repeated, so the DSPs stay off: no sound,
+# battery status or USB-C orientation. Starting the audio DSP also disconnects
+# USB-C disks for about 2 seconds, so load it before a USB root is mounted.
+# dracut does both itself from 111-2.fc45 on (rhbz#2524935); Fedora 44 has 108.
+early_drivers = ["qcom_q6v5_pas"]
+# The names come from the laptop's device tree, which dracut 108 does not read.
+firmware = [
+  "/usr/lib/firmware/qcom/sc8280xp/LENOVO/21BX/qcadsp8280.mbn",
+  "/usr/lib/firmware/qcom/sc8280xp/LENOVO/21BX/qccdsp8280.mbn",
+  "/usr/lib/firmware/qcom/sc8280xp/LENOVO/21BX/qcdxkmsuc8280.mbn",
+  "/usr/lib/firmware/qcom/sc8280xp/LENOVO/21BX/qcslpi8280.mbn",
 ]
 # GPUs this laptop does not have pull in their firmware (NVIDIA GSP alone is
 # about 100M); the boot set must fit an ESP shared with postmarketOS.

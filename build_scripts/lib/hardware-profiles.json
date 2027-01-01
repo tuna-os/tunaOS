@@ -31,6 +31,8 @@
       "initramfs": {
         "add_drivers": [],
         "dracut_modules": [],
+        "early_drivers": [],
+        "firmware": [],
         "kms_drivers": [],
         "omit_drivers": []
       },
@@ -115,11 +117,9 @@
           "q6prm_clocks",
           "qcom_pm8008_regulator",
           "qcom_battmgr",
-          "qcom_camss",
           "qcom_common",
           "qcom_pm8008",
           "qcom_pon",
-          "qcom_q6v5_pas",
           "qcom_rng",
           "qcom_spmi_adc5",
           "qcom_spmi_adc_tm5",
@@ -134,6 +134,15 @@
         ],
         "dracut_modules": [
           "crypt"
+        ],
+        "early_drivers": [
+          "qcom_q6v5_pas"
+        ],
+        "firmware": [
+          "/usr/lib/firmware/qcom/sc8280xp/LENOVO/21BX/qcadsp8280.mbn",
+          "/usr/lib/firmware/qcom/sc8280xp/LENOVO/21BX/qccdsp8280.mbn",
+          "/usr/lib/firmware/qcom/sc8280xp/LENOVO/21BX/qcdxkmsuc8280.mbn",
+          "/usr/lib/firmware/qcom/sc8280xp/LENOVO/21BX/qcslpi8280.mbn"
         ],
         "kms_drivers": [
           "msm"
@@ -150,7 +159,8 @@
       "kargs": [
         "arm64.nopauth",
         "clk_ignore_unused",
-        "pd_ignore_unused"
+        "pd_ignore_unused",
+        "systemd.tpm2_wait=0"
       ],
       "kernel": "stock",
       "package_managers": [

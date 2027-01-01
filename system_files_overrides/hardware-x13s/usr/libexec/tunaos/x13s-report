@@ -1,0 +1,81 @@
+#!/usr/bin/bash
+# Print what works on this ThinkPad X13s, as a table for tunaOS#3368.
+#
+#   sudo /usr/libexec/tunaos/x13s-report
+#
+# It changes nothing and prints no address, serial number or network name.
+# What only a person can judge (sound, touch, sleep) is in the test plan:
+# docs/X13S-TEST-PLAN.md in tuna-os/tunaOS. TUNAOS_SYSROOT prefixes /proc, /sys
+# and /dev for the tests.
+set -uo pipefail
+R="${TUNAOS_SYSROOT:-}"
+
+row() { printf '| %s | %s | %s |\n' "$1" "$2" "$3"; }
+# check <name> <detail> <command...>: PASS when the command succeeds.
+check() {
+	local name="$1" detail="$2"
+	shift 2
+	if "$@" >/dev/null 2>&1; then row "$name" PASS "$detail"; else row "$name" FAIL "$detail"; fi
+}
+read_file() { tr -d '\0' <"$1" 2>/dev/null; }
+any() { compgen -G "$1" >/dev/null; }
+
+model="$(tr '\0' ' ' <"$R/proc/device-tree/compatible" 2>/dev/null)"
+cmdline="$(read_file "$R/proc/cmdline")"
+echo "Image: $(bootc status --booted --format=json 2>/dev/null | jq -r '.status.booted.image | "\(.image.image) \(.imageDigest)"' 2>/dev/null || echo unknown)"
+echo "Kernel: $(uname -r)"
+echo "Deployments: $(bootc status --format=json 2>/dev/null | jq -r '[.status | (if .booted then "booted" else empty end), (if .rollback then "rollback" else empty end), (if .staged then "staged" else empty end)] | join(", ")' 2>/dev/null)"
+echo "Root disk: $(lsblk -srno TRAN "$(findmnt -no SOURCE /sysroot 2>/dev/null | sed 's/\[.*//')" 2>/dev/null | sed "/^$/d" | paste -sd, -)"
+echo
+echo "| Part | Result | Detail |"
+echo "|---|---|---|"
+
+check "Device tree" "${model:-none, so the firmware tables are in use}" grep -q 'lenovo,thinkpad-x13s' <<<"$model"
+for karg in arm64.nopauth clk_ignore_unused pd_ignore_unused systemd.tpm2_wait=0; do
+	check "Argument $karg" "kernel command line" grep -qw -- "$karg" <<<"$cmdline"
+done
+
+found=0
+for rproc in "$R"/sys/class/remoteproc/remoteproc*; do
+	[[ -e "$rproc/state" ]] || continue
+	found=1
+	state="$(read_file "$rproc/state")"
+	check "Processor $(basename "$(read_file "$rproc/firmware")")" "$state" test "$state" = running
+done
+((found)) || row "Processors (sound, sensors)" FAIL "none found"
+
+card=""
+for driver in "$R"/sys/class/drm/card*/device/driver; do card+="$(basename "$(readlink "$driver")") "; done
+check "Display driver" "${card:-none}" grep -q msm <<<"$card"
+check "Graphics device" "/dev/dri/renderD*" any "$R/dev/dri/renderD*"
+check "Brightness" "/sys/class/backlight" any "$R/sys/class/backlight/*"
+check "Battery status" "/sys/class/power_supply" any "$R/sys/class/power_supply/*bat*/capacity"
+check "Wi-Fi" "ath11k device" any "$R/sys/class/net/wl*"
+check "Bluetooth" "controller with an address" any "$R/sys/class/bluetooth/hci*"
+check "Sound card" "/proc/asound" grep -q X13s "$R/proc/asound/cards"
+inputs="$(sed -n 's/^N: Name="\(.*\)"$/\1/p' "$R/proc/bus/input/devices" 2>/dev/null | paste -sd, -)"
+check "Keyboard and touchpad" "${inputs:-none}" grep -qi 'hid-over-i2c\|keyboard' <<<"$inputs"
+
+wake=""
+for device in "$R"/sys/bus/pci/devices/*; do
+	[[ "$(read_file "$device/class")" == 0x010802 ]] && wake="$(read_file "$device/power/wakeup")"
+done
+if [[ -z "$wake" ]]; then row "Internal disk" FAIL "no NVMe disk found"; else
+	check "Internal disk link stays on in sleep" "power/wakeup=$wake" test "$wake" = enabled
+fi
+
+encoder=""
+for video in "$R"/sys/class/video4linux/video*; do
+	[[ "$(read_file "$video/name")" == qcom-iris-encoder ]] && encoder="$R/dev/$(basename "$video")"
+done
+if [[ -z "$encoder" ]]; then row "Video encoder closed" SKIP "no encoder device"; else
+	check "Video encoder closed" "mode $(stat -c %a "$encoder" 2>/dev/null)" test "$(stat -c %a "$encoder" 2>/dev/null)" = 0
+fi
+if [[ -d "$R/sys/module/qcom_camss" ]]; then
+	row "Camera driver off" FAIL "qcom_camss is loaded; do not open the camera"
+else
+	row "Camera driver off" PASS "qcom_camss is not loaded"
+fi
+
+failed="$(systemctl --failed --plain --no-legend 2>/dev/null | awk '{print $1}' | paste -sd' ' -)"
+check "No failed services" "${failed:-none}" test -z "$failed"
