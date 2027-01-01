@@ -1568,7 +1568,7 @@ branding = { accent = "#294172", gnome_accent = "blue", base = "Fedora ELN", hom
 upstream_track = "experimental"
 description = "Based on Fedora ELN (EL11 preview, rolling)"
 experimental = true
-base_image = "registry.fedoraproject.org/eln-bootc:latest@sha256:430a4cb41a744ec4f4fbcd97d915802f6f0b2456f404389e7887b4976d6ca0ac"
+base_image = "registry.fedoraproject.org/eln-bootc:latest@sha256:54398d01129995e54f5df12dc4f720763687d33cea3b5faa511f2d6280044763"
 # No alias: `eln` is Fedora's identifier for a moving development target,
 # and an alias tag is a stability promise this lane deliberately does not
 # make. Revisit if/when ELN gains a versioned publish.
@@ -3488,6 +3488,14 @@ required = [
   "pipewire-pulse",
   # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
   "orca",
+  # What `gi.repository.Atspi` loads, for Orca and the e2e AT-SPI driver (the
+  # xfce list has the same three). Without glib-gir the installer was on screen
+  # and no page could be read: "Typelib file for namespace 'GObject', version
+  # '2.0' not found" (image-installer run 53109601687). at-spi2-core has Atspi's
+  # typelib; gobject-introspection-dev pulls DBus-1.0.typelib.
+  "at-spi2-core",
+  "gobject-introspection-dev",
+  "glib-gir",
   "cosmic-session",
   "cosmic-comp",
   # The display manager. Its cosmic-greeter.service runs greetd with /etc/greetd/cosmic-greeter.toml.
