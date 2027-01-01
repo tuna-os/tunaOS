@@ -312,6 +312,10 @@ Not yet tested on an X13s:
 - the EL2 devicetree;
 - upgrade and rollback.
 
+The camera is off, because with this kernel the first picture can reset the
+laptop. To test the image without changing the internal disk, follow
+[X13S-TEST-PLAN.md](X13S-TEST-PLAN.md).
+
 [X13S-SUPPORT.md](X13S-SUPPORT.md) has the build details and the work
 packages. Report results in
 [epic #3368](https://github.com/tuna-os/tunaOS/issues/3368).

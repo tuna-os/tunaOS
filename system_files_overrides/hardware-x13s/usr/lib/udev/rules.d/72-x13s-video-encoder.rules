@@ -1,0 +1,3 @@
+# The hardware video encoder resets the laptop at its first frame, so no app may
+# open it. Hardware decoding works. Runs after 70-uaccess and before 73-seat-late.
+SUBSYSTEM=="video4linux", ATTR{name}=="qcom-iris-encoder", MODE="0000", TAG-="uaccess"
