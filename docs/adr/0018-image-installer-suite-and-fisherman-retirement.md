@@ -242,8 +242,11 @@ KDE, COSMIC, Niri and XFCE keep native frontends.
 - **Pantheon** moves to the frontend on Rune too. Claude proposed this while it
   coordinated that work. The maintainer has not ruled on Pantheon media.
 - **Tuna Desktop** is not part of this amendment.
+- **The maintainer added, the same day:** stop improving the old installers and
+  move to the new one.
 
-The medium builds gnome-setup until the switch lands. tuna-os/installer has
+The medium builds the frontends on Rune for these six desktops from one pin,
+`installer-medium/frontends/rune/PIN`. tuna-os/installer has
 [its own record of this decision](https://github.com/tuna-os/installer/blob/dev/docs/decisions/rune-frontends.md).
 
 ## Amendment, 2026-12-31: escape-hatch apps and the recipe pipeline

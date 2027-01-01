@@ -1,6 +1,0 @@
-# The tuna-os/installer commit (branch dev) that the gnome frontend of the
-# medium is built from: gnome-rune/ and the shared/ folders it uses. A full
-# commit hash, never a branch or tag. rust-toolchain.toml of that commit names
-# the Rust release.
-INSTALLER_REPO=https://github.com/tuna-os/installer.git
-INSTALLER_PIN=ed99f13362593c5fe220a451167b9c24e82dfd2e

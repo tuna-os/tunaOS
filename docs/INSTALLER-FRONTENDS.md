@@ -28,19 +28,23 @@ It shows one native installer for each desktop of every variant:
 
 | Desktop of the flavor | Frontend directory | Installer |
 |---|---|---|
-| `gnome` | `frontends/gnome` | `org.bootcinstaller.Installer.Rune`, our installer on Rune (tuna-os/installer `gnome-rune/`). Unproven: no medium run yet. Snapper and Icefish keep gnome-setup |
+| `gnome` | `frontends/gnome` | `org.bootcinstaller.Installer`. Snapper and Icefish keep gnome-setup |
 | `tuna` | `frontends/tuna` | gnome-setup (Tuna Desktop runs gnome-shell) |
-| `pantheon` | `frontends/pantheon` | gnome-setup, with LightDM autologin |
+| `pantheon` | `frontends/pantheon` | `org.tunaos.InstallerPantheon`, with LightDM autologin |
 | `kde` | `frontends/kde` | `org.tunaos.InstallerKde` |
 | `cosmic` | `frontends/cosmic` | `org.tunaos.InstallerCosmic` |
 | `niri` | `frontends/niri` | `org.tunaos.InstallerNiri` |
 | `xfce` | `frontends/xfce` | `org.tunaos.InstallerXfce` |
 | `base` | none | No medium: the flavor has no graphical session |
 
-This table is what the medium builds now. The
+Every installer in this table except gnome-setup is our installer on Rune
+(tuna-os/installer `<desktop>-rune/`), as the
 [amendment of 2026-12-31 to ADR 0018](adr/0018-image-installer-suite-and-fisherman-retirement.md#amendment-2026-12-31-frontends-on-rune)
-moves `gnome`, `pantheon`, `kde`, `cosmic`, `niri` and `xfce` to the frontends
-on Rune of tuna-os/installer. Each row changes when its switch lands.
+decided. The medium builds them all from the one commit in
+`installer-medium/frontends/rune/PIN`. The app ids are those of the older
+Flatpaks, which only the old live ISO still carries. Those older installers get
+no new work. [Retire path](../installer-medium/docs/retire-path.md#installer-frontends)
+names the runs per desktop.
 
 `[installer_medium.frontends]` in `tunaos.toml` holds this map. A hardware
 flavor (`-hwe`, `-nvidia`, `-asahi`, `-x13s`, `-t2`, `-cachyos`, `-zfs`) uses

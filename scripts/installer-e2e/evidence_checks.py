@@ -117,10 +117,9 @@ def covering_windows(windows, app):
     """The windows of `niri msg --json windows` that are not the installer's.
 
     The live session starts the installer and nothing else, so each other
-    window is one that the user has to close first (tunaOS#5975). The niri
-    frontend is a Quickshell app, as its shell is: both can have the app id
-    "org.quickshell", and the title "<Image name> Installer" tells them apart
-    (installer-medium/frontends/niri/live-setup).
+    window is one that the user has to close first (tunaOS#5975). The
+    installer has its own app id (installer-medium/frontends/niri/live-setup);
+    a window titled "<Image name> Installer" is the installer too.
     """
     try:
         found = json.loads(windows)

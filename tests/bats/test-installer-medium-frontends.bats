@@ -1,237 +1,156 @@
 #!/usr/bin/env bats
-# Unit tests for installer-medium/frontends/{kde,cosmic,niri,xfce}/install.sh
-# (tunaOS#4905, ADR 0018). No root, no network, no flatpak: PATH shims record
-# every call, and a fixture tree stands in for the mounted medium.
+# Unit tests for installer-medium/frontends/{kde,cosmic,niri,xfce,pantheon}/
+# and rune/ (tunaOS#4905, ADR 0018): our installers on Rune. No root, no
+# network, no build: a fake payload stands in for what rune/build.sh makes.
 
 REPO_ROOT="$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)"
 FE="${REPO_ROOT}/installer-medium/frontends"
-DESKTOPS="kde cosmic niri xfce"
+RUNE="${FE}/rune"
+DESKTOPS="kde cosmic niri xfce pantheon"
 
 setup() {
 	WORK="${BATS_TEST_TMPDIR}"
 	LOG="${WORK}/calls.log"
 	: >"${LOG}"
-	export LOG
-	# Recording shims for the real-mode run.
+	# Recording shims for the boot hooks.
 	SHIMS="${WORK}/shims"
 	mkdir -p "${SHIMS}"
-	cat >"${SHIMS}/skopeo" <<'SH'
-#!/usr/bin/env bash
-echo "skopeo $*" >>"${LOG}"
-src="" dst=""
-for a in "$@"; do
-  case "$a" in docker://*) src="$a" ;; oci:*) dst="${a#oci:}" ;; esac
-done
-dir="${dst%:*}"
-mkdir -p "${dir}"
-printf '{"manifests":[{"digest":"%s"}]}' "${src##*@}" >"${dir}/index.json"
-SH
-	cat >"${SHIMS}/ostree" <<'SH'
-#!/usr/bin/env bash
-echo "ostree $*" >>"${LOG}"
-SH
-	cat >"${SHIMS}/flatpak" <<'SH'
-#!/usr/bin/env bash
-echo "flatpak $* [FLATPAK_SYSTEM_DIR=${FLATPAK_SYSTEM_DIR:-}]" >>"${LOG}"
-SH
-	chmod +x "${SHIMS}"/*
-	# Shims that must never run in a dry run.
-	DENY="${WORK}/deny"
-	mkdir -p "${DENY}"
-	for c in skopeo ostree flatpak curl; do
-		printf '#!/usr/bin/env bash\necho "%s called" >>"%s/denied"\nexit 99\n' "$c" "${WORK}" >"${DENY}/$c"
-		chmod +x "${DENY}/$c"
+	# What build-frontend.sh leaves for each desktop.
+	MEDIUM_PAYLOAD="${WORK}/payload"
+	export MEDIUM_PAYLOAD
+	for d in ${DESKTOPS}; do
+		mkdir -p "${MEDIUM_PAYLOAD}/${d}-rune/usr/bin"
+		printf '#!/bin/sh\necho "%s LANG=$LANG"\n' "${d}" >"${MEDIUM_PAYLOAD}/${d}-rune/usr/bin/bootc-installer-${d}"
+		chmod +x "${MEDIUM_PAYLOAD}/${d}-rune/usr/bin/bootc-installer-${d}"
 	done
-	# A medium root laid out as bootc install to-disk leaves it (ostree).
-	ROOT="${WORK}/root"
-	D="${ROOT}/ostree/deploy/default"
-	mkdir -p "${D}/var" "${D}/deploy/abc.0/etc" "${D}/deploy/abc.0/usr/share/niri"
-	printf 'input {}\n' >"${D}/deploy/abc.0/usr/share/niri/config.kdl"
 }
 
 tree_hash() { tar -C "$1" -cf - . | sha256sum; }
 
-@test "every pin passes the floating-tag check, both arches" {
-	for d in ${DESKTOPS}; do
-		run "${FE}/${d}/install.sh" --check-pin
+@test "the pin is one full commit of tuna-os/installer" {
+	grep -qx 'INSTALLER_REPO=https://github.com/tuna-os/installer.git' "${RUNE}/PIN"
+	grep -qE '^INSTALLER_PIN=[0-9a-f]{40}$' "${RUNE}/PIN"
+	[ "$(grep -c '^INSTALLER_PIN=' "${RUNE}/PIN")" -eq 1 ]
+}
+
+@test "each desktop builds its own installer through the shared recipe" {
+	mkdir -p "${WORK}/fe/rune"
+	printf '#!/bin/sh\necho "$@"\n' >"${WORK}/fe/rune/build.sh"
+	chmod +x "${WORK}/fe/rune/build.sh"
+	for d in gnome ${DESKTOPS}; do
+		install -D "${FE}/${d}/build.sh" "${WORK}/fe/${d}/build.sh"
+		run env -u MEDIUM_GNOME_FRONTEND "${WORK}/fe/${d}/build.sh" /out
 		[ "$status" -eq 0 ]
+		[ "$output" = "${d} /out" ]
 	done
+	run "${RUNE}/build.sh" tuna "${WORK}/out"
+	[ "$status" -ne 0 ]
+	[[ $output == *"no installer on Rune for 'tuna'"* ]]
 }
 
-@test "pins hold only immutable references" {
-	for d in ${DESKTOPS}; do
-		pin="${FE}/${d}/pin.env"
-		grep -qE '^OCI_DIGEST_x86_64=sha256:[0-9a-f]{64}$' "$pin"
-		grep -qE '^OCI_DIGEST_aarch64=sha256:[0-9a-f]{64}$' "$pin"
-		run grep -E ':latest|=latest|=master|-x86_64$|-aarch64$' "$pin"
-		[ "$status" -ne 0 ]
-	done
-}
-
-# tunaOS#5983: the builds before tuna-os/installer#653 install LANG=C.UTF-8 and
-# no keymap on a default click-through. A revert to one of them fails here.
-@test "the kde, cosmic and niri pins are not builds without the live region default" {
-	for d in kde cosmic niri; do
-		pin="${FE}/${d}/pin.env"
-		for old in 25452dd3d942737da0383a1b8e81fb383726cebe \
-			5643cf17e2edaeb0d4c1ca6e7d111199ea4c0dc4 \
-			sha256:1f7f7a7db1818bece29ee68f6d0a0c553e67a53994a7782f253ae0466724f547 \
-			sha256:76b62a766c75f41c649597036eed6f37101ba20b29e1aa5786697e717caa8447 \
-			sha256:5afaad7eaf8bc550857a0066e0503043496d422d9a1fe1297437d6952a9d51d9 \
-			sha256:127c125605f8bab9ffd53af7cdcccdf9e6e184edc538b0da994a4685d237d2fc \
-			sha256:291e100631db178535201b5a28fbc58f9ed07bd898715d9ac877e6b20e0acc4f \
-			sha256:6c29de87db443a763d180c077eac13e735a0800eae2a187eca2b8c75ba4bc157; do
-			run grep -F "=${old}" "${pin}"
-			[ "$status" -eq 1 ] || {
-				echo "${d}: ${output} predates tuna-os/installer#653"
-				false
-			}
-		done
-	done
-}
-
-@test "a floating reference fails the pin check" {
-	for d in ${DESKTOPS}; do
-		for mut in 'OCI_DIGEST_x86_64=kde-x86_64' 'OCI_DIGEST_x86_64=latest' \
-			'OCI_DIGEST_aarch64=sha256:abc' 'OCI_REPO=ghcr.io/tuna-os/bootc-installer:kde' \
-			'OCI_REPO=ghcr.io/tuna-os/bootc-installer@sha256:0' 'SOURCE_COMMIT=dev' \
-			'RUNTIME_REF=org.kde.Platform//master' 'RUNTIME_COMMIT_x86_64=master' \
-			'RUNTIME_COMMIT_aarch64=latest' 'GL_REF=org.freedesktop.Platform.GL.default//master' \
-			'GL_COMMIT_x86_64=latest'; do
-			grep -q "^${mut%%=*}=" "${FE}/${d}/pin.env" || continue
-			copy="${WORK}/mut-${d}"
-			rm -rf "${copy}"
-			cp -r "${FE}/${d}" "${copy}"
-			sed -i "s|^${mut%%=*}=.*|${mut}|" "${copy}/pin.env"
-			run "${copy}/install.sh" --check-pin
-			[ "$status" -ne 0 ] || {
-				echo "accepted ${d}: ${mut}"
-				false
-			}
-			run "${copy}/install.sh" "${ROOT}" --dry-run
-			[ "$status" -ne 0 ]
-		done
-	done
-}
-
-@test "the shared library is identical in all four directories" {
-	for d in cosmic niri xfce; do
-		cmp "${FE}/kde/frontend-common.sh" "${FE}/${d}/frontend-common.sh"
-	done
-}
-
-@test "dry run prints the plan and touches nothing" {
-	for d in ${DESKTOPS}; do
-		before="$(tree_hash "${ROOT}")"
-		PATH="${DENY}:${PATH}" run "${FE}/${d}/install.sh" "${ROOT}" --dry-run
-		[ "$status" -eq 0 ]
-		[[ $output == *"dry run: nothing"* ]]
-		[[ $output == *"/run/fisherman/io.tunaos.Fisherman"* ]]
-		[[ $output == *"/run/systemd/io.systemd.SysInstall"* ]]
-		[[ $output == *"sha256:"* ]]
-		[ ! -e "${WORK}/denied" ]
-		[ "$(tree_hash "${ROOT}")" = "${before}" ]
-	done
-}
-
-@test "dry run tolerates a root that does not exist" {
-	PATH="${DENY}:${PATH}" run "${FE}/kde/install.sh" /nonexistent-medium --dry-run
+@test "a program that needs a newer glibc than the oldest cell is refused" {
+	mkdir -p "${WORK}/bin"
+	symbols() {
+		printf '#!/bin/sh\ncat <<EOF\n0 DF *UND* 0 (GLIBC_2.9) a\n0 DF *UND* 0 (GLIBC_%s) b\nEOF\n' "$1" >"${WORK}/bin/objdump"
+		chmod +x "${WORK}/bin/objdump"
+	}
+	symbols 2.39
+	PATH="${WORK}/bin:${PATH}" run "${RUNE}/check-glibc" /program
 	[ "$status" -eq 0 ]
-	[ ! -e /nonexistent-medium ]
-}
-
-@test "real run fetches by digest, pins the runtime commit, writes the override" {
-	for d in ${DESKTOPS}; do
-		: >"${LOG}"
-		PATH="${SHIMS}:${PATH}" run "${FE}/${d}/install.sh" "${ROOT}"
-		[ "$status" -eq 0 ] || {
-			echo "$output" >&2
-			false
-		}
-		app="$(sed -n 's/^APP_ID=//p' "${FE}/${d}/pin.env")"
-		dig="$(sed -n 's/^OCI_DIGEST_x86_64=//p' "${FE}/${d}/pin.env")"
-		rt="$(sed -n 's/^RUNTIME_COMMIT_x86_64=//p' "${FE}/${d}/pin.env")"
-		grep -q "skopeo copy --quiet docker://ghcr.io/tuna-os/bootc-installer@${dig} " "${LOG}"
-		grep -q "flatpak build-import-bundle --oci" "${LOG}"
-		# `flatpak install` has no --commit option: the runtime is installed,
-		# then `flatpak update --commit` moves it to the pin.
-		! grep -q -- "flatpak install.*--commit=" "${LOG}"
-		grep -q -- "flatpak update .*--commit=${rt} " "${LOG}"
-		# A frontend that draws with GL gets the Mesa extension of its runtime
-		# (bonito:kde run 45610703034: abort before the first frame). GTK 3
-		# of xfce draws with cairo.
-		gl="$(sed -n 's/^GL_COMMIT_x86_64=//p' "${FE}/${d}/pin.env")"
-		if [ "${d}" = xfce ]; then
-			! grep -q "Platform.GL.default" "${LOG}"
-		else
-			grep -q -- "flatpak update .*--commit=${gl} org.freedesktop.Platform.GL.default//25.08" "${LOG}"
-		fi
-		grep -q "FLATPAK_SYSTEM_DIR=${ROOT}/ostree/deploy/default/var/lib/flatpak" "${LOG}"
-		ov="${D}/var/lib/flatpak/overrides/${app}"
-		grep -qx 'filesystems=/run/systemd/io.systemd.SysInstall;/run/systemd/io.systemd.CryptEnroll;/run/systemd/io.systemd.Shutdown;/run/fisherman/io.tunaos.Fisherman;' "${ov}" ||
-			grep -q '^filesystems=.*io.systemd.SysInstall;.*io.systemd.CryptEnroll;.*io.systemd.Shutdown;.*io.tunaos.Fisherman;$' "${ov}"
-		grep -qx 'TUNA_INSTALLER_BACKEND=daemon' "${ov}"
-		grep -q "^app_id=${app}$" "${D}/deploy/abc.0/etc/tuna-installer/frontend-receipt"
-	done
-}
-
-@test "each frontend gets the backend switch it actually reads" {
-	PATH="${SHIMS}:${PATH}" "${FE}/cosmic/install.sh" "${ROOT}"
-	grep -qx 'TUNA_USE_FISHERMAND=1' "${D}/var/lib/flatpak/overrides/org.tunaos.InstallerCosmic"
-	PATH="${SHIMS}:${PATH}" "${FE}/xfce/install.sh" "${ROOT}"
-	grep -qx 'BOOTC_INSTALLER_BACKEND=daemon' "${D}/var/lib/flatpak/overrides/org.tunaos.InstallerXfce"
-	# niri: no Qt title bar on the full screen installer (owner, tunaos.org guide).
-	PATH="${SHIMS}:${PATH}" "${FE}/niri/install.sh" "${ROOT}"
-	grep -qx 'QT_WAYLAND_DISABLE_WINDOWDECORATION=1' "${D}/var/lib/flatpak/overrides/org.tunaos.InstallerNiri"
-}
-
-@test "aarch64 uses its own digest and runtime commit" {
-	: >"${LOG}"
-	TUNA_FRONTEND_ARCH=aarch64 PATH="${SHIMS}:${PATH}" run "${FE}/kde/install.sh" "${ROOT}"
-	[ "$status" -eq 0 ]
-	dig="$(sed -n 's/^OCI_DIGEST_aarch64=//p' "${FE}/kde/pin.env")"
-	grep -q "@${dig} " "${LOG}"
-}
-
-@test "an unsupported architecture fails" {
-	TUNA_FRONTEND_ARCH=riscv64 run "${FE}/kde/install.sh" "${ROOT}" --dry-run
+	symbols 2.42
+	PATH="${WORK}/bin:${PATH}" run "${RUNE}/check-glibc" /program
+	[ "$status" -ne 0 ]
+	[[ $output == *"needs glibc 2.42"* ]]
+	printf '#!/bin/sh\n' >"${WORK}/bin/objdump"
+	PATH="${WORK}/bin:${PATH}" run "${RUNE}/check-glibc" /program
 	[ "$status" -ne 0 ]
 }
 
-@test "a layout that does not hold the pinned digest is refused" {
-	cat >"${SHIMS}/skopeo" <<'SH'
-#!/usr/bin/env bash
-for a in "$@"; do case "$a" in oci:*) d="${a#oci:}"; d="${d%:*}" ;; esac; done
-mkdir -p "$d"; printf '{"manifests":[{"digest":"sha256:%064d"}]}' 0 >"$d/index.json"
-SH
-	PATH="${SHIMS}:${PATH}" run "${FE}/kde/install.sh" "${ROOT}"
+@test "a desktop with no built installer is refused" {
+	mkdir -p "${WORK}/root"
+	rm "${MEDIUM_PAYLOAD}/kde-rune/usr/bin/bootc-installer-kde"
+	run "${FE}/install-frontend.sh" kde "${WORK}/root"
 	[ "$status" -ne 0 ]
-	[[ $output == *"the pin says"* ]]
+	[[ $output == *"no built kde-rune"* ]]
 }
 
-# flatpak build-bundle --oci (the workflow's frontend job) writes
-# "digest" : "..." with spaces; run 45817097398 stopped at "OCI layout holds
-# nothing" on that layout although it held the pinned digest.
-@test "a local layout in flatpak's JSON style is read" {
-	dig="$(sed -n 's/^OCI_DIGEST_x86_64=//p' "${FE}/cosmic/pin.env")"
-	oci="${BATS_TEST_TMPDIR}/oci-local"
-	mkdir -p "${oci}"
-	printf '{\n  "manifests" : [\n    {\n      "digest" : "%s",\n      "size" : 493\n    }\n  ]\n}' "${dig}" >"${oci}/index.json"
-	TUNA_FRONTEND_OCI_DIR="${oci}" PATH="${SHIMS}:${PATH}" run "${FE}/cosmic/install.sh" "${ROOT}"
-	[ "$status" -eq 0 ]
-	[[ $output != *"the pin says"* ]]
+@test "the launcher starts the installer of the desktop with the live language" {
+	for d in ${DESKTOPS}; do
+		stage "$d"
+		mkdir -p "${WORK}/etc"
+		printf 'LANG=de_DE.UTF-8\n' >"${WORK}/etc/locale.conf"
+		sed "s|/usr/|${STAGE}/usr/|g" "${STAGE}/usr/libexec/medium-live-rune" >"${WORK}/launch"
+		LANG="" MEDIUM_LIVE_ROOT="${WORK}" run bash "${WORK}/launch"
+		[ "$status" -eq 0 ]
+		[ "$output" = "${d} LANG=de_DE.UTF-8" ]
+	done
+}
+
+@test "the desktop entry names the window of the installer" {
+	for pair in kde:InstallerKde cosmic:InstallerCosmic niri:InstallerNiri xfce:InstallerXfce pantheon:InstallerPantheon; do
+		stage "${pair%%:*}"
+		app="org.tunaos.${pair##*:}"
+		grep -qx "StartupWMClass=${app}" "${STAGE}/usr/share/applications/${app}.desktop"
+		[ -f "${STAGE}/usr/share/icons/hicolor/scalable/apps/${app}.svg" ]
+	done
 }
 
 @test "xdg autostart runs the launcher and carries no OnlyShowIn" {
-	for d in kde cosmic xfce niri; do
-		PATH="${SHIMS}:${PATH}" "${FE}/${d}/install.sh" "${ROOT}"
-		app="$(sed -n 's/^APP_ID=//p' "${FE}/${d}/pin.env")"
-		f="${D}/deploy/abc.0/etc/xdg/autostart/org.tunaos.installer-live.desktop"
-		grep -qE "^Exec=/usr/libexec/medium-live-installer( --once)? -- flatpak run ${app}\$" "$f"
+	for d in ${DESKTOPS}; do
+		stage "$d"
+		f="${STAGE}/etc/xdg/autostart/org.tunaos.installer-live.desktop"
+		if [ "$d" = pantheon ]; then
+			grep -qE '^Exec=/usr/libexec/medium-live-installer +-- /usr/libexec/medium-live-installer-pantheon$' "$f"
+			grep -q '^exec /usr/libexec/medium-live-rune ' "${STAGE}/usr/libexec/medium-live-installer-pantheon"
+		else
+			grep -qE '^Exec=/usr/libexec/medium-live-installer +(--once )?-- /usr/libexec/medium-live-rune$' "$f"
+		fi
 		run grep -q OnlyShowIn "$f"
 		[ "$status" -ne 0 ]
 		[ "$d" != kde ] || grep -qx 'X-KDE-autostart-phase=2' "$f"
 	done
+}
+
+# --- the account step of the image recipe -----------------------------------
+
+# account DESKTOP: run live-account-step.sh against the root A.
+account() {
+	A="${WORK}/account"
+	mkdir -p "${A}/usr/lib/medium-live" "${A}/etc/bootc-installer"
+	echo "$1" >"${A}/usr/lib/medium-live/desktop"
+	ACCOUNT_ROOT="${A}" run sh "${REPO_ROOT}/installer-medium/live-account-step.sh"
+}
+
+has_user() {
+	python3 -c 'import json, sys; sys.exit("user" not in json.load(open(sys.argv[1]))["steps"])' "${A}/etc/bootc-installer/recipe.json"
+}
+
+@test "the installer asks for an account where no first boot makes one" {
+	for d in kde cosmic niri xfce; do
+		install -D -m 0644 "${REPO_ROOT}/system_files/etc/bootc-installer/recipe.json" "${WORK}/account/etc/bootc-installer/recipe.json"
+		account "$d"
+		[ "$status" -eq 0 ]
+		has_user
+		before="$(sha256sum <"${A}/etc/bootc-installer/recipe.json")"
+		account "$d"
+		[ "$status" -eq 0 ]
+		[ "$(sha256sum <"${A}/etc/bootc-installer/recipe.json")" = "${before}" ]
+	done
+	for d in gnome tuna pantheon; do
+		install -D -m 0644 "${REPO_ROOT}/system_files/etc/bootc-installer/recipe.json" "${WORK}/account/etc/bootc-installer/recipe.json"
+		account "$d"
+		[ "$status" -eq 0 ]
+		run has_user
+		[ "$status" -ne 0 ]
+	done
+}
+
+@test "an image with no recipe passes, an unknown desktop does not" {
+	account kde
+	[ "$status" -eq 0 ]
+	[ ! -e "${A}/etc/bootc-installer/recipe.json" ]
+	account plasma
+	[ "$status" -ne 0 ]
 }
 
 # --- live session: dispatcher contract and the boot hooks --------------------
@@ -241,7 +160,7 @@ SH
 stage() {
 	STAGE="${WORK}/stage-$1"
 	mkdir -p "${STAGE}"
-	PATH="${SHIMS}:${PATH}" run "${FE}/install-frontend.sh" "$1" "${STAGE}"
+	run "${FE}/install-frontend.sh" "$1" "${STAGE}"
 	[ "$status" -eq 0 ] || {
 		echo "$output" >&2
 		false
@@ -281,14 +200,15 @@ toml_ok() {
 }
 
 @test "the dispatcher accepts every native desktop in a plain staging root" {
-	for d in kde cosmic niri xfce; do
+	for d in ${DESKTOPS}; do
 		stage "$d"
 		[[ $output == *"install-frontend: ${d} ready"* ]]
 		[ "$(cat "${STAGE}/usr/share/medium-live/stamp.d/${d}")" = native ]
 		list="${STAGE}/usr/share/medium-live/payload.d/${d}.list"
 		grep -qx /etc/xdg/autostart/org.tunaos.installer-live.desktop "${list}"
 		grep -qx /usr/libexec/medium-live-installer "${list}"
-		grep -qx "/var/lib/flatpak/app/$(sed -n 's/^APP_ID=//p' "${FE}/${d}/pin.env")" "${list}"
+		grep -qx "/usr/bin/bootc-installer-${d}" "${list}"
+		grep -qx /usr/libexec/medium-live-rune "${list}"
 		[ "$(sort -u "${list}" | wc -l)" -eq "$(wc -l <"${list}")" ]
 	done
 }
@@ -343,10 +263,10 @@ toml_ok() {
 	c="${R}/var/home/liveuser/.config/niri/config.kdl"
 	grep -qx 'spawn-at-startup "waybar"' "$c"
 	[ "$(grep -c 'medium-live-installer' "$c")" -eq 1 ]
-	grep -qx 'spawn-at-startup "/usr/libexec/medium-live-installer" "--once" "--" "flatpak" "run" "org.tunaos.InstallerNiri"' "$c"
+	grep -qx 'spawn-at-startup "/usr/libexec/medium-live-installer" "--once" "--" "/usr/libexec/medium-live-rune"' "$c"
 	# /usr is read-only on a booted medium: the image default stays as it is.
 	[ "$(cat "${R}/usr/share/niri/config.kdl")" = 'spawn-at-startup "waybar"' ]
-	grep -q -- ' --once -- flatpak run org.tunaos.InstallerNiri$' "${STAGE}/etc/xdg/autostart/org.tunaos.installer-live.desktop"
+	grep -q -- ' --once -- /usr/libexec/medium-live-rune$' "${STAGE}/etc/xdg/autostart/org.tunaos.installer-live.desktop"
 }
 
 @test "niri: a user config from /etc/skel is kept and gets the line" {
@@ -434,7 +354,6 @@ toml_ok() {
 	c="${R}/var/home/liveuser/.config/niri/config.kdl"
 	[ "$(grep -c '^window-rule {' "$c")" -eq 1 ]
 	rule="$(sed -n '/^window-rule {/,/^}/p' "$c")"
-	grep -qF 'match app-id=r#"^org\.quickshell$"# title=r#" Installer$"#' <<<"${rule}"
 	grep -qF 'match app-id=r#"^org\.tunaos\.InstallerNiri$"#' <<<"${rule}"
 	grep -qx '    open-fullscreen true' <<<"${rule}"
 	grep -qx '    focus-ring { off; }' <<<"${rule}"
@@ -773,26 +692,10 @@ launcher() {
 
 @test "nothing bakes the readiness stamp or the EULA" {
 	for d in ${DESKTOPS}; do
-		PATH="${SHIMS}:${PATH}" "${FE}/${d}/install.sh" "${ROOT}"
+		stage "$d"
+		run find "${STAGE}" \( -name 'tuna-installer-ready' -o -name 'eula.xml' \)
+		[ -z "$output" ]
 	done
-	run find "${ROOT}" \( -name 'tuna-installer-ready' -o -name 'eula.xml' \)
-	[ -z "$output" ]
-}
-
-@test "a plain tree is used when no deployment exists" {
-	plain="${WORK}/plain"
-	mkdir -p "${plain}"
-	PATH="${SHIMS}:${PATH}" run "${FE}/kde/install.sh" "${plain}"
-	[ "$status" -eq 0 ]
-	[ -f "${plain}/etc/xdg/autostart/org.tunaos.installer-live.desktop" ]
-	[ -f "${plain}/var/lib/flatpak/overrides/org.tunaos.InstallerKde" ]
-}
-
-@test "two deployments are refused rather than guessed" {
-	mkdir -p "${D}/deploy/def.0/etc"
-	PATH="${SHIMS}:${PATH}" run "${FE}/kde/install.sh" "${ROOT}"
-	[ "$status" -ne 0 ]
-	[[ $output == *"more than one candidate"* ]]
 }
 
 @test "xfce: GDM (Brussels) needs an xfwl4 or xfce session; medium-live-setup does the autologin" {
