@@ -1,0 +1,28 @@
+# Repository names that variant images publish to, without registry or owner.
+# Generated from tunaos.toml by `scripts/config.py generate-published-repositories`;
+# do not edit. build_scripts/bootc/sigpolicy.sh reads it.
+albacore
+almalinux
+almalinux-kitten
+arch
+archlinux
+bonito
+centos
+debian
+fedora
+flounder
+gentoo
+grouper
+guppy
+hummingbird
+marlin
+opensuse
+sailfin
+skipjack
+stingray
+tumbleweed
+ubuntu
+wahoo
+wolffish
+wolfi
+yellowfin

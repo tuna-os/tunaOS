@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Pantheon (elementary) live session: gnome-setup, autostarted (tunaOS#4905).
+# Pantheon (elementary) live session: our installer on Rune, autostarted (tunaOS#4905).
 # Contract: frontends/README.md. Run by install-frontend.sh.
 set -euo pipefail
 # shellcheck disable=SC1091
 source "${MEDIUM_FRONTENDS:?run through install-frontend.sh}/lib.sh"
 # shellcheck disable=SC1091
-source "${MEDIUM_FRONTENDS}/gnome/install-gnome-setup.sh"
+source "${MEDIUM_FRONTENDS}/rune/install-rune.sh"
 fe_init "$1" pantheon
-fe_install_gnome_setup
+fe_install_rune pantheon org.tunaos.InstallerPantheon
 
 # Pantheon images ship LightDM and no GDM. medium-live-setup only configures
 # GDM and SDDM, so a Pantheon live boot reached a black screen with a valid
@@ -48,10 +48,8 @@ gsettings set org.gnome.desktop.session idle-delay 0 || true
 gsettings set org.gnome.desktop.screensaver lock-enabled false || true
 gsettings set org.gnome.settings-daemon.plugins.power sleep-inactive-ac-type nothing || true
 gsettings set org.gnome.settings-daemon.plugins.power sleep-inactive-battery-type nothing || true
-exec /usr/libexec/medium-live-gnome-setup "$@"
+exec /usr/libexec/medium-live-rune "$@"
 LAUNCHEOF
 
-fe_autostart "Install to disk" --icon org.gnome.Setup \
-	--stamp org.gnome.Setup:SetupWindow:bus-name --bus-name org.gnome.Setup \
+fe_autostart "Install to disk" --icon org.tunaos.InstallerPantheon \
 	-- /usr/libexec/medium-live-installer-pantheon
-fe_stamp launcher

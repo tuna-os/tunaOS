@@ -4,8 +4,7 @@
 # Source this file. The mounted root of an ostree or composefs medium is the
 # sysroot, not the deployment: the system's /var is ostree/deploy/<name>/var
 # or state/deploy/<id>/var. A file under ROOT/var never shows in the booted
-# system. frontends/*/frontend-common.sh resolves the same paths for the
-# native frontends.
+# system.
 
 # medium_var_dir ROOT: print the directory that the booted system sees as
 # /var. More than one deployment is an error: the medium holds one.

@@ -44,6 +44,7 @@ COPY system_files /files
 COPY --from=brew /system_files /files
 COPY --from=common /system_files/shared /files
 COPY system_files_overrides /overrides
+COPY icefish/keys/tuna-os.pub /icefish/keys/tuna-os.pub
 COPY build_scripts /build_scripts
 COPY config/package-keys /config/package-keys
 
@@ -214,6 +215,12 @@ RUN --mount=type=bind,from=context,source=/,target=/run/context \
     /run/context/build_scripts/checks/verify-selinux-policy-store.sh && \
     /run/context/build_scripts/selinux-home-labels.sh && \
     /run/context/build_scripts/checks/verify-selinux-home-labels.sh
+
+# Release-key signature policy (#4695). A no-op unless the build turns it on.
+# Keep it after every writer of policy.json.
+ARG TUNAOS_ENFORCE_SIGPOLICY=0
+RUN --mount=type=bind,from=context,source=/,target=/run/context \
+    /run/context/build_scripts/bootc/sigpolicy.sh
 
 RUN dnf versionlock add glib2 2>/dev/null || true
 RUN rm -rf /opt && ln -s /var/opt /opt

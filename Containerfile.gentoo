@@ -31,6 +31,7 @@ COPY build_scripts /build_scripts
 COPY experiences /experiences
 COPY system_files /files
 COPY system_files_overrides /overrides
+COPY icefish/keys/tuna-os.pub /icefish/keys/tuna-os.pub
 # In-repo ebuilds for packages ::gentoo does not carry (tunaOS#4426).
 COPY gentoo-overlay /gentoo-overlay
 
@@ -457,6 +458,12 @@ RUN --mount=type=tmpfs,dst=/tmp \
 # The default language of an installed system (tunaOS#6518).
 RUN --mount=type=bind,from=context,source=/,target=/run/context \
     /run/context/build_scripts/default-locale.sh
+# Release-key signature policy (#4695). A no-op unless the build turns it on.
+# Keep it after every writer of policy.json.
+ARG TUNAOS_ENFORCE_SIGPOLICY=0
+RUN --mount=type=bind,from=context,source=/,target=/run/context \
+    /run/context/build_scripts/bootc/sigpolicy.sh
+
 LABEL containers.bootc=1 ostree.bootable=1
 
 # Desktop stage — manifest-driven; the DESKTOP_FLAVOR build-arg selects the DE.
@@ -779,6 +786,12 @@ RUN --mount=type=bind,from=context,source=/,target=/run/context \
 RUN --mount=type=bind,from=context,source=/,target=/run/context \
     /run/context/build_scripts/default-locale.sh
 
+# Release-key signature policy (#4695). A no-op unless the build turns it on.
+# Keep it after every writer of policy.json.
+ARG TUNAOS_ENFORCE_SIGPOLICY=0
+RUN --mount=type=bind,from=context,source=/,target=/run/context \
+    /run/context/build_scripts/bootc/sigpolicy.sh
+
 RUN bootc container lint
 
 # Per-flavor target aliases so the build's `--target=<flavor>` resolves. Each
@@ -817,9 +830,14 @@ RUN --mount=type=bind,from=context,source=/,target=/run/context \
 # "gnome-initial-setup-2"'). Accept that group too, as upstream's own Arch PAM
 # file for gdm 50.3 does (data/pam-arch/gdm-launch-environment.pam). The build
 # fails if the edit stops applying.
+#
+# GDM 51 installs its PAM files in /usr/lib/pam.d; GDM 50.3 installed them in
+# /etc/pam.d, and guppy takes GNOME from ~amd64 (tunaOS#6432, run 53039069514).
+# Edit the file Linux-PAM reads: /etc wins over /usr/lib.
 RUN printf '# Let GDM start Initial Setup (gdm-launch-environment PAM requires group gdm)\nm gnome-initial-setup gdm\n' \
       > /usr/lib/sysusers.d/zz-tunaos-gnome-initial-setup-gdm.conf && \
     f=/etc/pam.d/gdm-launch-environment && \
+    { [ -f "$f" ] || f=/usr/lib/pam.d/gdm-launch-environment; } && \
     sed -i -E 's/(pam_succeed_if\.so.* user ingroup) gdm$/\1 gdm:gnome-initial-setup/' "$f" && \
     test "$(grep -c 'user ingroup gdm:gnome-initial-setup$' "$f")" -eq 3 && \
     ! grep -qE 'user ingroup gdm$' "$f"

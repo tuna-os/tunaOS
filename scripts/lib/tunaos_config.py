@@ -1020,6 +1020,19 @@ def render_variant_aliases(config):
     return VARIANT_ALIASES_HEADER + ''.join(f'{alias}\t{name}\n' for alias, name in owners.items())
 
 
+def render_published_repositories(config):
+    """build_scripts/lib/published-repositories.tsv: each repository name a variant publishes to."""
+    validate(config)
+    names = set()
+    for name, variant in config['variants'].items():
+        names.add(variant.get('publish_name', name))
+        names.update(variant.get('aliases', []))
+    header = ('# Repository names that variant images publish to, without registry or owner.\n'
+              '# Generated from tunaos.toml by `scripts/config.py generate-published-repositories`;\n'
+              '# do not edit. build_scripts/bootc/sigpolicy.sh reads it.\n')
+    return header + ''.join(f'{name}\n' for name in sorted(names))
+
+
 def render_hardware_profiles(config):
     """build_scripts/lib/hardware-profiles.json, read by scripts/resolve-flavor.sh
     and build_scripts/overlay/hardware-profile.sh. Every key is present, with

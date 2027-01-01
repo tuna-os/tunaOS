@@ -27,10 +27,7 @@ ARG FISHERMAN_REF
 # (build-live-image.sh, frontends/gnome-setup/compat/for-cell). The RUN below
 # sees it as an environment variable, and frontends/gnome-setup/build.sh reads it.
 ARG GNOME_SETUP_COMPAT=
-# skopeo, ostree and flatpak: frontends/<desktop>/frontend-common.sh fetches
-# the pinned frontend bundle and installs it into the staging tree. A real
-# build stopped at "skopeo: command not found" without them.
-RUN dnf -y install --setopt=install_weak_deps=False git golang coreutils skopeo ostree flatpak
+RUN dnf -y install --setopt=install_weak_deps=False git golang coreutils
 COPY daemon/ /src/daemon/
 COPY frontends/ /src/frontends/
 RUN set -euxo pipefail; \
@@ -72,6 +69,10 @@ RUN sh /tmp/medium-live-flatpak-remotes.sh && rm -f /tmp/medium-live-flatpak-rem
 # (tunaos.toml [project] name), not a fixed name.
 COPY live-identity.sh /tmp/medium-live-identity.sh
 RUN bash /tmp/medium-live-identity.sh && rm -f /tmp/medium-live-identity.sh
+# The installer must ask for an account where no first boot makes one. An image
+# built before #6633, or by a sibling repository, can lack that step.
+COPY live-account-step.sh /tmp/medium-live-account-step.sh
+RUN sh /tmp/medium-live-account-step.sh && rm -f /tmp/medium-live-account-step.sh
 # A Pantheon image with an X11 session logs in to it by default; a Wayland-only
 # one (marlin) keeps the greeter's default. The script reads the image, so it
 # runs here and not in the payload stage. An image with no X11 Pantheon session

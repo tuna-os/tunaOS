@@ -7592,9 +7592,8 @@ headless = ["base"]
 
 # Desktop -> directory in installer-medium/frontends. The desktop is the
 # flavor up to its first dash, so kde-nvidia and kde-hwe use the kde frontend.
-# gnome shows our installer on Rune (frontends/gnome/PIN). tuna (Tuna Desktop
-# runs gnome-shell behind GDM) and pantheon show gnome-setup; they have their
-# own directory for the session setup around it. A flavor whose desktop is in neither table fails validation.
+# All show our installer on Rune (frontends/rune/PIN), except tuna: Tuna Desktop
+# runs gnome-shell behind GDM and shows gnome-setup. A flavor whose desktop is in neither table fails validation.
 [installer_medium.frontends]
 gnome = "gnome"
 tuna = "tuna"
@@ -7851,7 +7850,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "12541009366566a51e389514ffc8fc955a68bd1e8562c046ae321ad37edbc375"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "7817b1a02272b64f9ef38935df220b340bf5c1b287e48dcf6d6763a302321bf7"
+target_observation_sha256 = "8e4b88ef1a6802a9ac50e6c0998c3e9624754a54365e9d7f8243dfd0bab3edf2"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"
