@@ -47,14 +47,17 @@ MEDIUM="${REPO_ROOT}/installer-medium"
   done
 }
 
-@test "a cell with its own live payload installs its sealed UKI with no kernel arguments" {
+@test "only a sealed UKI cell installs with no kernel arguments" {
   # bootc refuses --karg for a prebuilt boot image (run 46966328356).
   run "${MEDIUM}/build-to-disk.sh" icefish:gnome /tmp/medium-test.raw --dry-run
   [ "$status" -eq 0 ]
   [[ "$output" == *"--filesystem ext4 --composefs-backend --bootloader systemd"* ]]
   [[ "$output" != *"--karg"* ]]
-  run "${MEDIUM}/build-to-disk.sh" tromso:kde /tmp/medium-test.raw --dry-run
-  [[ "$output" == *"--karg rhgb"* ]]
+  # snapper:gnome carries its own live payload too, but its UKI is not sealed.
+  for cell in tromso:kde snapper:gnome; do
+    run "${MEDIUM}/build-to-disk.sh" "${cell}" /tmp/medium-test.raw --dry-run
+    [[ "$output" == *"--karg rhgb --karg quiet"* ]]
+  done
 }
 
 @test "add-live-entry dry-run names the grub entry and ESP payload" {

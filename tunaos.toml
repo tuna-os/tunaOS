@@ -7662,6 +7662,7 @@ filesystem = "ext4"
 bootloader = "systemd-boot"
 backend = "composefs"
 live_payload = "image"
+sealed_uki = true
 reason = "Nix sibling image built in icefish/: a sealed composefs UKI with systemd-boot; nixos-bootc sets the install filesystem to ext4, the only root file system in its initrd"
 secure_boot = "tunaos-key"
 secure_boot_reason = "Nix image: nixos-bootc Secure Boot signing is off in Icefish, so systemd-boot and the UKI are unsigned and tunaOS CI signs (tunaOS#4955)"

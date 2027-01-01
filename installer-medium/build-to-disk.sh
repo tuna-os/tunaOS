@@ -33,7 +33,7 @@ BACKEND="$(row backend)"
 # An image-declared set is larger: the 40 refs of ohio:tuna take 5.9 GB
 # (`du -sh /var/lib/flatpak` in tuna-os/ohio run 52963570093, 2026-12-31).
 [[ "$(row flatpak_set)" != "image" ]] || MEDIUM_FLATPAK_RESERVE_MB="${MEDIUM_FLATPAK_RESERVE_MB:-10240}"
-LIVE_PAYLOAD="$(row live_payload)"
+SEALED_UKI="$(row sealed_uki)"
 TAG="medium-live-${CELL%%:*}-${CELL##*:}"
 LIVE_IMAGE="${MEDIUM_LIVE_TAG:-${TAG}}"
 SOURCE_IMAGE="$("${HERE}/resolve-cell-image.sh" "${CELL}")"
@@ -50,11 +50,11 @@ if [[ "${BOOTLOADER}" = "systemd-boot" ]]; then
 fi
 # rhgb quiet: the graphical, branded Plymouth splash and LUKS prompt on the
 # installed disk (measured on Utah's medium; fisherman adds splash in-repo).
-# An image with its own live payload (live_payload = "image", Icefish) boots a
-# sealed UKI whose command line is part of the image. bootc refuses kernel
+# A cell with sealed_uki = true (Icefish) boots a prebuilt UKI whose command
+# line is part of the image. bootc refuses kernel
 # arguments for it: "Cannot use externally specified kernel arguments with a
 # prebuilt boot image" (icefish:gnome, run 46966328356).
-if [[ "${LIVE_PAYLOAD}" != "image" ]]; then
+if [[ "${SEALED_UKI}" != "True" ]]; then
 	args+=(--karg rhgb --karg quiet)
 fi
 

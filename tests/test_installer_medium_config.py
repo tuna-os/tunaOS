@@ -600,6 +600,9 @@ def test_a_gnome_image_with_its_own_payload_shows_gnome_setup():
 def test_icefish_gnome_is_a_declared_cell_with_its_own_payload():
     row = medium.cell(config.load(), "icefish:gnome")
     assert row["live_payload"] == "image" and row["source"] == "declared"
+    assert row["sealed_uki"] is True
+    # Snapper carries its payload too, but boots no sealed UKI.
+    assert medium.cell(config.load(), "snapper:gnome")["sealed_uki"] is False
     # nixos-bootc installs ext4 by default, and its initrd mounts only that.
     assert layout(row) == {"filesystem": "ext4", "bootloader": "systemd-boot", "backend": "composefs"}
     assert (row["frontend"], row["installer"]) == ("gnome", "gnome-setup")
@@ -643,6 +646,9 @@ def test_live_ready_timeout_fails_closed(value):
         {**brussels_row("brussels:xfce"), "live_payload": "layer"},
         # Not probed, so the whole layout is declared.
         {key: value for key, value in {**brussels_row("brussels:xfce"), "live_payload": "image"}.items() if key != "backend"},
+        # A sealed UKI needs a payload of its own, and the field is a boolean.
+        {**brussels_row("brussels:xfce"), "sealed_uki": True},
+        {**brussels_row("brussels:xfce"), "live_payload": "image", "sealed_uki": "yes"},
     ],
 )
 def test_live_payload_declarations_fail_closed(entry):

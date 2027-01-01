@@ -302,6 +302,7 @@ def _policy(primary):
                 "secure_boot_vendor_sha256",
                 "secure_boot_reason",
                 "live_payload",
+                "sealed_uki",
                 "live_ready_timeout",
                 "flatpak_set",
             ),
@@ -338,6 +339,19 @@ def _policy(primary):
                 raise MediumError(
                     f"{where}.live_payload: an image with its own payload is not probed, "
                     "so filesystem, bootloader and backend must all be declared"
+                )
+        # sealed_uki = true: the image boots a prebuilt UKI, whose command line
+        # is part of the image, so bootc takes no --karg for it. Not implied by
+        # live_payload: Snapper carries its payload and has a dracut initramfs.
+        if "sealed_uki" in entry:
+            if type(entry["sealed_uki"]) is not bool:
+                raise MediumError(f"{where}.sealed_uki: expected true or false")
+            if entry["sealed_uki"] and (
+                entry.get("live_payload") != "image" or entry.get("backend") != "composefs"
+            ):
+                raise MediumError(
+                    f"{where}.sealed_uki: a live layer breaks the seal of a UKI, so the cell "
+                    'also needs live_payload = "image" and backend = "composefs"'
                 )
         if "flatpak_set" in entry and entry["flatpak_set"] not in FLATPAK_SETS:
             raise MediumError(f"{where}.flatpak_set: expected one of {list(FLATPAK_SETS)}")
@@ -581,7 +595,8 @@ def resolve(primary, evidence=None, strict=True):
     Each row has cell, desktop, frontend, installer, filesystem, bootloader,
     backend, architectures, image, status (see STATUSES), promoted, source
     (`probe` or `declared`), reason, digest/read from the evidence, and
-    live_payload (`image` when the image carries the live payload, else None)
+    live_payload (`image` when the image carries the live payload, else None),
+    sealed_uki (true when the image boots a prebuilt UKI)
     and live_ready_timeout (seconds the e2e waits for the frontend's stamp)
     and flatpak_set (`image` when the image declares the baked apps, else None).
     """
@@ -619,6 +634,7 @@ def resolve(primary, evidence=None, strict=True):
             "secure_boot_vendor_sha256": [],
             "secure_boot_reason": "",
             "live_payload": entry.get("live_payload"),
+            "sealed_uki": entry.get("sealed_uki", False),
             "live_ready_timeout": entry.get("live_ready_timeout", LIVE_READY_TIMEOUT),
             "flatpak_set": entry.get("flatpak_set"),
         }

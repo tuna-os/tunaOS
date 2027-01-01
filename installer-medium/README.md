@@ -78,6 +78,10 @@ For Snapper, a change under `installer-medium/` reaches the medium only after
 `build-snapper.yml` publishes a new image. Its path filters start that build on
 main. A `fisherman_ref` change in `tunaos.toml` needs a manual dispatch.
 
+`sealed_uki = true` says that the image boots a prebuilt UKI (Icefish). `bootc
+install` refuses `--karg` for it, so the medium passes none. `live_payload` does
+not imply it: Snapper carries its payload and still takes kernel arguments.
+
 The row must declare `filesystem`, `bootloader` and `backend` (tunaOS#5291).
 The checklist in
 [`installer-medium/docs/retire-path.md`](docs/retire-path.md#onboarding-checklist) says what a
