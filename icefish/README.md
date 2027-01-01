@@ -220,9 +220,21 @@ cosign verify ghcr.io/tuna-os/icefish:gnome \
 ```
 
 CI also attaches an SPDX SBOM of the image to the digest, with the same
-keyless identity. It lists the packages and not their files. This is
-**unproven** until a publishing run on `main` has attached it (#5241). A
-failed SBOM does not stop a publish, so an image can lack one.
+keyless identity. It lists the packages and not their files. Build Icefish
+run 53120978297 (push of 5314c61b9, 2027-01-01) gave this result (#5241),
+checked in the anonymous GHCR referrer indexes:
+
+- **Proven:** `base`, `gnome`, `kde`, `xfce`, `pantheon` and `tuna` each have
+  an SPDX attestation (`https://spdx.dev/Document`) beside the cosign
+  signature.
+- `cosmic` is published and signed, but has no SBOM. Its package-level SBOM
+  was 30528074 bytes, over the 10485760 byte limit in
+  `.github/scripts/sbom-for-rekor.sh`, so the Publish step only warned.
+  #6702 tracks this.
+- The `niri` SBOM is **unproven**. The separate `niri-gpu` job publishes it,
+  and that job had not finished when checked.
+
+A failed SBOM does not stop a publish, so an image can lack one.
 
 ```sh
 cosign verify-attestation --type spdxjson ghcr.io/tuna-os/icefish:gnome \
