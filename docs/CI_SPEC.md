@@ -21,6 +21,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `aurora-trial-families.yml` | PR-deterministic + post-merge | Aurora trial (families) | each PR, manual | — |
 | `aurora-trial.yml` | PR-deterministic + post-merge | Aurora trial | each PR, manual | — |
 | `bootc-lifecycle.yml` | post-merge + scheduled | `lifecycle` | `10 5 * * 4`, manual | `lifecycle`: 8d |
+| `branded-journey.yml` | PR-deterministic + post-merge | Branded fork journey | each PR, manual | — |
 | `build-albacore.yml` | post-merge + scheduled | Build Albacore | `20 2 * * *`, manual | — |
 | `build-archlinuxarm-base.yml` | post-merge + scheduled | Build Arch Linux ARM base | push, `40 2 * * 1`, manual | — |
 | `build-bonito-rawhide.yml` | post-merge + scheduled | Build Bonito-rawhide | `50 10 * * *`, manual | — |

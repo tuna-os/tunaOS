@@ -245,6 +245,7 @@ from tree_dump import (
 
 # Tests load this file by path, with only the siblings they list in sys.modules.
 sys.path.append(str(Path(__file__).resolve().parent))
+import fork_brand
 import visual_receipt
 
 
@@ -888,8 +889,11 @@ SWITCH_DIAGNOSTICS = (
 
 def watched_bootc_switch(
     root, target, budget=SWITCH_BUDGET, poll=SWITCH_POLL, clock=time.monotonic, sleep=time.sleep, transport="",
+    upgrade=False,
 ):
     """Run `bootc switch [--transport TRANSPORT] TARGET` in the guest as a unit and follow it.
+
+    With UPGRADE it runs `bootc upgrade`, and TARGET is what the system follows.
 
     root(command, timeout) runs a command as root over SSH and returns (rc,
     output); it returns (1, "no answer") when SSH times out. Returns a dict:
@@ -904,6 +908,7 @@ def watched_bootc_switch(
     if transport and not re.fullmatch(r"[\w-]+", transport):
         raise DriverError(f"not a transport: {transport!r}")
     switch_args = f"--transport {transport} {target}" if transport else target
+    command = "bootc upgrade" if upgrade else f"bootc switch {switch_args}"
     start = (
         f"rm -f {SWITCH_RC} {SWITCH_LOG}; ({SERIAL_JOURNAL}) 2>&1; "
         f"systemd-run --unit={SWITCH_UNIT} --quiet "
@@ -915,7 +920,7 @@ def watched_bootc_switch(
         # budget after a switch that had succeeded (tunaOS#5406).
         f"/bin/sh -c 'if systemd-run --unit={SWITCH_BOOTC_UNIT} --quiet --wait --pipe --collect "
         "--setenv=RUST_LOG=info --setenv=NO_COLOR=1 "
-        f"bootc switch {switch_args}; then echo 0 > {SWITCH_RC}; else echo 1 > {SWITCH_RC}; fi'"
+        f"{command}; then echo 0 > {SWITCH_RC}; else echo 1 > {SWITCH_RC}; fi'"
         " 2>&1"
     )
     result = {"rc": None, "output": "", "samples": []}
@@ -992,8 +997,17 @@ def switch_and_roll_back(args, root, status_json, baseline, record, unlock, afte
         repo = repo.rsplit(":", 1)[0]
     target = f"{repo}@{args.candidate}"
     record["candidate"] = target
+    # A fork's user updates with `bootc upgrade`: the tag moved to the candidate.
+    plan = getattr(args, "fork_plan", None)
+    verb = "upgrade" if plan else "switch"
+    if plan:
+        record["update-command"] = "bootc upgrade"
+        try:
+            fork_brand.trust_registry(root, plan["registry"], args.fork_registry_ca)
+        except (RuntimeError, OSError) as exc:
+            raise DriverError(str(exc)) from exc
 
-    switch = watched_bootc_switch(root, target)
+    switch = watched_bootc_switch(root, target, **({"upgrade": True} if plan else {}))
     record["switch-samples"] = switch["samples"]
     record["switch-output"] = switch["output"][-3000:]
     if "diagnostics" in switch:
@@ -1001,9 +1015,9 @@ def switch_and_roll_back(args, root, status_json, baseline, record, unlock, afte
         # keep the head (run 47172222668 cut them off from the tail).
         record["switch-diagnostics"] = switch["diagnostics"][:16000]
     if switch["rc"] is None:
-        raise DriverError(f"bootc switch did not end in {SWITCH_BUDGET} s; last sample: {switch['samples'][-1:] or 'none'}")
+        raise DriverError(f"bootc {verb} did not end in {SWITCH_BUDGET} s; last sample: {switch['samples'][-1:] or 'none'}")
     if switch["rc"] != 0:
-        raise DriverError(f"bootc switch failed: {switch['output'][-1500:]}")
+        raise DriverError(f"bootc {verb} failed: {switch['output'][-1500:]}")
     reboot_to(root, unlock, record, args.candidate)
     after_boot("switch", "candidate")
     rc, log = root("bootc rollback 2>&1", timeout=300)
@@ -1702,6 +1716,12 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
             result["error"] = f"the picture is no desktop: {why}"
             result["shell-diagnostics"] = root(SHELL_DIAGNOSTICS, timeout=90)[1]
     evidence_checks.apply_unlock_keymap(result, live_record, args.tpm)
+    plan = getattr(args, "fork_plan", None)
+    if plan:
+        brand = result["fork-brand"] = fork_brand.check(root, plan["fork"])
+        if brand["status"] == "fail":
+            result["status"] = "fail"
+            result.setdefault("error", brand["error"])
     stage_results.append(result)
     # Stage 7 passes only on a real desktop of stage 6.
     desktop = desktop and not shell_missing and picture_ok
@@ -1737,6 +1757,11 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
     stage_results.append(record)
 
     def picture(name, system):
+        if plan:
+            brand = fork_brand.check(root, plan["update" if system == "candidate" else "fork"])
+            record.setdefault("fork-brand", {})[name] = brand
+            if brand["status"] == "fail":
+                raise DriverError(f"7-{name}: {brand['error']}")
         png, dark = greeter_shot(args, shot, f"7-{name}", record)
         if dark:
             raise DriverError(f"7-{name}: the screen of the {system} is blank")
@@ -3909,6 +3934,13 @@ def main(argv=None):
         default=False,
         help="our installer on Rune makes the account, on a cell where the first boot makes it; stage 5 logs in as it",
     )
+    parser.add_argument(
+        "--fork-plan",
+        type=Path,
+        default=None,
+        help="plan of scripts/branded-journey.py: check the brand of the fork, and update with `bootc upgrade` in stage 7",
+    )
+    parser.add_argument("--fork-registry-ca", type=Path, default=None, help="certificate of the registry in that plan")
     parser.add_argument("--virgl", dest="virgl", action="store_true", default=False)
     parser.add_argument("--no-virgl", dest="virgl", action="store_false")
     parser.add_argument("--kvm", dest="kvm", action="store_true", default=True)
@@ -3927,6 +3959,10 @@ def main(argv=None):
         return 0
     if args.secure_boot and args.virgl:
         parser.error(SECURE_BOOT_NEEDS_NO_VIRGL)
+    if args.fork_plan:
+        if not args.fork_registry_ca:
+            parser.error("--fork-plan needs --fork-registry-ca")
+        args.fork_plan = json.loads(args.fork_plan.read_text())
     arm64 = args.arch == "arm64"
     if arm64 and (args.secure_boot or args.virgl):
         parser.error(ARM64_HAS_NO_SECURE_BOOT_OR_VIRGL)

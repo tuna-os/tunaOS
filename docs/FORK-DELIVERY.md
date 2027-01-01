@@ -296,7 +296,40 @@ python3 scripts/config-reference-materialization.py verify \
   --receipt-sha256 "$RECORDED_RECEIPT_SHA256"
 ```
 
+### Run the whole journey
+
+`.github/workflows/branded-journey.yml` runs the journey of one fork in one job:
+edit, build, install, start, update, roll back. It starts by hand, or when a
+pull request gets the label `run-branded-journey`.
+
+```sh
+gh workflow run branded-journey.yml --repo tuna-os/tunaOS -f family=both
+```
+
+1. `scripts/branded-journey.py` makes two local commits. The first is the fork:
+   its name, addresses, one more package and registry in `tunaos.toml`, a splash
+   copied from `tunaos`, and a wallpaper. The second is an update of that fork.
+   A change outside `tunaos.toml`, its generated files and that art stops the run.
+2. The job builds both with `just build` and pushes them to a registry inside
+   the job. That registry has a name and a certificate that only the job knows.
+3. `installer-medium/build-medium.sh` makes the installer medium. It takes the
+   image from the registry that the fork's `tunaos.toml` names.
+4. The harness of `image-installer.yml` runs its seven stages. In stage 7 it runs
+   `bootc upgrade`, as a user of the fork does, and then `bootc rollback`.
+   `scripts/installer-e2e/fork_brand.py` reads the homepage, splash, wallpaper
+   and package on the installed system, on the update and after the rollback.
+
+Limits. The test adds the address and certificate of the registry to the
+installed system, because neither is public. Secure Boot is off. The job proves
+no push to a hosted registry and no signature. It reads files for the brand: a
+person must open the pictures. They are in the artifact, and in the log as
+base64 JPEG files. The result of each run is in
+[What we can prove](WHAT-WE-CAN-PROVE.md).
+
 ### Media and lifecycle admission remain separate
+
+This section is about the retained archive and the live ISO. The journey above
+uses neither.
 
 An OCI archive from this step has no admission to the strict ISO route.
 The existing `build-iso-tacklebox.sh` route derives an offline payload
