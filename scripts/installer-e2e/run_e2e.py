@@ -173,6 +173,7 @@ from qemu_cmd import (  # noqa: F401  (names re-exported for callers and tests)
 from qmp_client import QCODES, Qmp, _recv_exact, vnc_screendump  # noqa: F401  (names re-exported for callers and tests)
 from qmp_input import abs_move, click_at  # noqa: F401  (abs_move: kept for callers)
 from stage_walkers import (  # noqa: F401  (names re-exported for callers and tests)
+    USER_PAGE_CELLS,
     A11Y_READ,
     ACCENT_BUTTON_WAIT,
     APP_FALLBACKS,
@@ -3370,9 +3371,9 @@ def installer_account_login(args, shot, qmp, proof):
     }
     # Run 50945174477 (snapper:gnome) had a blank screen after the login on
     # both lanes: the install had made no account. A password typed before the
-    # greeter exists is a separate risk, so Snapper waits for the greeter. The
+    # greeter exists is a separate risk, so these cells wait for the greeter. The
     # login passed on both lanes in run 52116840296 (tunaOS#5661).
-    slow_first_boot = args.cell.startswith("snapper:")
+    slow_first_boot = args.cell.startswith(USER_PAGE_CELLS)
     if slow_first_boot:
         wait = result["greeter-wait"] = wait_for_greeter(args)
         if wait["wizard"]:

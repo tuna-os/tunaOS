@@ -15,12 +15,26 @@
   bash,
   python3,
   gnugrep,
+  at-spi2-core,
+  glib,
+  gobject-introspection,
   desktop,
   projectName,
   tunaos,
   fishermand,
   frontend,
 }:
+let
+  # What the installer e2e reads the accessibility tree with
+  # (scripts/installer-e2e/atspi_dump_guest.py). NixOS has no python3 on PATH:
+  # "env: python3: No such file or directory" (image-installer run 53168591361).
+  guestPython = python3.withPackages (ps: [ ps.pygobject3 ]);
+  typelibs = lib.makeSearchPath "lib/girepository-1.0" [
+    at-spi2-core
+    (lib.getLib glib)
+    (lib.getLib gobject-introspection)
+  ];
+in
 runCommand "medium-payload-${desktop}"
   {
     nativeBuildInputs = [
@@ -79,6 +93,11 @@ runCommand "medium-payload-${desktop}"
       --replace-fail /usr/bin/grep ${gnugrep}/bin/grep
     substituteInPlace "$root/usr/share/applications/org.gnome.Setup.desktop" \
       --replace-fail Icon=/usr/share/ "Icon=$root/usr/share/"
+
+    printf '%s\n' "PATH=${guestPython}/bin GI_TYPELIB_PATH=${typelibs}" \
+      >"$root/usr/share/medium-live/guest-python.env"
+    env $(cat "$root/usr/share/medium-live/guest-python.env") python3 -c \
+      'import gi; gi.require_version("Atspi", "2.0"); from gi.repository import Atspi'
 
     # Fail here, not on a booted medium: no script may name an interpreter or a
     # program in /usr/bin. Comments may.

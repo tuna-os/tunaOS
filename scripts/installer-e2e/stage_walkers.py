@@ -484,18 +484,23 @@ NATIVE_NAMES = ("Erase everything", "Install now", "Erase and Install", "Install
 ENTRY_ROLES = ("text", "entry", "password text")
 
 
+# Cells whose gnome-setup has the user page: their images have no first-boot
+# wizard (Snapper: tunaOS#5661; Icefish: NixOS's GDM never starts one, #5291).
+USER_PAGE_CELLS = ("snapper:", "icefish:")
+
+
 def installer_made_account(app, cell):
     """True when the install made the account, so stage 5 logs in as it.
 
     Our installers on Rune (org.tunaos.Installer* and, on GNOME,
     org.bootcinstaller.Installer) ask for an account only where the image has
     no first-boot setup. On a GNOME or Pantheon cell the first boot makes it
-    (run 52936010060). Snapper GNOME carries the user page
-    (pages-snapper.conf, tunaOS#5661), even though its app id is
+    (run 52936010060). USER_PAGE_CELLS carry the user page
+    (pages-snapper.conf), even though their app id is
     org.gnome.Setup: without this the harness would drive a first-boot wizard
     that never runs and record unverified.
     """
-    if cell.startswith("snapper:"):
+    if cell.startswith(USER_PAGE_CELLS):
         return True
     ours = app.startswith((RUNE_APP_PREFIX, NATIVE_APP_PREFIX))
     return ours and not cell.partition(":")[2].startswith(("gnome", "pantheon"))

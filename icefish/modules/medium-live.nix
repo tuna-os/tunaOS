@@ -50,7 +50,11 @@ in
 
   config = lib.mkIf (cfg.payload != null) {
     # Data files (applications, icons, gnome-shell extension, polkit) and units.
-    environment.systemPackages = [ cfg.payload ];
+    environment.systemPackages = [
+      # To open, check or re-key an encrypted root from the installed system.
+      pkgs.cryptsetup
+      cfg.payload
+    ];
     systemd.packages = [ cfg.payload ];
 
     # The daemon is copied into the payload; the GNOME wrapper executes the
@@ -322,6 +326,10 @@ in
     # installed root needs the tpm2 units too.
     security.tpm2.enable = lib.mkDefault true;
     boot.initrd.systemd.tpm2.enable = lib.mkDefault true;
+    # root=gpt-auto finds an encrypted root, but it needs systemd-cryptsetup and
+    # dm_crypt to open it. NixOS adds them only for a declared luks.devices
+    # entry, and a published image cannot name the disk of a person.
+    boot.initrd.luks.forceLuksSupportInInitrd = true;
 
     # medium-live-root.service of the payload, in the NixOS initrd: with
     # tunaos.live, a tmpfs overlay over /sysroot before bootc-root-setup
