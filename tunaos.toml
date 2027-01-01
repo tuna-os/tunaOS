@@ -7971,6 +7971,99 @@ primary_fingerprints = ["2596A99EAAB33821893C0A79458CA832957F5868"]
 clock_skew_seconds = 10
 freshness = { mode = "signed-date", max_age_seconds = 604800 }
 
+[package_catalogs.ubuntu-resolute]
+schema_version = 2
+coverage = "configured-target"
+variant = "grouper"
+family = "apt"
+os_id = "ubuntu"
+release = "resolute"
+platforms = ["linux/amd64"]
+flavors = ["gnome"]
+observed_base_image = "docker.io/library/ubuntu:resolute@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd"
+source_observation = "config/package-observations/grouper-amd64.json"
+source_observation_sha256 = "56e5412e86f5811d66b67e4e261e148baed984ae08e3b0303b4391ad361fba6d"
+target_observation = "config/package-observations/grouper-target-amd64.json"
+target_observation_sha256 = "79749b64e6ec3a9bf4797e2b60bf15e4c55dc2c881dd291ef65dec915a680de2"
+
+[[package_catalogs.ubuntu-resolute.sources]]
+id = "resolute"
+role = "base"
+uri = "https://archive.ubuntu.com/ubuntu/"
+suite = "resolute"
+origin = "Ubuntu"
+label = "Ubuntu"
+codename = "resolute"
+components = ["main", "restricted", "universe", "multiverse"]
+keyring = "config/package-keys/ubuntu-resolute.gpg"
+keyring_sha256 = "80a36b0a6de2f69f49d2df75ef473ccde121e9e190b9ea01d20a4f63778d5c31"
+primary_fingerprints = ["F6ECB3762474EDA9D21B7022871920D1991BC93C"]
+clock_skew_seconds = 10
+freshness = { mode = "pinned-release", inrelease_sha256 = "45f95ce276cdba3e41870516a130e03c58b8b7a79e9546b0efe9e526d255740c" }
+
+[[package_catalogs.ubuntu-resolute.sources]]
+id = "resolute-updates"
+role = "base"
+uri = "https://archive.ubuntu.com/ubuntu/"
+suite = "resolute-updates"
+origin = "Ubuntu"
+label = "Ubuntu"
+codename = "resolute"
+components = ["main", "restricted", "universe", "multiverse"]
+keyring = "config/package-keys/ubuntu-resolute.gpg"
+keyring_sha256 = "80a36b0a6de2f69f49d2df75ef473ccde121e9e190b9ea01d20a4f63778d5c31"
+primary_fingerprints = ["F6ECB3762474EDA9D21B7022871920D1991BC93C"]
+clock_skew_seconds = 10
+freshness = { mode = "signed-date", max_age_seconds = 604800 }
+
+[[package_catalogs.ubuntu-resolute.sources]]
+id = "resolute-backports"
+role = "base"
+uri = "https://archive.ubuntu.com/ubuntu/"
+suite = "resolute-backports"
+origin = "Ubuntu"
+label = "Ubuntu"
+codename = "resolute"
+components = ["main", "restricted", "universe", "multiverse"]
+keyring = "config/package-keys/ubuntu-resolute.gpg"
+keyring_sha256 = "80a36b0a6de2f69f49d2df75ef473ccde121e9e190b9ea01d20a4f63778d5c31"
+primary_fingerprints = ["F6ECB3762474EDA9D21B7022871920D1991BC93C"]
+clock_skew_seconds = 10
+freshness = { mode = "signed-date", max_age_seconds = 604800 }
+
+[[package_catalogs.ubuntu-resolute.sources]]
+id = "resolute-security"
+role = "base"
+uri = "https://security.ubuntu.com/ubuntu/"
+suite = "resolute-security"
+origin = "Ubuntu"
+label = "Ubuntu"
+codename = "resolute"
+components = ["main", "restricted", "universe", "multiverse"]
+keyring = "config/package-keys/ubuntu-resolute.gpg"
+keyring_sha256 = "80a36b0a6de2f69f49d2df75ef473ccde121e9e190b9ea01d20a4f63778d5c31"
+primary_fingerprints = ["F6ECB3762474EDA9D21B7022871920D1991BC93C"]
+clock_skew_seconds = 10
+freshness = { mode = "signed-date", max_age_seconds = 604800 }
+
+[[package_catalogs.ubuntu-resolute.sources]]
+id = "tailscale"
+role = "build"
+uri = "https://pkgs.tailscale.com/stable/ubuntu/"
+suite = "noble"
+origin = "Tailscale"
+label = "Tailscale"
+codename = "noble"
+components = ["main"]
+declaration_url = "https://pkgs.tailscale.com/stable/ubuntu/noble.tailscale-keyring.list"
+declaration_sha256 = "e95b581a3d0d34614731b867339b48e312c0db16e4b788b736d759f95669e7d9"
+keyring_url = "https://pkgs.tailscale.com/stable/ubuntu/noble.noarmor.gpg"
+keyring = "config/package-keys/tailscale-trixie.gpg"
+keyring_sha256 = "3e03dacf222698c60b8e2f990b809ca1b3e104de127767864284e6c228f1fb39"
+primary_fingerprints = ["2596A99EAAB33821893C0A79458CA832957F5868"]
+clock_skew_seconds = 10
+freshness = { mode = "signed-date", max_age_seconds = 604800 }
+
 # Apple T2 Intel Macs (bonito:gnome-t2). Data for
 # build_scripts/overlay/hardware-profile.sh; the generated copy lives in
 # build_scripts/lib/hardware-profiles.json. Broadcom firmware is deliberately

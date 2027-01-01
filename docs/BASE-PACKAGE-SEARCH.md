@@ -10,13 +10,28 @@ seen in the Debian trixie base (pinned), and the Tailscale repository that
 `build_scripts/20-packages.sh` adds. Those desktop profiles add
 no repositories. GnuPG must already be installed; the command never installs it.
 
+It also covers `grouper:gnome` on `linux/amd64` (catalog `ubuntu-resolute`).
+That set is the four suites of the pinned Ubuntu resolute base (`resolute`,
+`-updates`, `-backports`, `-security`, each with `main`, `restricted`,
+`universe` and `multiverse`), and the Tailscale `noble` repository that
+`build_scripts/20-packages.sh` adds on every Ubuntu.
+
+Not covered: `yellowfin:gnome` and every other dnf cell, every other Grouper
+flavor (`base` too), Stingray, Gurnard, every other variant, and arm64.
+
+```sh
+python3 scripts/search-base-packages.py htop \
+  --catalog ubuntu-resolute --variant grouper --flavor gnome \
+  --release resolute --platform linux/amd64
+```
+
 ```sh
 python3 scripts/search-base-packages.py htop \
   --catalog debian-trixie --variant flounder --flavor kde \
   --release trixie --platform linux/amd64
 ```
 
-All four sources must authenticate before the command prints any result. Each
+All configured sources (four for Flounder, five for Grouper) must authenticate before the command prints any result. Each
 source reports its role, metadata URL, signed release, native architecture,
 signed and retrieval timestamps, metadata and index SHA-256 digests, signers,
 and freshness result. The Tailscale source also reports the fetched declaration
@@ -69,7 +84,7 @@ listed collector may fetch and authenticate configured repositories.
 
 | Native manager | Index format | Trusted configured-source collector |
 |---|---|---|
-| apt | Debian `Packages` | Supported for reviewed flounder trixie `base`/`kde`/`xfce`, amd64 |
+| apt | Debian `Packages` | Supported for reviewed flounder trixie `base`/`kde`/`xfce` and grouper resolute `gnome`, amd64 |
 | dnf | RPM `primary.xml` | Unsupported; no repository-set/trust adapter |
 | pacman | repository database | Unsupported; no repository-set/trust adapter |
 | zypper | RPM `primary.xml` | Unsupported; no repository-set/trust adapter |
@@ -120,7 +135,9 @@ explicit limits. The collector emits output only after every source completes.
 
 Debian stable metadata can omit `Valid-Until`; the base observation pins its
 exact signed envelope. Debian updates and security metadata must have a signed
-expiry, no later than seven days after the signed `Date`. Tailscale publishes no
+expiry, no later than seven days after the signed `Date`. Ubuntu publishes no
+`Valid-Until`: the `resolute` release envelope is pinned, and the three moving
+suites use the signed `Date` with the same seven-day limit. Tailscale publishes no
 `Valid-Until`; its signed `Date` has a seven-day maximum age. All sources reject
 dates over ten seconds in the future. Correct local time is required.
 
@@ -146,6 +163,10 @@ change, run the refresh command:
 python3 scripts/refresh-package-observation.py --catalog debian-trixie
 python3 scripts/refresh-package-observation.py --catalog debian-trixie --write
 ```
+
+Run the same commands with `--catalog ubuntu-resolute` for Grouper. It also
+pins `Containerfile.ubuntu` and `build_scripts/ubuntu-kernel.sh`, so a change to
+a shared build script needs a refresh of both catalogs.
 
 The first command lists each changed input and writes nothing. The second
 replaces the observation file and the `target_observation_sha256` pin in

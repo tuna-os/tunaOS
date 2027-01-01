@@ -36,6 +36,72 @@ def digest(value):
         raise CatalogError('expected SHA-256')
 
 
+def _source(role, suite, origin, label, codename, components, host, path, freshness):
+    return dict(role=role, suite=suite, origin=origin, label=label, codename=codename,
+                components=components, host=host, path=path, freshness=freshness)
+
+
+def _debian(suite, mode):
+    security = suite == 'trixie-security'
+    return _source('base', suite, 'Debian', 'Debian-Security' if security else 'Debian', suite,
+                   ['main'], 'deb.debian.org', '/debian-security/' if security else '/debian/', mode)
+
+
+def _ubuntu(suite, host, mode):
+    return _source('base', suite, 'Ubuntu', 'Ubuntu', 'resolute',
+                   ['main', 'restricted', 'universe', 'multiverse'], host, '/ubuntu/', mode)
+
+
+def _tailscale(os_id, suite):
+    url = f'https://pkgs.tailscale.com/stable/{os_id}/{suite}'
+    return dict(_source('build', suite, 'Tailscale', 'Tailscale', suite, ['main'],
+                        'pkgs.tailscale.com', f'/stable/{os_id}/', 'signed-date'),
+                declaration_url=url + '.tailscale-keyring.list',
+                keyring_url=url + '.noarmor.gpg')
+
+
+# The reviewed targets. `flavors` is the exact covered set; everything else fails
+# closed. A catalog must name exactly these sources with these identities.
+TARGETS = {
+    ('debian', 'trixie'): dict(
+        flavors={'base', 'kde', 'xfce'},
+        containerfile='Containerfile.debian',
+        extra_configuration_files=(),
+        source_path='etc/apt/sources.list.d/debian.sources',
+        comment_only_path=None,
+        key_path='usr/share/keyrings/debian-archive-keyring.pgp',
+        observed_uris=('http://deb.debian.org/debian', 'http://deb.debian.org/debian-security'),
+        desktop_suffix='-debian',
+        conditions=('', 'debian-trixie'),
+        sources={
+            'trixie': _debian('trixie', 'pinned-release'),
+            'trixie-updates': _debian('trixie-updates', 'signed-valid-until'),
+            'trixie-security': _debian('trixie-security', 'signed-valid-until'),
+            'tailscale': _tailscale('debian', 'trixie'),
+        }),
+    # Ubuntu publishes no Valid-Until, so the moving suites use the signed Date.
+    ('ubuntu', 'resolute'): dict(
+        flavors={'gnome'},
+        containerfile='Containerfile.ubuntu',
+        # Adds the Asahi PPA on arm64; amd64 takes no source from it.
+        extra_configuration_files=('build_scripts/ubuntu-kernel.sh',),
+        source_path='etc/apt/sources.list.d/ubuntu.sources',
+        comment_only_path='etc/apt/sources.list',
+        key_path='usr/share/keyrings/ubuntu-archive-keyring.gpg',
+        observed_uris=('http://archive.ubuntu.com/ubuntu/', 'http://security.ubuntu.com/ubuntu/'),
+        desktop_suffix='',
+        conditions=('', 'ubuntu'),
+        sources={
+            'resolute': _ubuntu('resolute', 'archive.ubuntu.com', 'pinned-release'),
+            'resolute-updates': _ubuntu('resolute-updates', 'archive.ubuntu.com', 'signed-date'),
+            'resolute-backports': _ubuntu('resolute-backports', 'archive.ubuntu.com', 'signed-date'),
+            'resolute-security': _ubuntu('resolute-security', 'security.ubuntu.com', 'signed-date'),
+            # build_scripts/20-packages.sh adds the noble repository on every Ubuntu.
+            'tailscale': _tailscale('ubuntu', 'noble'),
+        }),
+}
+
+
 def validate(catalog):
     exact(catalog, ('schema_version', 'coverage', 'variant', 'family', 'os_id', 'release',
                    'platforms', 'flavors', 'observed_base_image', 'source_observation',
@@ -47,15 +113,17 @@ def validate(catalog):
         raise CatalogError('invalid catalog variant')
     if type(catalog['schema_version']) is not int or catalog['schema_version'] != 2:
         raise CatalogError('unsupported catalog schema version')
-    if (catalog['family'], catalog['os_id'], catalog['release']) != ('apt', 'debian', 'trixie'):
+    target = TARGETS.get((catalog['os_id'], catalog['release']))
+    if catalog['family'] != 'apt' or target is None:
         raise CatalogError('unsupported family/release; never omit this target')
     if catalog['platforms'] != ['linux/amd64']:
         raise CatalogError('apt collector supports linux/amd64 only')
     unique_strings(catalog['flavors'], 'catalog.flavors')
-    if set(catalog['flavors']) != {'base', 'kde', 'xfce'}:
+    if set(catalog['flavors']) != target['flavors']:
         raise CatalogError('catalog must name the complete reviewed flavor set')
+    image = rf"docker\.io/library/{catalog['os_id']}:{catalog['release']}@sha256:[0-9a-f]{{64}}"
     if not isinstance(catalog['observed_base_image'], str) or not re.fullmatch(
-            r'docker\.io/library/debian:trixie@sha256:[0-9a-f]{64}', catalog['observed_base_image']):
+            image, catalog['observed_base_image']):
         raise CatalogError('expected immutable supported base image observation')
     for field in ('source_observation', 'target_observation'):
         relative_path(catalog[field])
@@ -65,7 +133,7 @@ def validate(catalog):
     if not isinstance(sources, list) or not sources:
         raise CatalogError('missing sources')
     ids = set()
-    expected = {'trixie', 'trixie-updates', 'trixie-security', 'tailscale'}
+    expected = set(target['sources'])
     for source in sources:
         if not isinstance(source, dict):
             raise CatalogError('source: expected table')
@@ -79,35 +147,22 @@ def validate(catalog):
         if not isinstance(name, str) or not re.fullmatch(r'[a-z0-9][a-z0-9-]*', name) or name in ids:
             raise CatalogError('invalid or duplicate source id')
         ids.add(name)
-        suite = source['suite']
-        if name in {'trixie', 'trixie-updates', 'trixie-security'}:
-            expected_path = '/debian-security/' if name == 'trixie-security' else '/debian/'
-            expected_label = 'Debian-Security' if name == 'trixie-security' else 'Debian'
-            if (source['role'], suite, source['origin'], source['label'], source['codename'],
-                    source['components']) != ('base', name, 'Debian', expected_label, name, ['main']):
-                raise CatalogError('unsupported Debian archive identity/components')
-            expected_host = 'deb.debian.org'
-        elif name == 'tailscale':
-            expected_path = '/stable/debian/'
-            if (source['role'], suite, source['origin'], source['label'], source['codename'],
-                    source['components']) != ('build', 'trixie', 'Tailscale', 'Tailscale',
-                                               'trixie', ['main']):
-                raise CatalogError('unsupported Tailscale archive identity/components')
-            expected_host = 'pkgs.tailscale.com'
-            if (source['declaration_url'] !=
-                    'https://pkgs.tailscale.com/stable/debian/trixie.tailscale-keyring.list'
-                    or source['keyring_url'] !=
-                    'https://pkgs.tailscale.com/stable/debian/trixie.noarmor.gpg'):
+        reviewed = target['sources'].get(name)
+        if reviewed is None:
+            raise CatalogError('unsupported package source; adapter review required')
+        identity = ('role', 'suite', 'origin', 'label', 'codename', 'components')
+        if any(source[key] != reviewed[key] for key in identity):
+            raise CatalogError(f"unsupported {reviewed['origin']} archive identity/components")
+        if name == 'tailscale':
+            if any(source[key] != reviewed[key] for key in ('declaration_url', 'keyring_url')):
                 raise CatalogError('Tailscale build source differs from reviewed configuration')
             digest(source['declaration_sha256'])
-        else:
-            raise CatalogError('unsupported package source; adapter review required')
         uri = source['uri']
         if not isinstance(uri, str):
             raise CatalogError('expected HTTPS source')
         parsed = urlsplit(uri)
-        if (parsed.scheme != 'https' or parsed.netloc != expected_host
-                or parsed.path != expected_path or parsed.query or parsed.fragment):
+        if (parsed.scheme != 'https' or parsed.netloc != reviewed['host']
+                or parsed.path != reviewed['path'] or parsed.query or parsed.fragment):
             raise CatalogError('unsupported source URI; requires adapter review')
         relative_path(source['keyring'])
         digest(source['keyring_sha256'])
@@ -115,16 +170,15 @@ def validate(catalog):
         if any(not re.fullmatch(r'[0-9A-F]{40}', x) for x in source['primary_fingerprints']):
             raise CatalogError('expected full primary fingerprint')
         freshness = source['freshness']
-        if name == 'trixie':
+        if reviewed['freshness'] == 'pinned-release':
             exact(freshness, ('mode', 'inrelease_sha256'), 'base freshness')
             if freshness['mode'] != 'pinned-release':
                 raise CatalogError('base metadata requires explicit signed-envelope pin')
             digest(freshness['inrelease_sha256'])
         else:
             exact(freshness, ('mode', 'max_age_seconds'), 'dynamic freshness')
-            expected_mode = 'signed-date' if name == 'tailscale' else 'signed-valid-until'
             age = freshness['max_age_seconds']
-            if (freshness['mode'] != expected_mode or type(age) is not int
+            if (freshness['mode'] != reviewed['freshness'] or type(age) is not int
                     or not 0 < age <= 604800):
                 raise CatalogError('dynamic metadata requires bounded signed freshness')
         skew = source['clock_skew_seconds']
@@ -184,14 +238,16 @@ def index_path(source, release, *, architecture, component):
 
 
 def index_specs(source, release, *, architecture, component):
-    if architecture != 'amd64' or component != 'main':
+    if architecture != 'amd64' or component not in source['components']:
         raise CatalogError('unsupported architecture/component')
     # deb.debian.org/debian-security declares `Components: updates/main ...` while its
     # index paths stay under `main/`; the configured component names the path namespace.
-    native_component = 'updates/main' if source['id'] == 'trixie-security' else 'main'
+    native_component = 'updates/main' if source['id'] == 'trixie-security' else component
     if (release.get('Origin') != source['origin']
             or release.get('Codename') != source['codename']
-            or release.get('Label') != source['label']):
+            or release.get('Label') != source['label']
+            # Ubuntu's suites share one codename; Suite tells them apart.
+            or (source['origin'] == 'Ubuntu' and release.get('Suite') != source['suite'])):
         raise CatalogError('signed archive identity mismatch')
     if (architecture not in release.get('Architectures', '').split()
             or native_component not in release.get('Components', '').split()):
@@ -201,7 +257,7 @@ def index_specs(source, release, *, architecture, component):
             {'path': 'main/binary-amd64/Packages.gz', 'compression': 'gzip', 'by_hash': False},
             {'path': 'main/binary-all/Packages.gz', 'compression': 'gzip', 'by_hash': False},
         ]
-    return [{'path': 'main/binary-amd64/Packages.xz', 'compression': 'xz', 'by_hash': True}]
+    return [{'path': f'{component}/binary-amd64/Packages.xz', 'compression': 'xz', 'by_hash': True}]
 
 
 def validate_document(document):
@@ -272,8 +328,11 @@ def _public_file(root, relative, limit=1024 * 1024):
     return result
 
 
-def _native_sources(text):
-    """Only the observed Debian deb822 subset; unknown syntax fails closed."""
+def _native_sources(text, target):
+    """Only the observed deb822 subset; unknown syntax fails closed."""
+    base = next(s for s in target['sources'].values() if s['role'] == 'base')
+    components = sorted(base['components'])
+    signed_by = '/' + target['key_path']
     records = []
     for paragraph in text.strip().split('\n\n'):
         record = {}
@@ -284,14 +343,17 @@ def _native_sources(text):
             if not separator or key in record:
                 raise CatalogError('unsupported observed source syntax')
             record[key] = value.strip()
+        if not record and paragraph.startswith('#'):
+            continue  # A comment-only paragraph declares nothing.
         exact(record, ('Types', 'URIs', 'Suites', 'Components', 'Signed-By'), 'observed source')
-        if record['Types'] != 'deb' or record['Components'] != 'main' or record['Signed-By'] != '/usr/share/keyrings/debian-archive-keyring.pgp':
+        if (record['Types'] != 'deb' or sorted(record['Components'].split()) != components
+                or record['Signed-By'] != signed_by):
             raise CatalogError('unsupported observed source/keyring declaration')
         uri = record['URIs']
-        if uri not in ('http://deb.debian.org/debian', 'http://deb.debian.org/debian-security'):
+        if uri not in target['observed_uris']:
             raise CatalogError('unsupported observed URI')
         for suite in record['Suites'].split():
-            item = ('https://' + uri[len('http://'):] + '/', suite, ('main',))
+            item = ('https://' + uri[len('http://'):].rstrip('/') + '/', suite, tuple(components))
             if item in records:
                 raise CatalogError('duplicate observed source')
             records.append(item)
@@ -310,10 +372,15 @@ def bind_observation(catalog, config_directory):
     if hashlib.sha256(raw).hexdigest() != catalog['source_observation_sha256']:
         raise CatalogError('source observation differs from reviewed pin')
     observation = _json(raw)
+    os_id, release = _target(catalog)
+    target = TARGETS[(os_id, release)]
+    comment_only = target['comment_only_path']
     required = ('schema_version', 'base_image', 'platform', 'manifest_sha256', 'layers',
                 'files', 'apt_source_members', 'observed_at', 'base_inrelease_sha256',
                 'upstream_artifact_commit', 'source_text', 'os_release_text',
                 'image_index', 'image_manifest')
+    if comment_only:
+        required += ('sources_list_text',)
     exact(observation, required, 'observation')
     if type(observation['schema_version']) is not int or observation['schema_version'] != 1:
         raise CatalogError('unsupported observation schema')
@@ -333,26 +400,38 @@ def bind_observation(catalog, config_directory):
     entries = [x for x in index.get('manifests', []) if x.get('platform') == {'architecture': 'amd64', 'os': 'linux'}]
     if len(entries) != 1 or entries[0].get('digest') != 'sha256:' + observation['manifest_sha256'] or entries[0].get('size') != len(manifest_bytes) or manifest.get('layers') != observation['layers']:
         raise CatalogError('observation OCI platform/layer mismatch')
-    source_path = 'etc/apt/sources.list.d/debian.sources'
+    source_path = target['source_path']
     os_path = 'usr/lib/os-release'
-    key_path = 'usr/share/keyrings/debian-archive-keyring.pgp'
-    if observation['apt_source_members'] != [{'path': source_path, 'type': '0',
-            'size': len(observation['source_text'].encode()), 'linkname': ''}]:
+    key_path = target['key_path']
+    texts = [(source_path, observation['source_text'])]
+    if comment_only:
+        text = observation['sources_list_text']
+        if not isinstance(text, str) or any(
+                line.strip() and not line.startswith('#') for line in text.splitlines()):
+            raise CatalogError('observed base has unhandled apt source files')
+        texts.insert(0, (comment_only, text))
+    members = [{'path': path, 'type': '0', 'size': len(text.encode()), 'linkname': ''}
+               for path, text in texts]
+    observed = observation['apt_source_members']
+    if (not isinstance(observed, list) or any(not isinstance(x, dict) for x in observed)
+            or sorted(observed, key=lambda x: str(x.get('path'))) != members):
         raise CatalogError('observed base has unhandled apt source files')
     files = observation['files']
-    exact(files, (source_path, os_path, key_path), 'observed files')
-    for path, content in ((source_path, observation['source_text'].encode()), (os_path, observation['os_release_text'].encode())):
+    exact(files, tuple(path for path, _ in texts) + (os_path, key_path), 'observed files')
+    for path, text in texts + [(os_path, observation['os_release_text'])]:
+        content = text.encode()
         if files[path] != {'sha256': hashlib.sha256(content).hexdigest(), 'size': len(content)}:
             raise CatalogError('observed file identity mismatch')
     os_lines = observation['os_release_text'].splitlines()
     os_keys = [line.partition('=')[0] for line in os_lines if line and not line.startswith('#')]
-    if len(os_keys) != len(set(os_keys)) or os_lines.count('ID=debian') != 1 or os_lines.count('VERSION_CODENAME=trixie') != 1:
+    if (len(os_keys) != len(set(os_keys)) or os_lines.count(f'ID={os_id}') != 1
+            or os_lines.count(f'VERSION_CODENAME={release}') != 1):
         raise CatalogError('observed operating system does not match catalog')
-    declared = [(s['uri'], s['suite'], tuple(s['components']))
+    declared = [(s['uri'], s['suite'], tuple(sorted(s['components'])))
                 for s in catalog['sources'] if s['role'] == 'base']
-    if sorted(_native_sources(observation['source_text'])) != sorted(declared):
+    if sorted(_native_sources(observation['source_text'], target)) != sorted(declared):
         raise CatalogError('catalog does not cover the exact observed base source set')
-    base = next(s for s in catalog['sources'] if s['id'] == 'trixie')
+    base = next(s for s in catalog['sources'] if s['id'] == release)
     if observation['base_inrelease_sha256'] != base['freshness']['inrelease_sha256']:
         raise CatalogError('base metadata pin does not match reviewed observation')
     keys = {}
@@ -418,6 +497,18 @@ TARGET_CONFIGURATION_FILES = (
     'build_scripts/lib/image-packages.sh',
     'build_scripts/desktop/install-desktop.sh',
 )
+
+
+def _target(catalog):
+    """The reviewed profile; a catalog without an identity is Debian trixie."""
+    return (catalog.get('os_id', 'debian'), catalog.get('release', 'trixie'))
+
+
+def target_configuration_files(os_id, release):
+    """TARGET_CONFIGURATION_FILES with the Containerfile of this target."""
+    target = TARGETS[(os_id, release)]
+    return tuple(target['containerfile'] if path == 'Containerfile.debian' else path
+                 for path in TARGET_CONFIGURATION_FILES) + target['extra_configuration_files']
 
 # tunaos_config.PACKAGE_NAMES['apt'] (a test asserts they are equal). A name that
 # matches cannot start with `-`, so `apt-get install` cannot read it as an
@@ -549,7 +640,8 @@ def bind_target_configuration(catalog, document, config_directory, flavor):
     if observed_at.tzinfo is None:
         raise CatalogError('target observation timestamp needs timezone')
     files = observation['configuration_files']
-    if not isinstance(files, dict) or set(files) != set(TARGET_CONFIGURATION_FILES):
+    if not isinstance(files, dict) or set(files) != set(
+            target_configuration_files(*_target(catalog))):
         raise CatalogError('target observation lacks complete configuration files')
     for path, identity in files.items():
         exact(identity, ('sha256', 'size'), 'configuration file identity')
@@ -581,13 +673,15 @@ def bind_target_configuration(catalog, document, config_directory, flavor):
     if observation['build_sources'] != build_sources:
         raise CatalogError('catalog does not cover the observed build source set')
     if flavor != 'base':
+        target = TARGETS[_target(catalog)]
         profiles = document.get('desktops', {})
-        profile_name = flavor + '-debian' if flavor + '-debian' in profiles else flavor
+        override = flavor + target['desktop_suffix']
+        profile_name = override if override in profiles else flavor
         policy = profiles.get(profile_name, {}).get('packages', {}).get('apt')
         if not isinstance(policy, dict):
             raise CatalogError('selected flavor has no supported apt package policy')
-        repositories = [item for item in policy.get('repos', [])
-                        if item.get('condition', '') in ('', 'debian-trixie')]
+        repositories = [item for item in policy.get('repos', []) + policy.get('ppa', [])
+                        if item.get('condition', '') in target['conditions']]
         if repositories:
             raise CatalogError('selected flavor has desktop repositories without a reviewed adapter')
         if policy.get('before_install'):
@@ -600,14 +694,14 @@ def _file_identity(content):
     return {'sha256': hashlib.sha256(content).hexdigest(), 'size': len(content)}
 
 
-def measure_target_configuration(config_directory):
+def measure_target_configuration(config_directory, paths=TARGET_CONFIGURATION_FILES):
     """Measure every checkout-derived field of a target observation.
 
     Raises the same errors as binding when an input is outside what the
     reviewed extraction can describe, so a refresh cannot record an unsafe tree.
     """
     files = {path: _file_identity(_public_file(config_directory, path, limit=8 * 1024 * 1024))
-             for path in TARGET_CONFIGURATION_FILES}
+             for path in paths}
     extracts = {}
     for path, (name, extract) in _CONFIGURATION_EXTRACTS.items():
         extracts[path] = {'extract': name, **_file_identity(
@@ -636,7 +730,8 @@ def refresh_target_observation(catalog, config_directory, now):
         raise CatalogError('target observation is not an object')
     _check_image_package_additions(config_directory, catalog['variant'])
     new = dict(old)
-    new.update(measure_target_configuration(config_directory))
+    new.update(measure_target_configuration(
+        config_directory, target_configuration_files(*_target(catalog))))
     new['schema_version'] = 2
     new['variant'] = catalog['variant']
     new['flavors'] = list(catalog['flavors'])

@@ -8,7 +8,8 @@ boundaries differ:
   existing desktop/family policies in `tunaos.toml` only after all selected
   targets resolve.
 - `plan` uses the trusted source collector for selected image targets. It
-  covers only Flounder Trixie `base`, `kde` and `xfce` on `linux/amd64`. It
+  covers only Flounder Trixie `base`, `kde` and `xfce`, and Grouper Resolute
+  `gnome`, all on `linux/amd64`. It
   reports index availability and the scope for image-wide additions. It previews
   the diff by default. `plan --write` needs resolution of the full scope.
 
@@ -188,9 +189,14 @@ Each target has three separate records:
 
 If one target is `unsupported`, `missing`, `ambiguous` or a `source-error`, the
 command prints the full report and exits with status 1. A target without a
-collector is `unsupported`. Today the collector covers only flounder `base`,
-`kde` and `xfce` on `linux/amd64`. Thus the default selection fails and names
-every other target.
+collector is `unsupported`. Today the collector covers only `flounder:base`,
+`flounder:kde`, `flounder:xfce` and `grouper:gnome` on `linux/amd64`. Thus the
+default selection fails and names every other target.
+
+Not covered: `yellowfin:gnome` and every other dnf, pacman, zypper and Portage
+cell, every other Grouper flavor, and every arm64 cell.
+`verify-transaction` has no `grouper:gnome` run yet: its portable `add` in a
+real image is **not run**.
 
 `emission` shows the smallest addition scope that agrees with the resolved
 targets. An image-wide addition applies to all flavors and platforms of a
@@ -224,7 +230,8 @@ A writer error does not always mean the file stayed unchanged.
 directory sync failed. Inspect the configuration before another attempt.
 
 The collector for Flounder Trixie supports `base`, `kde` and `xfce` on
-`linux/amd64`. It does not cover every stock Flounder target.
+`linux/amd64`. The collector for Grouper Resolute supports `gnome` on
+`linux/amd64`. Neither covers every stock target of its variant.
 A subset of stock targets cannot write image-wide additions.
 A derivative can enable only these three cells and resolve its full variant scope.
 This does not change collector coverage or trust.

@@ -570,7 +570,8 @@ def test_primary_hook_is_structural_only(monkeypatch):
     # for a build to validate and emit its unchanged matrix.
     for catalog in document['package_catalogs'].values():
         catalog['source_observation'] = 'absent/observation.json'
-        catalog['observed_base_image'] = 'docker.io/library/debian:trixie@sha256:' + 'f' * 64
+        image = f"docker.io/library/{catalog['os_id']}:{catalog['release']}"
+        catalog['observed_base_image'] = image + '@sha256:' + 'f' * 64
     monkeypatch.setattr(tunaos_config.package_catalog_schema(), '_public_file', lambda *a: pytest.fail('build read observation'))
     assert tunaos_config.matrix(tunaos_config.validate(document)) == baseline
     document.pop('package_catalogs')

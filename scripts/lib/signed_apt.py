@@ -38,7 +38,8 @@ class SameHostRedirect(urllib.request.HTTPRedirectHandler):
 def fetch_https(url, limit, timeout=30):
     parsed = urlsplit(url)
     if (parsed.scheme != 'https' or parsed.netloc not in {
-            'deb.debian.org', 'pkgs.tailscale.com'} or parsed.query or parsed.fragment):
+            'deb.debian.org', 'pkgs.tailscale.com', 'archive.ubuntu.com',
+            'security.ubuntu.com'} or parsed.query or parsed.fragment):
         raise CatalogError('unsupported metadata URL')
     request = urllib.request.Request(url, headers={'Accept-Encoding': 'identity'})
     started = time.monotonic()
@@ -237,7 +238,9 @@ def acquire_catalog(catalog, keyring_for, now, fetch=fetch_https, verify=verify_
         fields, checksums = parse_release(payload)
         envelope_hash = hashlib.sha256(envelope).hexdigest()
         expiry = check_authenticated_dates(source, fields, now, envelope_hash)
-        specs = index_specs(source, fields, architecture='amd64', component='main')
+        specs = [spec for component in source['components']
+                 for spec in index_specs(source, fields, architecture='amd64', component=component)
+                 ]
         if any(spec['by_hash'] for spec in specs) and fields.get('Acquire-By-Hash') != 'yes':
             raise CatalogError('required by-hash index is unavailable')
         names = set()
