@@ -447,13 +447,13 @@ root that is not mounted.
 
 ## systemd-boot and composefs cells
 
-Status: proven without `fishermand` in run
-[53076997948](https://github.com/tuna-os/tunaOS/actions/runs/53076997948)
-and with it, at `ad7f032c`, in run
-[53121167314](https://github.com/tuna-os/tunaOS/actions/runs/53121167314)
-(both `marlin:gnome`, USB, TPM, no Secure Boot, 2027-01-01): all six records pass,
-with switch, upgrade and both rollbacks (tunaOS#6497). Read from the job logs; the
-pictures were not opened.
+Status: `unproven`, because nobody opened the pictures. The job logs of two runs
+show that all six records pass, with switch, upgrade and both rollbacks
+(tunaOS#6497). Without `fishermand`: run
+[53076997948](https://github.com/tuna-os/tunaOS/actions/runs/53076997948).
+With it, at `ad7f032c`: run
+[53121167314](https://github.com/tuna-os/tunaOS/actions/runs/53121167314).
+Both are `marlin:gnome`, USB, TPM, no Secure Boot, 2027-01-01.
 
 - **Filesystem.** A composefs root on btrfs needs a kernel with the fs-verity fix
   254e15591ee4: 7.3.8 or later in 7.3, or 7.4-rc2. `images.json` can be older than
@@ -468,8 +468,9 @@ pictures were not opened.
 - **Boot files.** The medium has no `/boot`. `medium-migrate-finish` copies the ESP
   only, and removes `EFI/Linux/medium-live` and the live entry. An entry with no
   `root=` stays as it is: systemd-gpt-auto-generator finds the LUKS volume.
-- **fishermand** still copies the medium on these cells, and the person restarts.
-  It changes after a VM run has passed.
+- **fishermand** moves the live system on a seed medium of these cells, with no
+  restart. On every other medium of these cells it copies the medium, and the person
+  restarts.
 
 ```bash
 gh workflow run image-installer.yml --ref main -f cell=marlin:gnome \
