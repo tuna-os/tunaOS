@@ -50,6 +50,11 @@ FROM ${BASE_IMAGE} AS base
 # its install when an sshd.service exists, and wolffish ships its own unit
 # (system_files_overrides/wolffish, because Wolfi's package has none).
 #
+# fontconfig and ttf-dejavu are for the disk passphrase prompt. plymouth draws
+# its words in the initramfs, which is built in this base, before a desktop
+# brings any font. Without them plymouth-set-theme.sh finds no fc-match and no
+# font, and the prompt has no text (Build Wolffish run 52932097536, #5842).
+#
 # The repository's key ships inside the repository image. The digest pin on
 # that image (`wolfi-packages`) is what makes the key trusted.
 RUN --mount=type=bind,from=wolfi-packages,source=/repository,target=/run/wolfi-packages \
@@ -65,7 +70,7 @@ RUN --mount=type=bind,from=wolfi-packages,source=/repository,target=/run/wolfi-p
       e2fsprogs e2fsprogs-extra xfsprogs dosfstools \
       cryptsetup device-mapper tpm2-tss posix-libc-utils gzip cpio xz zstd \
       skopeo podman openssh-server \
-      plymouth networkmanager \
+      plymouth fontconfig ttf-dejavu networkmanager \
       linux linux-firmware bootc ostree dracut; \
     rm -f /etc/apk/keys/tunaos-wolfi.rsa.pub; \
     test -s "$(ls -d /usr/lib/modules/*/ | head -1)vmlinuz"; \
@@ -206,6 +211,9 @@ RUN --mount=type=bind,from=context,source=/,target=/run/context set -eu; \
     lsinitrd "$IMG" > /tmp/initramfs.list; \
     for lib in libtss2-esys.so.0 libtss2-rc.so.0 libtss2-mu.so.0 libtss2-tcti-device.so.0; do \
       grep -qE "/${lib}( |\$)" /tmp/initramfs.list || { echo "ERROR: initramfs has no ${lib}: systemd-cryptsetup cannot reach the TPM (wolffish names it in dracut-config.sh)" >&2; exit 1; }; \
+    done; \
+    for item in 'plymouth/label(-pango|-freetype)?[.]so' 'bin/fc-match' 'etc/fonts/fonts[.]conf' 'usr/share/fonts/.*[.](ttf|otf)'; do \
+      grep -qE "${item}( |\$)" /tmp/initramfs.list || { echo "ERROR: initramfs has no ${item}: plymouth draws the disk passphrase prompt without words (see plymouth-set-theme.sh above)" >&2; exit 1; }; \
     done; \
     rm -f /tmp/initramfs.list
 
