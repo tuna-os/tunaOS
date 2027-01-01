@@ -1913,7 +1913,7 @@ upstream_track = "experimental"
 # not a rebuild of an existing one. Read docs/HUMMINGBIRD.md before
 # reasoning about what its package set should contain.
 description = "Fedora Hummingbird (hardened rolling Rawhide fork, bootc)"
-base_image = "quay.io/hummingbird-community/bootc-os:latest@sha256:c2745391d7b7c38c939a852ae4bda6b89566bd74e7f3019053c6ff9691abc8ee"
+base_image = "quay.io/hummingbird-community/bootc-os:latest@sha256:a5296f05bb099e4ccdd0362948ca1ab9bb9893b4886f07a20f768195df083f86"
 # amd64 only, because aarch64 has nothing to build FROM yet: the base
 # stage's mandatory xfsprogs guard (build_scripts/10-base-packages.sh) has
 # no repository that can satisfy it on arm64, so every hummingbird arm64
@@ -2176,7 +2176,7 @@ description = "Based on Gentoo Linux (source-based)"
 # while the Containerfile built from the pinned digest, so the pre-pull
 # fetched an image the build never used and the workaround silently did
 # nothing for guppy. Keep the two in lockstep when bumping.
-base_image = "docker.io/gentoo/stage3:latest@sha256:930b63ce3fac2e635f2ca26487b96412555f8a04f3b84c587133220b860de3d6"
+base_image = "docker.io/gentoo/stage3:latest@sha256:b9fdc2fde5005e888c7a1a04bd788c5c92dc542625bd46429e82e83c0ab099e3"
 # Friendly alias: same digest also published as ghcr.io/tuna-os/<alias>:<flavor>
 aliases = ["gentoo"]
 platforms = ["linux/amd64"]
@@ -2707,7 +2707,7 @@ branding = { accent = "#6226FB", gnome_accent = "purple", base = "Wolfi", homage
 upstream_track = "rolling"
 description = "Based on Wolfi (Chainguard's rolling glibc distribution)"
 experimental = true
-base_image = "cgr.dev/chainguard/wolfi-base:latest@sha256:046a67617955321254c25dcffa15f1e0d237249e244286edebf0e3a4ea526a22"
+base_image = "cgr.dev/chainguard/wolfi-base:latest@sha256:74d536b01031e1db25591bbad60e580f3cd971931b0137514156327da6b1ab3b"
 aliases = ["wolfi"]
 platforms = ["linux/amd64"]
 

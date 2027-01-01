@@ -385,6 +385,17 @@ log does not carry the live kernel command line, and no step logs the image's
 file generation, or a fallback when `mksquashfs -pf` aborts) or in a newer
 `squashfs-tools` on the runner; it is not yet decided which.
 
+That run used the `tacklebox` pin `2f57899d6fd5923c494fe7597fcd8dae53b32f57`
+([tacklebox#628](https://github.com/tuna-os/tacklebox/pull/628)), which logs the
+labelling lines without `--verbose` too. A later run at the same pin, scheduled
+`iso-e2e.yml` run
+[52343180343](https://github.com/tuna-os/tunaos/actions/runs/52343180343)
+(`albacore:gnome`), reports the same `mksquashfs` 4.6.1 abort in its
+annotations. Both ran the squash script, so neither was a squashfs cache hit.
+With `--verbose` the log also holds the script's source, which quotes each
+message. `scripts/check-offline-store-verify.sh` and the `Keep the SELinux build
+lines` step skip those source lines (`>>"$PF.report"`).
+
 The browser and Media Writer engine (tacklebox `cmd/purebuild`) does write a
 receipt. It names an OCI layout at `/run/initramfs/live/OCI`, which is `/OCI` on
 the ISO, and its `LiveOS/<id>.rootfs.sfs` is an EROFS image. For a root with a
