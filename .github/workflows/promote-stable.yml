@@ -135,7 +135,7 @@ jobs:
       # does not, so it never waits on PyPI.
       - name: Install PyYAML
         if: steps.mode.outputs.command == 'evaluate'
-        run: python3 -m pip install --quiet pyyaml --break-system-packages
+        run: python3 -m pip install --quiet --break-system-packages --require-hashes -r requirements-yaml.txt
 
       - name: Evaluate every cell
         if: steps.mode.outputs.command == 'evaluate'
