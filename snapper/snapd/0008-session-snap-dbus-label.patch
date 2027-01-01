@@ -1,0 +1,54 @@
+Snapper: lsm_get_self_attr for the dbus-daemon of a session snap.
+
+Applies to canonical/ubuntu-core-desktop-snapd at
+f28d67970c715f6ff63223011304ceb3d3dc0340 (snapd snap 2.76.3+gf28d679), after
+0007.
+
+The strict xfce-desktop-session of run 53019784619 (issue #5608) did not
+start. serial.log:
+  SECCOMP comm="dbus-daemon" syscall=459 code=0x50000
+  dbus-daemon: Failed to start message bus: Error getting AppArmor context of
+  bus: Operation not permitted
+  dbus-run-session: dbus-daemon exited with code 1
+
+459 is lsm_get_self_attr, which reads the caller's own security attributes.
+libapparmor falls back to /proc only on ENOSYS, and seccomp returns EPERM.
+snapd grants the same call in its system-observe, cups-control and pulseaudio
+interfaces, which give much more than this.
+
+A rule in the wayland permanent slot applies to every app snap with a wayland
+slot.
+
+The seccomp calls that labwc makes (141, 203) stay refused: labwc runs on
+after them.
+
+Not proven: no strict session has run with this rule.
+
+diff --git a/interfaces/builtin/wayland.go b/interfaces/builtin/wayland.go
+index 7d497ca..a5f44ed 100644
+--- a/interfaces/builtin/wayland.go
++++ b/interfaces/builtin/wayland.go
+@@ -117,6 +117,9 @@ accept
+ accept4
+ # for udev
+ socket AF_NETLINK - NETLINK_KOBJECT_UEVENT
++# A session snap runs its own dbus-daemon, which reads its AppArmor label with
++# this call. libapparmor does not fall back to /proc on EPERM.
++lsm_get_self_attr
+ `
+ 
+ const waylandConnectedSlotAppArmor = `
+diff --git a/interfaces/builtin/wayland_test.go b/interfaces/builtin/wayland_test.go
+index 0ffeda2..358e494 100644
+--- a/interfaces/builtin/wayland_test.go
++++ b/interfaces/builtin/wayland_test.go
+@@ -201,6 +201,9 @@ func (s *WaylandInterfaceSuite) TestSecCompOnCore(c *C) {
+ 	c.Assert(err, IsNil)
+ 	c.Assert(seccompSpec.SecurityTags(), DeepEquals, []string{"snap.wayland.app1"})
+ 	c.Assert(seccompSpec.SnippetForTag("snap.wayland.app1"), testutil.Contains, "listen\n")
++	// The private dbus-daemon of a session snap asks libapparmor for its
++	// label with this call, and ends when seccomp refuses it.
++	c.Assert(seccompSpec.SnippetForTag("snap.wayland.app1"), testutil.Contains, "\nlsm_get_self_attr\n")
+ }
+ 
+ func (s *WaylandInterfaceSuite) TestUDev(c *C) {

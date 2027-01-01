@@ -12,6 +12,8 @@ medium, which the seed keeps unchanged.
 Env (for tests): MIGRATE_SCRIPT, MIGRATE_RUN, MIGRATE_POLL (seconds).
 """
 
+import errno
+import fcntl
 import json
 import os
 import re
@@ -25,6 +27,10 @@ SCRIPT = os.environ.get("MIGRATE_SCRIPT", "/usr/libexec/medium-migrate-btrfs")
 RUN_DIR = os.environ.get("MIGRATE_RUN", "/run")
 POLL = float(os.environ.get("MIGRATE_POLL", "1"))
 MAX_MESSAGE = 65536
+LIVE_ROOT = "/var"  # writable; /sysroot is not
+# linux/btrfs.h
+BTRFS_IOC_DEV_INFO = 0xD000941E
+BTRFS_IOC_FS_INFO = 0x8400941F
 STEPS = ("add_target", "remove_sprout", "copy")
 
 SERVICE_IDL = """# The Varlink service interface
@@ -95,11 +101,32 @@ def seed_bytes():
 
 
 def target_bytes(target):
-    """Bytes allocated on the target so far."""
-    for used, path in re.findall(r"\bused\s+(\d+)\s+path\s+(\S+)", output("btrfs", "filesystem", "show", "--raw", "/var")):
-        if os.path.realpath(path) == os.path.realpath(target):
-            return int(used)
-    return 0
+    """Bytes allocated on the target so far. OSError when they cannot be read.
+
+    Not `btrfs filesystem show`: it opens every btrfs mount and fails when a
+    system extension covers /usr (run 51563357760), so the bar stood still.
+    These ioctls open only the live root."""
+    fd = os.open(LIVE_ROOT, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        info = bytearray(1024)
+        fcntl.ioctl(fd, BTRFS_IOC_FS_INFO, info)
+        max_id = struct.unpack_from("=Q", info)[0]
+        for devid in range(1, max_id + 1):
+            # struct btrfs_ioctl_dev_info_args: devid, uuid[16], bytes_used, ..., path[1024]
+            dev = bytearray(4096)
+            struct.pack_into("=Q", dev, 0, devid)
+            try:
+                fcntl.ioctl(fd, BTRFS_IOC_DEV_INFO, dev)
+            except OSError as exc:
+                if exc.errno == errno.ENODEV:  # a removed device leaves a gap
+                    continue
+                raise
+            path = os.fsdecode(bytes(dev[3072:]).partition(b"\0")[0])
+            if os.path.realpath(path) == os.path.realpath(target):
+                return struct.unpack_from("=Q", dev, 24)[0]
+    finally:
+        os.close(fd)
+    raise OSError(f"{target} is not a device of {LIVE_ROOT}")
 
 
 class Migration:
@@ -168,10 +195,21 @@ class Migration:
             self.update(step="done", progress=100)
 
     def poll(self, target, total, copied):
+        if not total:
+            print("medium-migrate-varlink: no progress: the bytes of the seed cannot be read", flush=True)
+        logged = False
         while total and not copied.wait(POLL):
-            if self.step == "copy":
-                # Allocation runs ahead of the data, so 100 waits for the end.
-                self.update(progress=min(99, target_bytes(target) * 100 // total))
+            if self.step != "copy":
+                continue
+            try:
+                moved = target_bytes(target)
+            except OSError as exc:
+                if not logged:
+                    print(f"medium-migrate-varlink: no progress: {exc}", flush=True)
+                logged = True
+                continue
+            # Allocation runs ahead of the data, so 100 waits for the end.
+            self.update(progress=min(99, moved * 100 // total))
 
     def watch(self):
         """Yield (step, progress) at each change; the last one is step done."""

@@ -117,8 +117,11 @@ Ideas from their issue list, not yet in TunaOS:
   without a TPM asks for the passphrase at every boot. Check that the layout
   from the installer reaches the initramfs prompt.
   Status: unproven. The installer e2e record now lists `rd.vconsole.*` from the
-  kernel command line and the keymap files inside the initramfs (tunaOS#5090).
-  A picture of the prompt typed with a non-US layout is still needed.
+  kernel command line and the keymap files inside the initramfs, and stage 6 of
+  a no-TPM install fails when a non-US layout of the live session is not in the
+  installed `vconsole.conf` and initramfs (tunaOS#5090). The harness does not
+  choose a non-US layout yet, so that check is not run on a real install. A
+  picture of the prompt typed with a non-US layout is still needed.
 
 Already done here: one script with per-desktop functions
 (`manifests/desktops/*.yaml`), and the display manager of each desktop
@@ -409,15 +412,18 @@ runs.
   the logo with `branding_assets()` in `scripts/lib/tunaos_config.py`. GNOME
   gets the wallpaper, the accent colour and the logo of the login screen. The
   logo also replaces the Ubuntu logo on the dock button. KDE gets the accent
-  colour. A fork changes these items in `tunaos.toml` only. Other marks need
-  a rebuild of a snap. They are the rest of the Yaru icons, the wizard text
-  ("Welcome to Ubuntu") and the session name `ubuntu`.
+  colour. Each in-house session snap (`xfce`, `cosmic`, `niri`, `tuna`,
+  `pantheon`) also receives its generated wallpaper, accent colour and logo when
+  `seed_overlay` packs it through `unasserted`. A fork changes these items in
+  `tunaos.toml` only. Other marks need a rebuild of a snap. They are the rest
+  of the Yaru icons, the wizard text ("Welcome to Ubuntu") and the session name
+  `ubuntu`.
 - Core manages the kernel and boot assets through the model. On Snapper,
   `bootc upgrade` replaces them.
 - The first boot of a GNOME release image written with `bootc install` (#6008),
   from run 52939629567 (pull request build, 4 vCPU, 6 GB). A report-only check
-  (`snapper/ci.sh firstboot`, keys in `snapper/firstboot-steps.txt`) runs on
-  pull requests that match the path list in `build-snapper.yml`. The picture
+  (`snapper/ci.sh firstboot`, keys in `snapper/firstboot-steps.txt`) runs in
+  merge-queue entries that match the path list in `build-snapper.yml`. The picture
   names are files in `evidence/firstboot/`.
   - Proven: the first start shows a progress screen (`001-0020s-boot` to
     `021-0421s-boot`). Its last line, "Starting the desktop", does not change
@@ -463,6 +469,8 @@ The design:
 | Selection | The `desktop_specs` table of `snapper/ci.sh`: `LOCAL_SNAPS`, `SESSION` and `SESSION_PROCESS` for each desktop. The list of desktops is the `snapper` record in `tunaos.toml`. |
 | Session start | `bootcify.sh` points the session shim of the base (`/usr/bin/gnome-session`) at the wrapper of the base, `core-desktop-session-wrapper.sh <snap> <type>`. The GDM session file keeps the name `ubuntu.desktop`, because GDM falls back to that name for an account without a session (run 48222990351). The session does not register with GDM, so `gdm-wayland-session` registers it. The image adds two rules to the `gdm` AppArmor profile of the base for that call (run 48302589823). |
 | Gate | The boot and live gates wait for `SESSION_PROCESS`, the process of this desktop only. A fall back to another desktop fails the gate. |
+| Picture | The boot gate compares the picture of the session with the wallpaper from the config (`snapper/session_gate.py`). For Xfce, COSMIC, Niri and Pantheon it fails when the wallpaper or the panel is not on the screen. For the others it only reports the numbers. The job log has a brightness map of the picture. |
+| Display of Niri | niri skips software renderers. So the boot gate gives its guest a virgl GPU, which runs on the software renderer of the hosted runner. The lifecycle and live tests check the process only. |
 
 Why `--destructive-mode` on the runner:
 
@@ -491,7 +499,7 @@ Status of each desktop:
 
 | Desktop | Snap | Payload | Status |
 | :--- | :--- | :--- | :--- |
-| Xfce | `xfce-desktop-session` | Xfce 4.20 and `labwc` from the Ubuntu 26.04 archive | The `devmode` snap passed the boot gate, the lifecycle test and the live boot (run 48433508870); the picture shows the panel, the desktop icons and the dock, with no wallpaper. With the `strict` snap the session did not start (run 53019784619, the latest), so the snap is `devmode` (#5608). |
+| Xfce | `xfce-desktop-session` | Xfce 4.20 and `labwc` from the Ubuntu 26.04 archive | The `devmode` snap passed the boot gate, the lifecycle test and the live boot (run 48433508870); the picture shows the panel, the desktop icons and the dock, with no wallpaper. The snap is now `strict`, which is unproven: no gate has passed with it (#5608). |
 | Niri | `niri-desktop-session` | niri 26.04, built with `cargo` from the upstream tag (Ubuntu 26.04 does not ship it), and `waybar`, `fuzzel` and `foot` from the archive | The boot gate, the lifecycle test and the live boot pass (run 48433508870). They check the compositor process. niri skips software EGL renderers, so a runner without a GPU shows no display, as in the Icefish job without a GPU. Display: unproven. |
 | COSMIC | `cosmic-desktop-session` | COSMIC 1.12, the packages that System76 builds for Ubuntu 26.04 from the pop-os `debian/` packaging (`apt.pop-os.org/release`, suite `resolute`) | Proven: the boot gate, the lifecycle test and the live boot pass (runs 48401106450 and 48433508870). The picture shows the panel and the dock. |
 | Tuna | `tuna-desktop-session` | `tuna-desktop` 1.0.0~beta.3, which the package factory builds for Ubuntu 26.04 (the `ubuntu` apt repository of the `tuna` desktop in `tunaos.toml`) | Proven: the boot gate, the lifecycle test and the live boot pass (runs 48401106450 and 48433508870). The picture shows the shell overview. |
@@ -500,10 +508,11 @@ Status of each desktop:
 
 Limits of the first in-house snaps:
 
-- The in-house session snaps are `devmode`; `strict` is still to do (#5608).
-  The latest `strict` Xfce session, with every AppArmor line of the `devmode`
-  record answered, did not start in 30 minutes (run 53019784619). The gates of
-  the other desktops passed. The cause is not known. See
+- The Xfce snap is `strict`, which is unproven until `gate (xfce)` passes. The
+  other in-house session snaps are `devmode` (#5608). The `strict` Xfce session
+  of run 53019784619 did not start: seccomp refused `lsm_get_self_attr` to the
+  private `dbus-daemon`, so the session had no bus.
+  `snapper/snapd/0008-session-snap-dbus-label.patch` grants that call. See
   [the record](ci-troubleshooting/failures/5608-xfce-strict-session-gate.md#strict-run-53019784619-did-not-start).
 - An earlier `strict` Xfce session did not start. Run 52425515838, with
   `login-session-observe` connected, logged `Backend 'logind' failed to open
@@ -540,7 +549,7 @@ Limits of the first in-house snaps:
 - The record of run 53002465231 has one AppArmor line left, `/dev/udmabuf`,
   which Mesa's software renderer opens.
   `snapper/snapd/0007-session-snap-udmabuf.patch` adds its AppArmor rule and
-  udev tag. The three seccomp calls are not answered. See
+  udev tag. It answered none of the three seccomp calls. See
   [the record](ci-troubleshooting/failures/5608-xfce-strict-session-gate.md#record-of-run-53002465231-after-the-sources-were-removed).
 - The boot gate fails on a strict session's AppArmor denials. `snapper-report`
   prints every `apparmor="DENIED"` line of the session snap's profiles in
@@ -559,3 +568,27 @@ Limits of the first in-house snaps:
   is the GNOME wizard. These images seed the GNOME snaps for them.
 - Each session runs on a private session bus. The user bus of the host does not
   see the services in the session snap.
+
+### Architecture support (`arm64`)
+
+`snapper/ci.sh`, `snapper/Containerfile`, `snapper/payload.sh`,
+`snapper/medium-payload.sh`, `snapper/bootcify.sh`, `snapper/runner-setup.sh`,
+and `snapper-report` support both `amd64` and `arm64` (selected by `ARCH` or
+`uname -m`). Each in-house session recipe (`snapper/snaps/*/snap/snapcraft.yaml`)
+declares both `amd64` and `arm64` platforms. On `arm64`, `snapper/ci.sh snaps`
+rewrites the Ubuntu archive URL to `ports.ubuntu.com/ubuntu-ports`. The
+`snaps` and `build` stages build for the host, so `ARCH` must match it. The
+in-house snaps pack on an Ubuntu 26.04 host only (`--destructive-mode`).
+
+The image names one serial console for each architecture in
+`usr/lib/bootc/kargs.d/`: `ttyS0` on `x86_64`, `ttyAMA0` on `aarch64`. The
+`arm64` QEMU machine gets a USB keyboard for the first-boot keys.
+
+Limits on `arm64`:
+
+- **KDE stays `amd64`-only.** Upstream `kf6-core26` and `plasma-core-desktop`
+  dropped `arm64`, so `snapper/ci.sh` refuses `DESKTOP=kde` when `ARCH=arm64`.
+- **Missing KVM on CI runners.** `.github/workflows/build-snapper.yml` still runs on
+  `ubuntu-26.04` (`amd64`), because GitHub-hosted `arm64` runners lack `/dev/kvm`
+  for the QEMU boot, lifecycle, and live gates. Native `arm64` VM boots remain
+  unproven in CI.

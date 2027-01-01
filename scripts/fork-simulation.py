@@ -41,6 +41,7 @@ EXCLUDED = {
     "build-toolchain.yml": "builds the bootc toolchain tarballs without publishing; the login and push steps are guarded off on pull_request and checkout does not persist credentials",
     "check-download-checksums.yml": "read-only download verification; no secret or write path",
     "coverage-upload.yml": "uploads one coverage report to Codecov and runs no repository code; a fork gets no OIDC token, and the static fork-safety test covers that",
+    "sigpolicy-vm.yml": "installs and boots a multi-gigabyte published image under KVM",
     "corral-boot-gate.yml": "boots two multi-gigabyte published images under KVM",
     "guppy-pantheon-image-probe.yml": "multi-hour uncached guppy:pantheon image build; read-only token, no secret, never publishes",
     "guppy-pantheon-overlay-probe.yml": "multi-hour Portage build in the Gentoo stage3; read-only token, no secret, never publishes",

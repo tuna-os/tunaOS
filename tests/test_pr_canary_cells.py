@@ -64,18 +64,17 @@ def test_every_canary_cell_is_a_built_amd64_cell_published_under_its_own_name():
         assert not variant.get("tag_suffix"), cell
 
 
-def test_the_canary_runs_on_pull_requests_only_and_never_publishes():
+def test_the_canary_runs_before_the_merge_only_and_never_publishes():
     doc = workflow()
-    assert set(doc.get("on", doc.get(True))) == {"pull_request"}
+    # workflow_call: merge-queue-builds.yml.
+    assert set(doc.get("on", doc.get(True))) == {"pull_request", "workflow_call"}
     detector = doc["jobs"]["tuna_build_inputs"]
     assert detector["outputs"]["canary"] == "${{ steps.filter.outputs.canary }}"
     assert "canary-cell-inputs.sh" in detector["steps"][-1]["run"]
     job = canary_job()
     assert job["needs"] == "tuna_build_inputs"
-    assert job["if"] == (
-        "github.event_name == 'pull_request' && "
-        "needs.tuna_build_inputs.outputs.canary == 'true'"
-    )
+    # The detector's own condition picks the events; skipped, it has no outputs.
+    assert job["if"] == "needs.tuna_build_inputs.outputs.canary == 'true'"
     assert job["uses"] == "$/.github/workflows/reusable-build-image.yml"
     assert "secrets" not in job
     assert job["strategy"]["fail-fast"] is False
@@ -91,7 +90,7 @@ def test_the_pr_path_runs_the_desktop_contract_on_the_built_image():
     names = [s.get("name") for s in steps]
     step = steps[names.index("Desktop contract (PR gate)")]
     assert "inputs.pr-desktop-contract" in step["if"]
-    assert "github.event_name == 'pull_request'" in step["if"]
+    assert """contains(fromJSON('["pull_request","merge_group"]'), github.event_name)""" in step["if"]
     assert step["run"] == "scripts/verify-desktop-contract.sh"
     assert step["env"]["TEST_IMAGE"] == (
         "localhost/${{ inputs.image-variant }}:${{ inputs.default-tag }}"
@@ -231,7 +230,7 @@ def test_workflow_uses_one_selector_without_narrowing_the_family_canaries():
     assert "tuna-pr-build-inputs.sh --variants" in run
     assert ".previous_filename // empty" in run  # renamed-away inputs count too
     assert detector["steps"][-1]["env"]["TUNA_PR_BASE_SHA"] == (
-        "${{ github.event.pull_request.base.sha }}"
+        "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}"
     )
     tuna = jobs["tuna_pr_images"]
     assert tuna["strategy"]["matrix"]["variant"] == (

@@ -184,7 +184,8 @@ def apply(root, esp, mapping, luks_uuid=None, tpm2=False, dry_run=False):
             write(p, drop_loader_default(p.read_text(), live_ids or ["medium-live"]))
 
     for rel in ("etc/fstab", "etc/crypttab"):
-        for p in sorted(root.glob(f"ostree/deploy/*/deploy/*/{rel}")) + [root / rel]:
+        deployed = [*root.glob(f"ostree/deploy/*/deploy/*/{rel}"), *root.glob(f"state/deploy/*/{rel}")]
+        for p in [*sorted(deployed), root / rel]:
             if p.is_file():
                 text = p.read_text()
                 new = rewrite_uuids(text, mapping)

@@ -36,8 +36,13 @@ else
 	echo "::notice::no LiveOS/store.squashfs.img in ${iso}; no offline-store layers to verify"
 fi
 
-labels="$(grep -aF -e 'squashfs carries SELinux labels' -e 'selinux-pseudo failed' \
-	-e 'mksquashfs -pf rejected' "$log" || true)"
+# --verbose also prints the squash script's source, which quotes each message.
+# Those lines write to "$PF.report"; they are not results (tunaOS#6243).
+# shellcheck disable=SC2016 # "$PF.report" is literal text in the log.
+labels="$(grep -avF '>>"$PF.report"' "$log" |
+	grep -aF -e 'squashfs carries SELinux labels' -e 'selinux-pseudo failed' \
+		-e 'mksquashfs -pf rejected' -e 'no SELinux labels for this squashfs' \
+		-e 'selinux pseudo file:' || true)"
 if [[ -n "$labels" ]]; then
 	notice_matches "$labels"
 else

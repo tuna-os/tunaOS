@@ -1,0 +1,147 @@
+# The one entry workflow for the heavy image builds and VM tests of a
+# merge-queue entry. They ran on every pull request push; here they run once,
+# on the tree that merges, and only for the inputs the entry changes.
+#
+# The queue waits for required checks only, so this workflow reports the
+# required context `gnome-setup series builds` on merge-queue entries: the
+# `gate` job below needs the Icefish and Tuna builds, and fails if one failed.
+# Snapper is advisory: the gate does not need it. On pull requests
+# pr.yml reports that context. A new required context would need a ruleset
+# change; until then the name covers more than it says.
+#
+# A fork's code does not get these builds' write token: when the entry, or one
+# ahead of it, comes from a fork, the three builds are skipped (the fork's
+# pull request already built with a read-only token). They are also skipped
+# when the queue cannot be read. This guards against mistakes only: the queue
+# runs the workflows of the entry's own head, so review a fork's changes under
+# .github/ before you queue it.
+#
+# The gated jobs must end within the queue's check_response_timeout (180 minutes),
+# runner waits included.
+name: Merge queue builds
+
+on:
+  merge_group:
+    types: [checks_requested]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: merge-queue-builds-${{ github.ref }}
+
+jobs:
+  changes:
+    # A failed path detection leaves those outputs empty, which builds. A
+    # `trusted` that is not `true` builds nothing.
+    name: Detect changed build inputs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      trusted: ${{ steps.trust.outputs.trusted }}
+      icefish: ${{ steps.decide.outputs.icefish }}
+      snapper: ${{ steps.decide.outputs.snapper }}
+      tuna: ${{ steps.decide.outputs.tuna }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          # The merge commit and its first parent, the base of the entry.
+          fetch-depth: 2
+      # The entry's code holds every pull request at or ahead of it in the
+      # queue. Its own number is in the branch name:
+      # gh-readonly-queue/<base>/pr-<number>-<sha>.
+      - name: Check that no fork code is in the entry
+        id: trust
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.event.merge_group.head_ref }}
+          BASE_REF: ${{ github.event.merge_group.base_ref }}
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC2016 # GraphQL variables, not shell
+          query='query($owner: String!, $name: String!, $branch: String!) {
+            repository(owner: $owner, name: $name) { mergeQueue(branch: $branch) {
+              entries(first: 100) { nodes { position pullRequest { number isCrossRepository } } } } } }'
+          trusted=false
+          for attempt in 1 2 3; do
+            if answer="$(gh api graphql -f query="$query" -f owner="${GITHUB_REPOSITORY%/*}" \
+              -f name="${GITHUB_REPOSITORY#*/}" -f branch="${BASE_REF#refs/heads/}")" \
+              && trusted="$(python3 .github/scripts/queue-trusted.py "${HEAD_REF}" <<<"${answer}")"; then
+              break
+            fi
+            trusted=false
+            sleep $((attempt * 10))
+          done
+          if [[ "$trusted" != true ]]; then
+            echo "::warning::Heavy builds skipped: fork code is in this queue entry, or the queue could not be read."
+          fi
+          echo "trusted=${trusted}" | tee -a "${GITHUB_OUTPUT}"
+      - name: Decide which builds the entry touches
+        id: decide
+        env:
+          BASE: ${{ github.event.merge_group.base_sha }}
+        run: |
+          set -euo pipefail
+          python3 -m pip install -q --require-hashes -r requirements-yaml.txt 2>/dev/null || true
+          changed="$(git diff --name-only --no-renames "${BASE}" HEAD)"
+          for build in icefish:build-icefish snapper:build-snapper tuna:tuna-pr-images; do
+            relevant="$(python3 .github/scripts/queue-relevant.py ".github/workflows/${build#*:}.yml" <<<"${changed}")"
+            echo "${build%:*}=${relevant}" | tee -a "${GITHUB_OUTPUT}"
+          done
+
+  gnome-setup:
+    permissions:
+      contents: read
+    uses: $/.github/workflows/gnome-setup-series.yml
+
+  # The calls grant what the called jobs declare, or the run does not start.
+  # No secrets are passed, and every publish step refuses merge_group.
+  icefish:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.trusted == 'true' && needs.changes.outputs.icefish != 'false' }}
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    uses: $/.github/workflows/build-icefish.yml
+
+  # Advisory (flaky inputs from outside): not in `gate.needs`.
+  snapper:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.trusted == 'true' && needs.changes.outputs.snapper != 'false' }}
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    uses: $/.github/workflows/build-snapper.yml
+
+  tuna:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.trusted == 'true' && needs.changes.outputs.tuna != 'false' }}
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      actions: write
+      pull-requests: read
+    uses: $/.github/workflows/tuna-pr-images.yml
+
+  # The required context. Skipped (passes) unless a build failed or was
+  # cancelled. `always()`: a cancelled entry must not pass by skipping.
+  gate:
+    name: gnome-setup series builds
+    needs: [changes, gnome-setup, icefish, tuna]
+    if: ${{ always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - name: Report the failed builds
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | select(.value.result | IN("success","skipped") | not) | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          exit 1

@@ -442,6 +442,32 @@ is unproven.**
   `SecureBoot` values come from the stage records only.
 - Both runs used QEMU with OVMF. Real hardware: not run.
 
+### Pin `cff1c01d` and the installers on Rune (#6597)
+
+This is the first pin with tuna-os/fisherman#618. Read from the job logs only.
+**Nobody opened the pictures, so these three rows are unproven.**
+
+| | `flounder:kde` | `flounder:xfce` | `flounder:kde` |
+|---|---|---|---|
+| Run (2027-01-01, `publish=false`) | 53069414381 | 53081138656 | 53121029961 |
+| Commit | `64045910` | `6bbcce2c` | `main` at `5314c61b` |
+| Installer on screen | the older KDE Flatpak | XFCE on Rune, `1c8d562a` | KDE on Rune, `3ea40eed` |
+| Stage records, with a TPM | 7/7 `pass` on USB and CD | 7/7 `pass` on USB and CD | 7/7 `pass` on USB and CD |
+| `SecureBoot`, live and installed | 1 and 1 on both lanes | 1 and 1 on both lanes | 1 and 1 on both lanes |
+
+- The installed ESP is the same on all six lanes: `EFI/BOOT/BOOTX64.EFI` is shim
+  (sha256 `e103c5d0...`), and `EFI/BOOT/grubx64.efi` is systemd-boot (sha256
+  `762e8f8a...`, the same file as `EFI/systemd/systemd-bootx64.efi`).
+- The runs read no firmware boot entry. So they do not show that an entry starts
+  shim; the disk can also start from `EFI/BOOT/BOOTX64.EFI`.
+- Limit: the medium has the same two files on its own ESP, and
+  run 51487071813 passed before #618. So these runs do not show that the new
+  step of `fishermand` wrote them.
+- All three have the known failed units of #5976. `flounder:xfce` has one more,
+  `tunaos-branding-contract.service`, with no issue yet.
+- Real hardware: not run. Updates of shim on the installed system are not
+  covered.
+
 - Run 51235381040 (`albacore:gnome`) had this input on, but it stopped in
   `Prepare host`, before the medium was built. So it says nothing about the
   boot chain.
@@ -457,7 +483,9 @@ With the input on:
 - The harness reads the `SecureBoot` EFI variable in the guest, in the live
   session and again in the installed system. Stage 1 or stage 5 fails when the
   value is not 1 or cannot be read. `secure_boot` in `<boot>-stages.json` holds
-  both values, and `secure_boot` in `results.json` holds the mode.
+  both values. Its `esp` field names shim and systemd-boot on the installed ESP
+  and the firmware boot entries; it is evidence and fails no stage.
+  `secure_boot` in `results.json` holds the mode.
 - The run never publishes.
 - The run has no virgl, because that path boots firmware with no Secure Boot
   store. A cell whose compositor needs virgl (COSMIC, niri) can fail for that

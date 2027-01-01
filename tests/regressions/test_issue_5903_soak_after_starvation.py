@@ -71,7 +71,8 @@ class World:
         self.today = today
         now = datetime.combine(day(today), datetime.min.time(), tzinfo=UTC) + timedelta(hours=6)
         lifecycle = ps.Lifecycle("1", day(today), {CELL.name: {"amd64": lifecycle_result}})
-        facts = ps.Facts(list(blockers), ps.Sweep({}), "", lifecycle, "")
+        facts = ps.Facts(list(blockers), ps.Sweep({}), "", lifecycle, "",
+                         {"desktop": 2, "lifecycle": 8})
         return ps.evaluate(CELL, now, facts), now
 
 

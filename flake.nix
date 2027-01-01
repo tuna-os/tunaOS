@@ -475,6 +475,7 @@
           desktop = "gnome";
           inherit tunaos;
           inherit (self.packages.${system}) fishermand;
+          inherit (brand) projectName;
           frontend = self.packages.${system}.gnome-setup;
         };
         uupd = pkgs.callPackage "${ice}/pkgs/uupd.nix" { };

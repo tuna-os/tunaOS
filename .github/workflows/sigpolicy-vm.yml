@@ -1,0 +1,117 @@
+name: Signature policy VM test
+
+# SECURITY.md precondition 2 (#4695): in an installed VM, `bootc upgrade` and
+# `bootc switch --enforce-container-sigpolicy` accept a signed image and refuse
+# an unsigned one and one signed with another key. It signs with a throwaway
+# key and serves copies of a published image from a registry on the runner.
+# Nothing leaves the runner.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/sigpolicy-vm.yml"
+      - "scripts/sigpolicy-vm-test.py"
+      - "build_scripts/bootc/sigpolicy.sh"
+      - "build_scripts/lib/published-repositories.tsv"
+      - "icefish/ci/sign-key.sh"
+      - ".github/scripts/cosign-retry.sh"
+      - ".github/scripts/install-cosign.sh"
+      - "scripts/installed-lifecycle-pilot.py"
+      - "scripts/build-qcow2.sh"
+      - "scripts/lib/backend.sh"
+      - "system_files/usr/lib/bootc/install/00-tunaos.toml"
+
+concurrency:
+  group: sigpolicy-vm-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  sigpolicy-vm:
+    name: Signed images accepted, unsigned refused
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      IMAGE: ghcr.io/tuna-os/yellowfin
+      FLAVOR: gnome
+      REGISTRY_IMAGE: docker.io/library/registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install cosign
+        run: sudo .github/scripts/install-cosign.sh v3.1.6
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -qq
+          pkgs=(skopeo jq qemu-system-x86 qemu-utils ovmf openssh-client)
+          if ! sudo sh -c 'command -v podman' >/dev/null 2>&1; then
+            pkgs+=(podman)
+          fi
+          sudo apt-get install -y --no-install-recommends "${pkgs[@]}"
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | \
+            sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm || true
+          sudo udevadm settle
+
+      - name: Resolve the published image
+        id: resolve
+        run: |
+          set -euo pipefail
+          digest="$(skopeo inspect --no-tags --override-os linux --override-arch amd64 \
+            --format '{{.Digest}}' "docker://${IMAGE}:${FLAVOR}")"
+          echo "ref=${IMAGE}@${digest}" >> "$GITHUB_OUTPUT"
+
+      - name: Install it to a disk
+        env:
+          REF: ${{ steps.resolve.outputs.ref }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/id_ed25519
+          # build-qcow2.sh bakes ~/.ssh/id_*.pub into root's authorized_keys.
+          bash scripts/build-qcow2.sh "$REF"
+          disks=(./*.qcow2)
+          mv "${disks[0]}" installed.qcow2
+
+      - name: Copy it to a registry on the runner
+        env:
+          REF: ${{ steps.resolve.outputs.ref }}
+        run: |
+          set -euo pipefail
+          # Loopback only; QEMU user networking shows it to the VM as 10.0.2.2.
+          sudo podman run -d --name sigpolicy-registry -p 127.0.0.1:80:5000 "$REGISTRY_IMAGE"
+          timeout 60 bash -c 'until curl -fsS http://127.0.0.1:80/v2/ >/dev/null; do sleep 2; done'
+          skopeo copy --preserve-digests --dest-tls-verify=false \
+            "docker://${REF}" "docker://127.0.0.1:80/${IMAGE#ghcr.io/}:published"
+
+      - name: Upgrade and switch in the VM
+        run: |
+          accel=()
+          if [ ! -w /dev/kvm ]; then
+            echo "::warning::no /dev/kvm; the VM runs on TCG (slow)"
+            accel=(--no-kvm)
+          fi
+          python3 scripts/sigpolicy-vm-test.py "${accel[@]}" \
+            --repository "${IMAGE#ghcr.io/}" \
+            --disk installed.qcow2 --ssh-key ~/.ssh/id_ed25519 \
+            --output-dir evidence
+
+      - name: Upload the logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: sigpolicy-vm
+          path: evidence/
+          if-no-files-found: warn

@@ -30,6 +30,31 @@ mkdir -p "$W" "$EV"
 DESKTOP="${DESKTOP:-gnome}"
 VARIANT="${VARIANT:-gate}"
 BOOT_MINUTES="${BOOT_MINUTES:-30}"
+host_arch() {
+	case "$(uname -m)" in
+	x86_64) echo amd64 ;;
+	aarch64) echo arm64 ;;
+	*)
+		echo "snapper/ci.sh: unsupported host architecture $(uname -m)" >&2
+		exit 1
+		;;
+	esac
+}
+ARCH="${ARCH:-$(host_arch)}"
+case "$ARCH" in
+amd64)
+	LD_SO=/lib64/ld-linux-x86-64.so.2
+	CONSOLE=ttyS0,115200
+	;;
+arm64)
+	LD_SO=/lib/ld-linux-aarch64.so.1
+	CONSOLE=ttyAMA0,115200
+	;;
+*)
+	echo "ARCH must be amd64 or arm64 (got ${ARCH})" >&2
+	exit 1
+	;;
+esac
 case "$VARIANT" in
 gate) IMAGE="localhost/snapper:${DESKTOP}-gate" ;;
 release) IMAGE="localhost/snapper:${DESKTOP}" ;;
@@ -70,6 +95,9 @@ UCD="${UCD_DIR:-${ROOT}/ucd}" # canonical/ubuntu-core-desktop checkout (workflow
 #                    session that upstream build.sh wires
 #   SESSION_PROCESS  the process of the logged-in user that proves the
 #                    session started (the boot and live gates)
+#   PICTURE_CHECKS   what the picture of the boot gate must show
+#                    (snapper/session_gate.py); empty only reports it
+#   VIRGL            1: the boot gate gives the guest a virgl GPU
 #   UPSTREAM_SNAPS   upstream session snaps built from their own recipe at a
 #                    pinned commit (snapper/snaps/<name>/upstream.env)
 #                    instead of downloaded
@@ -89,14 +117,16 @@ gnome_specs() {
 		canonical/ubuntu-desktop-a11y:ubuntu-desktop-a11y.snap
 		chris-bainbridge/ubuntu-desktop-provision:ubuntu-desktop-init.snap
 	)
-	ARGS=(--desktop gnome --model-account-key ci/account-key.assert
+	local model="ci/ubuntu-core-desktop-26-amd64-dangerous.model"
+	[ "$ARCH" = arm64 ] && model="ci/ubuntu-core-desktop-26-arm64-amd64-dangerous.model"
+	ARGS=(--desktop gnome --arch "$ARCH" --model-account-key ci/account-key.assert
 		--base-snap snaps/core26-desktop-variant.snap --gadget-snap snaps/pc-desktop.snap
 		--snapd-snap snaps/snapd.snap
 		--snap snaps/accountsservice.snap --snap snaps/provd.snap --snap snaps/fprintd.snap
 		--snap snaps/bolt.snap --snap snaps/geoclue.snap --snap snaps/ubuntu-desktop-a11y.snap
 		--snap snaps/ubuntu-desktop-session.snap --snap snaps/gnome-desktop-runtime.snap
 		--snap snaps/pipewire.snap --snap snaps/ubuntu-desktop-init.snap
-		--model ci/ubuntu-core-desktop-26-amd64-dangerous.model)
+		--model "$model")
 }
 
 desktop_specs() {
@@ -104,6 +134,8 @@ desktop_specs() {
 	UPSTREAM_SNAPS=()
 	SESSION=""
 	APT_DESKTOP=""
+	PICTURE_CHECKS=()
+	VIRGL=0
 	case "$DESKTOP" in
 	gnome)
 		gnome_specs
@@ -116,24 +148,28 @@ desktop_specs() {
 		LOCAL_SNAPS=(xfce-desktop-session)
 		SESSION="xfce-desktop-session XFCE"
 		SESSION_PROCESS=xfce4-panel
+		PICTURE_CHECKS=(wallpaper panel)
 		;;
 	cosmic)
 		gnome_specs
 		LOCAL_SNAPS=(cosmic-desktop-session)
 		SESSION="cosmic-desktop-session COSMIC"
 		SESSION_PROCESS=cosmic-panel
+		PICTURE_CHECKS=(wallpaper panel)
 		;;
 	niri)
 		gnome_specs
 		LOCAL_SNAPS=(niri-desktop-session)
 		SESSION="niri-desktop-session niri"
-		# The compositor itself. niri skips software EGL renderers, so on a
-		# runner without a GPU it runs with no output and starts no bar (run
+		# The compositor itself. niri skips software EGL renderers, so with a
+		# plain virtio-vga it runs with no output and starts no bar (run
 		# 48401106450: "failed to initialize renderer ... software EGL
-		# renderers are skipped"); the gate proves the session, not the
-		# display, as Icefish's hosted niri job does. `[^-]` keeps out the
-		# parent's command line, "dbus-run-session ... -- niri --session".
+		# renderers are skipped"). The boot gate gives it a virgl GPU (VIRGL);
+		# the lifecycle and live tests check the process only. `[^-]` keeps
+		# out the parent's command line, "dbus-run-session ... -- niri --session".
 		SESSION_PROCESS='[^-] niri --session'
+		PICTURE_CHECKS=(wallpaper panel)
+		VIRGL=1
 		;;
 	tuna)
 		gnome_specs
@@ -149,8 +185,13 @@ desktop_specs() {
 		SESSION="pantheon-desktop-session Pantheon"
 		SESSION_PROCESS=io.elementary.wingpanel
 		APT_DESKTOP=tuna
+		PICTURE_CHECKS=(wallpaper panel)
 		;;
 	kde)
+		if [ "$ARCH" = arm64 ]; then
+			echo "snapper/ci.sh: DESKTOP=kde is amd64-only (upstream kf6-core26 and plasma-core-desktop have no arm64 builds)" >&2
+			exit 1
+		fi
 		SPECS=(
 			canonical/pc-amd64-gadget-desktop:pc-desktop.snap
 			canonical/ubuntu-core-desktop-snapd:snapd.snap
@@ -181,9 +222,11 @@ fetch() {
 	desktop_specs
 	mkdir -p "$UCD/snaps"
 	cd "$UCD/snaps"
+	local base_asset="core26-desktop.snap"
+	[ "$ARCH" = arm64 ] && base_asset="core26-desktop-arm64.snap"
 	gh release download desktop-26-latest -R canonical/core-base-desktop \
-		-p core26-desktop.snap -O core26-desktop-variant.snap --clobber
-	local spec
+		-p "$base_asset" -O core26-desktop-variant.snap --clobber
+	local spec asset
 	for spec in "${SPECS[@]}"; do
 		# A snap that the `snaps` stage built from its recipe is not
 		# downloaded.
@@ -192,13 +235,15 @@ fetch() {
 			echo "in-house build used: ${spec#*:}" | tee -a "$EV/facts.txt"
 			continue
 		fi
-		gh release download desktop-26-latest -R "${spec%%:*}" -p "${spec#*:}" -O "${spec#*:}" --clobber
+		asset="${spec#*:}"
+		[ "$ARCH" = arm64 ] && asset="${asset%.snap}-arm64.snap"
+		gh release download desktop-26-latest -R "${spec%%:*}" -p "$asset" -O "${spec#*:}" --clobber
 	done
 	# The kernel the model names (pc-kernel 26/stable), from the store.
 	local ch
 	for ch in 26/stable 26/candidate 26/beta 26/edge; do
-		if snap download pc-kernel --channel="$ch" --basename=pc-kernel --target-directory=.; then
-			echo "pc-kernel channel: $ch" | tee -a "$EV/facts.txt"
+		if UBUNTU_STORE_ARCH="$ARCH" snap download pc-kernel --channel="$ch" --basename=pc-kernel --target-directory=.; then
+			echo "pc-kernel channel: $ch ($ARCH)" | tee -a "$EV/facts.txt"
 			break
 		fi
 	done
@@ -373,6 +418,13 @@ snaps() {
 	desktop_specs
 	mkdir -p "$LOCAL"
 	local name src
+	# --destructive-mode packs for the release of the host. There is no LXD
+	# path: a build instance cannot reach the loopback package shim.
+	if [ ${#LOCAL_SNAPS[@]} -gt 0 ] &&
+		! grep -q '^VERSION_ID="26\.04"$' "${OS_RELEASE:-/etc/os-release}"; then
+		echo "snapper/ci.sh: packing ${LOCAL_SNAPS[*]} needs an Ubuntu 26.04 host" >&2
+		exit 1
+	fi
 	# The recipes of snapper/snaps/ first, with snapcraft from the stable
 	# channel; the upstream recipes after, with the edge channel they use.
 	if [ ${#LOCAL_SNAPS[@]} -gt 0 ]; then
@@ -385,6 +437,10 @@ snaps() {
 		src="$W/snapcraft-${name}"
 		sudo rm -rf "$src"
 		cp -a "$HERE/snaps/${name}" "$src"
+		if [ "$ARCH" = arm64 ]; then
+			# Ubuntu serves arm64 packages from ports.ubuntu.com, not archive.ubuntu.com.
+			sed -i 's|http://archive\.ubuntu\.com/ubuntu|http://ports.ubuntu.com/ubuntu-ports|g' "$src/snap/snapcraft.yaml"
+		fi
 		project_apt_repo "$src/snap"
 		# Three tries: an archive mirror can list a package version whose
 		# file it does not serve yet (run 48300773009: libheif1
@@ -414,6 +470,9 @@ snaps() {
 			"$(unsquashfs -cat "$LOCAL/${name}.snap" meta/snap.yaml | sed -n 's/^version: //p' | head -1)" \
 			"$(sha256sum "$LOCAL/${name}.snap" | cut -c1-16)" | tee -a "$EV/facts.txt"
 		unsquashfs -cat "$LOCAL/${name}.snap" meta/snap.yaml >"$EV/snap-${name}.yaml"
+		log "libraries of ${name}"
+		# As root: snapcraft ran as root, and some files have no read mode for others.
+		sudo python3 -I "$HERE/snap_libs.py" "$src/prime"
 	done
 	for name in "${UPSTREAM_SNAPS[@]}"; do
 		build_upstream "$name"
@@ -492,7 +551,7 @@ snapd_overlay() {
 		interp="$(patchelf --print-interpreter "$f" 2>/dev/null || true)"
 		case "$interp" in
 		/snap/snapd/current/*)
-			sudo patchelf --set-interpreter /lib64/ld-linux-x86-64.so.2 "$f"
+			sudo patchelf --set-interpreter "$LD_SO" "$f"
 			echo "interp: $f" >>"$EV/facts.txt"
 			;;
 		esac
@@ -557,7 +616,7 @@ unasserted() {
 		;;
 	esac
 	out="$W/unasserted/$(basename "$f")"
-	if [ ! -f "$out" ]; then
+	if [ ! -f "$out" ] || [ "$f" -nt "$out" ]; then
 		d="$W/unasserted/root-$(basename "$f" .snap)"
 		sudo mkdir -p "$W/unasserted"
 		sudo rm -rf "$d"
@@ -579,11 +638,17 @@ BRAND="$W/branding"
 brand_generate() {
 	[ -f "$BRAND/snap-files.tsv" ] && return 0
 	python3 -I "$HERE/branding.py" --root "$ROOT" --out "$BRAND"
+	# For the sessions that cannot draw the SVG (the rows in branding.py).
+	[ ! -f "$BRAND/logo.svg" ] || rsvg-convert --height 128 --output "$BRAND/logo.png" "$BRAND/logo.svg"
 }
 
 brand_snap() {
 	local name="$1" d="$2" snap dest src touched=0
 	brand_generate
+	if [ "$name" = cosmic-desktop-session ]; then
+		# Per-output background entries shipped by cosmic-bg beat "all".
+		sudo rm -f "$d"/usr/share/cosmic/com.system76.CosmicBackground*/v1/output.*
+	fi
 	while IFS=$'\t' read -r snap dest src; do
 		[ "$snap" = "$name" ] || continue
 		sudo mkdir -p "$(dirname "$d/$dest")"
@@ -591,7 +656,17 @@ brand_snap() {
 		touched=1
 	done <"$BRAND/snap-files.tsv"
 	if [ "$touched" = 1 ] && [ -d "$d/usr/share/glib-2.0/schemas" ]; then
-		sudo glib-compile-schemas --strict "$d/usr/share/glib-2.0/schemas"
+		# Not --strict: the distribution's own overrides may name a schema that
+		# a session snap does not carry. A complaint about ours is an error.
+		local said
+		said="$(sudo glib-compile-schemas "$d/usr/share/glib-2.0/schemas" 2>&1)" || {
+			echo "::error::glib-compile-schemas failed in ${name}: ${said}" >&2
+			exit 1
+		}
+		if grep -q 'branding\.gschema\.override' <<<"$said"; then
+			echo "::error::the branding override does not fit the schemas of ${name}: ${said}" >&2
+			exit 1
+		fi
 	fi
 	[ "$touched" = 0 ] || echo "branded $name" | tee -a "$EV/facts.txt" >&2
 }
@@ -605,6 +680,17 @@ seed_overlay() {
 	sudo mkdir -p "$o/usr/share/snapper"
 	brand_generate
 	sudo install -m 0644 "$BRAND/os-release.env" "$BRAND/kdeglobals" "$o/usr/share/snapper/"
+	local logo_stem logo_src logo_ext
+	logo_stem="$(sed -n 's/^LOGO="\([^"]*\)"$/\1/p' "$BRAND/os-release.env" | head -1)"
+	for logo_src in "$BRAND"/logo.*; do
+		[ -f "$logo_src" ] || continue
+		logo_ext="${logo_src##*.}"
+		if [ -n "$logo_stem" ]; then
+			sudo install -D -m 0644 "$logo_src" "$o/usr/share/pixmaps/${logo_stem}.${logo_ext}"
+			sudo install -D -m 0644 "$logo_src" "$o/usr/share/icons/hicolor/scalable/apps/${logo_stem}.${logo_ext}"
+		fi
+		break
+	done
 	gadget_connections | sudo tee "$o/usr/share/snapper/connections.txt" >/dev/null
 	# The in-house session snaps' plugs that snapd does not auto-connect
 	# (issue #5608): a strict session without its seat never starts.
@@ -662,14 +748,14 @@ PY
 		esac
 		i=$((i + 1))
 	done
-	# The in-house snaps (`snaps` stage): local and unasserted already.
+	# The in-house snaps (`snaps` stage): local, branded through unasserted().
 	local name
 	for name in "${LOCAL_SNAPS[@]}"; do
 		[ -f "$LOCAL/${name}.snap" ] || {
 			echo "::error::in-house snap ${name} is not built (run: snapper/ci.sh snaps)" >&2
 			exit 1
 		}
-		snaps+=(--snap "$LOCAL/${name}.snap")
+		snaps+=(--snap "$(unasserted "$LOCAL/${name}.snap")")
 	done
 	# NetworkManager, as in the upstream models: the first-boot wizard and
 	# every session's network menu talk to it, and the base names it as the
@@ -691,7 +777,7 @@ PY
 	for _ in $(seq 1 25); do
 		sudo rm -rf "$W/seedroot"
 		# shellcheck disable=SC2024 # the log stays owned by the runner user
-		if sudo snap prepare-image --classic --arch amd64 "${snaps[@]}" "$W/generic-classic.model" "$W/seedroot" >"$W/pi.log" 2>&1; then
+		if sudo snap prepare-image --classic --arch "$ARCH" "${snaps[@]}" "$W/generic-classic.model" "$W/seedroot" >"$W/pi.log" 2>&1; then
 			cat "$W/pi.log" >>"$EV/prepare-image.log"
 			break
 		fi
@@ -763,6 +849,7 @@ build() {
 	cd "$ROOT"
 	sudo podman build --target tools -t localhost/snapper-tools:build \
 		--build-arg BOOTC_VERSION="$BOOTC_VERSION" \
+		--build-arg TARGETARCH="$ARCH" \
 		--build-context kernel="$W/kernel" --build-context seed="$W/seed" \
 		-f snapper/Containerfile . 2>&1 | tee "$EV/build-tools.log"
 	local labels=(--label containers.bootc=1)
@@ -790,6 +877,7 @@ PY
 	sudo podman build --target snapper -t "$IMAGE" "${labels[@]}" \
 		--build-arg FISHERMAN_REPO="${fisherman[0]}" --build-arg FISHERMAN_REF="${fisherman[1]}" \
 		--build-arg BOOTC_VERSION="$BOOTC_VERSION" \
+		--build-arg TARGETARCH="$ARCH" \
 		--build-arg DESKTOP="$DESKTOP" --build-arg VARIANT="$VARIANT" \
 		--build-context kernel="$W/kernel" --build-context seed="$W/seed" \
 		-f snapper/Containerfile . 2>&1 | tee "$EV/build-snapper-${VARIANT}.log"
@@ -816,7 +904,7 @@ install_disk() {
 		--source-imgref "containers-storage:$IMAGE" \
 		--target-imgref "$IMAGE" \
 		--composefs-backend --filesystem ext4 --bootloader systemd --generic-image \
-		--karg console=tty0 --karg console=ttyS0,115200 \
+		--karg console=tty0 --karg "console=${CONSOLE}" \
 		--via-loopback "/data/$(basename "$disk")" 2>&1 | tee -a "$EV/install.log"
 	sudo sfdisk -l "$disk" | tee -a "$EV/install.log"
 	# ESP listing for the record.
@@ -895,31 +983,100 @@ session_allowed_save() {
 		echo "::warning::cannot save session-allowed.txt" >&2
 }
 
-# Sets `accel` and `fw` for a boot with fresh UEFI variables.
+# Sets `accel`, `fw`, QEMU_CMD and QEMU_ARGS for this ARCH. The UEFI variables
+# are kept if $W/vars.fd exists: remove it first for a boot with fresh ones.
 qemu_setup() {
 	accel=(-accel tcg -cpu max)
 	[ -w /dev/kvm ] && accel=(-enable-kvm -cpu host)
-	cp /usr/share/OVMF/OVMF_VARS_4M.fd "$W/vars.fd" 2>/dev/null || cp /usr/share/ovmf/OVMF.fd "$W/vars.fd"
-	fw=(-bios /usr/share/ovmf/OVMF.fd)
-	if [ -f /usr/share/OVMF/OVMF_CODE_4M.fd ]; then
-		# shellcheck disable=SC2054 # qemu option strings, not array separators
-		fw=(-drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd
-			-drive "if=pflash,format=raw,file=$W/vars.fd")
+	fw=()
+	if [ "$ARCH" = arm64 ]; then
+		QEMU_CMD="qemu-system-aarch64"
+		if [ -f /usr/share/AAVMF/AAVMF_CODE.fd ]; then
+			[ -f "$W/vars.fd" ] || cp /usr/share/AAVMF/AAVMF_VARS.fd "$W/vars.fd"
+			fw=(-drive "if=pflash,format=raw,readonly=on,file=/usr/share/AAVMF/AAVMF_CODE.fd"
+				-drive "if=pflash,format=raw,file=$W/vars.fd")
+		elif [ -f /usr/share/qemu-efi-aarch64/QEMU_EFI.fd ]; then
+			fw=(-bios /usr/share/qemu-efi-aarch64/QEMU_EFI.fd)
+		else
+			echo "::error::no AAVMF/QEMU_EFI firmware found for arm64" >&2
+			exit 1
+		fi
+		# `virt` has no keyboard of its own (q35 has PS/2), and firstboot types
+		# into the guest.
+		QEMU_ARGS=("${accel[@]}" -m 6144 -smp 4 -machine virt "${fw[@]}" -device virtio-gpu-pci
+			-device qemu-xhci -device usb-kbd)
+	else
+		QEMU_CMD="qemu-system-x86_64"
+		if [ -f /usr/share/OVMF/OVMF_CODE_4M.fd ]; then
+			[ -f "$W/vars.fd" ] || cp /usr/share/OVMF/OVMF_VARS_4M.fd "$W/vars.fd"
+			fw=(-drive "if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd"
+				-drive "if=pflash,format=raw,file=$W/vars.fd")
+		else
+			fw=(-bios /usr/share/ovmf/OVMF.fd)
+		fi
+		QEMU_ARGS=("${accel[@]}" -m 6144 -smp 4 -machine q35 "${fw[@]}" -device virtio-vga)
+	fi
+}
+
+# The picture of the gate session, session.png. A virgl guest draws on the
+# host's GL surface, which a QEMU screendump cannot read, so grim in the
+# session snap takes it there.
+session_picture() {
+	if [ "$VIRGL" != 1 ]; then
+		shot session
+		return
+	fi
+	local socket
+	# The link of snapper-link-wayland; else the socket itself.
+	# shellcheck disable=SC2016 # the guest expands these
+	socket="$(sshg 'for s in /run/user/$(id -u)/wayland-0 /run/user/$(id -u)/snap.*/wayland-*; do [ -S "$s" ] && echo "$s" && break; done' || true)"
+	echo "session socket: ${socket:-none}" | tee -a "$EV/facts.txt"
+	sshg "WAYLAND_DISPLAY='$socket' snap run --shell ${SESSION%% *} -c 'grim -'" >"$EV/session.png" ||
+		echo "::warning::grim took no picture of the ${DESKTOP} session" >&2
+}
+
+# What is on the screen (#5652): the wallpaper of the config and the panel.
+picture_gate() {
+	local wallpapers=("$BRAND"/wallpaper.*) rc=0
+	if [ ! -s "$EV/session.png" ]; then
+		echo "::error::boot gate: no picture of the ${DESKTOP} session" >&2
+		exit 1
+	fi
+	python3 -I "$HERE/session_gate.py" "$EV/session.png" "${wallpapers[0]}" "${PICTURE_CHECKS[@]}" >"$EV/picture.txt" 2>&1 || rc=$?
+	cat "$EV/picture.txt"
+	if [ "$rc" != 0 ]; then
+		echo "::error::boot gate: the ${DESKTOP} session runs, but its picture does not show the desktop (${PICTURE_CHECKS[*]}; see picture.txt)" >&2
+		exit 1
 	fi
 }
 
 boot() {
-	log "boot under QEMU+OVMF for up to ${BOOT_MINUTES} min"
+	desktop_specs
+	brand_generate
+	log "boot under QEMU ($ARCH) for up to ${BOOT_MINUTES} min"
+	rm -f "$W/vars.fd" "$W/qmp.sock" "$EV/serial.log" "$EV/session.png"
 	qemu_setup
-	rm -f "$W/qmp.sock" "$EV/serial.log"
-	qemu-system-x86_64 "${accel[@]}" -m 6144 -smp 4 -machine q35 "${fw[@]}" \
+	local display=(-display none) xvfb=""
+	if [ "$VIRGL" = 1 ]; then
+		# virgl on the host's llvmpipe, on a virtual X screen: the runner has no
+		# render node, which `-display egl-headless` needs. The guest still sees
+		# a GPU and not a software renderer.
+		QEMU_ARGS=("${QEMU_ARGS[@]/#virtio-vga/virtio-vga-gl}")
+		QEMU_ARGS=("${QEMU_ARGS[@]/#virtio-gpu-pci/virtio-gpu-gl-pci}")
+		display=(-vga none -display "gtk,gl=on")
+		Xvfb :97 -screen 0 1280x800x24 >"$EV/xvfb.log" 2>&1 &
+		xvfb=$!
+		export DISPLAY=:97 LIBGL_ALWAYS_SOFTWARE=1 GDK_BACKEND=x11
+		sleep 2
+	fi
+	"$QEMU_CMD" "${QEMU_ARGS[@]}" "${display[@]}" \
 		-drive "file=$W/disk.raw,if=virtio,format=raw,cache=unsafe" \
-		-device virtio-vga -display none \
 		-qmp "unix:$W/qmp.sock,server=on,wait=off" \
-		-netdev user,id=net0 -device virtio-net-pci,netdev=net0 \
+		-netdev user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22 -device virtio-net-pci,netdev=net0 \
 		-serial "file:$EV/serial.log" &
 	local qemu=$! i up=0
-	trap 'kill '"$qemu"' 2>/dev/null || true' EXIT
+	# shellcheck disable=SC2064 # the process ids of now
+	trap "kill $qemu $xvfb 2>/dev/null || true" EXIT
 	for i in $(seq 1 $((BOOT_MINUTES * 2))); do
 		sleep 30
 		kill -0 "$qemu" 2>/dev/null || {
@@ -933,7 +1090,7 @@ boot() {
 		fi
 		# Two more minutes for the shell to paint and another report.
 		if [ "$up" != 0 ] && [ $((i - up)) -ge 4 ]; then
-			shot session
+			session_picture
 			break
 		fi
 		if grep -a -q -E 'Kernel panic|You are in emergency mode|Entering emergency mode' "$EV/serial.log" 2>/dev/null; then
@@ -946,6 +1103,7 @@ boot() {
 	shot final
 	kill "$qemu" 2>/dev/null || true
 	wait "$qemu" 2>/dev/null || true
+	[ -z "$xvfb" ] || kill "$xvfb" 2>/dev/null || true
 	trap - EXIT
 	log "serial: boot milestones"
 	grep -a -E 'Linux version|bootc-root-setup|FAILED|DEPEND|emergency|SNAPPER-SESSION-UP|SNAPPER-REPORT-BEGIN' "$EV/serial.log" | cut -c1-240 | head -80 || true
@@ -959,6 +1117,7 @@ boot() {
 		exit 1
 	fi
 	session_denials_gate
+	picture_gate
 	echo "boot gate passed: ${DESKTOP} session up"
 }
 
@@ -1018,6 +1177,9 @@ Restart=always
 RestartSec=20'
 	dropin='[Unit]
 Wants=snapper-probe.service'
+	# The serial console of this architecture (ttyS0 or ttyAMA0).
+	local tty="${CONSOLE:-ttyS0}"
+	probe="${probe//ttyS0/${tty%%,*}}"
 	smbios=()
 	for pair in "snapper.probe=$probe" "systemd.extra-unit.snapper-probe.service=$unit" \
 		"systemd.unit-dropin.multi-user.target=$dropin"; do
@@ -1076,13 +1238,13 @@ firstboot() {
 	mkdir -p "$EV"
 	install_disk
 	log "firstboot: boot the release image"
-	local accel fw smbios qemu n=0 t0=$SECONDS label keys seen=0 clean=0 found=0
+	local accel fw QEMU_CMD QEMU_ARGS smbios qemu n=0 t0=$SECONDS label keys seen=0 clean=0 found=0
+	rm -f "$W/vars.fd" "$W/qmp.sock" "$EV/serial.log" "$EV/account.txt" "$EV/frames.log"
 	qemu_setup
 	probe_credentials
-	rm -f "$W/qmp.sock" "$EV/serial.log" "$EV/account.txt" "$EV/frames.log"
-	qemu-system-x86_64 "${accel[@]}" -m 6144 -smp 4 -machine q35 "${fw[@]}" "${smbios[@]}" \
+	"$QEMU_CMD" "${QEMU_ARGS[@]}" "${smbios[@]}" \
 		-drive "file=$DISK,if=virtio,format=raw,cache=unsafe" \
-		-device virtio-vga -display none \
+		-display none \
 		-qmp "unix:$W/qmp.sock,server=on,wait=off" \
 		-netdev user,id=net0 -device virtio-net-pci,netdev=net0 \
 		-serial "file:$EV/serial.log" &
@@ -1165,21 +1327,13 @@ sshg() {
 
 vm_start() {
 	local tag="$1"
-	local accel=(-accel tcg -cpu max)
-	[ -w /dev/kvm ] && accel=(-enable-kvm -cpu host)
-	local fw=(-bios /usr/share/ovmf/OVMF.fd)
-	if [ -f /usr/share/OVMF/OVMF_CODE_4M.fd ]; then
-		[ -f "$W/vars.fd" ] || cp /usr/share/OVMF/OVMF_VARS_4M.fd "$W/vars.fd"
-		# shellcheck disable=SC2054 # qemu option strings, not array separators
-		fw=(-drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd
-			-drive "if=pflash,format=raw,file=$W/vars.fd")
-	fi
 	rm -f "$W/qmp.sock"
+	qemu_setup
 	# -no-reboot: a guest reboot ends QEMU, so vm_reboot can wait for it and
 	# boot the disk again (run 47015560730 waited for 60 minutes without it).
-	qemu-system-x86_64 "${accel[@]}" -m 6144 -smp 4 -machine q35 "${fw[@]}" -no-reboot \
+	"$QEMU_CMD" "${QEMU_ARGS[@]}" -no-reboot \
 		-drive "file=${DISK:-$W/disk.raw},if=virtio,format=raw,cache=unsafe" \
-		-device virtio-vga -display none \
+		-display none \
 		-qmp "unix:$W/qmp.sock,server=on,wait=off" \
 		-netdev user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22 -device virtio-net-pci,netdev=net0 \
 		-serial "file:$EV/serial-${tag}.log" &

@@ -32,11 +32,11 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `build-grouper.yml` | post-merge + scheduled | Build Grouper | `20 10 * * *`, manual | — |
 | `build-guppy.yml` | post-merge + scheduled | Build Guppy | `35 2 * * 2`, manual | — |
 | `build-hummingbird.yml` | post-merge + scheduled | Build Hummingbird | `20 22 * * 5`, manual | — |
-| `build-icefish.yml` | PR-deterministic + post-merge + scheduled | Build Icefish | each PR, push, `50 0 * * *`, manual | — |
+| `build-icefish.yml` | PR-deterministic + post-merge + scheduled | Build Icefish | each PR, push, `50 0 * * *`, manual, caller cadence | — |
 | `build-marlin.yml` | post-merge + scheduled | Build Marlin | `50 2 * * *`, manual | — |
 | `build-sailfin.yml` | post-merge + scheduled | Build Sailfin | `50 9 * * *`, manual | — |
 | `build-skipjack.yml` | post-merge + scheduled | Build Skipjack | `20 11 * * *`, manual | — |
-| `build-snapper.yml` | PR-deterministic + post-merge | Build Snapper | each PR, push, manual | — |
+| `build-snapper.yml` | PR-deterministic + post-merge | Build Snapper | each PR, push, manual, caller cadence | — |
 | `build-stingray.yml` | post-merge + scheduled | Build Stingray (experimental) | `50 1 * * 0`, manual | — |
 | `build-toolchain.yml` | PR-deterministic + post-merge | build-toolchain | each PR, push, manual | — |
 | `build-variant.yml` | PR-deterministic + post-merge + scheduled | Unified Build | caller cadence | — |
@@ -62,7 +62,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `gdm-paint-benchmark.yml` | post-merge | GDM Paint Benchmark | manual | — |
 | `generate-changelog-release.yml` | post-merge + scheduled | Generate Release | `05 11 * * *`, manual | — |
 | `ghcr-partial-pull-check.yml` | post-merge + scheduled | GHCR Partial-Pull Compatibility Canary | `30 8 * * 1`, manual | — |
-| `gnome-setup-series.yml` | PR-deterministic | gnome-setup series | merge queue, caller cadence | — |
+| `gnome-setup-series.yml` | PR-deterministic | gnome-setup series | caller cadence | — |
 | `graduation-check.yml` | post-merge + scheduled | Graduation Check | `25 7 * * 1`, manual | — |
 | `guppy-pantheon-image-probe.yml` | PR-deterministic + post-merge | Guppy Pantheon image probe | each PR, manual | — |
 | `guppy-pantheon-overlay-probe.yml` | PR-deterministic + post-merge | Guppy Pantheon overlay probe | each PR, manual | — |
@@ -83,6 +83,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `luks-e2e.yml` | post-merge + scheduled | `install` | `0 7 1 * *`, `5 7 1 */3 *`, manual, caller cadence | `install`: 35d |
 | `matrix-status.yml` | PR-deterministic + post-merge + scheduled | Matrix Status | each PR, `5 6 * * *`, workflow completion, manual | — |
 | `measure-ci-cadence.yml` | post-merge | Measure CI cadence | manual | — |
+| `merge-queue-builds.yml` | PR-deterministic | Merge queue builds | merge queue | — |
 | `mesa-3969-compare.yml` | post-merge | Mesa 3969 signed build and controlled comparison | manual | — |
 | `negativo17-outage-proof.yml` | post-merge + scheduled | negativo17 outage proof | `47 12 * * 0`, manual | — |
 | `nvidia-sync.yml` | PR-deterministic + post-merge | NVIDIA Inheritance Sync | each PR, push, manual | — |
@@ -110,9 +111,10 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `rpak-smoke.yml` | post-merge | rpak smoke | manual | — |
 | `scheduled-failure-alert.yml` | post-merge | Scheduled failure alert | workflow completion | — |
 | `scorecard.yml` | post-merge + scheduled | Scorecard supply-chain security | `38 0 * * 4`, branch_protection_rule | — |
+| `sigpolicy-vm.yml` | PR-deterministic + post-merge | Signature policy VM test | each PR, manual | — |
 | `snapshot-upstreams.yml` | post-merge + scheduled | Snapshot upstreams | `10 9 * * 1`, manual | — |
 | `test.yml` | PR-deterministic + post-merge | `builds` | merge queue, push, manual, caller cadence | `builds`: 2d |
-| `tuna-pr-images.yml` | PR-deterministic | Tuna PR images | each PR | — |
+| `tuna-pr-images.yml` | PR-deterministic | Tuna PR images | each PR, caller cadence | — |
 | `ucd-pantheon-probe.yml` | post-merge | UCD Pantheon probe | manual | — |
 | `update-build-status.yml` | post-merge + scheduled | Update README build status | `30 13 * * *`, manual | — |
 | `validate-renovate.yaml` | PR-deterministic + post-merge | Validate Renovate Config | each PR, push | — |

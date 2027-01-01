@@ -128,10 +128,19 @@ def test_super_t_starts_a_terminal_that_the_image_has(tmp_path, programs, comman
 def test_every_niri_image_has_dms_and_a_terminal():
     """James's request of 2026-12-25: DMS on every niri image. Falsification:
     drop dux-shell from niri-arch, or the dms-build stage from sailfin."""
-    desktops = tomllib.loads((ROOT / "tunaos.toml").read_text())["desktops"]
+    config = tomllib.loads((ROOT / "tunaos.toml").read_text())
+    desktops = config["desktops"]
     sections = {f"{name}.{family}": body for name in desktops if name.split("-")[0] == "niri"
                 for family, body in desktops[name]["packages"].items() if family != "cachyos"}
     assert len(sections) >= 5
+    # Debian trixie packages no quickshell or DMS (tunaOS#5938), so this section
+    # has the waybar shell. No image with it may be promoted.
+    debian = set(sections.pop("niri.apt")["required"])
+    if not debian & {"dms", "dux-shell"}:
+        for variant in ("flounder", "flounder-sid"):
+            for flavor in config["variants"][variant]["flavors"]:
+                if flavor["id"].split("-")[0] == "niri":
+                    assert flavor.get("promotion_hold"), f"{variant}:{flavor['id']}"
     for name, body in sections.items():
         packages = set(body.get("required", [])) | {
             package for copr in body.get("copr", []) for package in copr["packages"]}

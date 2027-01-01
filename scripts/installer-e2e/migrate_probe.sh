@@ -7,7 +7,7 @@
 # the Varlink service io.tunaos.Install.Migrate to move the live root there.
 # Then medium-migrate-finish makes the disk bootable. It prints one "@@ NAME"
 # line before each fact; run_e2e.py judges them. A "@@ problem" section means
-# that it stopped before the migration. GRUB cells only.
+# that it stopped before the migration. A systemd-boot cell has no /boot.
 #
 # With `fishermand` the installer daemon does all of that itself: this script
 # makes the calls of an installer frontend, with the account `tester`, and saves
@@ -80,8 +80,14 @@ seed="$(cat /run/medium-seed-dev)"
 medium="$(lsblk -nrspo NAME "$seed")" || fail "lsblk cannot read the seed $seed"
 ! grep -qxF -- "$disk" <<<"$medium" || fail "$disk is the disk of the medium"
 medium_disk="$(tail -n 1 <<<"$medium")"
-{ esp_mib="$(medium_mib "$esp_type")" && boot_mib="$(medium_mib "$boot_type")"; } ||
-	fail "$medium_disk has no ESP and separate /boot: the probe needs a GRUB medium"
+esp_mib="$(medium_mib "$esp_type")" || fail "$medium_disk has not one ESP"
+layout=("size=${esp_mib}MiB, type=$esp_type")
+# GRUB keeps its boot files on a /boot of its own, systemd-boot on the ESP.
+if [ -n "$(parts "$medium_disk" "$boot_type")" ]; then
+	boot_mib="$(medium_mib "$boot_type")" || fail "$medium_disk has more than one /boot"
+	layout+=("size=${boot_mib}MiB, type=$boot_type")
+fi
+layout+=("type=$root_type")
 [ "$(findmnt -n -o FSTYPE -T /var/tmp)" = btrfs ] || fail "/var/tmp is not on the btrfs live root"
 mnt="$(findmnt -n -o TARGET -T /var/tmp)"
 say target
@@ -107,7 +113,7 @@ devices
 
 by_probe() {
 	# --- the unlocked target
-	out="$(printf '%s\n' "size=${esp_mib}MiB, type=$esp_type" "size=${boot_mib}MiB, type=$boot_type" "type=$root_type" |
+	out="$(printf '%s\n' "${layout[@]}" |
 		sfdisk --quiet --label gpt "$disk" 2>&1)" || fail "sfdisk failed: $out"
 	udevadm settle --timeout=30
 	part="$(parts "$disk" "$root_type")"
