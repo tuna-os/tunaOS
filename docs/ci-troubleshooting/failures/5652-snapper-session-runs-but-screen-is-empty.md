@@ -1,5 +1,5 @@
 ---
-symptom: "boot gate: the session runs, but its picture does not show the desktop"
+symptom: "session runs, but its picture does not show the desktop"
 area: "ci"
 ---
 
