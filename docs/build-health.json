@@ -1,8 +1,8 @@
 {
  "schemaVersion": 1,
  "kind": "build-health",
- "generatedAt": "2027-01-01T15:07:12Z",
- "sourceRevision": "f986fb4f599245f7698cef87aa2fa2e6cc11387e",
+ "generatedAt": "2027-01-01T17:42:31Z",
+ "sourceRevision": "62f020a52580e62c15dbe6fabb888b9ff7c90350",
  "coverageDigest": "sha256:25edfab821c0f22022d325bbcd3a999eb7497640502d54d4389f12305cfa7fc4",
  "collection": {
   "status": "degraded",
@@ -3348,17 +3348,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-bonito.yml",
-     "runId": 51945433908,
+     "runId": 53151747872,
      "runAttempt": 1,
-     "sourceRevision": "6c9e4a3eae6ad6de76c5eb375804a0244ce4ca16",
-     "startedAt": "2026-12-26T12:07:43Z"
+     "sourceRevision": "fb26bb94834541346cf8a6d9f6de48ef05941d34",
+     "startedAt": "2027-01-01T14:27:22Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-26T12:42:54Z",
+    "measuredAt": "2027-01-01T15:12:25Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51945433908"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/53151747872"
      }
     ]
    },
@@ -3369,11 +3369,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
-    "The last build result is from 2026-12-26"
+    "The image was promoted; no package receipt confirms its supply"
    ],
-   "measuredAt": "2026-12-26T12:07:43Z"
+   "measuredAt": "2027-01-01T14:27:22Z"
   },
   {
    "target": {
@@ -10326,9 +10326,9 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "unknown",
+   "status": "stale",
    "reasons": [
-    "The image was promoted; no package receipt confirms its supply"
+    "The last build result is from 2026-12-30"
    ],
    "measuredAt": "2026-12-30T17:09:28Z"
   },
@@ -10367,9 +10367,9 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "unknown",
+   "status": "stale",
    "reasons": [
-    "The image was promoted; no package receipt confirms its supply"
+    "The last build result is from 2026-12-30"
    ],
    "measuredAt": "2026-12-30T17:09:28Z"
   },
@@ -10408,9 +10408,9 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "unknown",
+   "status": "stale",
    "reasons": [
-    "The image was promoted; no package receipt confirms its supply"
+    "The last build result is from 2026-12-30"
    ],
    "measuredAt": "2026-12-30T17:09:28Z"
   },
@@ -11461,9 +11461,9 @@
     "evidence": []
    },
    "contractStatus": "pass",
-   "status": "unknown",
+   "status": "stale",
    "reasons": [
-    "The image was promoted; no package receipt confirms its supply"
+    "The last build result is from 2026-12-30"
    ],
    "measuredAt": "2026-12-30T17:09:28Z"
   },
@@ -11502,9 +11502,9 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "unknown",
+   "status": "stale",
    "reasons": [
-    "The image was promoted; no package receipt confirms its supply"
+    "The last build result is from 2026-12-30"
    ],
    "measuredAt": "2026-12-30T17:09:28Z"
   },
@@ -11543,9 +11543,9 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "unknown",
+   "status": "stale",
    "reasons": [
-    "The image was promoted; no package receipt confirms its supply"
+    "The last build result is from 2026-12-30"
    ],
    "measuredAt": "2026-12-30T17:09:28Z"
   },
