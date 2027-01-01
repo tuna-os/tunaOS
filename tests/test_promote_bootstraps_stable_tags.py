@@ -52,7 +52,7 @@ case "$1" in
       fi
     done
     [[ -n "$digestfile" ]] && printf '%s' "{digest}" > "$digestfile"
-    echo "${{@: -1}}" >> "{log}" ;;
+    [[ "${{@: -1}}" == *-signing ]] || echo "${{@: -1}}" >> "{log}" ;;
   inspect)
     case "{inspect}" in
       exists) echo '{{}}' ;;
@@ -71,6 +71,8 @@ esac
         "INPUT_PLATFORMS": "linux/amd64,linux/arm64", "MAX_RETRIES": "1",
         "CANDIDATE_DIGEST": digest,
         "GITHUB_OUTPUT": str(output),
+        # What the stage step hands over once its digests are signed.
+        "STAGED_REFS": f"{REG}/albacore@{digest}\n{REG}/almalinux@{digest}",
     }
     proc = subprocess.run(["bash", "-e", str(ROOT / promote_step["run"].strip())], check=False,
                           capture_output=True, text=True, env=env, timeout=120)

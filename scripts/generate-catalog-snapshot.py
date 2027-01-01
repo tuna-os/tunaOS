@@ -36,9 +36,10 @@ native/catalog-snapshot.json). This script is the producer of that file:
 Every run also reports stale pins on stderr (tunaOS#5971): a qualified target
 whose installer predates the fisherman fix for first-boot TPM enrollment, and a
 target pinned to a receipt older than --max-pin-age-days while its tag has a
-newer image. --drop-pre-fix-installers makes the first kind `unqualified` with
-the reason `installer-predates-tpm-fix`. --fail-on-stale-pins exits 1 when a
-stale pin is left in the snapshot, and writes no output.
+newer image. The first kind is made `unqualified` with the reason
+`installer-predates-tpm-fix`, and reported as `dropped:`;
+--no-drop-pre-fix-installers keeps it qualified. --fail-on-stale-pins exits 1
+when a stale pin is left in the snapshot, and writes no output.
 
 --installer-results reads the scheduled image-installer results
 (docs/matrix-provenance.json) and adds `offer.app` to every entry: whether the
@@ -871,8 +872,9 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--output", type=Path, help="write here instead of stdout")
     parser.add_argument("--max-pin-age-days", type=int, default=MAX_PIN_AGE_DAYS,
                         help="report a pinned receipt image older than this (default: %(default)s)")
-    parser.add_argument("--drop-pre-fix-installers", action="store_true",
-                        help=f"make targets unqualified ({PRE_FIX_REASON}) when their installer predates the TPM fix")
+    parser.add_argument("--drop-pre-fix-installers", action=argparse.BooleanOptionalAction, default=True,
+                        help=f"make targets unqualified ({PRE_FIX_REASON}) when their installer predates the "
+                             "TPM fix (default: on)")
     parser.add_argument("--fail-on-stale-pins", action="store_true",
                         help="exit 1 and write nothing when the snapshot holds a stale pin")
     parser.add_argument("--installer-results", type=Path, metavar="FILE",
@@ -976,6 +978,9 @@ def main(argv: list[str] | None = None) -> int:
     except (CatalogError, catalog_offer.OfferError, tunaos_config.ConfigError) as exc:
         print(f"generate-catalog-snapshot: {exc}", file=sys.stderr)
         return 1
+    for entry in snapshot["targets"]:
+        if entry["qualification"].get("reason") == PRE_FIX_REASON:
+            print(f"dropped: {entry['targetKey']}: {PRE_FIX_REASON}", file=sys.stderr)
     for line in stale:
         print(f"stale pin: {line}", file=sys.stderr)
     if stale and args.fail_on_stale_pins:

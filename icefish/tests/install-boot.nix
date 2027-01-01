@@ -330,11 +330,24 @@ in
                "bash /etc/${brand.projectId}/verify-desktop-experience ${flavor} --runtime")
     ''}
 
-    with subtest("Shared base and branding contracts (measured; only the remotes asserted)"):
+    with subtest("Shared base and branding contracts (measured; few rows asserted)"):
       _, branding = report("verify-branding --runtime",
                            "bash /etc/${brand.projectId}/verify-branding --runtime")
-      # The one row asserted: the image declares the remotes it registers.
+      # The image declares the remotes it registers.
       t.assertIn("ok: [flatpak.remotes]", branding)
+      # The wallpaper is installed (tunaOS#5979). The checker looks for the
+      # "tunaos" directory, so a fork with another project id has no such row.
+      # The whole verdict is not asserted: the per-desktop checkers read FHS
+      # paths (#5910).
+      ${lib.optionalString (
+        brand.projectId == "tunaos"
+        && lib.elem flavor [
+          "kde"
+          "cosmic"
+          "niri"
+          "pantheon"
+        ]
+      ) ''t.assertIn("ok: TunaOS wallpaper present", branding)''}
       report("verify-base-contract --runtime",
              "bash /etc/${brand.projectId}/verify-base-contract --runtime")
 

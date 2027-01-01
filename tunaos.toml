@@ -2554,10 +2554,8 @@ build_image = true
 build_iso = true
 
 [[variants.grouper.flavors]]
-# No niri — same reason as flounder and flounder-sid (#918): niri is not
-# packaged for apt in Debian trixie, Debian sid or Ubuntu 26.04, and
-# manifests/desktops/niri.yaml has no apt section. grouper is Ubuntu, so
-# it was covered by that evidence but missed by the change.
+# No niri (#918): Ubuntu 26.04 has no niri package, and the apt section of
+# [desktops.niri] has a repository for Debian trixie only (tunaOS#5938).
 #
 # Nothing would have caught it either. With no packages.apt section the
 # installer skips the install without error, and the apt path `exit 0`s
@@ -2566,7 +2564,6 @@ build_iso = true
 # flounder:niri with no compositor (tunaOS#915); grouper:niri is not in
 # the published set, so it evidently never completed, but the
 # declaration was wrong either way.
-# Packaging it ourselves is tunaos-packages#136. Do not re-add without it.
 #
 # COSMIC, by contrast, IS buildable here and is now declared. Ubuntu has
 # no COSMIC in its own repos, but cosmic.yaml carries
@@ -3063,22 +3060,18 @@ build_iso = true
 # which is `condition: ubuntu` and publishes for resolute only, so on a
 # Debian base the package list has no source at all:
 #   E: Unable to locate package cosmic-comp   (and 18 more)
-# flounder:cosmic, LUKS run 31087927879. Same reason niri is absent
-# below; it fails louder only because apt exits 100 on an unknown name
-# while niri.yaml had no apt section at all, so that one installed
-# nothing and exited 0. Do not re-add without a Debian source for COSMIC.
+# flounder:cosmic, LUKS run 31087927879. Do not re-add without a Debian
+# source for COSMIC.
 #
 # That Debian source is what tunaOS#964 is building — our own
 # Tideforge-built debs, not another PPA (which wouldn't cover Debian
 # anyway). See manifests/desktops/cosmic.yaml's apt: block for the
 # current widen/publish status before re-adding this flavor.
-# No niri: it is not packaged for apt in Debian trixie, Debian sid or
-# Ubuntu 26.04 (all three checked), and manifests/desktops/niri.yaml
-# has no apt section as a result. Building it produced a PUBLISHED,
-# installable image with no compositor at all — `command -v niri` was
-# empty in ghcr.io/tuna-os/flounder:niri. See tunaOS#915; packaging it
-# ourselves is tracked in tunaos-packages#136 and needs a whole deb
-# toolchain this org does not have yet. Do not re-add without one.
+# No niri yet. The first flounder:niri was published with no compositor,
+# because niri had no apt section (tunaOS#915). It has one now, from
+# tideforge/debian-trixie (tunaOS#5938): [desktops.niri.packages.apt].
+# Still to do before the flavor: verify-desktop-experience.sh requires
+# `dms` on every niri image, and trixie packages no DMS.
 id = "xfce"
 stage = 2
 build_image = true
@@ -3177,7 +3170,8 @@ build_image = true
 # No cosmic — same reason as flounder above. The header on this variant
 # used to read "Has latest COSMIC natively"; it does not. sid returns
 # empty from madison for every cosmic binary, exactly like trixie.
-# No niri — same reason as flounder above (absent from Debian sid too).
+# No niri: Debian sid has no package, and the apt section of
+# [desktops.niri] has a repository for trixie only (tunaOS#5938).
 id = "xfce"
 stage = 2
 build_image = true
@@ -5112,6 +5106,59 @@ after_install = [
 ]
 
 [desktops.niri.packages]
+
+# Debian trixie only (tunaOS#5938): niri and xwayland-satellite come from
+# Tideforge. Trixie packages no quickshell or DMS, so the shell is the waybar
+# session of /usr/share/niri/config.kdl; every program that file starts is here.
+# lxpolkit is the polkit agent: its autostart entry applies to a niri session.
+# Ubuntu niri does not read this section (build_scripts/desktop/niri.sh).
+[desktops.niri.packages.apt]
+required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
+  "niri",
+  "xwayland-satellite",
+  "greetd",
+  "gtkgreet",
+  "cage",
+  "waybar",
+  "swaybg",
+  "sway-notification-center",
+  "fuzzel",
+  "swaylock",
+  "alacritty",
+  "network-manager-gnome",
+  "wl-clipboard",
+  "cliphist",
+  "lxpolkit",
+  "xdg-desktop-portal-gnome",
+  "xdg-desktop-portal-gtk",
+  "gnome-keyring",
+  "libpam-gnome-keyring",
+  "xdg-user-dirs",
+  "nautilus",
+  "pipewire",
+  "pipewire-pulse",
+  "wireplumber",
+  "brightnessctl",
+  "playerctl",
+  "pavucontrol",
+  "blueman",
+  "adwaita-icon-theme",
+  "papirus-icon-theme",
+  "fonts-font-awesome",
+  "fonts-noto-color-emoji",
+  "libegl-mesa0",
+  "libgl1-mesa-dri",
+  "mesa-vulkan-drivers",
+]
+
+[[desktops.niri.packages.apt.repos]]
+name = "tideforge"
+uri = "https://repo.tunaos.org/tideforge/debian-trixie/"
+suite = "./"
+keyring_url = "https://repo.tunaos.org/tideforge/debian-trixie/tideforge.gpg"
+condition = "debian-trixie"
 
 [desktops.niri.packages.fedora]
 required = [
