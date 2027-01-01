@@ -32,7 +32,7 @@ permissions:
 # Nightly (every day):
 #   01:35 wolffish(7)       (amd64 only, about 3 job-hours a night, no ISO)
 #   02:20 albacore(21fl)    02:50 marlin(19)       03:20 bonito(18)
-#   03:50 flounder(8)       09:20 yellowfin(21)    09:50 sailfin(7)
+#   03:50 flounder(9)       09:20 yellowfin(21)    09:50 sailfin(7)
 #   10:20 grouper(9)        10:50 bonito-rawhide(15)  11:20 skipjack(19)
 # Weekly cron (weekday before the time, UTC):
 #   Tue 02:35 guppy(6)      Thu 11:50 flounder-sid(8)

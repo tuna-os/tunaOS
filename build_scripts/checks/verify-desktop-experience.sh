@@ -967,6 +967,23 @@ tuna_fresh_account_session_contract() {
 		return 1
 	fi
 }
+# The shell of a niri image is DMS. Debian trixie packages no DMS
+# (tunaos-packages#1428), so there it is the waybar session of config.kdl.
+# ID and VERSION_ID, because 90-image-info.sh replaces VERSION_CODENAME; sid has
+# no VERSION_ID of its own.
+require_niri_shell() {
+	local os_release="${TUNAOS_OS_RELEASE:-/etc/os-release}" program
+	if ! command -v dms >/dev/null &&
+		grep -qE '^ID="?debian"?$' "$os_release" &&
+		grep -qE '^VERSION_ID="?13"?$' "$os_release"; then
+		for program in waybar swaync swaybg nm-applet; do
+			require_command "$program"
+		done
+		return 0
+	fi
+	require_command dms
+}
+
 case "$desktop" in
 gnome)
 	experience="projectbluefin/bluefin-lts"
@@ -1273,8 +1290,9 @@ niri)
 	require_unit greetd
 	# niri is only a compositor: it has no portal, no secret store and no
 	# shell of its own. sailfin:niri shipped `niri` and `greetd` and nothing
-	# else. The shell is DMS on every base: its package, or on openSUSE the
-	# build in Containerfile.opensuse. The portal and the keyring:
+	# else. The shell is DMS on every base but trixie (require_niri_shell): its
+	# package, or on openSUSE the build in Containerfile.opensuse. The portal and
+	# the keyring:
 	# both are explicit in every niri section that builds (fedora, el10,
 	# zypper, pacman). Accept the gtk backend alongside gnome — a variant may
 	# reasonably ship only the former.
@@ -1282,7 +1300,7 @@ niri)
 		'/usr/libexec/xdg-desktop-portal-gnome' '/usr/lib/xdg-desktop-portal-gnome' \
 		'/usr/libexec/xdg-desktop-portal-gtk' '/usr/lib/xdg-desktop-portal-gtk'
 	require_any_glob '/usr/bin/gnome-keyring-daemon'
-	require_command dms
+	require_niri_shell
 	dm_pattern='^greetd\.service$'
 	;;
 cosmic)

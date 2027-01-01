@@ -88,6 +88,13 @@ if [[ -f "${_nsc_src}" ]]; then
 		echo "niri-system-config: ${_nsc_dst} without the session-shell lines, Super+T runs ${_nsc_term}; dms.service on for every user; no DMS welcome or What's New (${_nsc_dms:-unknown}) window"
 	else
 		echo "niri-system-config: ${_nsc_dst} from ${_nsc_src}"
+		# trixie's waybar and sway-notification-center enable their user units,
+		# and the session-shell lines start both: two bars and two notification
+		# daemons. The config wins.
+		if grep -qsE '^ID="?debian"?$' "${_nsc_root}/etc/os-release" &&
+			grep -qsE '^VERSION_ID="?13"?$' "${_nsc_root}/etc/os-release"; then
+			rm -f "${_nsc_root}"/etc/systemd/user/graphical-session.target.wants/{waybar,swaync}.service
+		fi
 	fi
 	# The keys without a modal at login: an app launcher entry "Keyboard
 	# Shortcuts". It opens DMS's cheatsheet where DMS has one (`dms ipc call

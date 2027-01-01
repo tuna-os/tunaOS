@@ -3072,14 +3072,23 @@ build_iso = true
 # Tideforge-built debs, not another PPA (which wouldn't cover Debian
 # anyway). See manifests/desktops/cosmic.yaml's apt: block for the
 # current widen/publish status before re-adding this flavor.
-# No niri yet. The first flounder:niri was published with no compositor,
-# because niri had no apt section (tunaOS#915). It has one now, from
-# tideforge/debian-trixie (tunaOS#5938): [desktops.niri.packages.apt].
-# Still to do before the flavor: verify-desktop-experience.sh requires
-# `dms` on every niri image, and trixie packages no DMS.
 id = "xfce"
 stage = 2
 build_image = true
+
+[[variants.flounder.flavors]]
+# niri and xwayland-satellite come from tideforge/debian-trixie
+# ([desktops.niri.packages.apt], tunaOS#5938). Held from promotion: trixie
+# packages no DMS (tunaos-packages#1428), so the shell is the waybar session,
+# and no image build has proven the cell.
+id = "niri"
+stage = 2
+platforms = ["linux/amd64"]
+build_image = true
+build_iso = false
+build_qcow2 = false
+luks_e2e = false
+promotion_hold = true
 
 [[variants.flounder.flavors]]
 # Tuna Desktop (tuna_rollout above, tunaOS#3206): trixie package

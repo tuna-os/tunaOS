@@ -1,5 +1,5 @@
 {
-  "coverageDigest": "sha256:24790afd5a7b45ec74dbfe6e8ce29224b0e8dc6a117b93328485e49bec666236",
+  "coverageDigest": "sha256:25edfab821c0f22022d325bbcd3a999eb7497640502d54d4389f12305cfa7fc4",
   "kind": "required-targets",
   "schemaVersion": 1,
   "targets": [
@@ -1610,6 +1610,34 @@
         "flavor": "kde-nvidia",
         "hardwareScope": "generic",
         "platform": "linux/amd64",
+        "variant": "flounder"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/flounder",
+        "tag": "niri"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "x86-64",
+        "flavor": "niri",
+        "hardwareScope": "generic",
+        "platform": "linux/amd64",
+        "variant": "flounder"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/flounder",
+        "tag": "niri"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "armv8-a",
+        "flavor": "niri",
+        "hardwareScope": "generic",
+        "platform": "linux/arm64",
         "variant": "flounder"
       }
     },

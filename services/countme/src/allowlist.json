@@ -411,6 +411,11 @@
   },
   {
     "variant": "flounder",
+    "flavor": "niri",
+    "arch": "x86_64"
+  },
+  {
+    "variant": "flounder",
     "flavor": "tuna",
     "arch": "x86_64"
   },
