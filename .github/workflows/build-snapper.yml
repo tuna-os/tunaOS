@@ -164,6 +164,10 @@ jobs:
       - name: Build the gate image
         env:
           VARIANT: gate
+          # Upstream build.sh downloads each snap it needs and `fetch` did
+          # not get. Without a token that shares the runner address's small
+          # API limit (HTTP 403, run 53152988471).
+          GH_TOKEN: ${{ github.token }}
         run: snapper/ci.sh build
 
       - name: Install the gate image to disk
@@ -192,6 +196,7 @@ jobs:
       - name: Build the release image (not pushed)
         env:
           VARIANT: release
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           rm -f work/disk.raw work/disk-live.raw
