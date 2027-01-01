@@ -409,9 +409,12 @@ runs.
   the logo with `branding_assets()` in `scripts/lib/tunaos_config.py`. GNOME
   gets the wallpaper, the accent colour and the logo of the login screen. The
   logo also replaces the Ubuntu logo on the dock button. KDE gets the accent
-  colour. A fork changes these items in `tunaos.toml` only. Other marks need
-  a rebuild of a snap. They are the rest of the Yaru icons, the wizard text
-  ("Welcome to Ubuntu") and the session name `ubuntu`.
+  colour. Each in-house session snap (`xfce`, `cosmic`, `niri`, `tuna`,
+  `pantheon`) also receives its generated wallpaper, accent colour and logo when
+  `seed_overlay` packs it through `unasserted`. A fork changes these items in
+  `tunaos.toml` only. Other marks need a rebuild of a snap. They are the rest
+  of the Yaru icons, the wizard text ("Welcome to Ubuntu") and the session name
+  `ubuntu`.
 - Core manages the kernel and boot assets through the model. On Snapper,
   `bootc upgrade` replaces them.
 - The first boot of a GNOME release image written with `bootc install` (#6008),
@@ -463,6 +466,8 @@ The design:
 | Selection | The `desktop_specs` table of `snapper/ci.sh`: `LOCAL_SNAPS`, `SESSION` and `SESSION_PROCESS` for each desktop. The list of desktops is the `snapper` record in `tunaos.toml`. |
 | Session start | `bootcify.sh` points the session shim of the base (`/usr/bin/gnome-session`) at the wrapper of the base, `core-desktop-session-wrapper.sh <snap> <type>`. The GDM session file keeps the name `ubuntu.desktop`, because GDM falls back to that name for an account without a session (run 48222990351). The session does not register with GDM, so `gdm-wayland-session` registers it. The image adds two rules to the `gdm` AppArmor profile of the base for that call (run 48302589823). |
 | Gate | The boot and live gates wait for `SESSION_PROCESS`, the process of this desktop only. A fall back to another desktop fails the gate. |
+| Picture | The boot gate compares the picture of the session with the wallpaper from the config (`snapper/session_gate.py`). For Xfce, COSMIC, Niri and Pantheon it fails when the wallpaper or the panel is not on the screen. For the others it only reports the numbers. The job log has a brightness map of the picture. |
+| Display of Niri | niri skips software renderers. So the boot gate gives its guest a virgl GPU, which runs on the software renderer of the hosted runner. The lifecycle and live tests check the process only. |
 
 Why `--destructive-mode` on the runner:
 

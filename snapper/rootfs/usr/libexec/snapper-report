@@ -51,7 +51,7 @@ for u in gdm sddm; do systemctl status "$u" --no-pager -n 12 2>/dev/null | head 
 echo "--- sessions"
 loginctl list-sessions --no-legend 2>&1
 echo "--- session processes"
-ps -eo pid,user,args | grep -E 'gnome-shell|gdm|Xwayland|plasmashell|kwin_wayland|sddm|labwc|xfce4-|-desktop-session|core-desktop-session' | grep -v grep | cut -c1-200 | head -20
+ps -eo pid,user,args | grep -E 'gnome-shell|gdm|Xwayland|plasmashell|kwin_wayland|sddm|labwc|xfce4-|wingpanel|gala|io\.elementary\.|cosmic-|niri|waybar|swaybg|tuna-|-desktop-session|core-desktop-session' | grep -v grep | cut -c1-200 | head -30
 # The process of this image's desktop only (snapper/ci.sh SESSION_PROCESS):
 # another desktop's shell must not pass the gate.
 proc="$(cat /usr/share/snapper/session-process 2>/dev/null || true)"

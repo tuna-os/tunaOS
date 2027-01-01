@@ -5,7 +5,8 @@
 set -euo pipefail
 sudo apt-get update
 sudo apt-get install -y squashfs-tools podman qemu-system-x86 ovmf openssl \
-	dosfstools mtools fakeroot crudini zstd python3-yaml patchelf golang-go git libglib2.0-bin
+	dosfstools mtools fakeroot crudini zstd python3-yaml patchelf golang-go git libglib2.0-bin \
+	python3-pil qemu-system-gui qemu-system-modules-opengl xvfb libegl1 libgl1-mesa-dri
 echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
 	sudo tee /etc/udev/rules.d/99-kvm.rules
 sudo udevadm control --reload-rules
