@@ -639,6 +639,16 @@ run_swap() {
   grep -q "rpm -ivh .*kernel-core-${AKMODS_KVER}.rpm" "${BATS_TEST_TMPDIR}/tool.log"
 }
 
+@test "kernel-swap replaces the parent's kernel-devel lock (tunaos#6068)" {
+  make_swap_stubs "6.12.0-295.el10.x86_64"
+  make_swap_fixture
+  run_swap
+  [ "$status" -eq 0 ]
+  deleted="$(grep -n 'versionlock delete .*kernel-devel kernel-devel-matched' "${BATS_TEST_TMPDIR}/tool.log" | cut -d: -f1)"
+  added="$(grep -n "versionlock add kernel-devel-${AKMODS_KVER%.*} " "${BATS_TEST_TMPDIR}/tool.log" | cut -d: -f1)"
+  [ -n "$deleted" ] && [ -n "$added" ] && [ "$deleted" -lt "$added" ]
+}
+
 @test "kernel-swap installs the akmods kernel set with signature checking off" {
   # bonito-rawhide's kernel cache RPMs are not GPG-signed by ublue-os's
   # akmods build (true for every consumer, not just rawhide) -- run

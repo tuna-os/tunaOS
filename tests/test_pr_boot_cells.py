@@ -68,7 +68,7 @@ def test_exactly_three_cells_boot_and_all_are_admitted_variants():
 def test_the_three_cells_are_one_el10_one_rpm_and_one_apt():
     recipes = {variant: recipe(variant) for variant in booted_variants()}
     assert sorted(recipes.values()) == [
-        "Containerfile.el10",  # EL10 (yellowfin)
+        "Containerfile.el10",  # EL10 (skipjack)
         "Containerfile.opensuse",  # RPM, not the EL10 recipe (sailfin)
         "Containerfile.ubuntu",  # apt (grouper)
     ], recipes
@@ -114,3 +114,8 @@ def test_build_variant_passes_the_input_to_its_pull_request_build_only():
     }
     assert passed == {"build_base"}
     assert BUILD_VARIANT["jobs"]["build_base"]["with"]["pr-boot-verify"] == "${{ inputs.pr-boot-verify }}"
+
+
+def test_the_el10_cell_is_the_one_whose_build_updates_the_kernel():
+    """tunaOS#6068: only a boot in the pull request shows a bad base update."""
+    assert "skipjack" in booted_variants()
