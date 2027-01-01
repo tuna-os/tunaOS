@@ -29,9 +29,11 @@ Gates for the selected generation (docs/rfc/rfc018-testing-stable-rings.md):
                    ``variant:flavor`` (or ``image:published_tag``) in the title
                    or by a ``variant/<variant>`` label
   desktop contract the newest desktop-contract-sweep result for the cell is
-                   pass (artifact desktop-contract-baseline, all.json)
+                   pass (artifact desktop-contract-baseline, all.json) and not
+                   older than the ``desktop`` freshness limit
   lifecycle        every job expected for the cell succeeded in the newest
-                   scheduled bootc-lifecycle.yml run (``variant:flavor (arch)``)
+                   scheduled bootc-lifecycle.yml run (``variant:flavor (arch)``),
+                   and the run is not older than the ``lifecycle`` limit
   Soak-After       every commit between the stable and candidate revisions is
                    scanned for ``Soak-After: <N>d``; the candidate waits for
                    the largest N
@@ -42,6 +44,9 @@ has served the Soak-After of its own range. Without this, a daily build replaces
 the held candidate before it is old enough, and stable never moves. The other
 gates then judge that generation. While another gate holds the newest soaked
 generation, the reason names the older one instead of choosing it.
+
+The limits are ``freshness_sla_days`` in .github/green-criteria.yml, the same
+numbers the matrix board uses. Older evidence is stale and holds the cell.
 
 A promotion writes, from the candidate's dated tags:
   <tag>-YYYYMMDD         -> <tag>
@@ -82,6 +87,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from lib.tunaos_config import DEFAULT_SOAK_DAYS  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
+CRITERIA = ROOT / ".github/green-criteria.yml"
 BLOCKER_LABEL = "release-blocker"
 SWEEP_WORKFLOW = "desktop-contract-sweep.yml"
 SWEEP_ARTIFACT = "desktop-contract-baseline"
@@ -292,6 +298,20 @@ def matching_blockers(cell: Cell, issues: list[dict]) -> list[str]:
     return hits
 
 
+def freshness_limits(path: Path = CRITERIA) -> dict[str, int]:
+    """Maximum evidence age in days, per criterion id. A missing criterion or
+    limit is a configuration error: promotion must not run without one."""
+    import yaml
+    criteria = {c["id"]: c for c in yaml.safe_load(path.read_text())["criteria"]}
+    return {name: int(criteria[name]["freshness_sla_days"]) for name in ("desktop", "lifecycle")}
+
+
+def stale(run_id: str, day: date, now: datetime, limit: int) -> str:
+    """Why evidence from ``day`` is too old to count, or "" if it is not."""
+    age = (now.date() - day).days
+    return f"stale (run {run_id}, {day}, {age}d old, limit {limit}d)" if age > limit else ""
+
+
 def sweep_cell(cell: Cell) -> str | None:
     if cell.flavor in SWEPT_DESKTOPS:
         return cell.name
@@ -299,7 +319,8 @@ def sweep_cell(cell: Cell) -> str | None:
     return f"{cell.variant}:{desktop}" if desktop in SWEPT_DESKTOPS else None
 
 
-def sweep_gate(cell: Cell, sweep: Sweep | None, candidate: Generation) -> tuple[bool, str]:
+def sweep_gate(cell: Cell, sweep: Sweep | None, candidate: Generation, now: datetime,
+               limit: int) -> tuple[bool, str]:
     key = sweep_cell(cell)
     if key is None:
         return True, "desktop contract n/a (sweep reads base desktops only)"
@@ -314,6 +335,8 @@ def sweep_gate(cell: Cell, sweep: Sweep | None, candidate: Generation) -> tuple[
     if day <= candidate.oldest:
         return False, (f"desktop contract{via}: newest result (run {run_id}, {day}) does not "
                        f"postdate {candidate.tag}'s entry into :testing on {candidate.oldest}")
+    if too_old := stale(run_id, day, now, limit):
+        return False, f"desktop contract{via}: {too_old}"
     return True, f"desktop contract{via} pass (run {run_id}, {day})"
 
 
@@ -335,11 +358,13 @@ def lifecycle_arches(cell: Cell) -> tuple[str, ...]:
     return tuple(a for a in ("amd64", "arm64") if f"linux/{a}" in cell.platforms)
 
 
-def lifecycle_gate(cell: Cell, lifecycle: Lifecycle | None,
+def lifecycle_gate(cell: Cell, lifecycle: Lifecycle | None, now: datetime, limit: int,
                    added: frozenset[str] = frozenset()) -> tuple[bool, str]:
     """bootc-lifecycle.yml checks the published bare tag of each non-beta cell,
     one job per arch. The cell passes only when the job of every expected arch
     succeeded: a cancelled, skipped or missing job tested nothing.
+    A run older than ``limit`` days holds it too: the workflow was disabled on
+    2026-10-15 and one run passed 50 cells for 68 days (#5963).
 
     ``added`` are the architectures that the candidate has and stable lacks.
     Their jobs fail because stable has no such image, and only this promotion
@@ -354,6 +379,8 @@ def lifecycle_gate(cell: Cell, lifecycle: Lifecycle | None,
             return True, f"lifecycle: n/a ({', '.join(new)} is new to stable)"
         return False, (f"lifecycle: {', '.join(required)} not tested (no completed scheduled "
                        f"{LIFECYCLE_WORKFLOW} run)")
+    if required and (too_old := stale(lifecycle.run_id, lifecycle.day, now, limit)):
+        return False, f"lifecycle: {too_old}"
     arches = lifecycle.arches.get(cell.name, {})
     held = [f"{a} not in run {lifecycle.run_id} yet" if a not in arches
             else f"{a} {arches[a] or 'has no conclusion'}"
@@ -611,6 +638,7 @@ class Facts:
     sweep_error: str
     lifecycle: Lifecycle | None
     lifecycle_error: str
+    limits: dict[str, int]
 
 
 def evaluate(cell: Cell, now: datetime, facts: Facts) -> Verdict:
@@ -642,12 +670,13 @@ def evaluate(cell: Cell, now: datetime, facts: Facts) -> Verdict:
 
         def other_gates(chosen: Generation) -> tuple[tuple[bool, str], tuple[bool, str]]:
             sweep = (False, f"desktop contract: {facts.sweep_error}") if facts.sweep_error \
-                else sweep_gate(cell, facts.sweep, chosen)
+                else sweep_gate(cell, facts.sweep, chosen, now, facts.limits["desktop"])
             added = frozenset()
             if stable_got and (old := architectures(stable_got[1])):
                 added = architectures(raws[chosen.digest]) - old
             lifecycle = (False, f"lifecycle: {facts.lifecycle_error}") \
-                if facts.lifecycle_error else lifecycle_gate(cell, facts.lifecycle, added)
+                if facts.lifecycle_error \
+                else lifecycle_gate(cell, facts.lifecycle, now, facts.limits["lifecycle"], added)
             return sweep, lifecycle
 
         sweep_result, lifecycle_result = other_gates(candidate)
@@ -873,6 +902,7 @@ def load_cells(args) -> list[Cell]:
 
 
 def gather_facts(repo: str, cells: list[Cell]) -> tuple[Facts, dict[str, str]]:
+    limits = freshness_limits()
     try:
         issues = blocker_issues(repo)
         blocker_note = f"{len(issues)} open labelled {BLOCKER_LABEL}"
@@ -895,7 +925,7 @@ def gather_facts(repo: str, cells: list[Cell]) -> tuple[Facts, dict[str, str]]:
     except FactError as exc:
         lifecycle_error = f"lookup failed ({exc})"
         lifecycle_note = f"{lifecycle_error}; every cell holds"
-    facts = Facts(issues, sweep, sweep_error, lifecycle, lifecycle_error)
+    facts = Facts(issues, sweep, sweep_error, lifecycle, lifecycle_error, limits)
     return facts, {"release-blocker issues": blocker_note, "desktop-contract-sweep": sweep_note,
                    LIFECYCLE_WORKFLOW: lifecycle_note}
 
