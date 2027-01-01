@@ -165,7 +165,7 @@ each row. The digest is the image the probe inputs came from
 | `tromso:kde` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | promoted | `2b89f634081f` read 2026-11-26 |
 | `brussels:xfce` | xfce | org.tunaos.InstallerXfce | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `9e3a69947bac` read 2026-11-29 |
 | `ohio:tuna` | tuna | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | declared: BuildStream sibling image built in tuna-os/ohio; composefs with kernel 7.3.7, older than the btrfs fs-verity fix |
-| `snapper:gnome` | gnome | org.bootcinstaller.Installer | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | declared: Ubuntu Core Desktop snaps as a bootc image built in snapper/: snapper/ci.sh installs it with --composefs-backend --filesystem ext4 --bootloader systemd, the layout its boot and lifecycle tests prove |
+| `snapper:gnome` | gnome | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | declared: Ubuntu Core Desktop snaps as a bootc image built in snapper/: snapper/ci.sh installs it with --composefs-backend --filesystem ext4 --bootloader systemd, the layout its boot and lifecycle tests prove |
 
 ## Flavors with no medium
 

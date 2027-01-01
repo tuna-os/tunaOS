@@ -589,6 +589,14 @@ def test_a_cell_can_carry_its_own_live_payload():
     assert others and all(row["live_payload"] == declared.get(row["cell"]) for row in others)
 
 
+def test_a_gnome_image_with_its_own_payload_shows_gnome_setup():
+    payload = (ROOT / "snapper/medium-payload.sh").read_text()
+    assert "export MEDIUM_GNOME_FRONTEND=gnome-setup" in payload
+    rows = by_cell(medium.resolve(config.load()))
+    assert rows["snapper:gnome"]["installer"] == "gnome-setup"
+    assert rows["bonito:gnome"]["installer"] == medium.FRONTENDS["gnome"]
+
+
 def test_a_cell_can_wait_longer_for_its_live_session():
     source = with_brussels({**brussels_row("brussels:xfce"), "live_ready_timeout": 900})
     rows = by_cell(medium.resolve(source))

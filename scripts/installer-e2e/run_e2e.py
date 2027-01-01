@@ -1487,7 +1487,11 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
         shot("2-asks-for-account")
     # Stages 2-4: installer pages, install, unlock. AT-SPI matchers by
     # default; QEMU keys plus OCR where the toolkit has no AT-SPI.
-    if args.no_atspi:
+    if args.no_atspi and app.startswith((RUNE_APP_PREFIX, NATIVE_APP_PREFIX)):
+        error = f"--no-atspi cannot drive {app}: its step counter has no page name to read; use --atspi"
+        stage_results.append({"id": "installer-pages", "status": "fail", "error": error})
+        code = 1
+    elif args.no_atspi:
         code = middle_stages_ocr(args, shot, qmp, stage_results, app, a11y)
     else:
         code = middle_stages_atspi(args, shot, qmp, stage_results, app, a11y)

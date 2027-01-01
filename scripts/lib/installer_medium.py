@@ -598,7 +598,11 @@ def resolve(primary, evidence=None, strict=True):
             "cell": name,
             "desktop": base["desktop"],
             "frontend": base["frontend"],
-            "installer": FRONTENDS.get(base["frontend"]),
+            # Snapper's image brings its own GNOME payload, with gnome-setup
+            # (snapper/medium-payload.sh).
+            "installer": "gnome-setup"
+            if entry.get("live_payload") == "image" and base["frontend"] == "gnome"
+            else FRONTENDS.get(base["frontend"]),
             "filesystem": None,
             "bootloader": None,
             "backend": None,
