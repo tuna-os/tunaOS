@@ -5,6 +5,28 @@ One record for each variant that wants `remove` in `tunaos.toml`
 [specification](../../.spektacular/specs/20261024100000-protected-native-package-removal.md)).
 No variant is admitted today.
 
+## Real-image build check
+
+`.github/workflows/removal-build-check.yml` (manual, read-only, nothing
+published) builds the stock base of `yellowfin` and `grouper`, then two images
+from it through `build_scripts/30-image-packages.sh`, with a temporary
+`image-packages.tsv` (`scripts/removal-build-check.py`). A safe removal must
+succeed and write `usr/share/tunaos/package-removal.tsv`; a protected package
+(`bootc`) must fail with `::error::protected`. Any other code, alone or alongside `protected`, fails the leg.
+Grouper's stock base ends in `build_scripts/bootc/mount-system.sh`, which runs
+`rm -rf /var`. The check recreates apt's state directories
+(`/var/lib/apt/lists/partial`, `/var/cache/apt/archives/partial`, `/var/log/apt`)
+in its derived Containerfile, so `apt-get update` can run. No build script or
+protection changes.
+This is the `image-build` level's removal proof, not a record: a run id goes
+into a record only after a maintainer reviews it.
+
+Unproven expectation, from reading the source and not from a run: Grouper
+copies `bootc` from the `bootc-builder` stage (`Containerfile.ubuntu`), so
+`/usr/bin/bootc`, a base contract item, has no dpkg owner. Both Grouper cases
+are then likely to stop with `contract-unowned`, and the protected case would
+fail the leg. The run measures this; no protection is changed to pass it.
+
 ## Record
 
 A record is `docs/removal-evidence/<variant>.json` with `variant`, `family`
