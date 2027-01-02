@@ -261,7 +261,7 @@ Other Tuna bases with a published `tuna-desktop` that ships all four of `/usr/bi
 
 `[desktops.tuna.packages.hummingbird]` in `tunaos.toml` pins `tuna-desktop-1.0.0~beta.3-1.bfin1` from the mirror, and the x86_64 mirror stops at beta.3. This change does not move that base.
 
-The other bases do not have such a package in the indexes that `tunaos.toml` names (Fedora, EL10, ELN, Rawhide, openSUSE, Ubuntu, Debian and Gentoo amd64). The newest version there is beta.3, or beta.2 in some aarch64 RPM indexes. The beta.3 packages for EL10, Fedora, ELN, Rawhide, openSUSE (all x86_64), the five DEB indexes and Gentoo amd64 ship none of the four files. `tunaos.toml` pins beta.3 for these bases.
+The other bases do not have such a package in the indexes that `tunaos.toml` names (Fedora, ELN, Rawhide, openSUSE, Ubuntu, Debian and Gentoo amd64). The newest version there is beta.3, or beta.2 in some aarch64 RPM indexes. The beta.3 packages for Fedora, ELN, Rawhide, openSUSE (all x86_64), the five DEB indexes and Gentoo amd64 ship none of the four files. `tunaos.toml` pins beta.3 for these bases. EL10 is not in that list: its pin is beta.5, and the el10 indices (`repo/10/x86_64` and `rpm/el10/aarch64`) carry beta.5. Whether beta.5 ships the four files is not measured here.
 
 Device firmware is one `linux-firmware` package from the tunaOS recipe in the pinned `wolfi-packages` repository (#5349, #6314); the base stage checks its layout at build time. Wolffish on physical hardware, and so this firmware, is unproven.
 
