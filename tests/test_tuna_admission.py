@@ -244,14 +244,15 @@ def test_hummingbird_cell_installs_the_build_chain_beta_beside_utah_packages():
     section = manifest["packages"]["hummingbird"]
     assert section["display_manager"] == "gdm"
     assert "tuna-desktop-1.0.0~beta.3-1.bfin1" in section["packages"]
-    for package in ("gdm", "gnome-keyring", "xdg-desktop-portal-gnome", "xdg-desktop-portal-gtk",
+    for package in ("gdm", "gnome-keyring", "xdg-desktop-portal-gnome >= 51.0-2.bfin1", "xdg-desktop-portal-gtk",
                     "dbus-tools", "tuned-ppd"):
         assert package in section["packages"], package
     assert "power-profiles-daemon" not in section["packages"]
     assert {"greetd", "greetd-gtkgreet", "gtkgreet", "cage"}.isdisjoint(section["packages"])
     assert section["repos"] == [
         {"name": "tunaos-hummingbird", "baseurl": "https://repo.tunaos.org/hummingbird/20251124-$basearch/", "priority": 5},
-        {"name": "utah-packages", "baseurl": "file:///run/utah-packages", "priority": 4, "unsigned": True},
+        {"name": "utah-packages", "baseurl": "file:///run/utah-packages", "priority": 4, "unsigned": True,
+         "excludepkgs": "xdg-desktop-portal-gnome"},
     ]
     containerfile = (ROOT / "Containerfile.el10").read_text()
     stages = containerfile.split("\nFROM ")

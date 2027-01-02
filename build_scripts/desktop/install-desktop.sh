@@ -1004,6 +1004,7 @@ if [[ "${_TD_OS}" == "el10" || "${_TD_OS}" == "fedora" || "${_TD_OS}" == "rawhid
 		_TD_RB=$($YQ -r ".packages.${_TD_OS}.repos[$i].baseurl" "${_TD_MANIFEST}")
 		_TD_RP=$($YQ -r ".packages.${_TD_OS}.repos[$i].priority // \"\"" "${_TD_MANIFEST}")
 		_TD_RU=$($YQ -r ".packages.${_TD_OS}.repos[$i].unsigned // false" "${_TD_MANIFEST}")
+		_TD_RX=$($YQ -r ".packages.${_TD_OS}.repos[$i].excludepkgs // \"\"" "${_TD_MANIFEST}")
 		[[ -z "${_TD_RN}" || "${_TD_RN}" == "null" ]] && continue
 		# `arch` names the machine a repo serves. uname -m, not the image
 		# variant: amd64/v2 images read the x86_64 index here.
@@ -1047,6 +1048,8 @@ if [[ "${_TD_OS}" == "el10" || "${_TD_OS}" == "fedora" || "${_TD_OS}" == "rawhid
 			echo "repo_gpgcheck=$(tunaos_repo_metadata_gpgcheck "${_TD_RB}")"
 			echo "skip_if_unavailable=False"
 			[[ -n "${_TD_RP}" && "${_TD_RP}" != "null" ]] && echo "priority=${_TD_RP}"
+			# Packages this repo must not supply, so a lower-priority repo does.
+			if [[ -n "${_TD_RX:-}" && "${_TD_RX:-}" != "null" ]]; then echo "excludepkgs=${_TD_RX:-}"; fi
 		} >"/etc/yum.repos.d/${_TD_RN}.repo"
 		echo "Added repo ${_TD_RN} -> ${_TD_RB}"
 	done

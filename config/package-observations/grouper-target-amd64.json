@@ -6,7 +6,7 @@
   ],
   "platform": "linux/amd64",
   "base_image": "docker.io/library/ubuntu:resolute@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd",
-  "observed_at": "2027-01-01T13:37:21Z",
+  "observed_at": "2027-01-02T00:34:44Z",
   "configuration_files": {
     "Containerfile.ubuntu": {
       "sha256": "6f6f8a8f94ccff337746e4e73452476db989e4709c52964cf230954839e76e8a",
@@ -41,8 +41,8 @@
       "size": 6270
     },
     "build_scripts/desktop/install-desktop.sh": {
-      "sha256": "01385487ba84da36536546f6a22e54ccc1b17c8cef447d9d1a92b76c682b311c",
-      "size": 86590
+      "sha256": "d10ddc3ebb51d23c65b6c6ecc99582df746411491b9b92c4ab9548938d2b47e6",
+      "size": 86848
     },
     "build_scripts/ubuntu-kernel.sh": {
       "sha256": "da970ccc5a0c4c719402c219a742b080b184af35cc39f5110d953df7e569a451",

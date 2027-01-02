@@ -56,7 +56,7 @@ def validate_source_records(records, kind, family, where):
                 # The dnf repo loop in install-desktop.sh skips a repo whose
                 # `arch` is not this machine's; the zypper loop does not.
                 if family != 'zypper':
-                    allowed.add('arch')
+                    allowed.update({'arch', 'excludepkgs'})
                 # With a package list the repository is a companion: only those
                 # packages come from it, and it does not ship
                 # (install-desktop.sh, _td_install_companions).

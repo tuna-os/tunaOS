@@ -6236,7 +6236,11 @@ required = [
   "gnome-remote-desktop",
   "gnome-keyring",
   "evolution-data-server",
-  "xdg-desktop-portal-gnome",
+  # The portal with tuna-notification-reply-with-text.patch (tunaOS#6584). The
+  # floor fails the build if dnf resolves utah-packages' unpatched
+  # 51.0-1.hum1.bfin instead (utah-packages excludes it below), and still
+  # accepts a later tunaos-hummingbird build.
+  "xdg-desktop-portal-gnome >= 51.0-2.bfin1",
   "xdg-desktop-portal-gtk",
   "xdg-user-dirs",
   "gvfs",
@@ -6284,6 +6288,9 @@ name = "utah-packages"
 baseurl = "file:///run/utah-packages"
 priority = 4
 unsigned = true
+# Priority 4 beats tunaos-hummingbird (5), so utah's unpatched portal would win
+# (tunaOS#6584). Only this package is taken from tunaos-hummingbird.
+excludepkgs = "xdg-desktop-portal-gnome"
 
 # One pin for every apt cell (grouper, stingray, flounder, flounder-sid):
 # each installs it from the Tideforge index its base selects below, so the
@@ -7966,7 +7973,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "12541009366566a51e389514ffc8fc955a68bd1e8562c046ae321ad37edbc375"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "621a0b5618eb6d0c810a3ed3773b9fe9a1f7501bf468733de182350a3d5093bd"
+target_observation_sha256 = "bcee679e229bd411a2e03e56949e99b36f587333eae0168b26c6f5f979334ee0"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"
@@ -8044,7 +8051,7 @@ observed_base_image = "docker.io/library/ubuntu:resolute@sha256:a8417def3fc37c2d
 source_observation = "config/package-observations/grouper-amd64.json"
 source_observation_sha256 = "56e5412e86f5811d66b67e4e261e148baed984ae08e3b0303b4391ad361fba6d"
 target_observation = "config/package-observations/grouper-target-amd64.json"
-target_observation_sha256 = "79749b64e6ec3a9bf4797e2b60bf15e4c55dc2c881dd291ef65dec915a680de2"
+target_observation_sha256 = "f28ab6ccb2b223d30f06a8c1011037d6998d2f15dd7204f7ea9e68952461d6ce"
 
 [[package_catalogs.ubuntu-resolute.sources]]
 id = "resolute"
