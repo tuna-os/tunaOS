@@ -63,34 +63,36 @@ ssh-keygen -q -t ed25519 -N '' -f "$work/key"
 
 echo "::group::Install $source_ref"
 sudo podman pull -q "$source_ref"
-# An ESP, a /boot of its own and a btrfs root, as the desktop installers lay a
-# disk out. On a /boot inside the root, ostree could not finish the switch from
-# Bluefin ("Remounting /boot read-write: Invalid argument").
+# A BIOS boot partition (GRUB needs one on GPT), an ESP, a /boot of its own and
+# a btrfs root, as the desktop installers lay a disk out. On a /boot inside the
+# root, ostree could not finish the switch from Bluefin ("Remounting /boot
+# read-write: Invalid argument").
 truncate -s 64G "$work/source.raw"
-printf '%s\n' 'label: gpt' 'size=1GiB, type=uefi' 'size=2GiB, type=linux' \
+printf '%s\n' 'label: gpt' 'size=1MiB, type=21686148-6449-6E6F-744E-656564454649' \
+	'size=1GiB, type=uefi' 'size=2GiB, type=linux' \
 	'type=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709' | sfdisk -q "$work/source.raw"
 loop=$(sudo losetup --find --show --partscan "$work/source.raw")
 # The partition nodes can appear a moment after losetup returns.
 for _ in $(seq 30); do
-	[[ -b ${loop}p3 ]] && break
+	[[ -b ${loop}p4 ]] && break
 	sudo partx -u "$loop" >/dev/null 2>&1 || true
 	sudo udevadm settle || true
 	sleep 1
 done
-if [[ ! -b ${loop}p3 ]]; then
+if [[ ! -b ${loop}p4 ]]; then
 	sfdisk -d "$work/source.raw"
 	lsblk
 	exit 1
 fi
-sudo mkfs.vfat -F 32 -n EFI "${loop}p1" >/dev/null
-sudo mkfs.ext4 -q -L boot "${loop}p2"
-sudo mkfs.btrfs -q -L root "${loop}p3"
+sudo mkfs.vfat -F 32 -n EFI "${loop}p2" >/dev/null
+sudo mkfs.ext4 -q -L boot "${loop}p3"
+sudo mkfs.btrfs -q -L root "${loop}p4"
 mkdir "$work/target"
-sudo mount "${loop}p3" "$work/target"
+sudo mount "${loop}p4" "$work/target"
 sudo mkdir "$work/target/boot"
-sudo mount "${loop}p2" "$work/target/boot"
+sudo mount "${loop}p3" "$work/target/boot"
 sudo mkdir "$work/target/boot/efi"
-sudo mount "${loop}p1" "$work/target/boot/efi"
+sudo mount "${loop}p2" "$work/target/boot/efi"
 sudo podman run --rm --privileged --pid=host --security-opt label=disable \
 	-v /dev:/dev -v /var/lib/containers:/var/lib/containers -v "$work:/work" \
 	-v "$work/target:/target" \
