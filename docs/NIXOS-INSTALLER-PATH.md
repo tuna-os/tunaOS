@@ -31,6 +31,57 @@ not the NixOS installer as a separate image. Reasons:
 Option 3 (flashable disk images with `image.repart`) stays open: nixos-bootc
 has not done it.
 
+## How this sits against #5291 and #5486
+
+- [#5291](https://github.com/tuna-os/tunaos/issues/5291): a cell boots a
+  prebuilt live image (`live_payload = "image"`). This is the route taken here.
+  The disk image that is installed is the one that boots live.
+- [#5486](https://github.com/tuna-os/tunaos/issues/5486): a live medium image
+  built in Nix. It changes how the live medium is built, not which installer
+  runs. If it lands, the installer stack stays fishermand plus a native
+  frontend; only the source of the live image moves. It does not reopen
+  option 1.
+
+## What fishermand needs for the composefs backend
+
+Icefish is a sealed UKI image, so the install must be
+`bootc install to-disk --composefs-backend`. Three things must hold, each
+proven by the stage 2 and later stages of the cell's e2e run:
+
+- fishermand passes `--composefs-backend` for a cell that declares composefs,
+  and does not look for `/usr/lib/modules/<kver>` (the Tacklebox layout).
+- The target gets the UKI in the ESP and the systemd-boot entry, not a GRUB
+  config.
+- The post-install hooks that assume an ostree root skip cleanly on a composefs
+  root (see `installer-medium/docs/btrfs-seed-migrate-hook.md`).
+
+## Encryption (TPM2)
+
+The image-based installer installs encrypted only: LUKS keyed to TPM2 with
+PCR 7, plus a recovery key. For Icefish:
+
+- The installer does the enrolment from the live system, so the image does
+  not need TPM-bound root encryption built in. nixos-bootc lists that as not
+  done and it is not a blocker.
+- The installed NixOS initrd is systemd-based, so it can unlock with
+  `systemd-cryptsetup`. A run must prove the unlock on first boot; this is
+  `unproven` today.
+- Without a TPM2 the installer fails closed and does not fall back to an
+  unencrypted install.
+
+## Evidence for the real-hardware USB install
+
+This step stays separate and later. It counts only with:
+
+- a green 7-stage run id for `icefish:gnome` on USB and CD, from a published
+  `:gnome` image;
+- a run on real hardware with Secure Boot and a TPM2: write the medium from
+  the browser ISO builder, boot, install, reboot, unlock;
+- screenshots of each stage that someone opened and checked, kept outside git,
+  with their location named in the PR.
+
+Until then the item stays `unproven` on every public page.
+
 ## Status
 
 | Item | State |
