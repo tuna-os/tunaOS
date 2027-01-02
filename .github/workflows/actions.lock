@@ -311,6 +311,9 @@ workflows:
         - 'actions/checkout@v7.0.1'
     '.github/workflows/verify-asahi.yml':
         - 'actions/checkout@v7.0.1'
+    '.github/workflows/verify-release-signatures.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'actions/upload-artifact@v7.0.2'
     '.github/workflows/verify-sibling-signatures.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/weekly-boot-report.yml':
