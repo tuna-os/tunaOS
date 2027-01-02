@@ -56,11 +56,11 @@ def test_the_pipewire_patch_applies_after_the_others_in_order():
     )
 
 
-def run_gate(tmp_path: Path, report: str | None):
+def run_gate(tmp_path: Path, report: str | None, desktop: str = "gnome"):
     if report is not None:
         (tmp_path / "last-report.txt").write_text(report, encoding="utf-8")
     env = {k: v for k, v in os.environ.items() if k != "LOCAL_SNAPS"}
-    env.update(DESKTOP="gnome", EVIDENCE=str(tmp_path), WORK=str(tmp_path / "work"))
+    env.update(DESKTOP=desktop, ARCH="amd64", EVIDENCE=str(tmp_path), WORK=str(tmp_path / "work"))
     return subprocess.run(
         ["bash", str(CI), "pipewire_gate"], env=env, capture_output=True, text=True
     )
@@ -105,12 +105,12 @@ def test_a_report_without_the_line_fails_the_gate(tmp_path):
 
 
 def test_a_desktop_without_the_pipewire_snap_is_not_checked(tmp_path):
-    env = {k: v for k, v in os.environ.items() if k != "LOCAL_SNAPS"}
-    env.update(DESKTOP="kde", EVIDENCE=str(tmp_path), WORK=str(tmp_path / "work"))
-    out = subprocess.run(
-        ["bash", str(CI), "pipewire_gate"], env=env, capture_output=True, text=True
-    )
+    out = run_gate(tmp_path, None, desktop="kde")
     assert out.returncode == 0, out.stderr
+    assert "::warning::" not in out.stderr
+    assert "pipewire: not seeded on kde, not checked" in (
+        tmp_path / "facts.txt"
+    ).read_text(encoding="utf-8")
 
 
 def test_a_missing_report_fails_the_gate(tmp_path):
