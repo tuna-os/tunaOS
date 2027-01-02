@@ -568,7 +568,7 @@ def test_el10_desktops_build_arm64_before_merge():
     canary = jobs["canary_cells"]
     assert job["strategy"]["matrix"] == {
         "variant": ["yellowfin", "albacore", "skipjack"],
-        "flavor": ["gnome", "cosmic", "xfce"],
+        "flavor": ["gnome", "cosmic", "xfce", "tuna"],
     }
     for key in ("needs", "if", "permissions", "uses"):
         assert job[key] == canary[key], key
