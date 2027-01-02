@@ -87,3 +87,16 @@ def test_workflow_actions_are_locked_and_local_action_uses_the_workflow_commit()
     assert "    '.github/workflows/removal-build-check.yml':\n" in lock
     assert "uses: $/.github/actions/setup-yq" in text
     assert "uses: ./" not in text
+
+
+def test_derived_build_never_reuses_a_cached_layer(monkeypatch, tmp_path):
+    # build_scripts is bind-mounted, so the safe layer would otherwise satisfy the protected build.
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        return CHECK.subprocess.CompletedProcess(cmd, 0, stdout="")
+
+    monkeypatch.setattr(CHECK.subprocess, "run", fake_run)
+    CHECK.build(tmp_path, "localhost/x:t", "localhost/base", "dnf", tmp_path / "log")
+    assert "--no-cache" in calls[0]

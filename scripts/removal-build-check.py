@@ -96,6 +96,9 @@ def build(context: Path, image: str, base: str, manager: str, log: Path) -> int:
             "podman",
             "build",
             "--pull=never",
+            # The bind-mounted build_scripts are not in the RUN cache key, so a
+            # cached safe layer would let the protected build skip the script.
+            "--no-cache",
             "-f",
             str(containerfile_path),
             "-t",
