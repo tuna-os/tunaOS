@@ -31,7 +31,7 @@ jobs:
     timeout-minutes: 60
     container:
       # The image tuna-os/installer's "Flatpak (rune)" workflow builds it in.
-      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-51@sha256:054452fe719c80961f921376e429917d9134e5068c3e011a0204a7a6f153cc3c
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-51@sha256:c331a69a6e446b203036f4e160137d39fbfb56a22434ade86b8b2e795e1330b7
       options: --privileged
       volumes:
         - /var/lib/flatpak

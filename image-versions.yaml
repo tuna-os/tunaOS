@@ -6,7 +6,7 @@ images:
   - name: brew
     image: ghcr.io/ublue-os/brew
     tag: latest
-    digest: sha256:f125ff47eccf26582d808605a6ec432e9c26fd1a98f1f45658fcd29e683abd4b
+    digest: sha256:4f76d1863640cfadda2a9ac44a7617b44df2422f68e3c2309e6b212676307ff6
 
   # Go builder for the fisherman binary that luks-e2e.yml builds and runs as
   # root (tunaOS#3413). Must be at least the `go` directive in fisherman's
@@ -21,7 +21,7 @@ images:
   - name: zirconium
     image: ghcr.io/zirconium-dev/zirconium
     tag: latest
-    digest: sha256:996e4422098f87b6037469994295ac21a041155e4fba083083cf386eabaf0fe0
+    digest: sha256:2cb6838df3417d2241238be51f249bfab8e436dae0642a4e69a03eedd5534210
 
   # Bluefin's GNOME 51 for Hummingbird (projectbluefin/utah-packages): a
   # createrepo_c repository shipped as an OCI image (`/repository`), signed
@@ -35,7 +35,7 @@ images:
   - name: utah-packages
     image: ghcr.io/projectbluefin/utah-packages
     tag: latest
-    digest: sha256:9b3beefbf6ede5e02145ea8753b1a186a0310601083c14d2c00c7ab2e62d87b6
+    digest: sha256:c32d65fa490365fcda948ed059fcf7f1bb6c6f3ccc7425da0ece551c6f9a6128
 
   # tunaOS' own GNOME 50 for EL10, from the gnome50-el10-x86_64 build chain in
   # tuna-os/tunaos-packages: a createrepo_c repository shipped as an OCI image
@@ -98,7 +98,7 @@ images:
   - name: wolfi-packages
     image: ghcr.io/tuna-os/tunaos-packages
     tag: wolfi-x86_64
-    digest: sha256:36e5f173dc82f6e097cd2dd944e82f2e9f7f82736a9e77a71f999f28e3fffee8
+    digest: sha256:4c61d9b100e5144184dba3d7d39926892f47833a2cb80c3ed9922e5d3aacf9e1
 
 # Package ceilings carried until their upstream regressions are fixed.
 packages:

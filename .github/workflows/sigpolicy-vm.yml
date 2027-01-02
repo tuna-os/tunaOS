@@ -38,7 +38,7 @@ jobs:
     env:
       IMAGE: ghcr.io/tuna-os/yellowfin
       FLAVOR: gnome
-      REGISTRY_IMAGE: docker.io/library/registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+      REGISTRY_IMAGE: docker.io/library/registry@sha256:b16f50434f3fc0f545c4b340b166b0d80f229c027859729bff1407396d006586
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1

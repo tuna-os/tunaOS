@@ -24,7 +24,7 @@ concurrency:
 env:
   ACT_VERSION: v0.2.89
   ACT_SHA256: 0191d6f1f3b716b5c55820032605d05fc3c1cdbf581ebeff655019e5dd1524c0
-  ACT_IMAGE: ghcr.io/catthehacker/ubuntu:act-22.04@sha256:0e32bd8aad68cf9eb9685d7ee2827e593c1e484290d3fa78b4fdf1909083698c
+  ACT_IMAGE: ghcr.io/catthehacker/ubuntu:act-22.04@sha256:154f933a635b2d6dbda63ebb87e211671e2569d1157e1f807133ec884c846cdc
 
 jobs:
   simulate-fork:
