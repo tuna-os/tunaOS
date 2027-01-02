@@ -5772,7 +5772,70 @@ def test_the_recovery_key_is_typed_in_french(monkeypatch):
 @pytest.mark.parametrize("x11, french", [("fr", True), ("us", False)])
 def test_the_greeter_gets_the_layout_of_the_installed_system(monkeypatch, x11, french):
     monkeypatch.setattr(run_e2e, "ssh_run", lambda *_a, **_k: (0, f"  X11 Layout: {x11}\n"))
-    assert run_e2e.greeter_layout(_keyboard_args(), run_e2e.ssh_run) == ("fr" if french else None)
+    assert run_e2e.greeter_layout(_keyboard_args(), run_e2e.ssh_run, non_x_greeter=True) == ("fr" if french else None)
+
+
+def _greeter_answers(x_server):
+    """ssh_run whose localectl says fr and whose greeter X server says X_SERVER."""
+
+    def ssh(_port, _key, command, **_kw):
+        if "setxkbmap" in command:
+            return x_server
+        return 0, "  X11 Layout: fr\n"
+
+    return ssh
+
+
+@pytest.mark.parametrize(
+    "x_server, french",
+    [
+        ((0, "rules:      evdev\nlayout:     us\n"), False),
+        ((0, "rules:      evdev\nlayout:     fr\n"), True),
+        ((1, "setxkbmap: cannot open display"), True),
+    ],
+)
+def test_the_greeter_is_typed_with_what_its_x_server_has(x_server, french):
+    # localectl reports the configured layout; the running LightDM X server may still have US
+    # (tunaOS#5090, run 53313424906: fr typed, "Your password is incorrect").
+    got = run_e2e.greeter_layout(_keyboard_args(), _greeter_answers(x_server), non_x_greeter=x_server[0] != 0)
+    assert got == ("fr" if french else None)
+
+
+def test_a_lightdm_greeter_whose_x_server_is_not_queried_types_nothing():
+    failed = _greeter_answers((1, "setxkbmap: cannot open display"))
+    with pytest.raises(driver_mod.DriverError, match="did not report its layout"):
+        run_e2e.greeter_layout(_keyboard_args(), failed)
+
+
+def test_an_unknown_greeter_layout_is_recorded_at_stage_5_not_raised(monkeypatch):
+    qmp = _Keys()
+    monkeypatch.setattr(run_e2e, "ssh_run", _greeter_answers((1, "setxkbmap: cannot open display")))
+    run_e2e.log_in_at_greeter(_keyboard_args(), lambda *_a, **_k: None, qmp, None, False)
+    assert qmp.sent == []
+
+
+@pytest.mark.parametrize(
+    "probe, non_x",
+    [
+        ("active\n", True),
+        ("inactive\n--- processes\nregreet\n--- lightdm.conf\n", True),
+        ("inactive\n--- processes\nlightdm\n--- lightdm.conf\n", False),
+    ],
+)
+def test_only_gdm_and_regreet_are_known_not_to_be_x_greeters(probe, non_x):
+    assert run_e2e.greeter_is_not_x(probe) is non_x
+
+
+@pytest.mark.parametrize("x_server", [(0, "layout:     de\n")])
+def test_the_greeter_in_an_unsupported_layout_types_nothing(x_server):
+    with pytest.raises(driver_mod.DriverError, match="not typing the password"):
+        run_e2e.greeter_layout(_keyboard_args(), _greeter_answers(x_server))
+
+
+def test_localectl_in_an_unsupported_layout_types_nothing(monkeypatch):
+    monkeypatch.setattr(run_e2e, "ssh_run", lambda *_a, **_k: (0, "  X11 Layout: de\n"))
+    with pytest.raises(driver_mod.DriverError, match="not typing the password"):
+        run_e2e.greeter_layout(_keyboard_args(), run_e2e.ssh_run, non_x_greeter=True)
 
 
 def _localectl_answer(vc="fr", x11="fr"):

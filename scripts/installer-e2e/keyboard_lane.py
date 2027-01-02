@@ -115,12 +115,37 @@ def live_keys(args, ssh_run, send_keys):
     return send
 
 
-def greeter_layout(args, ssh_run):
-    """The layout to type with at the greeter of the installed system, or None for US."""
+# What the X server of the LightDM greeter types with. localectl only reports the
+# configured layout; the server keeps the one it started with. Other greeters
+# (GDM, regreet) are not X servers on :0 and give no answer.
+GREETER_LAYOUT = "DISPLAY=:0 XAUTHORITY=/run/lightdm/root/:0 setxkbmap -query"
+
+
+def greeter_layout(args, ssh_run, non_x_greeter=False):
+    """The layout to type with at the greeter of the installed system, or None for US.
+
+    non_x_greeter is True when the caller positively knows that the greeter is not
+    an X server on :0 (GDM, regreet): only then does localectl stand in for it. A
+    LightDM or unknown greeter whose X server cannot be queried raises DriverError.
+    """
     want = getattr(args, "keyboard", None)
     if not want:
         return None
     rc, out = _guest(args, ssh_run, "localectl status", user="root")
-    layout = want if rc == 0 and _field(out, "X11 Layout") == want else None
+    configured = _field(out, "X11 Layout") if rc == 0 else ""
+    rc, out = _guest(args, ssh_run, GREETER_LAYOUT, user="root")
+    running = _field(out, "layout") if rc == 0 else ""
+    if running and running != configured:
+        print(f"greeter X server has {running}, localectl says {configured or 'none'}")
+    if not running and not non_x_greeter:
+        raise DriverError(
+            f"the greeter X server did not report its layout (exit {rc}): not typing the password for the keyboard {want}"
+        )
+    reported = running or configured
+    if reported not in (want, "us"):
+        raise DriverError(
+            f"the greeter layout is {reported or 'unknown'}: not typing the password for the keyboard {want}"
+        )
+    layout = want if reported == want else None
     print(f"greeter keyboard: {layout or 'us'}")
     return layout
