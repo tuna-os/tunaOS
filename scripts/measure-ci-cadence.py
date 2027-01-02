@@ -36,7 +36,10 @@ MIN_DAYS = 7
 ATTEMPTS = 5
 # What `gh api` writes for a server or network error that a later attempt can
 # pass. 401, 404 and a rate-limit 403 do not match: they are not retried.
-TRANSIENT = re.compile(r"HTTP 50[0234]\b|i/o timeout|TLS handshake timeout|timed out|Client\.Timeout|connection reset")
+TRANSIENT = re.compile(
+    r"HTTP 50[0234]\b|i/o timeout|TLS handshake timeout|timed out|Client\.Timeout|connection reset"
+    r"|stream error:|http2: (?:client connection lost|server sent GOAWAY)|unexpected EOF"
+)
 FAILED = ("failure", "timed_out", "startup_failure")
 WORKFLOWS = "build-sailfin.yml,build-yellowfin.yml,build-skipjack.yml,desktop-contract-sweep.yml,daily-verify.yml"
 EVENTS = ("schedule", "pull_request")

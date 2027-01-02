@@ -210,6 +210,19 @@ No new shell script needed. `install-desktop.sh` handles it.
 4. Add the package-manager family tables to each `[desktops.*]` profile in `tunaos.toml`
 5. (Optional) Create a `Containerfile.<variant>` if the variant needs bootc conversion
 
+### Reviewing a platform addition (for example arm64)
+
+On a same-repository PR without the `full-matrix` label, `tuna-pr-images.yml`
+runs only in the merge queue, and it has no `workflow_dispatch` trigger. A
+reviewer therefore cannot see the new platform's build before approving.
+Reviewers may accept a successful merge-queue build of that platform as the
+build evidence: `gnome-setup series builds` in `merge-queue-builds.yml` needs the
+tuna job, so a failing build stops the merge. Do not ask for the build on the PR.
+
+That build proves the image builds, nothing more. It does not prove boot,
+session or install support; those stay "unproven" until a run id and
+screenshots show them.
+
 ---
 
 ## Key Config Files
