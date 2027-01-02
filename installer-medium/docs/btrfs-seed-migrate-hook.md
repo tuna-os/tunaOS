@@ -371,13 +371,15 @@ Status, from USB (`bonito:gnome` unless a line names another cell):
   [53084190059](https://github.com/tuna-os/tunaos/actions/runs/53084190059)).
 - On `bonito:niri`: `proven` (run
   [53091299302](https://github.com/tuna-os/tunaos/actions/runs/53091299302)).
-- On `marlin:pantheon` (btrfs seed on systemd-boot and composefs): `unproven`
-  (run [53196253939](https://github.com/tuna-os/tunaOS/actions/runs/53196253939)). The `btrfs_migrate` lane
-  ran and `seed-migrate` and `seed-reboot` passed, and the `seed-reboot` record
-  shows `medium-live-undo` removing the LightDM autologin file and `liveuser`.
-  But the `seed-reboot` picture is the initial-setup "Select a Language" page,
-  not a login screen, and the run record says the guest gave no picture for
-  that stage (`stale-vnc-frame`). Tracked in #6674.
+- On `marlin:pantheon` (btrfs seed on systemd-boot and composefs): `proven`
+  (run [53300551743](https://github.com/tuna-os/tunaos/actions/runs/53300551743); USB, TPM, no Secure Boot; `fishermand` made the account
+  `tester`; installed image digest `sha256:def40710ecc4`). `seed-sprout`,
+  `seed-migrate`, `seed-reboot`, `seed-switch-rollback` and
+  `seed-upgrade-rollback` passed, `live-left` was empty, and `medium-live-undo`
+  removed the LightDM autologin file and `liveuser`. The `seed-reboot` picture is
+  the LightDM login screen. Not run: a login, Secure Boot, CD. Run
+  [53196253939](https://github.com/tuna-os/tunaOS/actions/runs/53196253939) was
+  the earlier attempt and stays `unproven` (#6674).
 - An install through `fishermand` that makes an account, with a file saved in
   the live session, a TPM unlock and no Secure Boot: `proven` (run
   [53026017407](https://github.com/tuna-os/tunaOS/actions/runs/53026017407)).
@@ -546,16 +548,18 @@ pictures:
 | `bonito:xfce` | Login screen, user "Other..." | Login screen in all five. |
 | `bonito:cosmic` | Login screen with a password field and no user name | Login screen in all five. |
 | `bonito:niri` | Login screen with an empty username field | `seed-switch`, `seed-upgrade` and `seed-upgrade-follow`: login screen. Both rollbacks: plain grey with a pointer. |
-| `marlin:pantheon` (run 53196253939; USB, TPM, no Secure Boot) | The initial-setup "Select a Language" page, not a login screen | The same file in all six later pictures (identical bytes); the record marks the frame stale. `seed-migrate` shows the Marlin Installer welcome page. |
+| `marlin:pantheon` (run 53300551743; USB, TPM, no Secure Boot) | LightDM login screen with the user "Tester" and a focused password field; not initial-setup and not an automatic login | All five later pictures (`seed-switch`, `seed-upgrade`, `seed-upgrade-follow` and both rollbacks) are the same login screen, each with its own clock (14:31 to 14:42), so none is stale. `seed-migrate` shows the Marlin Installer welcome page. |
 
 No picture after a restart shows a desktop. A black or grey picture shows no
 login screen, so it proves nothing about the login; its cause was not examined.
-These runs made no account, so a login is `not run`. Pantheon is covered by the
-btrfs seed of `marlin:pantheon` on systemd-boot and composefs, which has run the
-migrate lane since #6497, so no btrfs GRUB Pantheon cell is needed. Run
-53196253939 passed every `seed-*` record, but its `seed-reboot` picture shows
-the initial-setup language page and not a login screen. The login screen after
-the restart is `unproven` on Pantheon (#6674).
+The KDE, XFCE, COSMIC and Niri runs made no account, so a login is `not run`.
+Pantheon is covered by the btrfs seed of `marlin:pantheon` on systemd-boot and
+composefs, which has run the migrate lane since #6497, so no btrfs GRUB Pantheon
+cell is needed. Run 53300551743 made the account `tester`, so the greeter showed a
+login screen. Run 53196253939 made none: `io.elementary.greeter` starts Initial
+Setup itself when no account exists (`build_scripts/desktop/pantheon-greeter-refresh.sh`),
+which is why its picture was the language page. A login on Pantheon is `not run`
+(#6674).
 
 ## Initrd slot
 

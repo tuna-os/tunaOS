@@ -157,11 +157,19 @@ harness drove the migration and made no account (tunaOS#6496).
 | `bonito:cosmic` (amd64) | As for `bonito:kde`. | 53084190059 (2027-01-01; an agent opened the pictures) | USB in QEMU, Secure Boot off. Installed image digest `sha256:c312cec85fbb`. | A login, Secure Boot and CD: not run. |
 | `bonito:niri` (amd64) | As for `bonito:kde`. | 53091299302 (2027-01-01; an agent opened the pictures) | USB in QEMU, Secure Boot off. Installed image digest `sha256:9e62d590accf`. | A login, Secure Boot and CD: not run. Both rollback pictures are plain grey. |
 
-`marlin:pantheon` (btrfs seed, systemd-boot, composefs): run
-[53196253939](https://github.com/tuna-os/tunaOS/actions/runs/53196253939) passed every `seed-*` record
-and `medium-live-undo` removed the autologin file and `liveuser`, but the
-`seed-reboot` picture shows the initial-setup language page, not a login screen.
-The live-session removal is `unproven` there (#6674).
+`marlin:pantheon` (btrfs seed, systemd-boot, composefs): `proven` by run
+[53300551743](https://github.com/tuna-os/tunaos/actions/runs/53300551743) (2027-01-02; an agent, not a person, opened the pictures). It ran
+the `btrfs_migrate` lane with `fishermand` (it made the account `tester`) from USB
+in QEMU, with a TPM unlock and Secure Boot off. Installed image digest
+`sha256:def40710ecc4`. `seed-sprout`, `seed-migrate`, `seed-reboot`,
+`seed-switch-rollback` and `seed-upgrade-rollback` passed, `live-left` was empty,
+and `medium-live-undo` removed the LightDM autologin file and `liveuser`. The
+`seed-reboot` picture shows the LightDM login screen with the user "Tester" and a
+password field, not initial-setup and not an automatic login. Not proven: a login,
+Secure Boot, CD, and `bootc upgrade` (its record shows `unsupported transport "oci"`
+for the local reference, so only the rollback was exercised). Run 53196253939 is
+an earlier non-proving attempt (#6674): the run succeeded, but it made no account
+and its picture was stale.
 
 ## The Tuna flavor on each variant
 

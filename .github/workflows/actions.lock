@@ -251,6 +251,11 @@ workflows:
     '.github/workflows/ratchet.yml':
         - 'actions/checkout@v7.0.1'
         - 'tuna-os/.github@main'
+    '.github/workflows/removal-build-check.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'actions/upload-artifact@v7.0.2'
+        - 'homebrew/actions@f830e99d47c69efee99f1ddbf18a8e3144d1b93e'
+        - 'projectbluefin/actions@v1'
     '.github/workflows/renovate-checksum-pins.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/renovate-gated-automerge.yml': []
