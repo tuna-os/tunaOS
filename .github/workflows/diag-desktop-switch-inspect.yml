@@ -31,6 +31,7 @@ jobs:
         env:
           IMAGE: ${{ matrix.image }}
         run: |
+          cat > /tmp/facts.sh <<'SCRIPT'
           set -u
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
           sudo podman pull -q "$IMAGE"
@@ -61,3 +62,5 @@ jobs:
           echo "=== sysusers service condition"; grep -E '^Condition' usr/lib/systemd/system/systemd-sysusers.service
           echo "=== bootc install config"; cat usr/lib/bootc/install/*.toml 2>/dev/null
           echo "=== ExecStartPre scripts for gdm"; ls usr/share/gdm/generate-config 2>/dev/null
+          SCRIPT
+          sudo IMAGE="$IMAGE" bash /tmp/facts.sh || true
