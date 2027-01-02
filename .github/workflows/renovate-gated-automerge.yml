@@ -81,7 +81,11 @@ jobs:
     steps:
       - name: Arm auto-merge if the PR is exactly the gated update
         env:
-          GH_TOKEN: ${{ github.token }}
+          # The merge queue runs the required checks only for an entry added by
+          # an identity whose events start workflows. The Actions token is not
+          # one, so the org's bot token arms the PR.
+          GH_TOKEN: ${{ secrets.BST_BOT_TOKEN || secrets.BOT_TOKEN || github.token }}
+          HAS_BOT_TOKEN: ${{ (secrets.BST_BOT_TOKEN != '' || secrets.BOT_TOKEN != '') && 'yes' || '' }}
           GH_REPO: ${{ github.repository }}
           WORKFLOW: ${{ github.event.workflow_run.name }}
           BRANCH: ${{ github.event.workflow_run.head_branch }}
@@ -173,6 +177,10 @@ jobs:
               ;;
           esac
 
+          if [[ -z "${HAS_BOT_TOKEN}" ]]; then
+            echo "::warning::Neither BST_BOT_TOKEN nor BOT_TOKEN is readable here; a person must queue #$pr."
+            exit 0
+          fi
           gh pr merge "$pr" --auto --merge --match-head-commit "$SHA"
           echo "Armed auto-merge on #$pr at $SHA after $WORKFLOW succeeded." >> "$GITHUB_STEP_SUMMARY"
 
