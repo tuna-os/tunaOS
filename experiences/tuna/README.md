@@ -39,7 +39,7 @@ tuna-os/tuna-desktop ADR 0008 ships Tuna Desktop on every TunaOS variant, or rec
 
 The installer status of each Tuna cell is in [What we can prove](../../docs/WHAT-WE-CAN-PROVE.md#the-tuna-flavor-on-each-variant). On 2026-11-29, four cells pass all seven stages. Others fail at a named stage, or have no run.
 
-- EL10 (`yellowfin:tuna`, `albacore:tuna`, `skipjack:tuna`) installs `tuna-desktop-1.0.0~beta.3-1.el10` and its dependencies from the factory's el10 index (`repo.tunaos.org/repo/10/x86_64`). GDM and the other desktop packages come from EL10.
+- EL10 (`yellowfin:tuna`, `albacore:tuna`, `skipjack:tuna`) installs `tuna-desktop-1.0.0~beta.5-1.el10` and its dependencies from the factory's el10 index (`repo.tunaos.org/repo/10/x86_64` on amd64, `repo.tunaos.org/rpm/el10/aarch64` on arm64; arm64 boot and session are unproven). GDM and the other desktop packages come from EL10.
 - Fedora 44 (`bonito:tuna`) installs `tuna-desktop-1.0.0~beta.3-1.fc44` from the factory's fedora index (`repo.tunaos.org/xfce/44-x86_64`); GDM and the rest are Fedora's.
 - Fedora ELN (`wahoo:tuna`) installs `tuna-desktop-1.0.0~beta.3-1.eln159` from the factory's eln index (`repo.tunaos.org/rpm/eln/x86_64`); GDM and the rest are ELN's.
 - Fedora Rawhide (`bonito:tuna-rawhide`) installs `tuna-desktop-1.0.0~beta.3-1.fc46` from the factory's Rawhide index (`repo.tunaos.org/rpm/rawhide/x86_64`) through the manifest's `rawhide` section; GDM and the rest are Fedora's.

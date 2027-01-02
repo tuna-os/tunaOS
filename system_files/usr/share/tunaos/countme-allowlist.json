@@ -122,6 +122,11 @@
   {
     "variant": "albacore",
     "flavor": "tuna",
+    "arch": "aarch64"
+  },
+  {
+    "variant": "albacore",
+    "flavor": "tuna",
     "arch": "x86_64"
   },
   {
@@ -897,6 +902,11 @@
   {
     "variant": "skipjack",
     "flavor": "tuna",
+    "arch": "aarch64"
+  },
+  {
+    "variant": "skipjack",
+    "flavor": "tuna",
     "arch": "x86_64"
   },
   {
@@ -1158,6 +1168,11 @@
     "variant": "yellowfin",
     "flavor": "niri-nvidia",
     "arch": "x86_64"
+  },
+  {
+    "variant": "yellowfin",
+    "flavor": "tuna",
+    "arch": "aarch64"
   },
   {
     "variant": "yellowfin",

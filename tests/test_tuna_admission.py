@@ -41,8 +41,9 @@ def test_tuna_cells_are_amd64_images_without_iso_expansion():
         # marlin's tuna flavor also declares arm64: the tuna-desktop package is
         # served for aarch64 by repo.tunaos.org/pacman/arch/aarch64.
         # sailfin:tuna is amd64-only: the aarch64 index lacks beta.3 (tunaOS#5813),
-        # and so does rpm/el10/aarch64 for the EL10 cells (tunaOS#5973).
-        expected = ["linux/amd64", "linux/arm64"] if variant["id"] == "marlin" else ["linux/amd64"]
+        # rpm/el10/aarch64 serves the EL10 cells, which also build arm64 (tunaOS#5973).
+        arm64 = variant["id"] in {"marlin", "yellowfin", "albacore", "skipjack"}
+        expected = ["linux/amd64", "linux/arm64"] if arm64 else ["linux/amd64"]
         assert flavor["platforms"] == expected
         assert not flavor.get("promotion_hold", False)
         assert not flavor["build_iso"]
@@ -196,7 +197,7 @@ def test_tuna_build_input_filter_catches_sources_and_ignores_docs():
 
 def test_rpm_cells_install_the_pinned_beta_from_signed_factory_repositories():
     manifest = yaml.safe_load((ROOT / "manifests/desktops/tuna.yaml").read_text())
-    for target, nevr in (("el10", "tuna-desktop-1.0.0~beta.3-1.el10"), ("fedora", "tuna-desktop-1.0.0~beta.3-1.fc44"), ("rawhide", "tuna-desktop-1.0.0~beta.3-1.fc46"), ("eln", "tuna-desktop-1.0.0~beta.3-1.eln159")):
+    for target, nevr in (("el10", "tuna-desktop-1.0.0~beta.5-1.el10"), ("fedora", "tuna-desktop-1.0.0~beta.3-1.fc44"), ("rawhide", "tuna-desktop-1.0.0~beta.3-1.fc46"), ("eln", "tuna-desktop-1.0.0~beta.3-1.eln159")):
         section = manifest["packages"][target]
         assert section["display_manager"] == "gdm"
         assert nevr in section["packages"]
