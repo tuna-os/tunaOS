@@ -116,22 +116,29 @@ Ideas from their issue list, not yet in TunaOS:
   person out of an encrypted disk (issue `20260930`). A TunaOS install
   without a TPM asks for the passphrase at every boot. Check that the layout
   from the installer reaches the initramfs prompt.
-  Status: unproven. The installer e2e record now lists `rd.vconsole.*` from the
-  kernel command line and the keymap files inside the initramfs, and stage 6 of
-  a no-TPM install fails when a non-US layout of the live session is not in the
-  installed `vconsole.conf` and initramfs (tunaOS#5090).
+  Status: proven for `bonito:xfce` with `tpm=false` and `keyboard=fr`. The
+  installer e2e record lists `rd.vconsole.*` from the kernel command line and the
+  keymap files inside the initramfs, and stage 6 of a no-TPM install fails when a
+  non-US layout of the live session is not in the installed `vconsole.conf` and
+  initramfs (tunaOS#5090).
   A test-only French lane runs that check: the `keyboard: fr` input of
   `image-installer.yml` (`run_e2e.py --keyboard fr`), which never publishes. It
   handles the installers on Rune that make the account. It takes a picture of
   the unlock prompt before the typing and another before Return. The prompt
   masks the characters, so the proof of the layout is that the French key
-  positions open the disk. Run 53216840740 (`bonito:xfce`, `tpm=false`,
-  `keyboard=fr`) ran the lane: the live session had `KEYMAP=fr`, the installed
-  kernel command line had no `rd.vconsole.keymap`, and the prompt rejected the
-  passphrase three times, so `first-boot-setup` failed on CD-ROM and USB
-  before stage 6. The layout did not reach the prompt; the fix belongs in the
-  installer (`tuna-os/fisherman`). Still unproven: no picture shows a passing
-  unlock. See
+  positions open the disk.
+  History: run 53216840740 failed. The installed kernel command line had no
+  `rd.vconsole.keymap` and the prompt rejected the passphrase, so
+  `first-boot-setup` failed on CD-ROM and USB. Run 53313424906, on the fisherman
+  fix, passed the unlock but failed at the greeter login (the harness typed the
+  password under the layout `localectl` reported). Run 53323819340
+  (`bonito:xfce`, `tpm=false`, `keyboard=fr`) passed all seven stages on CD-ROM
+  and USB: `rd.vconsole.keymap=fr` on the installed command line, `fr.map.gz` in
+  the initramfs, and the `unlock-keyboard-fr-prompt-*` / `unlock-keyboard-fr-typed-*`
+  pictures show the French key positions opening the disk.
+  Open: `e2e.log` prints `greeter X server has us, localectl says fr`, so the
+  LightDM X11 greeter starts with a US layout on an image configured for French.
+  See
   [the failure record](ci-troubleshooting/failures/5090-bonito-xfce-keyboard-fr-unlock.md).
 
 Already done here: one script with per-desktop functions

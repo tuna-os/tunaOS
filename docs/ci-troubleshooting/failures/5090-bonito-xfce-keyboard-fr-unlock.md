@@ -100,9 +100,49 @@ rather than type a password that the greeter would read differently. Tests:
 `test_the_greeter_in_an_unsupported_layout_types_nothing` and
 `test_localectl_in_an_unsupported_layout_types_nothing`.
 
+## Update: run 53323819340 (fisherman 28a00a9, greeter_layout fix)
+
+Run 53323819340 (`image-installer.yml`, `bonito:xfce`, `tpm=false`,
+`keyboard=fr`, `publish=false`) passed all seven stages on the CD-ROM and the
+USB boot (`cdrom-stages.json`, `usb-stages.json`; `results.json` has boot 0 on
+both). Read from the artifact `image-installer-bonito-xfce`:
+
+- Stage 1: `keyboard-chosen` is `fr`. Stage 4: `tpm` is `false`,
+  `recovery-key-opens-the-disk` is `true`.
+- Installed kernel command line: `rd.luks.name=...=root
+  rd.luks.options=...=discard rd.vconsole.keymap=fr`.
+- Installed `/etc/vconsole.conf`: `KEYMAP=fr`, `XKBLAYOUT=fr`,
+  `XKBMODEL=pc105`. Installed `localectl`: `VC Keymap: fr`, `X11 Layout: fr`.
+- Initramfs probe: `fr.map.gz` under `@@ keymap files`.
+- Stage 6: `user-session` is `true` (user `tester` on `seat0`), `bootc-status`
+  passes, SELinux Enforcing.
+
+Pictures opened: `cdrom-unlock-keyboard-fr-prompt-1965.png`, `-2341.png`,
+`-2426.png` and `cdrom-unlock-keyboard-fr-typed-1965.png`, `-2341.png`,
+`-2426.png`; the `usb-` pairs `-2723`, `-3097`, `-3184`; also
+`{cdrom,usb}-5-login.png`, `{cdrom,usb}-5-first-boot-setup.png` and
+`{cdrom,usb}-6-desktop-status.png`. Each prompt picture shows the Plymouth
+screen "Please enter passphrase for disk root:" with the empty field. Each typed
+picture shows the same prompt with 17 masked characters. The disk then opened
+with the passphrase typed at the French key positions, and the `-5-login` and
+`-6-desktop-status` pictures show the Xfce desktop of `tester`;
+`-5-first-boot-setup` shows the LightDM greeter.
+
+`e2e.log` for both lanes:
+
+```
+greeter X server has us, localectl says fr
+greeter keyboard: us
+```
+
+The harness read the LightDM X server, typed the password as US and logged in,
+as the `greeter_layout` fix intends. This is a separate finding: the installed
+system is configured for French (`vconsole.conf`, `localectl`) but the LightDM X11
+greeter starts with `us`. It does not affect the unlock prompt, which is proven.
+
 ## Status
 
-Not proven. The next run of this cell (`keyboard=fr`, `tpm=false`) must reach
-stage 6 with a user session, and `e2e.log` must show the `greeter keyboard:` line
-and, if present, the disagreement line. Every other page stays unproven until
-then.
+Proven for `bonito:xfce`, `tpm=false`, `keyboard=fr` (run 53323819340, CD-ROM and
+USB): the layout chosen in the installer reaches the disk unlock prompt. Other
+variants, desktops and layouts other than `fr` are not run. Open: the LightDM X11
+greeter layout (`us` against `fr`), recorded above.
