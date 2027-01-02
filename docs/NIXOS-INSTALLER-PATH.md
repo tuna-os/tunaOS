@@ -41,5 +41,23 @@ has not done it.
 | Encryption | Open. The image-based installer installs encrypted only (TPM2 PCR 7 and a recovery key). nixos-bootc does not list TPM-bound root encryption as done |
 | Install from USB on real hardware, with screenshots | Open. No hardware run yet |
 
+## Live medium checklist ([#5486](https://github.com/tuna-os/tunaos/issues/5486))
+
+The design is the one above: no separate `icefish-live` image. Every Icefish
+image carries the payload dormant, and the `tunaos.live` kernel argument starts
+it. The pins come from `tunaos.toml` (`fisherman_ref`) and
+`installer-medium/frontends/*/PIN`; the flake asserts that they match
+(`icefish/pkgs/fishermand.nix`, `icefish/pkgs/gnome-setup.nix`).
+
+| Item of #5486 | State |
+|---|---|
+| Live user, `fishermand`, GNOME frontend, live units | Done in `icefish/modules/medium-live.nix`, shipped in `:gnome` |
+| Frontends for KDE, COSMIC, niri, XFCE | Open. Icefish packages only gnome-setup; a cell for each other desktop follows its package |
+| `icefish-firstboot` off in the live image | Done: the unit has `ConditionKernelCommandLine=!tunaos.live` |
+| initrd: gpt-auto, LUKS2, TPM2 | Configured (`forceLuksSupportInInitrd`, `boot.initrd.systemd.tpm2.enable`). Open: a VM test that encrypts with a TPM2 token and boots with no passphrase (`icefish/tests/` has none with a TPM) |
+| Publish `icefish-live:<desktop>`, signed | Not done by design: the `:gnome` image is the medium payload and `build-icefish.yml` already signs it. A new tag needs the owner's OK |
+| Secure Boot `tunaos-key` files under `/usr/lib/tunaos/secure-boot/` | Open. Icefish does not sign systemd-boot or the UKI |
+| Open design points | CD boot (`90medium-sr0` is a dracut module; the initrd has its own NixOS form), fishermand on a UKI target (tuna-os/installer#524) |
+
 Update this table when a PR promotes the cell and when the hardware run
 happens.
