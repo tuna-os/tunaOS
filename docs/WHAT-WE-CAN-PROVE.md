@@ -168,7 +168,8 @@ and `medium-live-undo` removed the LightDM autologin file and `liveuser`. The
 password field, not initial-setup and not an automatic login. Not proven: a login,
 Secure Boot, CD, and `bootc upgrade` (its record shows `unsupported transport "oci"`
 for the local reference, so only the rollback was exercised). Run 53196253939 is
-the earlier red attempt (#6674): it made no account and its picture was stale.
+an earlier non-proving attempt (#6674): the run succeeded, but it made no account
+and its picture was stale.
 
 ## The Tuna flavor on each variant
 
