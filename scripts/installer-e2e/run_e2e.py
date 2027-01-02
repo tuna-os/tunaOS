@@ -962,14 +962,17 @@ def reboot_to(root, unlock, record, want):
     _, before = root("cat /proc/sys/kernel/random/boot_id")
     root("systemctl reboot", timeout=30)
     deadline = time.monotonic() + 600
+    last = "no attempt"
     while time.monotonic() < deadline:
         time.sleep(10)
         unlock()
         code, now = root("cat /proc/sys/kernel/random/boot_id", timeout=30)
+        last = f"rc={code} output={now.strip()[:200]!r}"
         if code == 0 and now.strip() and now != before:
             break
     else:
-        raise DriverError("the VM did not come back after the reboot")
+        # Run 53208474194: a greeter on screen and no boot id left the cause open.
+        raise DriverError(f"the VM did not come back after the reboot; last ssh answer: {last}")
     now_status = root("bootc status --format=json")[1]
     got = bootc_digest(now_status)
     # The candidate is the digest of an image index; imageDigest is
