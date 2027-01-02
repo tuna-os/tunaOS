@@ -116,6 +116,16 @@ starts the installer again in the live session with a recipe that has a `user`
 step, types the account, and stage 5 logs in as it. The medium does not change.
 Such a run never publishes.
 
+The `keyboard` input (`none` or `fr`, default `none`) is a test-only lane for
+the disk unlock prompt of a no-TPM install (#5090). With `fr` the harness runs
+`localectl set-keymap fr` in the live session, restarts the installer so that it
+picks the layout up, and types the disk passphrase, the recovery key and the
+greeter login with French key positions. It screenshots the unlock prompt before
+typing and again before Return; Plymouth masks the characters, so the proof is
+that the French key positions unlock the disk. It only works on installers on
+Rune that make the account (see `installer_account`). The lane is not run yet,
+so the layout is unproven. Such a run never publishes.
+
 The `btrfs_seed` input (default off) marks the btrfs root of the medium as a
 seed (#4908). The harness then adds a `seed-sprout` record after stage 1. It
 says whether the live root is a writable sprout that

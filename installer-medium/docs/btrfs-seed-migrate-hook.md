@@ -371,8 +371,8 @@ Status, from USB (`bonito:gnome` unless a line names another cell):
   [53084190059](https://github.com/tuna-os/tunaos/actions/runs/53084190059)).
 - On `bonito:niri`: `proven` (run
   [53091299302](https://github.com/tuna-os/tunaos/actions/runs/53091299302)).
-- On Pantheon: `not run`. There is no btrfs GRUB Pantheon cell. The check stays
-  open in #6496.
+- On Pantheon: `not run`. There is no btrfs GRUB Pantheon cell. The check is
+  tracked in #6674.
 - An install through `fishermand` that makes an account, with a file saved in
   the live session, a TPM unlock and no Secure Boot: `proven` (run
   [53026017407](https://github.com/tuna-os/tunaOS/actions/runs/53026017407)).
@@ -545,7 +545,7 @@ pictures:
 No picture after a restart shows a desktop. A black or grey picture shows no
 login screen, so it proves nothing about the login; its cause was not examined.
 These runs made no account, so a login is `not run`. Pantheon is `not run`: there
-is no btrfs GRUB Pantheon cell. The Pantheon check stays open in #6496. The
+is no btrfs GRUB Pantheon cell. The Pantheon check is tracked in #6674. The
 systemd-boot/composefs path is left to #6497, but that issue needs only one
 composefs cell of any desktop, so it does not cover Pantheon.
 
