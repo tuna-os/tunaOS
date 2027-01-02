@@ -1,0 +1,72 @@
+#!/bin/sh
+# A switch from another desktop (bootc switch, rebase or migration) can carry
+# an /etc/systemd/system/display-manager.service that names a login screen this
+# image does not have. Nothing then starts, and the machine stops at a black
+# screen. When that link is broken, this generator starts the image's own login
+# screen instead. It writes only under /run: /etc, and every choice in it,
+# stays as it is. A link to a login screen that exists is left alone, and so is
+# a link that is masked or absent.
+#
+# The image's login screen is recorded at build time by
+# build_scripts/record-login-screen.sh.
+#
+# TUNAOS_ROOT points the checks at another tree (tests only).
+set -u
+
+early="${2:-}"
+root="${TUNAOS_ROOT:-}"
+record="$root/usr/lib/tunaos/display-manager"
+units="$root/usr/lib/systemd/system"
+etc="$root/etc/systemd/system"
+
+[ -n "$early" ] && [ -r "$record" ] || exit 0
+read -r dm <"$record" || exit 0
+[ -n "$dm" ] && [ -e "$units/$dm" ] || exit 0
+
+# True when the path $1, followed through its links inside $root, ends at a
+# file or at /dev/null.
+resolves() {
+	path=$1
+	hops=0
+	while [ -L "$path" ]; do
+		hops=$((hops + 1))
+		[ "$hops" -le 8 ] || return 1
+		next=$(readlink "$path")
+		case $next in
+		/dev/null) return 0 ;;
+		/*) path=$root$next ;;
+		*) path=${path%/*}/$next ;;
+		esac
+	done
+	[ -f "$path" ]
+}
+
+# True when $1 is a symlink whose unit exists nowhere. systemd finds a unit by
+# name, so a target path from another distribution (/lib/systemd/system/...)
+# is fine as long as a unit of that name is installed.
+broken() {
+	[ -L "$1" ] || return 1
+	resolves "$1" && return 1
+	target=$(readlink "$1")
+	name=${target##*/}
+	for dir in "$etc" "$root/usr/local/lib/systemd/system" "$units"; do
+		[ "$dir/$name" != "$1" ] && resolves "$dir/$name" && return 1
+	done
+	return 0
+}
+
+if broken "$etc/display-manager.service"; then
+	echo "tunaos-login-screen: display-manager.service points at a login screen this image does not have; starting $dm" >/dev/kmsg 2>/dev/null || true
+	ln -sfn "/usr/lib/systemd/system/$dm" "$early/display-manager.service"
+	# A mask on the image's own login screen is left over from the same switch:
+	# with the link above broken, it would keep every login screen off.
+	if [ -L "$etc/$dm" ] && [ "$(readlink "$etc/$dm")" = /dev/null ]; then
+		ln -sfn "/usr/lib/systemd/system/$dm" "$early/$dm"
+	fi
+fi
+
+if broken "$etc/default.target"; then
+	ln -sfn /usr/lib/systemd/system/graphical.target "$early/default.target"
+fi
+
+exit 0

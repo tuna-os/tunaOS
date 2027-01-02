@@ -1660,6 +1660,10 @@ if [[ "${_TUNA_DESKTOP_INSTALLED:-0}" == 1 ]]; then
 	tunaos_desktop_contract_commit /usr/share/tunaos/desktop-package-contract.json
 fi
 
+# Which login screen this image ships, for the boot-time repair after a switch
+# from another desktop.
+"${_TD_CTX}/build_scripts/record-login-screen.sh"
+
 # The dnf runs of this stage (and of install-zirconium.sh before it) wrote
 # /var/log/dnf5.log again after 99-cleanup.sh removed it.
 dnf_log_clean

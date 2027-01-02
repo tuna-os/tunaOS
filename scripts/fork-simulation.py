@@ -37,6 +37,7 @@ EXCLUDED = {
     "arm64-boot-probe.yml": "read-only install and boot of published arm64 images (multi-gigabyte, emulated); the GHCR login uses GITHUB_TOKEN to pull, and nothing is pushed",
     "aurora-trial-families.yml": "read-only arm64 image builds (multi-gigabyte) with no secret, login or push; the token is the same for every persona",
     "aurora-trial.yml": "read-only arm64 image builds (multi-gigabyte) with no secret, login or push; the token is the same for every persona",
+    "desktop-switch-vm.yml": "installs and boots multi-gigabyte images under KVM; read-only token, never publishes",
     "build-icefish.yml": "builds multi-gigabyte NixOS images and boots them under KVM; Push and Sign are guarded off on pull_request",
     "build-toolchain.yml": "builds the bootc toolchain tarballs without publishing; the login and push steps are guarded off on pull_request and checkout does not persist credentials",
     "check-download-checksums.yml": "read-only download verification; no secret or write path",

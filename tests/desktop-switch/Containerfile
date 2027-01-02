@@ -1,0 +1,14 @@
+# The target of the desktop switch test: a published TunaOS image with this
+# tree's login-screen repair laid on top, so a pull request tests its own files
+# without rebuilding the image. scripts/desktop-switch-vm-test.sh builds it.
+ARG BASE
+FROM ${BASE}
+COPY system_files/usr/lib/systemd/system-generators/tunaos-login-screen /usr/lib/systemd/system-generators/tunaos-login-screen
+COPY system_files/usr/libexec/tunaos/login-screen-repair /usr/libexec/tunaos/login-screen-repair
+COPY system_files/usr/lib/systemd/system/tunaos-login-screen.service /usr/lib/systemd/system/tunaos-login-screen.service
+COPY build_scripts/record-login-screen.sh /usr/lib/tunaos/record-login-screen.sh
+RUN chmod 0755 /usr/lib/systemd/system-generators/tunaos-login-screen /usr/libexec/tunaos/login-screen-repair && \
+    install -d /usr/lib/systemd/system/graphical.target.wants && \
+    ln -sfn ../tunaos-login-screen.service /usr/lib/systemd/system/graphical.target.wants/tunaos-login-screen.service && \
+    bash /usr/lib/tunaos/record-login-screen.sh && \
+    rm /usr/lib/tunaos/record-login-screen.sh

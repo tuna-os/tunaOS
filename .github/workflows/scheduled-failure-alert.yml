@@ -53,6 +53,7 @@ on:
       - "CI reaper"
       - "Dead gate report"
       - "Desktop Contract Sweep"
+      - "Desktop switch VM test"
       - "Fork PR simulation"
       - "frontend parity"
       - "Generate Release"

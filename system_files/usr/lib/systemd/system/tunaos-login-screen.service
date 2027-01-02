@@ -1,0 +1,11 @@
+[Unit]
+Description=Prepare the login screen after a switch from another system
+Documentation=https://github.com/tuna-os/tunaOS/blob/main/docs/DESKTOP-SWITCH.md
+After=local-fs.target systemd-sysusers.service
+Before=systemd-user-sessions.service display-manager.service
+Before=gdm.service gdm3.service sddm.service plasmalogin.service lightdm.service greetd.service cosmic-greeter.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/tunaos/login-screen-repair
