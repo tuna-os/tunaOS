@@ -125,7 +125,8 @@ poweroff() {
 	local end=$((SECONDS + 120))
 	while sudo kill -0 "$qemu_pid" 2>/dev/null; do
 		((SECONDS < end)) || {
-			sudo kill "$qemu_pid" || true; break
+			sudo kill "$qemu_pid" || true
+			break
 		}
 		sleep 2
 	done
@@ -135,7 +136,8 @@ poweroff() {
 echo "::group::Boot $source_ref and set it up as a person's machine"
 boot "$work/source.raw" raw source
 wait_ssh 600 || {
-	summary "FAIL: the source system never answered ssh"; exit 1
+	summary "FAIL: the source system never answered ssh"
+	exit 1
 }
 guest bash -s <<'GUEST'
 set -euo pipefail
@@ -166,7 +168,8 @@ switch_to() { # tag
 	qemu-img create -q -f qcow2 -b "$work/source.raw" -F raw "$work/$1.qcow2"
 	boot "$work/$1.qcow2" qcow2 "$1"
 	wait_ssh 600 || {
-		summary "FAIL: the source system did not come back before the switch"; return 1
+		summary "FAIL: the source system did not come back before the switch"
+		return 1
 	}
 	guest "bootc switch $registry/switch-target:$1" 2>&1 | tail -20 || {
 		summary "FAIL ($1): bootc switch failed"
@@ -230,11 +233,13 @@ collect fixed
 got=$(guest 'systemctl show -P Id display-manager.service')
 want=$(guest 'cat /usr/lib/tunaos/display-manager')
 [[ $got == "$want" ]] || {
-	summary "FAIL: login screen is $got, and the image's own is $want"; exit 1
+	summary "FAIL: login screen is $got, and the image's own is $want"
+	exit 1
 }
 guest 'readlink /etc/systemd/system/display-manager.service; id -u switcher' >"$work/after"
 diff <(head -n2 "$work/before") "$work/after" || {
-	summary "FAIL: the switch changed the person's user or their /etc link"; exit 1
+	summary "FAIL: the switch changed the person's user or their /etc link"
+	exit 1
 }
 [[ $(guest 'cat /etc/tunaos-switch-marker; hostname') == $'a setting the person made\nswitch-test' ]] || {
 	summary "FAIL: the person's settings did not survive"
