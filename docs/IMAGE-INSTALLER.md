@@ -123,8 +123,11 @@ picks the layout up, and types the disk passphrase, the recovery key and the
 greeter login with French key positions. It screenshots the unlock prompt before
 typing and again before Return; Plymouth masks the characters, so the proof is
 that the French key positions unlock the disk. It only works on installers on
-Rune that make the account (see `installer_account`). The lane is not run yet,
-so the layout is unproven. Such a run never publishes.
+Rune that make the account (see `installer_account`). Run 53216840740
+(`bonito:xfce`, `tpm=false`, `keyboard=fr`) ran it and failed `first-boot-setup`
+on CD-ROM and USB: the prompt rejected the French key positions, so the layout
+is unproven (see
+[the failure record](ci-troubleshooting/failures/5090-bonito-xfce-keyboard-fr-unlock.md)). Such a run never publishes.
 
 The `btrfs_seed` input (default off) marks the btrfs root of the medium as a
 seed (#4908). The harness then adds a `seed-sprout` record after stage 1. It

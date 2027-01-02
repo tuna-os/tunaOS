@@ -125,7 +125,14 @@ Ideas from their issue list, not yet in TunaOS:
   handles the installers on Rune that make the account. It takes a picture of
   the unlock prompt before the typing and another before Return. The prompt
   masks the characters, so the proof of the layout is that the French key
-  positions open the disk. The lane is not run yet, and no picture exists.
+  positions open the disk. Run 53216840740 (`bonito:xfce`, `tpm=false`,
+  `keyboard=fr`) ran the lane: the live session had `KEYMAP=fr`, the installed
+  kernel command line had no `rd.vconsole.keymap`, and the prompt rejected the
+  passphrase three times, so `first-boot-setup` failed on CD-ROM and USB
+  before stage 6. The layout did not reach the prompt; the fix belongs in the
+  installer (`tuna-os/fisherman`). Still unproven: no picture shows a passing
+  unlock. See
+  [the failure record](ci-troubleshooting/failures/5090-bonito-xfce-keyboard-fr-unlock.md).
 
 Already done here: one script with per-desktop functions
 (`manifests/desktops/*.yaml`), and the display manager of each desktop
