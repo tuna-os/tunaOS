@@ -80,8 +80,11 @@ avoids for the live session.
 
 `greeter_layout` (`scripts/installer-e2e/keyboard_lane.py`) now also asks the
 LightDM X server (`DISPLAY=:0 XAUTHORITY=/run/lightdm/root/:0 setxkbmap -query`)
-and types with the layout it reports; with no answer (GDM, regreet) it keeps the
-`localectl` choice. When the two disagree `e2e.log` prints
+and types with the layout it reports. `localectl` stands in only when the caller
+positively knows the greeter is not an X server (GDM active, or regreet running);
+a LightDM or unknown greeter whose query fails raises `DriverError`, and
+`log_in_at_greeter` records it at stage 5 without typing (test:
+`test_an_unknown_greeter_layout_is_recorded_at_stage_5_not_raised`). When the two disagree `e2e.log` prints
 `greeter X server has <layout>, localectl says <layout>`. Test:
 `test_the_greeter_is_typed_with_what_its_x_server_has` failed before the change
 (typed `fr` against a US server) and passes after.
