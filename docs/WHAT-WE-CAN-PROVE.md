@@ -157,9 +157,11 @@ harness drove the migration and made no account (tunaOS#6496).
 | `bonito:cosmic` (amd64) | As for `bonito:kde`. | 53084190059 (2027-01-01; an agent opened the pictures) | USB in QEMU, Secure Boot off. Installed image digest `sha256:c312cec85fbb`. | A login, Secure Boot and CD: not run. |
 | `bonito:niri` (amd64) | As for `bonito:kde`. | 53091299302 (2027-01-01; an agent opened the pictures) | USB in QEMU, Secure Boot off. Installed image digest `sha256:9e62d590accf`. | A login, Secure Boot and CD: not run. Both rollback pictures are plain grey. |
 
-Pantheon is `not run`: there is no btrfs GRUB Pantheon cell. The Pantheon check
-is tracked in #6674. #6497 needs only one composefs cell of any desktop, so it
-does not cover Pantheon.
+`marlin:pantheon` (btrfs seed, systemd-boot, composefs): run
+[53196253939](https://github.com/tuna-os/tunaOS/actions/runs/53196253939) passed every `seed-*` record
+and `medium-live-undo` removed the autologin file and `liveuser`, but the
+`seed-reboot` picture shows the initial-setup language page, not a login screen.
+The live-session removal is `unproven` there (#6674).
 
 ## The Tuna flavor on each variant
 
