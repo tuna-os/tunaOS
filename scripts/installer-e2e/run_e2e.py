@@ -3200,6 +3200,11 @@ def regreet_is_up(args, shot, png, probe):
     return True
 
 
+def greeter_is_not_x(probe):
+    """True when GREETER_PROBE text shows GDM or regreet: no X server on :0 to ask."""
+    return probe.startswith("active") or "regreet" in process_names(probe)
+
+
 def log_in_at_greeter(args, shot, qmp, png, stale):
     """Log in as E2E_USER at the greeter of the installed system. Never raises DriverError."""
     # GDM lists the accounts and starts a user name prompt ("Not listed?")
@@ -3207,8 +3212,8 @@ def log_in_at_greeter(args, shot, qmp, png, stale):
     # name (brussels:xfce run 46274988841: "selecting user
     # 'tunae2epassword25'"). Choose the row by its position, as the keys do.
     _, probe = ssh_run(args.ssh_port, args.ssh_key, GREETER_PROBE, user="root")
-    layout = greeter_layout(args, ssh_run)
     try:
+        layout = greeter_layout(args, ssh_run, greeter_is_not_x(probe))
         if probe.startswith("active"):
             pick_gdm_user(shot, qmp, gdm_user_rank(probe))
         elif stale or greeter_lists_users(png):
@@ -3415,7 +3420,7 @@ def receipt_login_keys(args, boot, shot, qmp):
     recorder = RECORDERS.get(boot)
     if recorder is not None:
         recorder.hold(True)
-    qmp.send_keys(*layout_keys(E2E_PASSWORD, greeter_layout(args, ssh_run)), "ret")
+    qmp.send_keys(*layout_keys(E2E_PASSWORD, greeter_layout(args, ssh_run, non_x_greeter=True)), "ret")
     return lambda: recorder.hold(False) if recorder is not None else None
 
 

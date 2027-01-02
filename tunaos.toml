@@ -7677,7 +7677,7 @@ schema_version = 2
 systemd_repo = "https://github.com/systemd/systemd.git"
 systemd_ref = "5371d8fe424c2183db505f570c9465691b9da489"
 fisherman_repo = "https://github.com/tuna-os/fisherman.git"
-fisherman_ref = "58dd8cd345698606d65ef915dcd254747465da16"
+fisherman_ref = "28a00a909a908bd86f6f9920ab0147d27bd87f9f"
 chunk_bytes = 134217728
 headless = ["base"]
 

@@ -125,8 +125,13 @@ typing and again before Return; Plymouth masks the characters, so the proof is
 that the French key positions unlock the disk. It only works on installers on
 Rune that make the account (see `installer_account`). Run 53216840740
 (`bonito:xfce`, `tpm=false`, `keyboard=fr`) ran it and failed `first-boot-setup`
-on CD-ROM and USB: the prompt rejected the French key positions, so the layout
-is unproven (see
+on CD-ROM and USB: the prompt rejected the French key positions. Run 53313424906,
+on the fisherman fix, unlocked the disk but failed at the greeter login. Run
+53323819340 (`bonito:xfce`, `tpm=false`, `keyboard=fr`) passed all seven stages
+on CD-ROM and USB, and the `unlock-keyboard-fr-prompt-*` and
+`unlock-keyboard-fr-typed-*` pictures show the French key positions opening the
+disk: proven for that cell. Its `e2e.log` also prints `greeter X server has us,
+localectl says fr`, an open LightDM X11 greeter layout issue (see
 [the failure record](ci-troubleshooting/failures/5090-bonito-xfce-keyboard-fr-unlock.md)). Such a run never publishes.
 
 The `btrfs_seed` input (default off) marks the btrfs root of the medium as a
