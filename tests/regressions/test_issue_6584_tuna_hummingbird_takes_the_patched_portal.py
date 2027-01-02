@@ -95,5 +95,5 @@ def test_other_desktops_repository_files_are_unchanged(tmp_path, manifests, desk
 def test_tuna_requires_the_patched_portal_build(manifests):
     data = yaml.safe_load((manifests / "tuna.yaml").read_text())
     required = data["packages"]["hummingbird"]["packages"]
-    assert "xdg-desktop-portal-gnome-51.0-2.bfin1" in required
+    assert "xdg-desktop-portal-gnome >= 51.0-2.bfin1" in required
     assert "xdg-desktop-portal-gnome" not in required

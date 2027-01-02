@@ -6237,9 +6237,10 @@ required = [
   "gnome-keyring",
   "evolution-data-server",
   # The portal with tuna-notification-reply-with-text.patch (tunaOS#6584). The
-  # NVR pin fails the build if dnf resolves utah-packages' unpatched
-  # 51.0-1.hum1.bfin instead; utah-packages excludes it below.
-  "xdg-desktop-portal-gnome-51.0-2.bfin1",
+  # floor fails the build if dnf resolves utah-packages' unpatched
+  # 51.0-1.hum1.bfin instead (utah-packages excludes it below), and still
+  # accepts a later tunaos-hummingbird build.
+  "xdg-desktop-portal-gnome >= 51.0-2.bfin1",
   "xdg-desktop-portal-gtk",
   "xdg-user-dirs",
   "gvfs",
@@ -7972,7 +7973,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "12541009366566a51e389514ffc8fc955a68bd1e8562c046ae321ad37edbc375"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "621a0b5618eb6d0c810a3ed3773b9fe9a1f7501bf468733de182350a3d5093bd"
+target_observation_sha256 = "a660bfa64014f16b99d45790dd9f02326a867f6635a30115fdcb09bc2bad5ed5"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"
@@ -8050,7 +8051,7 @@ observed_base_image = "docker.io/library/ubuntu:resolute@sha256:a8417def3fc37c2d
 source_observation = "config/package-observations/grouper-amd64.json"
 source_observation_sha256 = "56e5412e86f5811d66b67e4e261e148baed984ae08e3b0303b4391ad361fba6d"
 target_observation = "config/package-observations/grouper-target-amd64.json"
-target_observation_sha256 = "79749b64e6ec3a9bf4797e2b60bf15e4c55dc2c881dd291ef65dec915a680de2"
+target_observation_sha256 = "c9fd478afd241559a73af39aafca30897ed8f892dbc43a9add36c26a50d9c482"
 
 [[package_catalogs.ubuntu-resolute.sources]]
 id = "resolute"
