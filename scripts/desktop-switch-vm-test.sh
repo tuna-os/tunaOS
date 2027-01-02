@@ -45,6 +45,7 @@ work=$(mktemp -d "${SWITCH_WORKDIR:-$PWD}/switch.XXXXXX")
 registry=10.0.2.2:5000
 ssh_port=2222
 qemu_pid=""
+loop=""
 summary() { echo "$*" | tee -a "$out/summary.txt"; }
 
 cleanup() {
@@ -52,6 +53,8 @@ cleanup() {
 	# qemu ran as root; the artifact upload must be able to read its logs.
 	sudo chmod -R a+rX "$out" 2>/dev/null || true
 	sudo podman rm -f switch-registry >/dev/null 2>&1 || true
+	sudo umount -R "$work/target" 2>/dev/null || true
+	[[ -n $loop ]] && sudo losetup -d "$loop" 2>/dev/null || true
 	sudo rm -rf "$work"
 }
 trap cleanup EXIT
@@ -60,14 +63,32 @@ ssh-keygen -q -t ed25519 -N '' -f "$work/key"
 
 echo "::group::Install $source_ref"
 sudo podman pull -q "$source_ref"
+# An ESP, a /boot of its own and a btrfs root, as the desktop installers lay a
+# disk out. On a /boot inside the root, ostree could not finish the switch from
+# Bluefin ("Remounting /boot read-write: Invalid argument").
 truncate -s 64G "$work/source.raw"
+sgdisk -q -n 1:0:+1G -t 1:ef00 -n 2:0:+2G -t 2:8300 -n 3:0:0 -t 3:8304 "$work/source.raw"
+loop=$(sudo losetup --find --show --partscan "$work/source.raw")
+sudo mkfs.vfat -F 32 -n EFI "${loop}p1" >/dev/null
+sudo mkfs.ext4 -q -L boot "${loop}p2"
+sudo mkfs.btrfs -q -L root "${loop}p3"
+mkdir "$work/target"
+sudo mount "${loop}p3" "$work/target"
+sudo mkdir "$work/target/boot"
+sudo mount "${loop}p2" "$work/target/boot"
+sudo mkdir "$work/target/boot/efi"
+sudo mount "${loop}p1" "$work/target/boot/efi"
 sudo podman run --rm --privileged --pid=host --security-opt label=disable \
 	-v /dev:/dev -v /var/lib/containers:/var/lib/containers -v "$work:/work" \
+	-v "$work/target:/target" \
 	"$source_ref" \
-	bootc install to-disk --via-loopback --generic-image --filesystem btrfs \
+	bootc install to-filesystem --generic-image --skip-fetch-check \
 	--root-ssh-authorized-keys /work/key.pub \
 	--karg systemd.wants=sshd.service --karg console=tty0 --karg console=ttyS0,115200 \
-	/work/source.raw
+	/target
+sudo umount -R "$work/target"
+sudo losetup -d "$loop"
+loop=""
 sudo podman rmi -f "$source_ref" >/dev/null
 echo "::endgroup::"
 
