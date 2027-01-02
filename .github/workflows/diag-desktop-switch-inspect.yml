@@ -1,6 +1,4 @@
-# Temporary, read-only: prints the login-screen facts of published images.
-# Never merged. Publishes nothing.
-name: Diag desktop switch inspect
+name: diag (read the Arch package index)
 on:
   push:
     branches: [diag/desktop-switch-inspect]
@@ -8,59 +6,18 @@ permissions:
   contents: read
   packages: read
 jobs:
-  inspect:
+  read:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        image:
-          - ghcr.io/tuna-os/ohio:testing
-          - ghcr.io/tuna-os/yellowfin:gnome
-          - ghcr.io/tuna-os/yellowfin:kde
-          - ghcr.io/tuna-os/bonito:gnome
-          - ghcr.io/tuna-os/bonito:kde
-          - ghcr.io/tuna-os/grouper:gnome
-          - ghcr.io/tuna-os/grouper:kde
-          - ghcr.io/tuna-os/flounder:xfce
-          - ghcr.io/tuna-os/marlin:niri
-          - ghcr.io/ublue-os/aurora:stable
-          - ghcr.io/ublue-os/bluefin:stable
     steps:
-      - name: Facts
-        env:
-          IMAGE: ${{ matrix.image }}
-        run: |
-          cat > /tmp/facts.sh <<'SCRIPT'
-          set -u
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
-          sudo podman pull -q "$IMAGE"
-          sudo podman image inspect "$IMAGE" --format 'created={{.Created}} size={{.Size}}'
-          sudo podman image inspect "$IMAGE" --format '{{json .Labels}}' | tr ',' '\n' | grep -E 'ostree|bootc|composefs|version' || true
-          cid=$(sudo podman create "$IMAGE" /bin/true)
-          m=$(sudo podman mount "$cid")
-          cd "$m"
-          echo "=== enablement under /etc/systemd/system (links)"
-          sudo find etc/systemd/system -type l \( -path 'etc/systemd/system/*.service' -o -path '*.target' -o -path '*graphical.target.wants*' -o -path '*multi-user.target.wants*' \) -printf '%p -> %l\n' | grep -vE 'wants/(systemd-|getty)' | sort | head -150
-          echo "=== usr/etc present: $(test -d usr/etc && echo yes || echo no)"
-          echo "=== login managers in usr/lib/systemd/system"
-          ls -l usr/lib/systemd/system | grep -E 'display-manager|gdm|sddm|plasmalogin|greetd|lightdm|cosmic-greeter|default\.target|graphical\.target' | awk '{print $9, $10, $11}'
-          sudo ls usr/lib/systemd/system/graphical.target.wants 2>/dev/null | tr '\n' ' '; echo
-          echo "=== Alias/ExecStartPre of the login managers"
-          sudo grep -HE '^(Alias|ExecStartPre|User|Conflicts)=' usr/lib/systemd/system/{gdm,gdm3,sddm,plasmalogin,greetd,lightdm,cosmic-greeter}.service 2>/dev/null
-          echo "=== default-display-manager: $(cat etc/X11/default-display-manager 2>/dev/null)"
-          echo "=== DM accounts in etc/passwd and usr/lib/passwd"
-          grep -HE '^(gdm|gdm3|Debian-gdm|sddm|plasmalogin|greetd|_greetd|greeter|cosmic-greeter|lightdm|dms-greeter):' etc/passwd usr/lib/passwd 2>/dev/null
-          grep -HE '^(gdm|gdm3|Debian-gdm|sddm|plasmalogin|greetd|_greetd|greeter|cosmic-greeter|lightdm|dms-greeter|video|render):' etc/group usr/lib/group 2>/dev/null
-          echo "=== sysusers naming them"
-          grep -HE '^[ug]!? +"?(gdm|gdm3|Debian-gdm|sddm|plasmalogin|greetd|_greetd|greeter|cosmic-greeter|lightdm|dms-greeter)\b' usr/lib/sysusers.d/* 2>/dev/null
-          echo "=== tmpfiles for their state"
-          grep -HE '/var/lib/(gdm|gdm3|sddm|plasmalogin|greetd|lightdm|cosmic-greeter)\b' usr/lib/tmpfiles.d/* 2>/dev/null
-          echo "=== presets"
-          grep -HE '(gdm|sddm|plasmalogin|greetd|lightdm|cosmic-greeter|display-manager|^disable \*)' usr/lib/systemd/system-preset/* 2>/dev/null
-          echo "=== nsswitch"; grep -E '^(passwd|group):' etc/nsswitch.conf
-          echo "=== sysusers service condition"; grep -E '^Condition' usr/lib/systemd/system/systemd-sysusers.service
-          echo "=== bootc install config"; cat usr/lib/bootc/install/*.toml 2>/dev/null
-          echo "=== ExecStartPre scripts for gdm"; ls usr/share/gdm/generate-config 2>/dev/null
-          SCRIPT
-          sudo IMAGE="$IMAGE" bash /tmp/facts.sh || true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          python3 scripts/ghcr-repo-shim.py --port 18099 >shim.log 2>&1 &
+          sleep 3
+          for arch in x86_64 aarch64; do
+            echo "== $arch"
+            curl -fsS --retry 5 --retry-connrefused "http://127.0.0.1:18099/pacman/arch/$arch/tunaos.db" -o "$arch.db" || { cat shim.log; exit 1; }
+            tar -tzf "$arch.db" | grep -E '^tuna-desktop-[0-9].*/$' || true
+          done
