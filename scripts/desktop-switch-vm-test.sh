@@ -91,6 +91,8 @@ fi
 sudo mkfs.vfat -F 32 -n EFI "${loop}p2" >/dev/null
 sudo mkfs.ext4 -q -L boot "${loop}p3"
 sudo mkfs.btrfs -q -L root "${loop}p4"
+# bootc reads each filesystem's UUID from udev, which may not have seen them yet.
+sudo udevadm trigger --settle "${loop}p2" "${loop}p3" "${loop}p4" || sudo udevadm settle
 mkdir "$work/target"
 sudo mount "${loop}p4" "$work/target"
 sudo mkdir "$work/target/boot"
