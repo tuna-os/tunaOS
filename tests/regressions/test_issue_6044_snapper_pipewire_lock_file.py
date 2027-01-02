@@ -38,11 +38,14 @@ def test_a_snapd_patch_adds_the_pipewire_lock_file_rule():
     assert "a/interfaces/builtin/pipewire.go" in text
 
 
-def test_the_lock_file_rule_is_in_the_slot_and_the_plug_snippet():
-    # The permanent slot snippet (the pipewire snap runs the server) and the
-    # connected plug snippet both name the socket, so both get the lock file.
+def test_the_lock_file_rule_is_in_the_slot_snippet_only():
+    # The pipewire snap runs the server and creates the lock file; client
+    # plugs only get rw on the socket and must not lock the server's file.
     patch = next(p for p in PATCHES if LOCK_RULE in added_lines(p))
-    assert added_lines(patch).count(LOCK_RULE) == 2
+    assert added_lines(patch).count(LOCK_RULE) == 1
+    assert " owner /run/user/[0-9]*/pipewire-[0-9]-manager rwk," in patch.read_text(
+        encoding="utf-8"
+    )
 
 
 def test_the_pipewire_patch_applies_after_the_others_in_order():
@@ -99,6 +102,15 @@ def test_a_report_without_the_line_fails_the_gate(tmp_path):
     out = run_gate(tmp_path, "--- apparmor session denials\nnone\n")
     assert out.returncode == 1, out.stderr
     assert "::error::" in out.stderr
+
+
+def test_a_desktop_without_the_pipewire_snap_is_not_checked(tmp_path):
+    env = {k: v for k, v in os.environ.items() if k != "LOCAL_SNAPS"}
+    env.update(DESKTOP="kde", EVIDENCE=str(tmp_path), WORK=str(tmp_path / "work"))
+    out = subprocess.run(
+        ["bash", str(CI), "pipewire_gate"], env=env, capture_output=True, text=True
+    )
+    assert out.returncode == 0, out.stderr
 
 
 def test_a_missing_report_fails_the_gate(tmp_path):

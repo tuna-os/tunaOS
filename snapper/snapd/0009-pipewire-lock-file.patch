@@ -17,8 +17,9 @@ pipewire-0 and pipewire-0-manager, not the lock file that the server takes
 before it binds the socket (see
 docs/ci-troubleshooting/failures/5652-snapper-session-runs-but-screen-is-empty.md).
 
-The rule goes in the permanent slot snippet (the pipewire snap, which runs the
-server) and in the connected plug snippet, which names the same socket.
+The rule goes in the permanent slot snippet only: the pipewire snap runs the
+server and creates the lock file. Client snaps get rw on the socket and do not
+touch the lock file, so the connected plug snippet is unchanged.
 
 Not proven: no Snapper session has run with this rule. The merge_group boot
 gate measures it. Second login is not tested.
@@ -27,16 +28,7 @@ diff --git a/interfaces/builtin/pipewire.go b/interfaces/builtin/pipewire.go
 index c5d9552..ab9991f 100644
 --- a/interfaces/builtin/pipewire.go
 +++ b/interfaces/builtin/pipewire.go
-@@ -44,6 +44,8 @@ const pipewireBaseDeclarationSlots = `
- const pipewireConnectedPlugAppArmor = `
- owner /run/user/[0-9]*/ r,
- owner /run/user/[0-9]*/pipewire-[0-9] rw,
-+# The server keeps a lock file next to its socket.
-+owner /run/user/[0-9]*/pipewire-[0-9]*.lock rwk,
- `
- 
- const pipewireConnectedPlugAppArmorCore = `
-@@ -75,6 +77,9 @@ network netlink raw,
+@@ -75,6 +75,9 @@ network netlink raw,
  
  owner /run/user/[0-9]*/pipewire-[0-9] rwk,
  owner /run/user/[0-9]*/pipewire-[0-9]-manager rwk,

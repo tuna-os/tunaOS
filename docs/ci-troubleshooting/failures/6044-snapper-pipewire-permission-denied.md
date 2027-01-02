@@ -1,5 +1,5 @@
 ---
-symptom: "failed to create context: Permission denied (PipeWire on Snapper)"
+symptom: "failed to create context: Permission denied"
 area: "ci"
 ---
 
@@ -33,11 +33,13 @@ session report.
 
 - `snapper/snapd/0009-pipewire-lock-file.patch` adds
   `owner /run/user/[0-9]*/pipewire-[0-9]*.lock rwk,` to the permanent slot
-  snippet and to the connected plug snippet of the interface.
+  snippet of the interface (the pipewire snap runs the server; client plugs
+  do not touch the lock file).
   `build_snapd` in `snapper/ci.sh` applies it with the other patches.
 - `pipewire_gate` in `snapper/ci.sh` fails the boot gate (`::error::`, exit 1)
   when the `SNAPPER-PIPEWIRE` line of the last report is missing or is not
-  `pipewire=active wireplumber=active`.
+  `pipewire=active wireplumber=active`. Desktops that seed no `pipewire.snap`
+  (`kde`) are not checked.
 - Regression test: `tests/regressions/test_issue_6044_snapper_pipewire_lock_file.py`.
 
 ## Status

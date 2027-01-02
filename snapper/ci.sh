@@ -969,9 +969,19 @@ session_denials_gate() {
 # PipeWire and WirePlumber of the gate user (#6044). snapper-report prints
 # "SNAPPER-PIPEWIRE gate pipewire=<state> wireplumber=<state>". Like the
 # session denials gate above, it fails: a service that is not active, and a
-# report without the line, both stop the boot gate with ::error::.
+# report without the line, both stop the boot gate with ::error::. A desktop
+# that seeds no pipewire.snap (kde) has no PipeWire service to check.
 pipewire_gate() {
-	local line
+	local line spec
+	desktop_specs
+	for spec in "${SPECS[@]}"; do
+		[ "${spec##*:}" = pipewire.snap ] && break
+		spec=""
+	done
+	if [ -z "$spec" ]; then
+		echo "pipewire: not seeded on ${DESKTOP}, not checked" | tee -a "$EV/facts.txt"
+		return 0
+	fi
 	line="$(grep -a '^SNAPPER-PIPEWIRE ' "$EV/last-report.txt" 2>/dev/null | tail -1)" || true
 	if [ -z "$line" ]; then
 		echo "::error::boot gate: the last report has no PipeWire state (#6044)" >&2
