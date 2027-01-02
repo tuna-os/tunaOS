@@ -9,7 +9,7 @@ each row. The digest is the image the probe inputs came from
 
 - Promoted (nightly): 9
 - Supported, not promoted (dispatch by cell name): 129
-- Unverified (no medium until a change removes the reason): 16
+- Unverified (no medium until a change removes the reason): 17
 - No medium (headless flavors): 25
 
 | Cell | Frontend | Installer | Filesystem | Bootloader | Backend | Secure Boot | Arch | Status | Evidence or reason |
@@ -151,6 +151,7 @@ each row. The digest is the image the probe inputs came from
 | `flounder:gnome` | gnome | org.bootcinstaller.Installer | - | - | - | - | amd64, arm64 | unverified | not built: build_image is false in tunaos.toml |
 | `flounder:kde` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | distro-chain | amd64 | supported | `38157fdcc2ff` read 2026-11-25 |
 | `flounder:xfce` | xfce | org.tunaos.InstallerXfce | ext4 | systemd-boot | composefs | distro-chain | amd64 | supported | `4ad4d1b247a3` read 2026-11-25 |
+| `flounder:niri` | niri | org.tunaos.InstallerNiri | - | - | - | - | amd64 | unverified | declared by tunaOS#5938: no image build has run; scan after the first build |
 | `flounder:tuna` | tuna | gnome-setup | ext4 | systemd-boot | composefs | distro-chain | amd64 | supported | `7bc7f5d88590` read 2026-11-25 |
 | `flounder:gnome-nvidia` | gnome | org.bootcinstaller.Installer | - | - | - | - | amd64 | unverified | not built: build_image is false in tunaos.toml |
 | `flounder:kde-nvidia` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | distro-chain | amd64 | supported | `3fe7b5832313` read 2026-11-25 |

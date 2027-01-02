@@ -10814,7 +10814,7 @@
   }
  },
  "snapshot": {
-  "board_sha256": "a32c3f5f2a8bbc45ccf7900848de52848df278247be9efc43c26c8fea0f6ad61",
+  "board_sha256": "27e5e304135fe5f2c1c7a814f60b45c9502cf3ca5e6f6f19543cea0ab4b0a58f",
   "provenance_sha256": "61f8953690302f59bc37f3c3025b1e5516120fe481a577b1451b3cbdf4e97abb",
   "schema_version": 1
  },

@@ -60,9 +60,11 @@ no boot.
 
 ---
 
-The configured image matrix now has 167 cells. Fifteen of them are Tuna Desktop (formerly Roost) cells for amd64. They are Marlin, Yellowfin, Albacore, Skipjack, Wahoo, Bonito, Bonito Rawhide, Hummingbird, Grouper, Stingray, Guppy, Flounder, Flounder Sid, Sailfin and Wolffish. The `guppy:gnome` cell is back (2026-10-07, #2450). Builds of the five Wahoo cells are enabled again since 2026-12-24, after a hold of one day (#6064).
+The configured image matrix now has 168 cells. Fifteen of them are Tuna Desktop (formerly Roost) cells for amd64. They are Marlin, Yellowfin, Albacore, Skipjack, Wahoo, Bonito, Bonito Rawhide, Hummingbird, Grouper, Stingray, Guppy, Flounder, Flounder Sid, Sailfin and Wolffish. The `guppy:gnome` cell is back (2026-10-07, #2450). Builds of the five Wahoo cells are enabled again since 2026-12-24, after a hold of one day (#6064).
 
 The X13s profile adds one ARM64 cell, `bonito:gnome-x13s`; `marlin:gnome-x13s` stays off. Stingray adds five dispatch-only cells for Ubuntu interim releases: `base`, `gnome`, `kde`, `xfce` and `tuna`. This status snapshot is from before these additions and does not mark them green; each needs its own image, desktop and boot evidence.
+
+`flounder:niri` is declared and held from promotion: Debian trixie packages no DankMaterialShell, so it has the waybar shell. No build of it has run, so it is unproven (#5938).
 
 <!-- BEGIN GENERATED — scripts/gen-matrix-status.py -->
 
@@ -81,7 +83,7 @@ The X13s profile adds one ARM64 cell, `bonito:gnome-x13s`; `marlin:gnome-x13s` s
 | **albacore** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/53122241293#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/53122241293#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/53164574085#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/53164574085#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/53122241293#artifacts) |
 | **bonito** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/53130054549#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/53130054549#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/53164574085#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/53164574085#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/53130054549#artifacts) |
 | **bonito-rawhide** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/53015149838#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/51821471137#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/53164574085#artifacts) | ⬜ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/51821471137#artifacts) |
-| **flounder** | — | [✅](https://github.com/tuna-os/tunaOS/actions/runs/53134571089#artifacts) | — | — | [✅](https://github.com/tuna-os/tunaOS/actions/runs/53134571089#artifacts) |
+| **flounder** | — | [✅](https://github.com/tuna-os/tunaOS/actions/runs/53134571089#artifacts) | — | ⬜ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/53134571089#artifacts) |
 | **flounder-sid** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/53021705736#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/53021705736#artifacts) | — | — | [✅](https://github.com/tuna-os/tunaOS/actions/runs/53021705736#artifacts) |
 | **grouper** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/53012625957#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/53012625957#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/53164574085#artifacts) | — | [✅](https://github.com/tuna-os/tunaOS/actions/runs/53012625957#artifacts) |
 | **guppy** | ⬜ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/52549645326#artifacts) | — | — | [✅](https://github.com/tuna-os/tunaOS/actions/runs/53059422240#artifacts) |
@@ -141,7 +143,7 @@ Green criterion 8 (`no_silent_omissions`): the sweep runs `checks/verify-package
 | **albacore** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **bonito** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **bonito-rawhide** | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **flounder** | — | ✅ | — | — | ✅ |
+| **flounder** | — | ✅ | — | ⬜ | ✅ |
 | **flounder-sid** | ✅ | ✅ | — | — | ✅ |
 | **grouper** | ✅ | ✅ | ✅ | — | ✅ |
 | **guppy** | ✅ | ✅ | — | — | ✅ |
@@ -165,7 +167,7 @@ Green criterion 7 (`parity`), first cadence: `package-parity.yml` runs `scripts/
 | **albacore** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **bonito** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **bonito-rawhide** | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **flounder** | ✅ | ✅ | — | — | ✅ |
+| **flounder** | ✅ | ✅ | — | ⬜ | ✅ |
 | **flounder-sid** | ✅ | ✅ | — | — | ✅ |
 | **grouper** | ✅ | ✅ | ✅ | — | ✅ |
 | **guppy** | ✅ | ✅ | — | — | ✅ |
@@ -219,7 +221,7 @@ The sweep pulls the **published** `:testing` image and runs the contract script 
 | **albacore** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **bonito** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **bonito-rawhide** | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **flounder** | — | ✅ | — | — | ✅ |
+| **flounder** | — | ✅ | — | ⬜ | ✅ |
 | **flounder-sid** | ✅ | ✅ | — | — | ✅ |
 | **grouper** | ✅ | ✅ | ✅ | — | ✅ |
 | **guppy** | ✅ | ✅ | — | — | ✅ |
@@ -245,7 +247,7 @@ Checks image metadata, `bootc install print-configuration`, and the configured d
 | **albacore** | ❌ | ✅ | ✅ | ✅ | ✅ |
 | **bonito** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **bonito-rawhide** | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **flounder** | — | ✅ | — | — | ✅ |
+| **flounder** | — | ✅ | — | ⬜ | ✅ |
 | **flounder-sid** | ❌ | ❌ | — | — | ❌ |
 | **grouper** | ❌ | ✅ | ✅ | — | ✅ |
 | **guppy** | ⬜ | ⬜ | — | — | ⬜ |
@@ -271,7 +273,7 @@ The Gate boots each image and reads the brand verdict from its serial console. T
 | **albacore** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/53122241293#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/53122241293#artifacts) | ⬜ | ⬜ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/53122241293#artifacts) |
 | **bonito** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/53130054549#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/53130054549#artifacts) | ⬜ | ⬜ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/53130054549#artifacts) |
 | **bonito-rawhide** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/53015149838#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/51821471137#artifacts) | ⬜ | ⬜ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/51821471137#artifacts) |
-| **flounder** | — | [✅](https://github.com/tuna-os/tunaOS/actions/runs/53134571089#artifacts) | — | — | [❌](https://github.com/tuna-os/tunaOS/actions/runs/53134571089#artifacts) |
+| **flounder** | — | [✅](https://github.com/tuna-os/tunaOS/actions/runs/53134571089#artifacts) | — | ⬜ | [❌](https://github.com/tuna-os/tunaOS/actions/runs/53134571089#artifacts) |
 | **flounder-sid** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/53021705736#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/53021705736#artifacts) | — | — | [❌](https://github.com/tuna-os/tunaOS/actions/runs/53021705736#artifacts) |
 | **grouper** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/53012625957#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/53012625957#artifacts) | ⬜ | — | [✅](https://github.com/tuna-os/tunaOS/actions/runs/53012625957#artifacts) |
 | **guppy** | ⬜ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/52549645326#artifacts) | — | — | [✅](https://github.com/tuna-os/tunaOS/actions/runs/53059422240#artifacts) |

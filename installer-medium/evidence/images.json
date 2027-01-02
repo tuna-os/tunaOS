@@ -1324,6 +1324,12 @@
    }
   },
   {
+   "cell": "flounder:niri",
+   "image": "ghcr.io/tuna-os/flounder:niri",
+   "read": "2027-01-01",
+   "unverified": "declared by tunaOS#5938: no image build has run; scan after the first build"
+  },
+  {
    "cell": "flounder:tuna",
    "image": "ghcr.io/tuna-os/flounder:tuna",
    "read": "2026-11-25",
