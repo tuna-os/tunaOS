@@ -419,7 +419,7 @@ def test_the_session_output_keeps_the_later_lines(tmp_path):
     out = run_report(
         tmp_path,
         'echo "--- gate session output',
-        '\nfi\necho "--- branding"',
+        '\nfi\necho "--- pipewire (gate user)"',
         [f"line-{n}" for n in range(1, 251)],
     )
     assert "line-200\n" in out
