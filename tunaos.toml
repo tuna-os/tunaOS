@@ -822,6 +822,10 @@ build_qcow2 = false
 
 [[variants.yellowfin.flavors]]
 id = "niri"
+# EL10 niri comes from the x86-64-v3 tunaos-niri-tools companion repo
+# (repo/10/x86_64/), which _td_companion_serves skips on x86_64_v2
+# (tunaOS#6426).
+platforms = ["linux/amd64", "linux/arm64"]
 stage = 2
 build_image = true
 build_iso = true
@@ -961,6 +965,10 @@ build_qcow2 = false
 
 [[variants.yellowfin.flavors]]
 id = "niri-hwe"
+# EL10 niri comes from the x86-64-v3 tunaos-niri-tools companion repo
+# (repo/10/x86_64/), which _td_companion_serves skips on x86_64_v2
+# (tunaOS#6426).
+platforms = ["linux/amd64", "linux/arm64"]
 stage = 3
 build_image = true
 build_iso = false
@@ -1094,6 +1102,10 @@ build_qcow2 = false
 
 [[variants.albacore.flavors]]
 id = "niri"
+# EL10 niri comes from the x86-64-v3 tunaos-niri-tools companion repo
+# (repo/10/x86_64/), which _td_companion_serves skips on x86_64_v2
+# (tunaOS#6426).
+platforms = ["linux/amd64", "linux/arm64"]
 stage = 2
 build_image = true
 build_iso = true
@@ -1233,6 +1245,10 @@ build_qcow2 = false
 
 [[variants.albacore.flavors]]
 id = "niri-hwe"
+# EL10 niri comes from the x86-64-v3 tunaos-niri-tools companion repo
+# (repo/10/x86_64/), which _td_companion_serves skips on x86_64_v2
+# (tunaOS#6426).
+platforms = ["linux/amd64", "linux/arm64"]
 stage = 3
 build_image = true
 build_iso = false
@@ -5895,7 +5911,7 @@ after_install = [
 
 [desktops.tuna.packages.pacman]
 required = [
-  "tunaos/tuna-desktop=1.0.0beta.4-1",
+  "tunaos/tuna-desktop=1.0.0beta.5-1",
   "gdm",
   "xorg-xwayland",
   "ibus",
@@ -7902,7 +7918,7 @@ after_install = ["tuna-geoclue-agent-policy", "tuna-flatpak-remote", "tuna-greet
 
 [desktops.tuna-arch.packages.pacman]
 required = [
-  "tunaos/tuna-desktop=1.0.0beta.4-1",
+  "tunaos/tuna-desktop=1.0.0beta.5-1",
   "gdm",
   # pam_sss.so for gdm-smartcard, written by tuna-gdm-smartcard (tunaOS#6149).
   "sssd",
