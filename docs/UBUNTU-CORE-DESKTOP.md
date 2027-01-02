@@ -380,6 +380,11 @@ artifact of `build-snapper.yml` has the result: the `store app:` line in
   `snapper/snaps/tuna-desktop-session/scripts/run-session.sh` fixes this by
   setting `umask 022` and stripping `go-w` from existing `$XDG_*_HOME` and
   `tuna` / `tuna-shell` directories.
+- Proven, run 53307352976: on all seven desktops (GNOME, KDE, Xfce, COSMIC,
+  Niri, Tuna and Pantheon) the `store app:` line of `facts.txt` says
+  `gnome-calculator stayed open for 45 seconds`, with `store-install-exit=0`
+  and `store-app-exit=124` in `store-app.log`. KDE is now proven: run
+  52483307735 never ran its VM gate.
 
 The stage is a gate for the app. An app that was installed and did not stay
 open stops the VM and fails the build. A store that cannot install it after
