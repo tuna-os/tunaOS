@@ -23,6 +23,7 @@ on:
       - tests/aurora_updater/bootbin.py
       - build_scripts/asahi/install-aurora-arch.sh
       - build_scripts/asahi/install-aurora-debian.sh
+      - build_scripts/asahi/install-aurora-platform.sh
       - build_scripts/asahi/install-aurora-stack.sh
       - build_scripts/asahi/install-bootbin-sync.sh
       - build_scripts/overlay/asahi.sh

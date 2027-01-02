@@ -18,8 +18,8 @@
 # `bootc upgrade`. Settle that before a trial on hardware.
 set -xeuo pipefail
 
-AURORA_RELEASE=testing-f45-20261224.2
-ARCHIVE_SHA256=086a6357ed0ca7d8e6c3a29d5e33453e0fe231c8af873b507db662b6169ff817
+AURORA_RELEASE=testing-f45-20261231.3
+ARCHIVE_SHA256=0ae3ec5138ec18270a2e1f58a2477896f2aafbbf1abed9e589f1f3c5aed14fe7
 KEY_FINGERPRINT=D6C974933C41AACE00AE3C4591B639B8C6A77AC1
 
 BASE_URL="https://github.com/aurora-silicon/fedora-aurora/releases/download/${AURORA_RELEASE}"
@@ -181,3 +181,6 @@ KVER="$(basename "$(dirname "$VMLINUZ")")"
 touch "/usr/lib/modules/${KVER}"
 "$(dirname "$0")/install-aurora-bootbin.sh"
 echo "Aurora stack installed: ${AURORA_RELEASE}, kernel ${KVER}"
+
+# The login screen waits for the Apple GPU, as on Aurora's own images.
+"$(dirname "$0")/install-aurora-platform.sh"

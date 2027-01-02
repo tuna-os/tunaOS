@@ -54,6 +54,7 @@ class Overlay:
         self.script("asahi/install-bootbin-sync.sh", f'echo bootbin-sync >>"{self.log}"')
         # Its own tests are in aurora_updater/bootbin.py.
         self.script("asahi/install-aurora-bootbin.sh", f'echo aurora-bootbin >>"{self.log}"')
+        self.script("asahi/install-aurora-platform.sh", f'echo aurora-platform >>"{self.log}"')
         stub(self.bin, "uname", "echo aarch64")
         stub(self.bin, "dracut", f'echo "dracut $*" >>"{self.log}"')
         # Nothing in these tests may reach the network or the host's rpmdb.

@@ -14,14 +14,14 @@
 # boot.bin has one owner: update-aura, with the units that it ships.
 set -xeuo pipefail
 
-AURORA_RELEASE=testing-20261225.410
-ARCHIVE_SHA256=9c9b35bef32da4f908141590cbd6aa2c8d5ada0b35667e819db12103e1f104b9
+AURORA_RELEASE=testing-20261231.475
+ARCHIVE_SHA256=9861ba844b6dfa356367809dfa6cae15493cd5cca14c9754ed4f0f6218885a4e
 KEY_SHA256=490fff30728fe14512f67bf3dec3056b9520d6e6926dfc3e1f04de62bb0e4ecb
-DEBIAN_AURORA_COMMIT=562e89ba90ebc12a91170ef137f6e2805895ff99
+DEBIAN_AURORA_COMMIT=7e100b3548465e2d56c0262a8dd702726c20ba70
 # The Debian testing snapshot that Aurora built this release from
 # (images/base.json at that commit). sid has moved on to libonnxruntime 1.32,
 # and Aurora's pipewire modules still need 1.23.
-TESTING_SNAPSHOT=20261221T143900Z
+TESTING_SNAPSHOT=20261228T023028Z
 
 ARCHIVE_URL="https://github.com/aurora-silicon/debian-aurora/releases/download/${AURORA_RELEASE}/debian-aurora-repository.tar"
 KEY_URL="https://raw.githubusercontent.com/aurora-silicon/debian-aurora/${DEBIAN_AURORA_COMMIT}/packages/aurora-archive-keyring/keys/aurora-debian-archive.asc"
@@ -138,3 +138,6 @@ touch "/usr/lib/modules/${KVER}"
 # boot.bin on bootc (ADR 0020).
 "$(dirname "$0")/install-aurora-bootbin.sh"
 echo "Aurora stack installed: ${AURORA_RELEASE}, kernel ${KVER}"
+
+# The login screen waits for the Apple GPU, as on Aurora's own images.
+"$(dirname "$0")/install-aurora-platform.sh"
