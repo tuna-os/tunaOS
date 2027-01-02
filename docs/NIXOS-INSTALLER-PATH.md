@@ -64,8 +64,9 @@ prove them. Each needs its own check, and until it exists the item is
 
 ## Encryption (TPM2)
 
-The image-based installer installs encrypted only: LUKS keyed to TPM2 with
-PCR 7, plus a recovery key. For Icefish:
+The image-based installer installs encrypted only. On a machine with a TPM2
+the root is LUKS keyed to TPM2 with PCR 7, plus a recovery key. Without a
+TPM2 it is passphrase-only LUKS (see the last bullet). For Icefish:
 
 - Enrolment happens on the first installed boot, not from the live system.
   The live and installed boots measure different PCR 7 values, so a key
@@ -104,7 +105,7 @@ Until then the item stays `unproven` on every public page.
 | Decide between options 1 and 2 | Done: option 2 (this page) |
 | Live payload in the image | Merged: `medium-live.nix`, #5302, #5371 |
 | `icefish:gnome` medium cell | [#6671](https://github.com/tuna-os/tunaos/pull/6671), not promoted. Run 53168591361 passed stage 1 and failed stage 2 on USB and CD. Needs a new published `:gnome` and a green 7-stage run on both |
-| Encryption | Open. The image-based installer installs encrypted only (TPM2 PCR 7 and a recovery key). nixos-bootc does not list TPM-bound root encryption as done |
+| Encryption | Open. The image-based installer installs encrypted only: TPM2 PCR 7 and a recovery key with a TPM2, passphrase-only without one. nixos-bootc does not list TPM-bound root encryption as done |
 | Install from USB on real hardware, with screenshots | Open. No hardware run yet |
 
 Update this table when a PR promotes the cell and when the hardware run
