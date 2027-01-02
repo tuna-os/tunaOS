@@ -196,7 +196,7 @@ def test_tuna_build_input_filter_catches_sources_and_ignores_docs():
 
 def test_rpm_cells_install_the_pinned_beta_from_signed_factory_repositories():
     manifest = yaml.safe_load((ROOT / "manifests/desktops/tuna.yaml").read_text())
-    for target, nevr in (("el10", "tuna-desktop-1.0.0~beta.3-1.el10"), ("fedora", "tuna-desktop-1.0.0~beta.3-1.fc44"), ("rawhide", "tuna-desktop-1.0.0~beta.3-1.fc46"), ("eln", "tuna-desktop-1.0.0~beta.3-1.eln159")):
+    for target, nevr in (("el10", "tuna-desktop-1.0.0~beta.5-1.el10"), ("fedora", "tuna-desktop-1.0.0~beta.3-1.fc44"), ("rawhide", "tuna-desktop-1.0.0~beta.3-1.fc46"), ("eln", "tuna-desktop-1.0.0~beta.3-1.eln159")):
         section = manifest["packages"][target]
         assert section["display_manager"] == "gdm"
         assert nevr in section["packages"]
