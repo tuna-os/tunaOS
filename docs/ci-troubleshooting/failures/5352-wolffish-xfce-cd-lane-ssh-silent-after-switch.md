@@ -5,8 +5,9 @@ area: "installer"
 
 # wolffish:xfce CD lane: stage 7 times out with the greeter on screen
 
-**Symptom:** `switch-rollback` fails with "the VM did not come back after the
-reboot" and `guest: no answer: ssh does not answer on the switched boot`
+**Symptom:** `switch-rollback` fails with
+"the VM did not come back after the reboot" and
+`guest: no answer: ssh does not answer on the switched boot`
 (image-installer run 53208474194, `wolffish:xfce`, CD lane). The USB lane of the
 same run passed all seven stages.
 
@@ -27,14 +28,17 @@ same run passed all seven stages.
 
 **Cause:** not established. The guest booted the candidate and showed the greeter;
 the harness got no `boot_id` from SSH in 600 s. `reboot_to` kept no record of what
-SSH answered (a hang, a refusal or a wrong key look the same), and
+SSH answered (a hang, a refusal or a wrong key look the same, and ssh exits 255
+with empty stdout for all three), and
 `switched_boot_diagnostics` could not run because SSH did not answer. One lane
 failed and one passed on the same image and pin, so a defect in the image is not
 shown; a hung sshd, a port-forward fault or a timeout on that runner are all still
 possible.
 
-**Change:** `reboot_to` now ends with the return code and output of the last SSH
-attempt, so the next failure names which of these it is
+**Change:** `reboot_to` now ends with the return code, output and stderr of the
+last SSH attempt (`root_shell` keeps stderr in `root.stderr`), so the next failure
+names which of these it is (`Connection refused`, `Permission denied (publickey)`,
+a reset, or a timeout)
 (`tests/regressions/test_issue_5352_reboot_timeout_names_the_last_ssh_answer.py`).
 The next run of `wolffish:xfce` must be read for that line before anything else is
 changed.

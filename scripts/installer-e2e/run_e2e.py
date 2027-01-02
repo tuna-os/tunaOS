@@ -672,8 +672,12 @@ def ssh_result(ssh_port, key_path, *remote, user="liveuser", timeout=120, stdin=
 
 
 def ssh_run(ssh_port, key_path, *remote, user="liveuser", timeout=120, stdin=None):
-    """Run one command in the guest; return (rc, stdout). STDIN is text for the command."""
+    """Run one command in the guest; return (rc, stdout). STDIN is text for the command.
+
+    `ssh_run.stderr` holds the stderr of the last call."""
+    ssh_run.stderr = ""
     proc = ssh_result(ssh_port, key_path, *remote, user=user, timeout=timeout, stdin=stdin)
+    ssh_run.stderr = proc.stderr or ""
     return proc.returncode, proc.stdout
 
 
@@ -946,14 +950,22 @@ def watched_bootc_switch(
 
 
 def root_shell(args):
-    """root(command, timeout) in the guest over SSH: (rc, output), or (1, "no answer") on a timeout."""
+    """root(command, timeout) in the guest over SSH: (rc, output), or (1, "no answer") on a timeout.
+
+    `root.stderr` holds the stderr of the last call ("" after a timeout): ssh
+    exits 255 with empty stdout for a refusal, a wrong key and a reset alike,
+    and only stderr tells them apart."""
 
     def root(command, timeout=120):
+        root.stderr = ""
         try:
-            return ssh_run(args.ssh_port, args.ssh_key, command, user="root", timeout=timeout)
+            result = ssh_run(args.ssh_port, args.ssh_key, command, user="root", timeout=timeout)
         except subprocess.TimeoutExpired:
             return 1, "no answer"
+        root.stderr = getattr(ssh_run, "stderr", "")
+        return result
 
+    root.stderr = ""
     return root
 
 
@@ -967,7 +979,8 @@ def reboot_to(root, unlock, record, want):
         time.sleep(10)
         unlock()
         code, now = root("cat /proc/sys/kernel/random/boot_id", timeout=30)
-        last = f"rc={code} output={now.strip()[:200]!r}"
+        err = (getattr(root, "stderr", "") or "").strip()[-200:]
+        last = f"rc={code} output={now.strip()[:200]!r} stderr={err!r}"
         if code == 0 and now.strip() and now != before:
             break
     else:
