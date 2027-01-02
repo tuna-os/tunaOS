@@ -86,6 +86,13 @@ def install(root=Path('/'), budget=apt.BUDGET):
             if path.suffix in ('.list', '.sources'):
                 # Replace symlinks in the private copy, never follow a link when writing.
                 text = source_text(path.read_text(), root)
+                # Some 26.04 AWS runners boot with a zero-byte ubuntu.sources
+                # (actions/runner-images#15501). Repair only the private copy.
+                if version == ('ubuntu', '26.04') and path.name == 'ubuntu.sources' and not text.strip():
+                    text = (f'Types: deb\nURIs: {apt.archive("amd64")}\n'
+                            'Suites: resolute resolute-updates resolute-backports resolute-security\n'
+                            'Components: main restricted universe multiverse\n'
+                            'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n')
                 path.unlink()
                 path.write_text(text)
         main = work / 'sources.list'
