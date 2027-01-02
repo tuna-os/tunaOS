@@ -170,13 +170,17 @@ def test_the_repair_gives_greeter_state_back_only_when_it_should(tmp_path, decla
     assert bool(calls) is changed
 
 
-@pytest.mark.skipif(os.geteuid() != 0, reason="needs root to give a file another owner")
 def test_stale_files_in_a_correct_greeter_home_are_given_back(tmp_path):
     root = tmp_path / "root"
-    write(root, "var/lib/lightdm/old")
-    os.chown(root / "var/lib/lightdm/old", 4242, 4242)
-    write(root, "etc/passwd", "lightdm:x:0:0::/var/lib/lightdm:/bin/false\n")
+    stale = write(root, "var/lib/lightdm/old")
+    if os.geteuid() == 0:
+        os.chown(stale, 4242, 4242)  # otherwise it is the test user's, not root's
+    write(root, "etc/passwd", "lightdm:x:4243:4243::/var/lib/lightdm:/bin/false\n")
     write(root, "usr/lib/sysusers.d/lightdm.conf", "u lightdm - - /var/lib/lightdm\n")
+    # The directory itself already has the right owner, as after tmpfiles.
+    stubs = tmp_path / "stubs"
+    stubs.mkdir()
+    write(stubs, "stat", "#!/bin/sh\necho 4243\n").chmod(0o755)
     assert run_repair_without_sysusers(root, tmp_path)
 
 
@@ -184,7 +188,7 @@ def run_repair_without_sysusers(root, tmp_path):
     # The test host's systemd-sysusers would read the fake root; a stub keeps
     # these cases to the script's own steps.
     stubs = tmp_path / "stubs"
-    stubs.mkdir()
+    stubs.mkdir(exist_ok=True)
     write(stubs, "systemd-sysusers", "#!/bin/sh\n").chmod(0o755)
     calls = tmp_path / "chown-calls"
     write(stubs, "chown", f'#!/bin/sh\necho "$@" >>"{calls}"\n').chmod(0o755)
