@@ -85,6 +85,8 @@ In tunaOS, these updates have this problem:
 `renovate.json` sets `automerge: false` for these updates.
 `renovate-gated-automerge.yml` arms auto-merge when the proof workflow
 passes on the head of the PR. Then the merge queue runs the required checks.
+It arms with the org's bot token: a queue entry that the Actions token adds
+gets no check run, and holds every PR behind it.
 The workflow does not arm a PR when one of these conditions is true:
 
 - The PR is not from this repository.
