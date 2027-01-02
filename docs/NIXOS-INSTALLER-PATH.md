@@ -78,8 +78,11 @@ PCR 7, plus a recovery key. For Icefish:
   `systemd-cryptsetup`. A run must prove the passphrase prompt on the first
   boot, the enrolment, and the passphrase-free unlock on the second boot; this
   is `unproven` today.
-- Without a TPM2 the installer fails closed and does not fall back to an
-  unencrypted install.
+- Without a TPM2 the installer offers a passphrase page and keeps the root
+  encrypted (passphrase only, no enrolment), as the existing gnome-setup
+  patch 0005 does; it never falls back to an unencrypted install. Whether
+  Icefish should instead reject TPM-less installs is an open product choice
+  and `unproven`: no gate rejects that path today.
 
 ## Evidence for the real-hardware USB install
 
