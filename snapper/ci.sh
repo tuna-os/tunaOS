@@ -967,19 +967,21 @@ session_denials_gate() {
 }
 
 # PipeWire and WirePlumber of the gate user (#6044). snapper-report prints
-# "SNAPPER-PIPEWIRE gate pipewire=<state> wireplumber=<state>". The cause of the
-# permission failures is not fixed yet, so a service that is not active is a
-# warning, not a failure; a report without the line is a warning too.
+# "SNAPPER-PIPEWIRE gate pipewire=<state> wireplumber=<state>". Like the
+# session denials gate above, it fails: a service that is not active, and a
+# report without the line, both stop the boot gate with ::error::.
 pipewire_gate() {
 	local line
 	line="$(grep -a '^SNAPPER-PIPEWIRE ' "$EV/last-report.txt" 2>/dev/null | tail -1)" || true
 	if [ -z "$line" ]; then
-		echo "::warning::boot gate: the last report has no PipeWire state (#6044)" >&2
+		echo "::error::boot gate: the last report has no PipeWire state (#6044)" >&2
+		exit 1
 	elif [ "$line" = "SNAPPER-PIPEWIRE gate pipewire=active wireplumber=active" ]; then
 		echo "pipewire: active, wireplumber: active" | tee -a "$EV/facts.txt"
 	else
-		echo "::warning::boot gate: PipeWire is not running in the ${DESKTOP} session (${line#SNAPPER-PIPEWIRE }, #6044)" >&2
 		echo "pipewire: ${line#SNAPPER-PIPEWIRE }" >>"$EV/facts.txt"
+		echo "::error::boot gate: PipeWire is not running in the ${DESKTOP} session (${line#SNAPPER-PIPEWIRE }, #6044)" >&2
+		exit 1
 	fi
 }
 

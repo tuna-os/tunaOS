@@ -1,0 +1,48 @@
+Snapper: AppArmor rule for the PipeWire lock file.
+
+Applies to canonical/ubuntu-core-desktop-snapd at
+f28d67970c715f6ff63223011304ceb3d3dc0340 (snapd snap 2.76.3+gf28d679), after
+0008.
+
+PipeWire fails on some session starts (issue #6044), so sound and screen
+sharing may not work. Build Snapper gates of 2026-12-22 (runs 51100681243 and
+51100954922):
+  pipewire: default: failed to create context: Permission denied
+  pipewire: pw.conf: could not load mandatory module
+    "libpipewire-module-protocol-native": Permission denied
+  pipewire.wireplumber-bin: Failed to connect to PipeWire
+  snap.pipewire.wireplumber-bin.service: Failed with result 'exit-code'.
+AppArmor denies /run/user/<uid>/pipewire-0.lock: the pipewire interface allows
+pipewire-0 and pipewire-0-manager, not the lock file that the server takes
+before it binds the socket (see
+docs/ci-troubleshooting/failures/5652-snapper-session-runs-but-screen-is-empty.md).
+
+The rule goes in the permanent slot snippet (the pipewire snap, which runs the
+server) and in the connected plug snippet, which names the same socket.
+
+Not proven: no Snapper session has run with this rule. The merge_group boot
+gate measures it. Second login is not tested.
+
+diff --git a/interfaces/builtin/pipewire.go b/interfaces/builtin/pipewire.go
+index c5d9552..ab9991f 100644
+--- a/interfaces/builtin/pipewire.go
++++ b/interfaces/builtin/pipewire.go
+@@ -44,6 +44,8 @@ const pipewireBaseDeclarationSlots = `
+ const pipewireConnectedPlugAppArmor = `
+ owner /run/user/[0-9]*/ r,
+ owner /run/user/[0-9]*/pipewire-[0-9] rw,
++# The server keeps a lock file next to its socket.
++owner /run/user/[0-9]*/pipewire-[0-9]*.lock rwk,
+ `
+ 
+ const pipewireConnectedPlugAppArmorCore = `
+@@ -75,6 +77,9 @@ network netlink raw,
+ 
+ owner /run/user/[0-9]*/pipewire-[0-9] rwk,
+ owner /run/user/[0-9]*/pipewire-[0-9]-manager rwk,
++# The server locks pipewire-0.lock before it binds pipewire-0. Without this rule
++# it fails with "Permission denied" (#6044).
++owner /run/user/[0-9]*/pipewire-[0-9]*.lock rwk,
+ `
+ 
+ const pipewirePermanentSlotSecComp = `
