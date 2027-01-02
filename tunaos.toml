@@ -780,11 +780,11 @@ build_qcow2 = false
 
 [[variants.yellowfin.flavors]]
 # Tuna Desktop (tuna_rollout above, tunaOS#3195): el10 package target.
-# amd64 only until tunaOS#5973 adds linux/arm64: rpm/el10/aarch64 now holds
-# tuna-desktop beta.5, the el10 pin. Boot and session qualification run on amd64.
+# arm64 builds from rpm/el10/aarch64, which holds tuna-desktop beta.5
+# (tunaOS#5973). arm64 boot and session stay unproven.
 id = "tuna"
 stage = 2
-platforms = ["linux/amd64"]
+platforms = ["linux/amd64", "linux/arm64"]
 build_image = true
 build_iso = false
 build_qcow2 = false
@@ -1052,11 +1052,11 @@ build_qcow2 = false
 
 [[variants.albacore.flavors]]
 # Tuna Desktop (tuna_rollout above, tunaOS#3196): el10 package target.
-# amd64 only until tunaOS#5973 adds linux/arm64: rpm/el10/aarch64 now holds
-# tuna-desktop beta.5, the el10 pin. Boot and session qualification run on amd64.
+# arm64 builds from rpm/el10/aarch64, which holds tuna-desktop beta.5
+# (tunaOS#5973). arm64 boot and session stay unproven.
 id = "tuna"
 stage = 2
-platforms = ["linux/amd64"]
+platforms = ["linux/amd64", "linux/arm64"]
 build_image = true
 build_iso = false
 build_qcow2 = false
@@ -1324,11 +1324,11 @@ build_qcow2 = false
 
 [[variants.skipjack.flavors]]
 # Tuna Desktop (tuna_rollout above, tunaOS#3197): el10 package target.
-# amd64 only until tunaOS#5973 adds linux/arm64: rpm/el10/aarch64 now holds
-# tuna-desktop beta.5, the el10 pin. Boot and session qualification run on amd64.
+# arm64 builds from rpm/el10/aarch64, which holds tuna-desktop beta.5
+# (tunaOS#5973). arm64 boot and session stay unproven.
 id = "tuna"
 stage = 2
-platforms = ["linux/amd64"]
+platforms = ["linux/amd64", "linux/arm64"]
 build_image = true
 build_iso = false
 build_qcow2 = false
@@ -5985,7 +5985,7 @@ required = [
 ]
 
 # One index per machine: `arch` is matched against `uname -m`. The aarch64
-# index now holds tuna-desktop beta.5; the tuna cells stay amd64 until tunaOS#5973.
+# index serves tuna-desktop beta.5, so the tuna cells build on arm64.
 [[desktops.tuna.packages.el10.repos]]
 name = "tunaos-el10"
 baseurl = "https://repo.tunaos.org/repo/10/x86_64/"

@@ -289,7 +289,7 @@ jobs:
       sbom: false
       pr-desktop-contract: true
 
-  # tunaOS#5973. The arm64 build of each EL10 gnome, cosmic and xfce cell, on
+  # tunaOS#5973. The arm64 build of each EL10 gnome, cosmic, xfce and tuna cell, on
   # the hosted arm runner, publishing nothing. The build runs the desktop
   # contract in the image (for gnome it fails below GNOME 50); the reusable
   # workflow's contract and boot steps are amd64-only.
@@ -306,7 +306,7 @@ jobs:
       fail-fast: false
       matrix:
         variant: [yellowfin, albacore, skipjack]
-        flavor: [gnome, cosmic, xfce]
+        flavor: [gnome, cosmic, xfce, tuna]
     uses: $/.github/workflows/reusable-build-image.yml
     with:
       image-name: ${{ matrix.variant }}

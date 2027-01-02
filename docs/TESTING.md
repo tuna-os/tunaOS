@@ -76,7 +76,7 @@ same desktop contract and boot checks. PR jobs do not log in or push.
 They get no publication secrets. Regression coverage lives in
 `tests/test_pr_canary_cells.py` and `tests/test_tuna_admission.py`.
 
-The nine `arm64 <variant>:<flavor>` jobs (GNOME, COSMIC and XFCE on yellowfin,
+The twelve `arm64 <variant>:<flavor>` jobs (GNOME, COSMIC, XFCE and Tuna on yellowfin,
 albacore and skipjack) are also independent of this subset. They run on the same
 inputs as the canaries. They build for arm64 and run only the desktop contract
 that is part of the image build. They do not boot the image or publish it
