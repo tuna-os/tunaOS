@@ -34,15 +34,15 @@ on:
       - "system_files/usr/lib/systemd/system/tunaos-login-screen.service"
   schedule:
     # Weekly, to catch a change in a source or target image.
-    - cron: "40 4 * * 1"
+    - cron: "45 14 * * 1"
 
 permissions:
   contents: read
   packages: read
 
 concurrency:
-  group: desktop-switch-vm-${{ github.repository }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: desktop-switch-vm-${{ github.repository }}-${{ github.ref }}${{ github.event_name != 'schedule' && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: false
 
 jobs:
   switch:
