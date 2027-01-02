@@ -23,7 +23,7 @@ not the NixOS installer as a separate image. Reasons:
   that `bootc install to-disk --composefs-backend` and the UKI boot work.
 - The medium boots the same disk image that it installs, as a live system. The
   payload is dormant in the image and starts only with the `tunaos.live`
-  kernel argument. Icefish carries it in
+  kernel argument. Icefish `:gnome` carries it in
   [`icefish/modules/medium-live.nix`](../icefish/modules/medium-live.nix), the
   NixOS form of `installer-medium/Containerfile.live`. Cells declare this with
   `live_payload = "image"` (#5291, #5302).
@@ -43,9 +43,10 @@ has not done it.
 
 ## Live medium checklist ([#5486](https://github.com/tuna-os/tunaos/issues/5486))
 
-The design is the one above: no separate `icefish-live` image. Every Icefish
-image carries the payload dormant, and the `tunaos.live` kernel argument starts
-it. The flake reads the pins from this tree: `fisherman_ref` in `tunaos.toml`
+The design is the one above: no separate `icefish-live` image. Today only the
+`:gnome` image carries the payload, dormant (`flake.nix` defines only
+`medium-payload-gnome`; `base` and the other desktops get `null`). The
+`tunaos.live` kernel argument starts it. The flake reads the pins from this tree: `fisherman_ref` in `tunaos.toml`
 (`[installer_medium]`) and `GNOME_SETUP_PIN` in
 `installer-medium/frontends/gnome-setup/PIN`. It fetches each source at that
 revision with `builtins.fetchGit` and builds `fishermand` and `gnome-setup`
