@@ -64,15 +64,24 @@ prove them. Each needs its own check, and until it exists the item is
 
 ## Encryption (TPM2)
 
-The image-based installer installs encrypted only. It follows the `tpm_seal`
-table in [`SECURE-BOOT.md`](../installer-medium/docs/SECURE-BOOT.md) (section
-"PCR 7 and the TPM2 slot"), so a TPM2 alone does not decide the outcome:
+The image-based installer installs encrypted only. The `tpm_seal` table in
+[`SECURE-BOOT.md`](../installer-medium/docs/SECURE-BOOT.md) (section "PCR 7 and
+the TPM2 slot") and the pinned installer agree except for one row, so a TPM2
+alone does not decide the outcome:
 
-- `enrolled-db`, `enrolled-mok`, `distro-on` and `secure-boot-off`: the root
-  is sealed to PCR 7, plus a recovery key.
+- `enrolled-db`, `enrolled-mok` and `distro-on`: the root is sealed to PCR 7,
+  plus a recovery key.
 - `setup-mode`: sealed after enrolment.
-- `not-enrolled` and `no-uefi`: no TPM slot; the root unlocks with the
-  passphrase or the recovery key.
+- `not-enrolled`, `no-uefi` and `secure-boot-off`: no TPM slot; the root
+  unlocks with the passphrase or the recovery key, also when a TPM2 is
+  present.
+
+`secure-boot-off` follows the pinned installer, not the `SECURE-BOOT.md` row
+(`now`), which is stale: the `fisherman_ref` comment in `tunaos.toml` says
+SysInstall Run seals no TPM key with Secure Boot off (#615,
+tuna-os/ohio#590), and gnome-setup patch 0013 (`secure_boot_enabled()` reads
+the `SecureBoot` efivar) shows the passphrase page there. `SECURE-BOOT.md` is
+not changed in this PR, so the two pages disagree until it is corrected.
 
 Which of these states Icefish reaches is `unproven`: Icefish does not sign
 systemd-boot or the UKI (see the icefish row in
@@ -85,12 +94,14 @@ systemd-boot or the UKI (see the icefish row in
   encryption built in; nixos-bootc lists that as not done and it is not a
   blocker.
 - The installed NixOS initrd is systemd-based, so it can unlock with
-  `systemd-cryptsetup`. A run must prove the passphrase prompt on the first
-  boot, the enrolment, and the passphrase-free unlock on the second boot; this
+  `systemd-cryptsetup`. A Secure Boot-on run must prove the passphrase prompt
+  on the first boot, the enrolment, and the passphrase-free unlock on the
+  second boot (a TPM behaviour that cannot occur with Secure Boot off); this
   is `unproven` today.
-- Without a TPM2 the installer offers a passphrase page and keeps the root
-  encrypted with the chosen passphrase plus the recovery key and no TPM slot,
-  as the existing gnome-setup patch 0005 does; it never falls back to an unencrypted install. Whether
+- Without a TPM2 (gnome-setup patch 0005), or with Secure Boot off even when a
+  TPM2 is present (patch 0013), the installer offers a passphrase page and
+  keeps the root encrypted with the chosen passphrase plus the recovery key and
+  no TPM slot; it never falls back to an unencrypted install. Whether
   Icefish should instead reject TPM-less installs is an open product choice
   and `unproven`: no gate rejects that path today.
 
@@ -100,13 +111,16 @@ This step stays separate and later. It counts only with:
 
 - a green 7-stage run id for `icefish:gnome` on USB and CD, from a published
   `:gnome` image;
-- a run on real hardware with a TPM2 and Secure Boot off (`secure-boot-off`,
-  a PCR 7 seal): write the medium from the browser ISO builder, boot, install,
-  reboot, unlock;
+- a run on real hardware with Secure Boot off (`secure-boot-off`): write the
+  medium from the browser ISO builder, boot, install, reboot, unlock. With the
+  pinned installer this shows the passphrase page and a passphrase or
+  recovery-key unlock, with no TPM slot. It does not show a PCR 7 seal or a
+  passphrase-free unlock;
 - screenshots of each stage that someone opened and checked, kept outside git,
   with their location named in the PR.
 
-A Secure Boot-on hardware run is `not run`. It waits until Icefish signs both
+A Secure Boot-on hardware run with a TPM2 is the only run that can show a
+PCR 7 seal. It is `not run`. It waits until Icefish signs both
 systemd-boot and the UKI, either with the tunaOS key or with the machine's own
 key enrolled through the `tunaos-key` / `setup-mode` flow in `SECURE-BOOT.md`
 (the enrolment material must be available). Enrolling a key alone does not
@@ -121,7 +135,7 @@ Until then the item stays `unproven` on every public page.
 | Decide between options 1 and 2 | Done: option 2 (this page) |
 | Live payload in the image | Merged: `medium-live.nix`, #5302, #5371 |
 | `icefish:gnome` medium cell | [#6671](https://github.com/tuna-os/tunaos/pull/6671), not promoted. Run 53168591361 passed stage 1 and failed stage 2 on USB and CD. Needs a new published `:gnome` and a green 7-stage run on both |
-| Encryption | Open. The image-based installer installs encrypted only and follows the `tpm_seal` table in `SECURE-BOOT.md`: PCR 7 seal, seal after enrolment, or passphrase plus recovery key with no TPM slot, by Secure Boot state. Which state Icefish reaches is unproven. nixos-bootc does not list TPM-bound root encryption as done |
+| Encryption | Open. The image-based installer installs encrypted only and follows the `tpm_seal` table in `SECURE-BOOT.md`: a TPM slot only with Secure Boot on (PCR 7 seal) or after enrolment (`setup-mode`); passphrase plus recovery key with no TPM slot otherwise, including Secure Boot off. Which state Icefish reaches is unproven. nixos-bootc does not list TPM-bound root encryption as done |
 | Install from USB on real hardware, with screenshots | Open. No hardware run yet |
 
 ## Live medium checklist ([#5486](https://github.com/tuna-os/tunaos/issues/5486))
