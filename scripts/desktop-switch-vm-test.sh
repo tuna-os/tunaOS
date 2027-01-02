@@ -49,6 +49,8 @@ summary() { echo "$*" | tee -a "$out/summary.txt"; }
 
 cleanup() {
 	[[ -n $qemu_pid ]] && sudo kill "$qemu_pid" 2>/dev/null || true
+	# qemu ran as root; the artifact upload must be able to read its logs.
+	sudo chmod -R a+rX "$out" 2>/dev/null || true
 	sudo podman rm -f switch-registry >/dev/null 2>&1 || true
 	sudo rm -rf "$work"
 }
@@ -175,16 +177,24 @@ switch_to() { # tag
 		summary "FAIL ($1): bootc switch failed"
 		return 1
 	}
+	local boot_id
+	boot_id=$(guest 'cat /proc/sys/kernel/random/boot_id')
 	guest 'systemctl reboot' 2>/dev/null || true
-	sleep 20
-	wait_ssh 900 || {
-		screenshot "$1-no-ssh" "$1"
-		summary "FAIL ($1): the switched system never answered ssh"
-		return 1
-	}
+	# sshd can still answer while the old system shuts down.
+	local end=$((SECONDS + 900))
+	until [[ $(guest 'cat /proc/sys/kernel/random/boot_id' 2>/dev/null || echo "$boot_id") != "$boot_id" ]]; do
+		if ((SECONDS >= end)); then
+			screenshot "$1-no-ssh" "$1"
+			summary "FAIL ($1): the switched system never answered ssh"
+			return 1
+		fi
+		sleep 5
+	done
 	local status
 	status=$(guest 'bootc status --format=json')
 	grep -q "switch-target:$1" <<<"$(jq -c .status.booted <<<"$status")" || {
+		guest 'bootc status; journalctl -b -1 --no-pager -u ostree-finalize-staged; journalctl -b --no-pager -p err | tail -60' 2>&1 |
+			tee "$out/$1-not-booted.txt"
 		summary "FAIL ($1): the machine did not boot the target image"
 		return 1
 	}

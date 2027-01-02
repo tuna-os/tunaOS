@@ -40,6 +40,10 @@ permissions:
   contents: read
   packages: read
 
+concurrency:
+  group: desktop-switch-vm-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   switch:
     name: ${{ matrix.cell.name }}
