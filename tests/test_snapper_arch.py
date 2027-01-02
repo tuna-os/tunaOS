@@ -87,6 +87,13 @@ def test_snapper_report_selects_tty_by_architecture():
     assert "/dev/ttyS0" in text
 
 
+def test_snapper_report_states_pipewire_and_gate_reads_it():
+    report = (SNAPPER / "rootfs/usr/libexec/snapper-report").read_text()
+    assert "SNAPPER-PIPEWIRE gate pipewire=" in report
+    assert "snap.pipewire.wireplumber-bin.service" in report
+    assert "SNAPPER-PIPEWIRE" in CI.read_text()
+
+
 def test_ci_rejects_unsupported_arch(tmp_path):
     proc = subprocess.run(
         ["bash", str(CI), "true"],
