@@ -45,9 +45,14 @@ has not done it.
 
 The design is the one above: no separate `icefish-live` image. Every Icefish
 image carries the payload dormant, and the `tunaos.live` kernel argument starts
-it. The pins come from `tunaos.toml` (`fisherman_ref`) and
-`installer-medium/frontends/*/PIN`; the flake asserts that they match
-(`icefish/pkgs/fishermand.nix`, `icefish/pkgs/gnome-setup.nix`).
+it. The flake reads the pins from this tree: `fisherman_ref` in `tunaos.toml`
+(`[installer_medium]`) and `GNOME_SETUP_PIN` in
+`installer-medium/frontends/gnome-setup/PIN`. It fetches each source at that
+revision with `builtins.fetchGit` and builds `fishermand` and `gnome-setup`
+from it. It does not compare the pins with anything else. Only the gnome-setup
+pin applies to Icefish today: `installer-medium/frontends/rune/PIN`
+(`INSTALLER_PIN`) pins the frontends of the other desktops, which Icefish does
+not package.
 
 | Item of #5486 | State |
 |---|---|
@@ -57,7 +62,9 @@ it. The pins come from `tunaos.toml` (`fisherman_ref`) and
 | initrd: gpt-auto, LUKS2, TPM2 | Configured (`forceLuksSupportInInitrd`, `boot.initrd.systemd.tpm2.enable`). Open: a VM test that encrypts with a TPM2 token and boots with no passphrase (`icefish/tests/` has none with a TPM) |
 | Publish `icefish-live:<desktop>`, signed | Not done by design: the `:gnome` image is the medium payload and `build-icefish.yml` already signs it. A new tag needs the owner's OK |
 | Secure Boot `tunaos-key` files under `/usr/lib/tunaos/secure-boot/` | Open. Icefish does not sign systemd-boot or the UKI |
-| Open design points | CD boot (`90medium-sr0` is a dracut module; the initrd has its own NixOS form), fishermand on a UKI target (tuna-os/installer#524) |
+| CD boot | Done in the initrd: `medium-live.nix` installs the `61-medium-sr0.rules` udev rule (the NixOS form of the `90medium-sr0` dracut module) and the `loop` module (tunaOS runs 46972615598 and 47010241407). Unproven for the medium cell: run 53168591361 passed stage 1 on CD and failed stage 2 (no `python3` in the live session) |
+| `icefish-firstboot` when the installer made the account | In the unit: its script exits when `/etc/passwd` has a regular user (UID 1000 to 59999). Unproven on an installed Icefish: no run is named for it |
+| fishermand on a UKI target | Open. Tracked in [tuna-os/installer#524](https://github.com/tuna-os/installer/issues/524), named in the maintainer's design comment on #5486 |
 
 Update this table when a PR promotes the cell and when the hardware run
 happens.
