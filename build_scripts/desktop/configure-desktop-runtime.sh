@@ -154,6 +154,10 @@ if ! systemctl enable "${dm}.service"; then
 fi
 systemctl set-default graphical.target
 
+# configure-desktop-runtime may have chosen another login screen than
+# install-desktop.sh did, so record it again.
+/run/context/build_scripts/record-login-screen.sh
+
 # SDDM without an X server needs a Wayland greeter on the installed system;
 # kde-sddm-wayland.sh holds the measured reason (tunaOS#4459, grouper:kde).
 if [[ "$desktop" == kde && "$dm" == sddm ]]; then

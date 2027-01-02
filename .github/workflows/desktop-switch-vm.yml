@@ -1,0 +1,124 @@
+name: Desktop switch VM test
+
+# A person who switches to TunaOS or Ohio from another desktop keeps their /etc,
+# and a link there that names the old login screen left a Mac at a black screen.
+# This installs the other desktop in a VM, runs `bootc switch` to the target and
+# checks that a login screen comes up. The control switch, without the repair,
+# must end without one. Nothing leaves the runner. tuna-os/ohio calls this
+# workflow with its own images.
+
+on:
+  workflow_call:
+    inputs:
+      cells:
+        description: "JSON list of {name, source, target, control}"
+        required: true
+        type: string
+      containerfile:
+        description: "Containerfile in the caller that lays its repair on the target"
+        required: true
+        type: string
+      harness-ref:
+        description: "tuna-os/tunaOS commit to take the test script from"
+        required: true
+        type: string
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/desktop-switch-vm.yml"
+      - "scripts/desktop-switch-vm-test.sh"
+      - "tests/desktop-switch/**"
+      - "build_scripts/record-login-screen.sh"
+      - "system_files/usr/lib/systemd/system-generators/tunaos-login-screen"
+      - "system_files/usr/libexec/tunaos/login-screen-repair"
+      - "system_files/usr/lib/systemd/system/tunaos-login-screen.service"
+  schedule:
+    # Weekly, to catch a change in a source or target image.
+    - cron: "40 4 * * 1"
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  switch:
+    name: ${{ matrix.cell.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        # Aurora brings plasmalogin, which the GNOME image does not have;
+        # Bluefin brings GDM, which the KDE image does not have.
+        cell: >-
+          ${{ fromJSON(inputs.cells || '[
+            {"name": "Aurora to bonito:gnome", "source": "ghcr.io/ublue-os/aurora:stable",
+             "target": "ghcr.io/tuna-os/bonito:gnome", "control": true},
+            {"name": "Bluefin to bonito:kde", "source": "ghcr.io/ublue-os/bluefin:stable",
+             "target": "ghcr.io/tuna-os/bonito:kde", "control": true}
+          ]') }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Checkout the test script
+        if: inputs.harness-ref != ''
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: tuna-os/tunaOS
+          ref: ${{ inputs.harness-ref }}
+          path: .harness
+          persist-credentials: false
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift
+          sudo docker system prune -af >/dev/null || true
+          df -h /
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -qq
+          pkgs=(jq qemu-system-x86 qemu-utils ovmf openssh-client socat imagemagick)
+          if ! sudo sh -c 'command -v podman' >/dev/null 2>&1; then
+            pkgs+=(podman)
+          fi
+          sudo apt-get install -y --no-install-recommends "${pkgs[@]}"
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | \
+            sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm || true
+          sudo udevadm settle
+
+      - name: Switch in a VM
+        env:
+          SOURCE: ${{ matrix.cell.source }}
+          TARGET: ${{ matrix.cell.target }}
+          CONTROL: ${{ matrix.cell.control }}
+          CONTAINERFILE: ${{ inputs.containerfile || 'tests/desktop-switch/Containerfile' }}
+          HARNESS: ${{ inputs.harness-ref != '' && '.harness' || '.' }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [ "$CONTROL" = true ]; then args+=(--control); fi
+          bash "$HARNESS/scripts/desktop-switch-vm-test.sh" \
+            --source "$SOURCE" --target "$TARGET" \
+            --containerfile "$CONTAINERFILE" --context . --out evidence "${args[@]}"
+
+      - name: Upload the evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: desktop-switch-${{ strategy.job-index }}
+          path: evidence/
+          if-no-files-found: warn
+
+      - name: Summary
+        if: ${{ !cancelled() }}
+        run: cat evidence/summary.txt >>"$GITHUB_STEP_SUMMARY" || true

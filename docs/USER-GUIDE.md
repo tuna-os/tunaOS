@@ -273,6 +273,10 @@ sudo bootc switch ghcr.io/tuna-os/bonito:kde
 Cross-base hops are supported by the model but are the least-tested path —
 treat them as an experiment, and know `bootc rollback` is always there.
 
+A switch keeps your `/etc`, and with it the old desktop's login screen link.
+TunaOS and Ohio start their own login screen when that link is broken. See
+[DESKTOP-SWITCH.md](DESKTOP-SWITCH.md).
+
 ### ThinkPad X13s (preview, unverified on hardware)
 
 `bonito:gnome-x13s` adds the ThinkPad X13s firmware, devicetree, kernel
