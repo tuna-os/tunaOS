@@ -11,9 +11,10 @@ bonito:xfce tpm=false keyboard=fr: first-boot-setup fails, the VM did not boot t
 
 Run 53216840740 (`image-installer.yml`, `bonito:xfce`, `tpm=false`,
 `keyboard=fr`). Both the CD-ROM and the USB boot record
-`first-boot-setup: fail: the VM did not boot the installed system`. Stage 4
-(`install`) passed and stage 6 (`unlock`) is `unverified`, because the run
-stopped before it.
+`first-boot-setup: fail: the VM did not boot the installed system`. Stage 3
+(`install`) passed and stage 4 (`unlock`) is `unverified`, because the run
+stopped at stage 5 (`first-boot-setup`) before stage 6 (`desktop-status`) could
+test the recovery key.
 
 ## Measured cause
 
