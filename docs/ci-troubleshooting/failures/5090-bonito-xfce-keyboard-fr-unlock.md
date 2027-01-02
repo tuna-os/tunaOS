@@ -91,6 +91,12 @@ installed system is configured for French but its greeter X server is not:
 that is an image or fisherman fault (no `00-keyboard.conf` for X), not a harness
 one.
 
+A layout that is neither `us` nor the chosen keyboard (for example `de`) is not
+guessed as US: `greeter_layout` raises `DriverError` ("not typing the password")
+rather than type a password that the greeter would read differently. Tests:
+`test_the_greeter_in_an_unsupported_layout_types_nothing` and
+`test_localectl_in_an_unsupported_layout_types_nothing`.
+
 ## Status
 
 Not proven. The next run of this cell (`keyboard=fr`, `tpm=false`) must reach

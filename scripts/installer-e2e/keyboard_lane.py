@@ -127,11 +127,17 @@ def greeter_layout(args, ssh_run):
     if not want:
         return None
     rc, out = _guest(args, ssh_run, "localectl status", user="root")
-    layout = want if rc == 0 and _field(out, "X11 Layout") == want else None
+    configured = _field(out, "X11 Layout") if rc == 0 else ""
     rc, out = _guest(args, ssh_run, GREETER_LAYOUT, user="root")
     running = _field(out, "layout") if rc == 0 else ""
-    if running and running != layout:
-        print(f"greeter X server has {running}, localectl says {layout or 'us'}")
-        layout = want if running == want else None
+    if running and running != configured:
+        print(f"greeter X server has {running}, localectl says {configured or 'none'}")
+    # The X server is what types; localectl answers only when the greeter gives none.
+    reported = running or configured
+    if reported not in (want, "us"):
+        raise DriverError(
+            f"the greeter layout is {reported or 'unknown'}: not typing the password for the keyboard {want}"
+        )
+    layout = want if reported == want else None
     print(f"greeter keyboard: {layout or 'us'}")
     return layout

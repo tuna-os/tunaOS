@@ -5801,6 +5801,18 @@ def test_the_greeter_is_typed_with_what_its_x_server_has(x_server, french):
     assert got == ("fr" if french else None)
 
 
+@pytest.mark.parametrize("x_server", [(0, "layout:     de\n")])
+def test_the_greeter_in_an_unsupported_layout_types_nothing(x_server):
+    with pytest.raises(driver_mod.DriverError, match="not typing the password"):
+        run_e2e.greeter_layout(_keyboard_args(), _greeter_answers(x_server))
+
+
+def test_localectl_in_an_unsupported_layout_types_nothing(monkeypatch):
+    monkeypatch.setattr(run_e2e, "ssh_run", lambda *_a, **_k: (0, "  X11 Layout: de\n"))
+    with pytest.raises(driver_mod.DriverError, match="not typing the password"):
+        run_e2e.greeter_layout(_keyboard_args(), run_e2e.ssh_run)
+
+
 def _localectl_answer(vc="fr", x11="fr"):
     return lambda *_a, **_k: (0, f"   VC Keymap: {vc}\n  X11 Layout: {x11}\n")
 
