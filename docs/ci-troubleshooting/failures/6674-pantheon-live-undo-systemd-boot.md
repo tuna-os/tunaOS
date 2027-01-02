@@ -1,3 +1,8 @@
+---
+symptom: "stale-vnc-frame: seed-upgrade-rollback"
+area: "installer"
+---
+
 # 6674: Pantheon live-session removal has no login-screen picture
 
 ## Symptom
