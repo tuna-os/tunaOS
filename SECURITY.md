@@ -90,7 +90,7 @@ publish turns it on:
    `marlin:gnome`. The read-only
    [`verify-release-signatures.yml`](.github/workflows/verify-release-signatures.yml)
    workflow (manual) runs
-   [`scripts/verify-release-signatures.py`](scripts/verify-release-signatures.py):
+   [`.github/scripts/verify-release-signatures.py`](.github/scripts/verify-release-signatures.py):
    it checks every published consumer tag, its index digest and its platform
    manifests, against `icefish/keys/tuna-os.pub` and fails unless all are
    signed. This condition is met when that run passes.

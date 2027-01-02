@@ -17,7 +17,7 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "scripts/verify-release-signatures.py"
+SCRIPT = ROOT / ".github/scripts/verify-release-signatures.py"
 WORKFLOW = ROOT / ".github/workflows/verify-release-signatures.yml"
 
 
