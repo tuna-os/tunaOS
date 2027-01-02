@@ -1049,7 +1049,7 @@ if [[ "${_TD_OS}" == "el10" || "${_TD_OS}" == "fedora" || "${_TD_OS}" == "rawhid
 			echo "skip_if_unavailable=False"
 			[[ -n "${_TD_RP}" && "${_TD_RP}" != "null" ]] && echo "priority=${_TD_RP}"
 			# Packages this repo must not supply, so a lower-priority repo does.
-			[[ -n "${_TD_RX}" && "${_TD_RX}" != "null" ]] && echo "excludepkgs=${_TD_RX}"
+			if [[ -n "${_TD_RX:-}" && "${_TD_RX:-}" != "null" ]]; then echo "excludepkgs=${_TD_RX:-}"; fi
 		} >"/etc/yum.repos.d/${_TD_RN}.repo"
 		echo "Added repo ${_TD_RN} -> ${_TD_RB}"
 	done
