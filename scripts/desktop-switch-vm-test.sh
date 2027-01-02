@@ -67,7 +67,8 @@ sudo podman pull -q "$source_ref"
 # disk out. On a /boot inside the root, ostree could not finish the switch from
 # Bluefin ("Remounting /boot read-write: Invalid argument").
 truncate -s 64G "$work/source.raw"
-sgdisk -q -n 1:0:+1G -t 1:ef00 -n 2:0:+2G -t 2:8300 -n 3:0:0 -t 3:8304 "$work/source.raw"
+printf '%s\n' 'label: gpt' 'size=1GiB, type=uefi' 'size=2GiB, type=linux' \
+	'type=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709' | sfdisk -q "$work/source.raw"
 loop=$(sudo losetup --find --show --partscan "$work/source.raw")
 # The partition nodes can appear a moment after losetup returns.
 for _ in $(seq 30); do
@@ -77,7 +78,7 @@ for _ in $(seq 30); do
 	sleep 1
 done
 if [[ ! -b ${loop}p3 ]]; then
-	sgdisk -p "$work/source.raw"
+	sfdisk -d "$work/source.raw"
 	lsblk
 	exit 1
 fi

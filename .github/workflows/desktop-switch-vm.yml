@@ -86,7 +86,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update -qq
-          pkgs=(jq qemu-system-x86 qemu-utils ovmf openssh-client socat imagemagick gdisk dosfstools btrfs-progs)
+          pkgs=(jq qemu-system-x86 qemu-utils ovmf openssh-client socat imagemagick fdisk dosfstools btrfs-progs)
           if ! sudo sh -c 'command -v podman' >/dev/null 2>&1; then
             pkgs+=(podman)
           fi
