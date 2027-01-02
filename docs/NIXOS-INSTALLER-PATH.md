@@ -45,27 +45,39 @@ has not done it.
 ## What fishermand needs for the composefs backend
 
 Icefish is a sealed UKI image, so the install must be
-`bootc install to-disk --composefs-backend`. Three things must hold, each
-proven by the stage 2 and later stages of the cell's e2e run:
+`bootc install to-disk --composefs-backend`. Three things must hold. The
+7-stage e2e does not assert all of them today, so a green run alone does not
+prove them. Each needs its own check, and until it exists the item is
+`unproven`:
 
 - fishermand passes `--composefs-backend` for a cell that declares composefs,
   and does not look for `/usr/lib/modules/<kver>` (the Tacklebox layout).
+  Evidence: the fishermand log of the run shows the flag and no lookup of that
+  path. No stage asserts this yet.
 - The target gets the UKI in the ESP and the systemd-boot entry, not a GRUB
-  config.
+  config. Evidence: the installed ESP-chain record of the run. It is
+  evidence-only today; a check must fail the stage when the UKI or the entry
+  is missing.
 - The post-install hooks that assume an ostree root skip cleanly on a composefs
-  root (see `installer-medium/docs/btrfs-seed-migrate-hook.md`).
+  root (see `installer-medium/docs/btrfs-seed-migrate-hook.md`). Evidence: the
+  hook log shows a skip. No stage asserts this yet.
 
 ## Encryption (TPM2)
 
 The image-based installer installs encrypted only: LUKS keyed to TPM2 with
 PCR 7, plus a recovery key. For Icefish:
 
-- The installer does the enrolment from the live system, so the image does
-  not need TPM-bound root encryption built in. nixos-bootc lists that as not
-  done and it is not a blocker.
+- Enrolment happens on the first installed boot, not from the live system.
+  The live and installed boots measure different PCR 7 values, so a key
+  enrolled from the live system does not unseal on the installed root
+  ([`LUKS-TPM.md`](LUKS-TPM.md), #679, #680). The installer sets a passphrase
+  and recovery key and stages a one-time enrolment for the next boot. The
+  image does not need TPM-bound root encryption built in. nixos-bootc lists
+  that as not done and it is not a blocker.
 - The installed NixOS initrd is systemd-based, so it can unlock with
-  `systemd-cryptsetup`. A run must prove the unlock on first boot; this is
-  `unproven` today.
+  `systemd-cryptsetup`. A run must prove the passphrase prompt on the first
+  boot, the enrolment, and the passphrase-free unlock on the second boot; this
+  is `unproven` today.
 - Without a TPM2 the installer fails closed and does not fall back to an
   unencrypted install.
 
