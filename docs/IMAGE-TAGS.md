@@ -23,6 +23,12 @@ To follow the `:testing` ring, switch to the `-testing` tag:
 sudo bootc switch --enforce-container-sigpolicy ghcr.io/tuna-os/yellowfin:gnome-testing
 ```
 
+Your device does not check the release-key signature today, so
+`--enforce-container-sigpolicy` does not refuse an unsigned TunaOS image. Once
+enforcement is on, tags without that signature (older tags) and `-candidate`
+tags will be refused. No date is set. See
+[Verify TunaOS artifacts](VERIFY-ARTIFACTS.md#devices-do-not-check-the-release-key-signature-yet).
+
 To go back to the stable ring, switch to the bare tag.
 
 ## Desktop suffixes

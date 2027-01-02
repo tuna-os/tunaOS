@@ -2715,7 +2715,7 @@ branding = { accent = "#6226FB", gnome_accent = "purple", base = "Wolfi", homage
 upstream_track = "rolling"
 description = "Based on Wolfi (Chainguard's rolling glibc distribution)"
 experimental = true
-base_image = "cgr.dev/chainguard/wolfi-base:latest@sha256:74d536b01031e1db25591bbad60e580f3cd971931b0137514156327da6b1ab3b"
+base_image = "cgr.dev/chainguard/wolfi-base:latest@sha256:b21adfae7b9dbb0d111b082ad484b38ec007d86b3bdc5b67b2bdeafbeebb82d1"
 aliases = ["wolfi"]
 platforms = ["linux/amd64"]
 
@@ -5895,7 +5895,7 @@ after_install = [
 
 [desktops.tuna.packages.pacman]
 required = [
-  "tunaos/tuna-desktop=1.0.0beta.4-1",
+  "tunaos/tuna-desktop=1.0.0beta.5-1",
   "gdm",
   "xorg-xwayland",
   "ibus",
@@ -7902,7 +7902,7 @@ after_install = ["tuna-geoclue-agent-policy", "tuna-flatpak-remote", "tuna-greet
 
 [desktops.tuna-arch.packages.pacman]
 required = [
-  "tunaos/tuna-desktop=1.0.0beta.4-1",
+  "tunaos/tuna-desktop=1.0.0beta.5-1",
   "gdm",
   # pam_sss.so for gdm-smartcard, written by tuna-gdm-smartcard (tunaOS#6149).
   "sssd",
@@ -7966,7 +7966,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "12541009366566a51e389514ffc8fc955a68bd1e8562c046ae321ad37edbc375"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "621a0b5618eb6d0c810a3ed3773b9fe9a1f7501bf468733de182350a3d5093bd"
+target_observation_sha256 = "957ae600e2a3e96c567bf217550b5cf65327cee825f0173d542490941f8dc6c0"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"
@@ -8044,7 +8044,7 @@ observed_base_image = "docker.io/library/ubuntu:resolute@sha256:a8417def3fc37c2d
 source_observation = "config/package-observations/grouper-amd64.json"
 source_observation_sha256 = "56e5412e86f5811d66b67e4e261e148baed984ae08e3b0303b4391ad361fba6d"
 target_observation = "config/package-observations/grouper-target-amd64.json"
-target_observation_sha256 = "79749b64e6ec3a9bf4797e2b60bf15e4c55dc2c881dd291ef65dec915a680de2"
+target_observation_sha256 = "6566b5acc914277cb15ead2013c4555b5b9063a4053f48c0a6dc5923d795f023"
 
 [[package_catalogs.ubuntu-resolute.sources]]
 id = "resolute"

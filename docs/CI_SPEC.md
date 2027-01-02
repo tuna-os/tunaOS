@@ -54,6 +54,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `daily-verify.yml` | post-merge | Daily Image Verification | manual | — |
 | `dead-gate-report.yml` | post-merge + scheduled | Dead gate report | `17 6 * * 1`, manual | — |
 | `desktop-contract-sweep.yml` | post-merge + scheduled | `desktop`, `no_silent_omissions` | `0 8 * * *`, manual | `desktop`: 2d, `no_silent_omissions`: 2d |
+| `desktop-switch-vm.yml` | PR-deterministic + post-merge + scheduled | Desktop switch VM test | each PR, `45 14 * * 1`, manual, caller cadence | — |
 | `diagnostic-oci-rpm-consumer.yml` | post-merge | Diagnostic OCI RPM consumer | manual | — |
 | `drop-bot-review-requests.yml` | PR-deterministic | Drop bot review requests | each PR | — |
 | `fork-simulation.yml` | post-merge + scheduled | Fork PR simulation | `17 8 * * 1`, manual | — |
@@ -119,6 +120,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `validate-renovate.yaml` | PR-deterministic + post-merge | Validate Renovate Config | each PR, push | — |
 | `verify-asahi-one.yml` | PR-deterministic + post-merge + scheduled | Verify Asahi image (one) | caller cadence | — |
 | `verify-asahi.yml` | post-merge + scheduled | Verify Asahi image | `40 5 * * *`, manual | — |
+| `verify-release-signatures.yml` | post-merge | Verify release-key signatures | manual | — |
 | `verify-sibling-signatures.yml` | post-merge + scheduled | Verify sibling signatures | `17 7 * * *`, manual | — |
 | `weekly-boot-report.yml` | post-merge + scheduled | Weekly Boot Screenshot Report | `0 10 * * 1`, manual | — |
 | `weekly-desktop-screenshots.yml` | post-merge + scheduled | Weekly Desktop Screenshots | `0 2 * * 1`, manual | — |

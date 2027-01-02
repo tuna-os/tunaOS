@@ -187,6 +187,12 @@ sudo bootc switch --enforce-container-sigpolicy ghcr.io/tuna-os/yellowfin:gnome-
 sudo bootc switch --enforce-container-sigpolicy ghcr.io/tuna-os/yellowfin:gnome
 ```
 
+Your device does not check the release-key signature today, so
+`--enforce-container-sigpolicy` does not refuse an unsigned TunaOS image. Once
+enforcement is on, tags without that signature (older tags) and `-candidate`
+tags will be refused. No date is set. See
+[Verify TunaOS artifacts](VERIFY-ARTIFACTS.md#devices-do-not-check-the-release-key-signature-yet).
+
 If an update is bad, `sudo bootc rollback` returns to the previous
 deployment on the next reboot.
 
@@ -272,6 +278,10 @@ sudo bootc switch ghcr.io/tuna-os/bonito:kde
 
 Cross-base hops are supported by the model but are the least-tested path —
 treat them as an experiment, and know `bootc rollback` is always there.
+
+A switch keeps your `/etc`, and with it the old desktop's login screen link.
+TunaOS and Ohio repair that link at boot when it is broken. See
+[DESKTOP-SWITCH.md](DESKTOP-SWITCH.md).
 
 ### ThinkPad X13s (preview, unverified on hardware)
 

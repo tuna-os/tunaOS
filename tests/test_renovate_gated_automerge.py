@@ -173,7 +173,7 @@ def test_exactly_the_provable_base_images_are_gated() -> None:
 
 def _arm(tmp_path: Path, files: list[str], diff: str, *, workflow: str = "Tuna PR images",
          branch: str = BASE_PREFIX + "albacore", head: str = HEAD, author: str = "app/renovate",
-         cross: bool = False, fork_first: bool = False, closed: tuple = ()) -> bool:
+         cross: bool = False, fork_first: bool = False, closed: tuple = (), bot_token: str = "yes") -> bool:
     """Run the arm step with a stub `gh`; return whether it armed the PR."""
     prs = [{"number": 7, "headRefOid": head, "author": {"login": author}, "isCrossRepository": cross}]
     if fork_first:
@@ -204,10 +204,25 @@ def _arm(tmp_path: Path, files: list[str], diff: str, *, workflow: str = "Tuna P
     gh.chmod(0o755)
     (step,) = GATE["jobs"]["arm"]["steps"]
     env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "GH_REPO": "o/r", "WORKFLOW": workflow,
-           "BRANCH": branch, "SHA": HEAD, "GITHUB_STEP_SUMMARY": str(tmp_path / "summary.md")}
+           "BRANCH": branch, "SHA": HEAD, "GITHUB_STEP_SUMMARY": str(tmp_path / "summary.md"),
+           "HAS_BOT_TOKEN": bot_token}
     result = subprocess.run(["bash", "-c", step["run"]], env=env, text=True, capture_output=True, check=False)
     assert result.returncode == 0, result.stdout + result.stderr
     return log.exists() and f"--match-head-commit {HEAD}" in log.read_text()
+
+
+def test_without_a_bot_token_the_pr_is_left_for_a_person(tmp_path: Path) -> None:
+    # An entry the Actions token adds to the merge queue gets no check run, and
+    # the head of the queue then holds every PR behind it.
+    diff = BUMP
+    assert _arm(tmp_path, ["tunaos.toml"], diff)
+    (tmp_path / "merge.log").unlink()
+    assert not _arm(tmp_path, ["tunaos.toml"], diff, bot_token="")
+
+
+def test_the_arm_step_uses_the_bot_token() -> None:
+    (step,) = GATE["jobs"]["arm"]["steps"]
+    assert step["env"]["GH_TOKEN"].startswith("${{ secrets.BST_BOT_TOKEN || secrets.BOT_TOKEN")
 
 
 def _diff(*pairs: tuple[str, str]) -> str:

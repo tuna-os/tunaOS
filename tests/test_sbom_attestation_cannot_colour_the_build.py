@@ -206,7 +206,9 @@ def test_the_rerun_classifier_can_still_recover_an_outage():
 PAYLOAD_BYTES = 4_000_000
 
 
-def _run_attest_step(attest, tmp_path: Path, verify: str, images: int = 2):
+def _run_attest_step(
+    attest, tmp_path: Path, verify: str, images: int = 2, tail_stub: str = ""
+):
     """Run the real step script against a stub cosign and *images* images."""
     step = next(
         s for s in attest["jobs"]["attest"]["steps"]
@@ -224,6 +226,9 @@ def _run_attest_step(attest, tmp_path: Path, verify: str, images: int = 2):
         f"{verify}\n"
     )
     stub.chmod(0o755)
+    if tail_stub:
+        (bindir / "tail").write_text(tail_stub)
+        (bindir / "tail").chmod(0o755)
 
     for n in range(images):
         stem = f"flavor{n}-linux-amd64"

@@ -69,6 +69,7 @@ EXEMPT = {
     ("installer-medium/Containerfile.live", "tunaos-tpm2"): BUILD_CONTEXT,
     ("snapper/Containerfile", "kernel"): BUILD_CONTEXT,
     ("snapper/Containerfile", "seed"): BUILD_CONTEXT,
+    ("tests/desktop-switch/Containerfile", "${BASE}"): "the published image that the switch test names",
 }
 
 

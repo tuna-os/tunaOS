@@ -79,6 +79,8 @@ ALLOWED = {
         "the published image that the signature policy test only pulls (#4695)",
     ("scripts/sigpolicy-vm-test.py", 'NAMESPACE = "ghcr.io/tuna-os"'):
         "the namespace that build_scripts/bootc/sigpolicy.sh writes device scopes for",
+    (".github/scripts/verify-release-signatures.py", 'NAMESPACE = "ghcr.io/tuna-os"'):
+        "the namespace whose published tags the read-only signature check resolves (#4695)",
 }
 LITERAL = re.compile(r"ghcr\.io/tuna-os\b")
 
