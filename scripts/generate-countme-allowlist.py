@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Derive report categories from the official build matrix, never image aliases."""
+"""Derive report categories from the build matrix and opted-in sibling images."""
 
 import sys
 from pathlib import Path
@@ -22,6 +22,10 @@ def generate(root: Path) -> str:
             platforms = flavor.get("platforms", variant.get("platforms", config["config"]["global_platforms"]))
             for platform in platforms:
                 tuples.add((variant["id"], flavor["id"], architectures[platform.split("/")[1]]))
+    for sibling in config["sibling_images"]:
+        for desktop in sibling["desktops"]:
+            for platform in sibling.get("countme_platforms", ()):
+                tuples.add((sibling["id"], desktop.lower(), architectures[platform.split("/")[1]]))
     return json.dumps([dict(zip(("variant", "flavor", "arch"), item)) for item in sorted(tuples)], indent=2) + "\n"
 
 

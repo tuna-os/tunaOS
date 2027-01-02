@@ -128,6 +128,12 @@ def test_collector_categories_are_derived_from_current_matrix_without_drift():
             platforms = flavor.get("platforms", variant.get("platforms", CONFIG["config"]["global_platforms"]))
             for platform in platforms:
                 expected.add((variant["id"], flavor["id"], arch_map[platform.split("/")[1]]))
+    expected.update({
+        ("athens", "pantheon", "x86_64"),
+        ("brussels", "xfce", "x86_64"),
+        ("ohio", "tuna", "x86_64"),
+        ("tromso", "kde", "x86_64"),
+    })
     assert {(item["variant"], item["flavor"], item["arch"]) for item in categories} == expected
 
 
