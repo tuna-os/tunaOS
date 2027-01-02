@@ -297,7 +297,7 @@ Decision record, 2026-12-31
 | [`../flake.nix`](../flake.nix) | The flake. It reads the flavors and the installer pins from [`tunaos.toml`](../tunaos.toml). |
 | `modules/` | The NixOS modules: the TunaOS contract and one module for each desktop. |
 | `pkgs/` | remora, uupd, tuna-desktop, fishermand, gnome-setup and the installer medium payload. |
-| `tests/` | The two VM tests of each flavor, the boot loop and the update signature test. |
+| `tests/` | The two VM tests of each flavor, the boot loop, the update signature test and the TPM2 unlock test. |
 | `patches/` | The patch to nixos-bootc. |
 | `ci/` | The niri GPU job of the workflow. |
 

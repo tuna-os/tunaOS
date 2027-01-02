@@ -23,7 +23,8 @@ name: Build Icefish
 # niri is pushed by the niri-gpu job, after its session draws on a real GPU.
 # The update-signature job upgrades an installed base image to the signature
 # policy and checks that it then accepts a signed update and refuses an
-# unsigned one.
+# unsigned one. The tpm2-unlock job boots a LUKS2 root that only a TPM2 token
+# unlocks, in the initrd settings of the gnome image.
 
 on:
   push:
@@ -188,6 +189,8 @@ jobs:
           # and refuses as it should with a throwaway key (#5491).
           nix build -L .#checks.x86_64-linux.update-signature-policy
           nix eval --raw ".#checks.x86_64-linux.base-update-signature.drvPath"; echo
+          # The TPM2 unlock VM test (#5486) runs in the tpm2-unlock job.
+          nix eval --raw ".#checks.x86_64-linux.icefish-tpm2-unlock.drvPath"; echo
       - name: Nix formatting
         run: nix fmt -- --ci
 
@@ -459,6 +462,66 @@ jobs:
         uses: actions/upload-artifact@v7.0.2
         with:
           name: icefish-evidence-update-signature
+          path: evidence/**/log.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # A TPM2 token unlocks a LUKS2 root in the systemd initrd, with no passphrase
+  # (#5486, tests/tpm2-unlock.nix). Its own job, with KVM and the log upload,
+  # as the update-signature job: a VM test does not run in `eval`.
+  tpm2-unlock:
+    name: TPM2 unlock (VM)
+    needs: resolve
+    if: >-
+      ${{ !inputs.gpu_only && !inputs.boot_loop
+      && (github.event_name != 'pull_request' || github.head_ref == 'renovate/icefish-flake-lock'
+      || github.event.pull_request.head.repo.full_name != github.repository) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/local/.ghcup
+          sudo docker image prune --all --force || true
+          df -h /
+
+      - name: Enable KVM
+        run: |
+          if [[ ! -e /dev/kvm ]]; then
+            echo "::warning::No /dev/kvm on this runner: the VM test falls back to TCG (--no-kvm) and runs much slower."
+            exit 0
+          fi
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
+      - uses: cachix/install-nix-action@v32.1.0
+        with:
+          extra_nix_config: |
+            system-features = nixos-test benchmark big-parallel kvm
+            max-jobs = auto
+
+      # Outside the Nix sandbox and on RUNNER_TEMP, as the update-signature
+      # job runs its test.
+      - name: Unlock a LUKS2 root with a TPM2 token (VM)
+        run: |
+          nix build -L .#checks.x86_64-linux.icefish-tpm2-unlock.driver -o tpm2-driver
+          mkdir -p evidence/tpm2-unlock
+          export TMPDIR="$RUNNER_TEMP" XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg"
+          install -d -m 0700 "$XDG_RUNTIME_DIR"
+          set -o pipefail
+          ./tpm2-driver/bin/nixos-test-driver -o evidence/tpm2-unlock 2>&1 | tee evidence/tpm2-unlock/log.txt
+
+      - name: Upload the test log
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: icefish-evidence-tpm2-unlock
           path: evidence/**/log.txt
           if-no-files-found: ignore
           retention-days: 14

@@ -673,6 +673,48 @@ def test_the_workflow_runs_the_update_signature_upgrade_test():
     assert any("upload-artifact" in str(s.get("uses", "")) for s in job["steps"])
 
 
+def test_the_workflow_runs_the_tpm2_unlock_test_in_a_kvm_job():
+    """#5486: eval only evaluates the VM test; a KVM job runs its driver.
+
+    A runNixOSTest derivation built inside `eval` has no kvm system feature
+    and no log upload, as the other VM tests' jobs have.
+    """
+    assert "icefish-tpm2-unlock =" in FLAKE.read_text()
+    assert (ROOT / "icefish/tests/tpm2-unlock.nix").is_file()
+    check = ".#checks.x86_64-linux.icefish-tpm2-unlock"
+    eval_text = steps_text("eval")
+    assert f"{check}.drvPath" in eval_text
+    assert f"nix build -L {check}\n" not in eval_text + "\n"
+    job = workflow()["jobs"]["tpm2-unlock"]
+    text = steps_text("tpm2-unlock")
+    assert f"{check}.driver" in text and "bin/nixos-test-driver" in text
+    assert "system-features = nixos-test benchmark big-parallel kvm" in json.dumps(job)
+    assert "/dev/kvm" in text
+    # Queue entries and main pushes alike, as the update-signature job.
+    assert job["if"] == workflow()["jobs"]["update-signature"]["if"]
+    assert "secrets." not in json.dumps(job)
+    assert "write" not in json.dumps(job.get("permissions", {}))
+    assert any("upload-artifact" in str(s.get("uses", "")) for s in job["steps"])
+
+
+def test_the_tpm2_unlock_test_runs_the_initrd_of_the_published_image():
+    """#5486: the VM's initrd settings are read from a published flavor, not copied.
+
+    And the LUKS root is named on the kernel command line, not in
+    boot.initrd.luks.devices: a declared device turns LUKS support on by
+    itself and hides forceLuksSupportInInitrd, which published images rely on.
+    """
+    test = (ROOT / "icefish/tests/tpm2-unlock.nix").read_text()
+    code = "\n".join(line.split("#", 1)[0] for line in test.splitlines())
+    assert "luks.devices" not in code
+    assert "rd.luks.name=" in code and "tpm2-device=auto" in code
+    assert "forceLuksSupportInInitrd" in code and "availableKernelModules" in code
+    flake = FLAKE.read_text()
+    check = flake[flake.index("icefish-tpm2-unlock ="):]
+    check = check[:check.index(");")]
+    assert "self.nixosConfigurations.gnome" in check
+
+
 def test_the_record_carries_a_branding_row():
     branding = record()["branding"]
     assert set(branding) == {"accent", "gnome_accent", "base", "homage", "plymouth"}

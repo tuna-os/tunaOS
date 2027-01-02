@@ -725,6 +725,12 @@
               inherit (build) version;
             }
           );
+          # A LUKS2 root unlocks from a TPM2 token in the systemd initrd, with
+          # no passphrase (tests/tpm2-unlock.nix, #5486). The machine takes
+          # its initrd settings from the published gnome flavor.
+          icefish-tpm2-unlock = pkgs.testers.runNixOSTest (
+            import "${ice}/tests/tpm2-unlock.nix" { icefish = self.nixosConfigurations.gnome.config; }
+          );
         }
         // lib.optionalAttrs (flavors ? niri) {
           # niri needs a render node to draw: CI runs this on tuna-iso-gpu.
