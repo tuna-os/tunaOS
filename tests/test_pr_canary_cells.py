@@ -109,6 +109,9 @@ def test_canary_detector_fires_on_image_recipe_changes():
         "build_scripts/desktop/configure-desktop-runtime.sh",
         "build_scripts/checks/verify-desktop-experience.sh",
         "tunaos.toml",
+        # the PR desktop gate's own script and the library it sources
+        "scripts/verify-desktop-contract.sh",
+        "scripts/lib/flavor-desktop.sh",
     ):
         assert matches(path), path
     assert matches("README.md", "build_scripts/10-base-packages.sh")
@@ -125,9 +128,21 @@ def test_canary_detector_ignores_everything_else():
         "docs/build_scripts/notes.md",
         "tunaos.toml.example",
         "Justfile",
+        "scripts/verify-desktop-contract.sh.md",
+        "scripts/lib/flavor-desktop.py",
+        "scripts/resolve-flavor.sh",
+        "scripts/lib/platform.sh",
     ):
         assert not matches(path), path
     assert not matches()
+
+
+def test_pr_desktop_contract_input_names_the_image_the_job_reads():
+    image = yaml.safe_load((ROOT / ".github/workflows/reusable-build-image.yml").read_text())
+    triggers = image.get("on", image.get(True))
+    description = triggers["workflow_call"]["inputs"]["pr-desktop-contract"]["description"]
+    assert "-candidate" in description
+    assert "-testing" not in description
 
 
 def selected_variants(*paths, script=TUNA_DETECTOR, base=None):

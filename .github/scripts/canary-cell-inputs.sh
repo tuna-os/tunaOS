@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Read changed paths, one per line; succeed when a PR canary cell input changed
-# (TUNA-2): a top-level Containerfile*, anything under build_scripts/, or
-# tunaos.toml. Narrower than tuna-pr-build-inputs.sh on purpose: the canary
+# (TUNA-2): a top-level Containerfile*, anything under build_scripts/,
+# tunaos.toml, or scripts/verify-desktop-contract.sh and scripts/lib/flavor-desktop.sh
+# (the PR desktop gate's script and the library it sources). Narrower than tuna-pr-build-inputs.sh on purpose: the canary
 # cells build desktop images, so they run only when the image recipe changes.
 # Keep this boolean independent of the Tuna variant subset: any matching path
 # still runs all five family canaries, even a variant-local Containerfile edit.
@@ -21,7 +22,7 @@ while IFS= read -r path || [[ -n "$path" ]]; do
 		printf 'Canary cell input changed: %s\n' "$path"
 		exit 0
 		;;
-	Containerfile* | build_scripts/*)
+	Containerfile* | build_scripts/* | scripts/verify-desktop-contract.sh | scripts/lib/flavor-desktop.sh)
 		printf 'Canary cell input changed: %s\n' "$path"
 		exit 0
 		;;

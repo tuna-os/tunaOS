@@ -97,7 +97,7 @@ on:
         description: >-
           On a pull request, run build_scripts/checks/verify-desktop-experience.sh
           against the image this job just built, as the Desktop contract job
-          does against the published -testing tag. Set by the TUNA-2 canary
+          does against the pushed -candidate image. Set by the TUNA-2 canary
           cells in tuna-pr-images.yml; off for every other caller.
         required: false
         type: boolean
