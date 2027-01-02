@@ -11,10 +11,10 @@
 # boot.bin has one owner: update-aura, with the units that it ships.
 set -xeuo pipefail
 
-AURORA_RELEASE=testing-20261225.2
-DB_SHA256=0aefbf4915f27df29ceb51df1c86ecc63ce6f319573bff83cb5c156a36eb2852
+AURORA_RELEASE=testing-20261231.5
+DB_SHA256=a3f39d0e1c03ec405af6e47f281baf4807e4fe753116e48b1e53a5749526e602
 KEY_FINGERPRINT=A33623FB30665BEFAA0FFB6DE35EC749219B20F7
-ALARM_AURORA_COMMIT=00206777b34c0f01a89a4387a1f2ff361f2238cd
+ALARM_AURORA_COMMIT=99e94b04343d0f9ca6fc815e6ad3f2047fb36431
 # Only for tiny-dfr (the Touch Bar): Aurora does not build it, ALARM has none.
 ASAHI_KEYRING_COMMIT=5103f1eb621b54d7e6fe87070042c2d297878456
 ASAHI_KEYRING_SHA256=bd5a05085bc9ec99bc17156e60f5c7f1cd29f2b550bb80f652e0ba4a4820d5b2
@@ -157,3 +157,6 @@ touch "/usr/lib/modules/${KVER}"
 # boot.bin on bootc (ADR 0020).
 "$(dirname "$0")/install-aurora-bootbin.sh"
 echo "Aurora stack installed: ${AURORA_RELEASE}, kernel ${KVER}"
+
+# The login screen waits for the Apple GPU, as on Aurora's own images.
+"$(dirname "$0")/install-aurora-platform.sh"
