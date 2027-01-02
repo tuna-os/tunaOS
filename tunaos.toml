@@ -2731,7 +2731,7 @@ branding = { accent = "#6226FB", gnome_accent = "purple", base = "Wolfi", homage
 upstream_track = "rolling"
 description = "Based on Wolfi (Chainguard's rolling glibc distribution)"
 experimental = true
-base_image = "cgr.dev/chainguard/wolfi-base:latest@sha256:74d536b01031e1db25591bbad60e580f3cd971931b0137514156327da6b1ab3b"
+base_image = "cgr.dev/chainguard/wolfi-base:latest@sha256:b21adfae7b9dbb0d111b082ad484b38ec007d86b3bdc5b67b2bdeafbeebb82d1"
 aliases = ["wolfi"]
 platforms = ["linux/amd64"]
 

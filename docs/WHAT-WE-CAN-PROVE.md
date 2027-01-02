@@ -157,9 +157,11 @@ harness drove the migration and made no account (tunaOS#6496).
 | `bonito:cosmic` (amd64) | As for `bonito:kde`. | 53084190059 (2027-01-01; an agent opened the pictures) | USB in QEMU, Secure Boot off. Installed image digest `sha256:c312cec85fbb`. | A login, Secure Boot and CD: not run. |
 | `bonito:niri` (amd64) | As for `bonito:kde`. | 53091299302 (2027-01-01; an agent opened the pictures) | USB in QEMU, Secure Boot off. Installed image digest `sha256:9e62d590accf`. | A login, Secure Boot and CD: not run. Both rollback pictures are plain grey. |
 
-Pantheon is `not run`: there is no btrfs GRUB Pantheon cell. The Pantheon check
-is tracked in #6674. #6497 needs only one composefs cell of any desktop, so it
-does not cover Pantheon.
+`marlin:pantheon` (btrfs seed, systemd-boot, composefs): run
+[53196253939](https://github.com/tuna-os/tunaOS/actions/runs/53196253939) passed every `seed-*` record
+and `medium-live-undo` removed the autologin file and `liveuser`, but the
+`seed-reboot` picture shows the initial-setup language page, not a login screen.
+The live-session removal is `unproven` there (#6674).
 
 ## The Tuna flavor on each variant
 
@@ -209,6 +211,8 @@ A rebuild publishes an image, so the owner approves it.
 `wolffish:xfce` installer run 53036475043 (`image-installer.yml`, amd64) did **not** pass the install. Stage 3 failed on USB and CD: the walk stopped on the account page with empty entries, a harness fault. Before that, the install started twice in each lane, and each time userspace restarted right after fishermand ran `fuser -km /dev/vda`. The cause is now measured: that `fuser` call kills the live session ([failure page](ci-troubleshooting/failures/5352-busybox-fuser-kills-the-live-session.md)). The install and the installed XFCE session are unproven.
 
 `wolffish:gnome` run 53092339759 and `wolffish:xfce` run 53092341522 (2027-01-01, `image-installer.yml`, `publish=false`, amd64) had a virtual TPM and Secure Boot off, so the disk opens with a passphrase, not with the TPM. They used `fishermand` with the fix. Stages 1 to 6 passed on USB and CD, and stage 7 failed on both: the image they switch to had no words on its passphrase screen ([failure page](ci-troubleshooting/failures/5842-wolffish-passphrase-prompt-has-no-words.md)). Read from the job logs. Nobody opened the session pictures, so the installed sessions are unproven by a person. No run has passed all seven stages with both fixes yet. The pin that has the fix (`58dd8cd3`) passed all seven stages on `bonito:gnome`, USB and CD, in run 53158983970 (2027-01-01, job log only).
+
+`wolffish:xfce` installer run 53208474194 (2027-01-01, `image-installer.yml`, `publish=false`, amd64, `fisherman_ref` `58dd8cd3`, virtual TPM and Secure Boot off) passed all seven stages on USB and failed stage 7 on CD: "the VM did not come back after the reboot". Both lanes switched from baseline `sha256:5037f27de82d…` to candidate `ghcr.io/tuna-os/wolffish@sha256:e049b90ba1ba…`; the USB lane's `bootc status` lists the candidate (`sha256:902fe8f211602d…`) as booted, then the baseline after the rollback. An agent opened `cdrom-6-desktop-status.png` and `usb-6-desktop-status.png`: each shows the XFCE desktop as user `tester` (top panel, workspace switcher, Home, File System and Trash icons, dock, Wolffish wallpaper). `usb-7-switch.png` and `usb-7-switch-rollback.png` show the greetd greeter with the session `/usr/libexec/tunaos/xfce-wayland-session xfwl…`. `cdrom-7-failed.png` shows the same greeter, so the CD lane's switched boot reached the login screen while SSH gave no boot id for 600 s. The artifact does not show why ([failure page](ci-troubleshooting/failures/5352-wolffish-xfce-cd-lane-ssh-silent-after-switch.md)); the harness now records the last SSH answer. No person has opened the pictures, and the cell stays **unproven** until both lanes pass stage 7 and a person has read them.
 
 `wolffish:gnome` installer run 52801542607 (2026-12-30, `image-installer.yml` on `main`, job success, commit `4c05f95a886e8ab12342f4ff35921c5b5c4e060d`, which GitHub reports as the head of the run; the artifact records name none), amd64. The artifact is `image-installer-wolffish-gnome`.
 
