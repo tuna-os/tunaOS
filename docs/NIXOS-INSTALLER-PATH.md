@@ -64,17 +64,26 @@ prove them. Each needs its own check, and until it exists the item is
 
 ## Encryption (TPM2)
 
-The image-based installer installs encrypted only. On a machine with a TPM2
-the root is LUKS keyed to TPM2 with PCR 7, plus a recovery key. Without a
-TPM2 it is passphrase-only LUKS (see the last bullet). For Icefish:
+The image-based installer installs encrypted only. It follows the `tpm_seal`
+table in [`SECURE-BOOT.md`](../installer-medium/docs/SECURE-BOOT.md) (section
+"PCR 7 and the TPM2 slot"), so a TPM2 alone does not decide the outcome:
 
-- Enrolment happens on the first installed boot, not from the live system.
-  The live and installed boots measure different PCR 7 values, so a key
-  enrolled from the live system does not unseal on the installed root
-  ([`LUKS-TPM.md`](LUKS-TPM.md), #679, #680). The installer sets a passphrase
-  and recovery key and stages a one-time enrolment for the next boot. The
-  image does not need TPM-bound root encryption built in. nixos-bootc lists
-  that as not done and it is not a blocker.
+- `enrolled-db`, `enrolled-mok`, `distro-on` and `secure-boot-off`: the root
+  is sealed to PCR 7, plus a recovery key.
+- `setup-mode`: sealed after enrolment.
+- `not-enrolled` and `no-uefi`: no TPM slot, only the recovery key or a
+  passphrase.
+
+Which of these states Icefish reaches is `unproven`: Icefish does not sign
+systemd-boot or the UKI (see the icefish row in
+[`retire-path.md`](../installer-medium/docs/retire-path.md)). For Icefish:
+
+- `SECURE-BOOT.md` recorded equal PCR 7 values for the supported chains and
+  for Secure Boot off. Icefish's live and installed PCR 7 values have not been
+  measured (`not run`), so its seal timing is `unproven`. A VM run that reads
+  PCR 7 on both boots must settle it. The image does not need TPM-bound root
+  encryption built in; nixos-bootc lists that as not done and it is not a
+  blocker.
 - The installed NixOS initrd is systemd-based, so it can unlock with
   `systemd-cryptsetup`. A run must prove the passphrase prompt on the first
   boot, the enrolment, and the passphrase-free unlock on the second boot; this
@@ -91,10 +100,16 @@ This step stays separate and later. It counts only with:
 
 - a green 7-stage run id for `icefish:gnome` on USB and CD, from a published
   `:gnome` image;
-- a run on real hardware with Secure Boot and a TPM2: write the medium from
-  the browser ISO builder, boot, install, reboot, unlock;
+- a run on real hardware with a TPM2 and Secure Boot off (`secure-boot-off`,
+  a PCR 7 seal): write the medium from the browser ISO builder, boot, install,
+  reboot, unlock;
 - screenshots of each stage that someone opened and checked, kept outside git,
   with their location named in the PR.
+
+A Secure Boot-on hardware run is `not run` and waits until Icefish signs
+systemd-boot and the UKI with the tunaOS key, or until the machine's own key
+is enrolled (the `tunaos-key` / `setup-mode` flow in `SECURE-BOOT.md`). That
+signing work is not done.
 
 Until then the item stays `unproven` on every public page.
 
@@ -105,7 +120,7 @@ Until then the item stays `unproven` on every public page.
 | Decide between options 1 and 2 | Done: option 2 (this page) |
 | Live payload in the image | Merged: `medium-live.nix`, #5302, #5371 |
 | `icefish:gnome` medium cell | [#6671](https://github.com/tuna-os/tunaos/pull/6671), not promoted. Run 53168591361 passed stage 1 and failed stage 2 on USB and CD. Needs a new published `:gnome` and a green 7-stage run on both |
-| Encryption | Open. The image-based installer installs encrypted only: TPM2 PCR 7 and a recovery key with a TPM2, passphrase-only without one. nixos-bootc does not list TPM-bound root encryption as done |
+| Encryption | Open. The image-based installer installs encrypted only and follows the `tpm_seal` table in `SECURE-BOOT.md`: PCR 7 seal, seal after enrolment, or recovery key/passphrase only, by Secure Boot state. Which state Icefish reaches is unproven. nixos-bootc does not list TPM-bound root encryption as done |
 | Install from USB on real hardware, with screenshots | Open. No hardware run yet |
 
 Update this table when a PR promotes the cell and when the hardware run
