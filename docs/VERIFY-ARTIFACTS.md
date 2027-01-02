@@ -69,6 +69,20 @@ The accepted identity is intentionally narrow:
 A signature from a fork, pull-request ref, another repository, another
 workflow, or another identity provider does not satisfy this policy.
 
+## Devices do not check the release-key signature yet
+
+The release-key signature (`icefish/keys/tuna-os.pub`) is added when a publish
+from the default branch promotes a variant image. An installed system does not
+check it today: its container policy has no scope for it, so
+`bootc switch --enforce-container-sigpolicy` does not refuse an unsigned
+`ghcr.io/tuna-os` image. The keyless signature above is checked by you, and at
+promotion.
+
+When device enforcement is turned on, it will refuse tags without the
+release-key signature, including older tags, and `-candidate` tags. No date is
+set. The workflow `verify-release-signatures.yml` (run by hand) reports which
+published tags carry the signature today.
+
 ## ISO files
 
 TunaOS publishes no ISO, so there is no ISO checksum or signature to verify.

@@ -1,0 +1,69 @@
+name: Verify release-key signatures
+
+# SECURITY.md precondition 1 (#4695): does every published consumer tag carry
+# the release-key signature? .github/scripts/verify-release-signatures.py resolves each
+# tag of each repository in build_scripts/lib/published-repositories.tsv with an
+# anonymous pull and verifies its index digest and platform manifests against
+# icefish/keys/tuna-os.pub. Read-only: no secret, no push. The run fails unless
+# every checked ref is signed.
+
+on:
+  workflow_dispatch:
+    inputs:
+      repositories:
+        description: "Space-separated repositories to check (leave empty for all)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: verify-release-signatures-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Release-key signatures of published tags
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install cosign
+        run: sudo .github/scripts/install-cosign.sh v3.1.6
+
+      - name: Install skopeo
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends skopeo
+
+      - name: Verify the published tags
+        env:
+          INPUT_REPOSITORIES: ${{ inputs.repositories }}
+        run: |
+          set -euo pipefail
+          args=()
+          for repository in $INPUT_REPOSITORIES; do
+            args+=(--repository "$repository")
+          done
+          # An empty auth file keeps the reads anonymous, as a device's are.
+          export REGISTRY_AUTH_FILE="$RUNNER_TEMP/empty-auth.json" DOCKER_CONFIG="$RUNNER_TEMP/empty-docker"
+          mkdir -p "$DOCKER_CONFIG"
+          echo '{}' > "$REGISTRY_AUTH_FILE"
+          python3 .github/scripts/verify-release-signatures.py "${args[@]}" \
+            --output "$RUNNER_TEMP/release-signatures.json" \
+            --summary "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: release-signatures
+          path: ${{ runner.temp }}/release-signatures.json
+          if-no-files-found: warn

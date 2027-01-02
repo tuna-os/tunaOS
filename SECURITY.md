@@ -84,17 +84,33 @@ publish turns it on:
 1. Promotion must not move a tag before the key signature exists. Promote now
    copies the image to a `<flavor>-signing` staging tag, signs and verifies
    that digest, and only then copies the same digest to the consumer tags. If
-   signing fails, no consumer tag moves. No published image has been checked
-   this way yet.
+   signing fails, no consumer tag moves. **Not met.** Anonymous checks on
+   2027-01-01 found no release-key signature on `yellowfin:gnome`,
+   `yellowfin:gnome-testing`, `albacore:gnome`, `bonito:gnome` or
+   `marlin:gnome`. The read-only
+   [`verify-release-signatures.yml`](.github/workflows/verify-release-signatures.yml)
+   workflow (manual) runs
+   [`.github/scripts/verify-release-signatures.py`](.github/scripts/verify-release-signatures.py):
+   it checks every published consumer tag, its index digest and its platform
+   manifests, against `icefish/keys/tuna-os.pub` and fails unless all are
+   signed. This condition is met when that run passes.
 2. A VM test must show that `bootc upgrade` and
    `bootc switch --enforce-container-sigpolicy` accept a signed image and reject
    an unsigned one. The test exists:
    [`sigpolicy-vm.yml`](.github/workflows/sigpolicy-vm.yml) runs
    [`scripts/sigpolicy-vm-test.py`](scripts/sigpolicy-vm-test.py), with a
-   throwaway key and a registry on the runner. This condition stays open until a
-   CI run shows that it passes.
+   throwaway key and a registry on the runner. **Met.** Run
+   [53155652474](https://github.com/tuna-os/tunaos/actions/runs/53155652474)
+   (`Signature policy VM test`, success on PR #6713 head 8893abed5,
+   2027-01-01). Its scope: a published `yellowfin:gnome` image, copies signed
+   with a throwaway key, served from a registry on the runner. It does not show
+   that any published tag carries the release-key signature (condition 1).
 3. Users must be told that older tags without a key signature, and `-candidate`
-   tags, are refused once enforcement is on.
+   tags, are refused once enforcement is on. **Met.** The notice is in
+   [Verify TunaOS artifacts](docs/VERIFY-ARTIFACTS.md#devices-do-not-check-the-release-key-signature-yet),
+   [`docs/USER-GUIDE.md`](docs/USER-GUIDE.md) and
+   [`docs/IMAGE-TAGS.md`](docs/IMAGE-TAGS.md), next to the
+   `--enforce-container-sigpolicy` commands. It sets no date.
 
 ## Supply Chain Security
 
