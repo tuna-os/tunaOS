@@ -7973,7 +7973,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "12541009366566a51e389514ffc8fc955a68bd1e8562c046ae321ad37edbc375"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "a660bfa64014f16b99d45790dd9f02326a867f6635a30115fdcb09bc2bad5ed5"
+target_observation_sha256 = "bcee679e229bd411a2e03e56949e99b36f587333eae0168b26c6f5f979334ee0"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"
@@ -8051,7 +8051,7 @@ observed_base_image = "docker.io/library/ubuntu:resolute@sha256:a8417def3fc37c2d
 source_observation = "config/package-observations/grouper-amd64.json"
 source_observation_sha256 = "56e5412e86f5811d66b67e4e261e148baed984ae08e3b0303b4391ad361fba6d"
 target_observation = "config/package-observations/grouper-target-amd64.json"
-target_observation_sha256 = "c9fd478afd241559a73af39aafca30897ed8f892dbc43a9add36c26a50d9c482"
+target_observation_sha256 = "f28ab6ccb2b223d30f06a8c1011037d6998d2f15dd7204f7ea9e68952461d6ce"
 
 [[package_catalogs.ubuntu-resolute.sources]]
 id = "resolute"
