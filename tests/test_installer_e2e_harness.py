@@ -5775,6 +5775,32 @@ def test_the_greeter_gets_the_layout_of_the_installed_system(monkeypatch, x11, f
     assert run_e2e.greeter_layout(_keyboard_args(), run_e2e.ssh_run) == ("fr" if french else None)
 
 
+def _greeter_answers(x_server):
+    """ssh_run whose localectl says fr and whose greeter X server says X_SERVER."""
+
+    def ssh(_port, _key, command, **_kw):
+        if "setxkbmap" in command:
+            return x_server
+        return 0, "  X11 Layout: fr\n"
+
+    return ssh
+
+
+@pytest.mark.parametrize(
+    "x_server, french",
+    [
+        ((0, "rules:      evdev\nlayout:     us\n"), False),
+        ((0, "rules:      evdev\nlayout:     fr\n"), True),
+        ((1, "setxkbmap: cannot open display"), True),
+    ],
+)
+def test_the_greeter_is_typed_with_what_its_x_server_has(x_server, french):
+    # localectl reports the configured layout; the running LightDM X server may still have US
+    # (tunaOS#5090, run 53313424906: fr typed, "Your password is incorrect").
+    got = run_e2e.greeter_layout(_keyboard_args(), _greeter_answers(x_server))
+    assert got == ("fr" if french else None)
+
+
 def _localectl_answer(vc="fr", x11="fr"):
     return lambda *_a, **_k: (0, f"   VC Keymap: {vc}\n  X11 Layout: {x11}\n")
 

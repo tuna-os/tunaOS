@@ -46,17 +46,54 @@ captured (the run died before a shell on the installed root). It is therefore
 not measured whether the installer wrote `vconsole.conf` and the initramfs was
 built without it, or whether the file was never written.
 
-## Fix and status
+## Update: run 53313424906 (fisherman 28a00a9)
 
-Unfixed here. The installed-system configuration is written by the installer
-(`tuna-os/fisherman`, the install step that runs on the target) and the
-initramfs is regenerated on the medium. The change needed there: write the
-chosen `KEYMAP` into the target `/etc/vconsole.conf` and make the initramfs
-carry it (`rd.vconsole.keymap=<keymap>` on the kernel command line, or
-regenerate the initramfs with `vconsole.conf` after writing it). Repository
-`tuna-os/tunaos` already fails stage 6 on this (`evidence_checks.py`), which is
-the test that will turn green.
+Same cell, `installer_medium.fisherman_ref` bumped to `28a00a90`.
 
-Next run to take: the same cell after the fisherman change, with stage 6
-reached, and the picture pair `unlock-keyboard-fr-prompt-*` and
-`unlock-keyboard-fr-typed-*`. Status stays unproven.
+- **Stage 4 `unlock` passed on both boots** (CD-ROM and USB). The installed
+  kernel command line now carries `rd.vconsole.keymap=fr`, the initramfs lists
+  `fr.map.gz` under `@@ keymap files`, and `cdrom-unlock-keyboard-fr-prompt-*` /
+  `cdrom-unlock-keyboard-fr-typed-*` (and the `usb-` pairs) show the prompt
+  taking the passphrase typed on the French layout. The unlock half of #5090 is
+  fixed by fisherman.
+- **Stage 5 `first-boot-setup` is `unverified` and stage 6 `desktop-status`
+  fails** with `no session of the user on a seat: the screen is a greeter or the
+  login failed`. `cdrom-5-login.png` shows the LightDM greeter with "Your
+  password is incorrect. Please try again."; `lightdm.log` has `Authentication
+  complete with return value 7: Authentication failure`, and the journal
+  `pam_unix(lightdm:auth): authentication failure ... user=tester`.
+
+### Measured cause of the greeter failure
+
+`e2e.log` says `greeter keyboard: fr`: `greeter_layout` read `X11 Layout: fr` from
+the installed `localectl` and typed the password as on a French keyboard.
+`localectl` reports what is configured (`/etc/vconsole.conf` `XKBLAYOUT=fr`); it
+says nothing about the layout the running LightDM X server started with. The
+artifact holds no `setxkbmap -query` of that server and no `x-0.log`, so the
+layout the greeter really had is **not measured**. What is measured: the
+password typed under `fr` was refused, and the account password was enrolled
+while the live X server had US (`live_keys`). The harness trusted the
+configuration instead of the server, the same mistake `TYPING_LAYOUT` already
+avoids for the live session.
+
+### Fix in the harness
+
+`greeter_layout` (`scripts/installer-e2e/keyboard_lane.py`) now also asks the
+LightDM X server (`DISPLAY=:0 XAUTHORITY=/run/lightdm/root/:0 setxkbmap -query`)
+and types with the layout it reports; with no answer (GDM, regreet) it keeps the
+`localectl` choice. When the two disagree `e2e.log` prints
+`greeter X server has <layout>, localectl says <layout>`. Test:
+`test_the_greeter_is_typed_with_what_its_x_server_has` failed before the change
+(typed `fr` against a US server) and passes after.
+
+If the next run prints that line with `us` while `localectl` says `fr`, the
+installed system is configured for French but its greeter X server is not:
+that is an image or fisherman fault (no `00-keyboard.conf` for X), not a harness
+one.
+
+## Status
+
+Not proven. The next run of this cell (`keyboard=fr`, `tpm=false`) must reach
+stage 6 with a user session, and `e2e.log` must show the `greeter keyboard:` line
+and, if present, the disagreement line. Every other page stays unproven until
+then.

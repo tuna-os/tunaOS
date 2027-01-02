@@ -115,6 +115,12 @@ def live_keys(args, ssh_run, send_keys):
     return send
 
 
+# What the X server of the LightDM greeter types with. localectl only reports the
+# configured layout; the server keeps the one it started with. Other greeters
+# (GDM, regreet) are not X servers on :0 and give no answer.
+GREETER_LAYOUT = "DISPLAY=:0 XAUTHORITY=/run/lightdm/root/:0 setxkbmap -query"
+
+
 def greeter_layout(args, ssh_run):
     """The layout to type with at the greeter of the installed system, or None for US."""
     want = getattr(args, "keyboard", None)
@@ -122,5 +128,10 @@ def greeter_layout(args, ssh_run):
         return None
     rc, out = _guest(args, ssh_run, "localectl status", user="root")
     layout = want if rc == 0 and _field(out, "X11 Layout") == want else None
+    rc, out = _guest(args, ssh_run, GREETER_LAYOUT, user="root")
+    running = _field(out, "layout") if rc == 0 else ""
+    if running and running != layout:
+        print(f"greeter X server has {running}, localectl says {layout or 'us'}")
+        layout = want if running == want else None
     print(f"greeter keyboard: {layout or 'us'}")
     return layout
