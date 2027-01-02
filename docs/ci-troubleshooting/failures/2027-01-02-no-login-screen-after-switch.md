@@ -1,9 +1,12 @@
 ---
-symptom: "black screen or no login screen after bootc switch or migration from another desktop"
+symptom: "no login screen after bootc switch"
 area: "boot"
 ---
 
 # The old desktop's login screen link survives the switch
+
+Search terms: black screen, no login screen after bootc switch, migration from
+another desktop.
 
 **Symptom:** Ohio `aurora-experimental` on an Apple Silicon Mac that came from
 Aurora started the system and never showed a login screen. The boot theme was

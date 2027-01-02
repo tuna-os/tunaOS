@@ -57,19 +57,19 @@ jobs:
         cell: >-
           ${{ fromJSON(inputs.cells || '[
             {"name": "Aurora to bonito:gnome", "source": "ghcr.io/ublue-os/aurora:stable",
-             "target": "ghcr.io/tuna-os/bonito:gnome", "control": true},
+             "target": "bonito:gnome", "control": true},
             {"name": "Bluefin to bonito:kde", "source": "ghcr.io/ublue-os/bluefin:stable",
-             "target": "ghcr.io/tuna-os/bonito:kde", "control": true}
+             "target": "bonito:kde", "control": true}
           ]') }}
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
       - name: Checkout the test script
         if: inputs.harness-ref != ''
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
         with:
           repository: tuna-os/tunaOS
           ref: ${{ inputs.harness-ref }}
@@ -110,6 +110,10 @@ jobs:
         run: |
           set -euo pipefail
           args=()
+          # "variant:flavor" means the published image, wherever a fork puts it.
+          if [[ "$TARGET" != */* ]]; then
+            TARGET=$(bash "$HARNESS/scripts/published-image-ref.sh" "${TARGET%%:*}" "${TARGET#*:}")
+          fi
           if [ "$CONTROL" = true ]; then args+=(--control); fi
           bash "$HARNESS/scripts/desktop-switch-vm-test.sh" \
             --source "$SOURCE" --target "$TARGET" \
@@ -117,7 +121,7 @@ jobs:
 
       - name: Upload the evidence
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: desktop-switch-${{ strategy.job-index }}
           path: evidence/

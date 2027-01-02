@@ -69,6 +69,18 @@ sudo podman pull -q "$source_ref"
 truncate -s 64G "$work/source.raw"
 sgdisk -q -n 1:0:+1G -t 1:ef00 -n 2:0:+2G -t 2:8300 -n 3:0:0 -t 3:8304 "$work/source.raw"
 loop=$(sudo losetup --find --show --partscan "$work/source.raw")
+# The partition nodes can appear a moment after losetup returns.
+for _ in $(seq 30); do
+	[[ -b ${loop}p3 ]] && break
+	sudo partx -u "$loop" >/dev/null 2>&1 || true
+	sudo udevadm settle || true
+	sleep 1
+done
+if [[ ! -b ${loop}p3 ]]; then
+	sgdisk -p "$work/source.raw"
+	lsblk
+	exit 1
+fi
 sudo mkfs.vfat -F 32 -n EFI "${loop}p1" >/dev/null
 sudo mkfs.ext4 -q -L boot "${loop}p2"
 sudo mkfs.btrfs -q -L root "${loop}p3"
