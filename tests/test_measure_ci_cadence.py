@@ -206,6 +206,10 @@ def test_a_truncated_or_failed_listing_is_an_error(cli, listing):
         'Get "https://api.github.com/x": net/http: TLS handshake timeout',
         'Get "https://api.github.com/x": dial tcp 192.0.2.1:443: i/o timeout',
         'Get "https://api.github.com/x": read tcp 192.0.2.2:1->192.0.2.1:443: read: connection reset by peer',
+        'Get "https://api.github.com/x": stream error: stream ID 1; CANCEL; received from peer',
+        'Get "https://api.github.com/x": http2: client connection lost',
+        'Get "https://api.github.com/x": http2: server sent GOAWAY and closed the connection',
+        'Get "https://api.github.com/x": unexpected EOF',
     ],
 )
 def test_a_transient_error_is_retried_into_the_same_result(cli, sleeps, tmp_path, error):
