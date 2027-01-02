@@ -72,7 +72,7 @@ images:
   akmods-nvidia-open-coreos-stable-44:
     registry: ghcr
     path: ublue-os/akmods-nvidia-open
-    digest: sha256:8a47c4602ef664c4ca97ebe184f0c7383c2ec2e154636b2487b94f9aeb126ed7
+    digest: sha256:80588d817bb9593470877ff391fd342a6ed960f22b09e5b29c8fd2bf76cf0720
     tag: coreos-stable-44
 
   # --- Bootc base images ---
