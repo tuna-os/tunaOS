@@ -23,20 +23,34 @@ etc="$root/etc/systemd/system"
 read -r dm <"$record" || exit 0
 [ -n "$dm" ] && [ -e "$units/$dm" ] || exit 0
 
+# True when the path $1, followed through its links inside $root, ends at a
+# file or at /dev/null.
+resolves() {
+	path=$1
+	hops=0
+	while [ -L "$path" ]; do
+		hops=$((hops + 1))
+		[ "$hops" -le 8 ] || return 1
+		next=$(readlink "$path")
+		case $next in
+		/dev/null) return 0 ;;
+		/*) path=$root$next ;;
+		*) path=${path%/*}/$next ;;
+		esac
+	done
+	[ -f "$path" ]
+}
+
 # True when $1 is a symlink whose unit exists nowhere. systemd finds a unit by
 # name, so a target path from another distribution (/lib/systemd/system/...)
 # is fine as long as a unit of that name is installed.
 broken() {
 	[ -L "$1" ] || return 1
+	resolves "$1" && return 1
 	target=$(readlink "$1")
-	[ "$target" != /dev/null ] || return 1
 	name=${target##*/}
-	# A unit linked in from elsewhere, and a local unit written in /etc.
-	case "$target" in /*) [ -f "$root$target" ] && return 1 ;; esac
-	[ -f "$etc/$name" ] && [ ! -L "$etc/$name" ] && return 1
-	for dir in "$root/usr/local/lib/systemd/system" "$units"; do
-		# -L as well: an alias link there counts, whatever TUNAOS_ROOT is.
-		{ [ -f "$dir/$name" ] || [ -L "$dir/$name" ]; } && return 1
+	for dir in "$etc" "$root/usr/local/lib/systemd/system" "$units"; do
+		[ "$dir/$name" != "$1" ] && resolves "$dir/$name" && return 1
 	done
 	return 0
 }

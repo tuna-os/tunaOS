@@ -11,7 +11,7 @@ on:
   workflow_call:
     inputs:
       cells:
-        description: "JSON list of {name, source, target, control}"
+        description: "JSON list of {name, source, target, control: true, false or \"report\"}"
         required: true
         type: string
       containerfile:
@@ -57,9 +57,9 @@ jobs:
         cell: >-
           ${{ fromJSON(inputs.cells || '[
             {"name": "Aurora to bonito:gnome", "source": "ghcr.io/ublue-os/aurora:stable",
-             "target": "bonito:gnome", "control": true},
+             "target": "bonito:gnome", "control": "report"},
             {"name": "Bluefin to bonito:kde", "source": "ghcr.io/ublue-os/bluefin:stable",
-             "target": "bonito:kde", "control": true}
+             "target": "bonito:kde", "control": "report"}
           ]') }}
     steps:
       - name: Checkout
@@ -114,7 +114,10 @@ jobs:
           if [[ "$TARGET" != */* ]]; then
             TARGET=$(bash "$HARNESS/scripts/published-image-ref.sh" "${TARGET%%:*}" "${TARGET#*:}")
           fi
-          if [ "$CONTROL" = true ]; then args+=(--control); fi
+          case "$CONTROL" in
+            true) args+=(--control) ;;
+            report) args+=(--report-control) ;;
+          esac
           bash "$HARNESS/scripts/desktop-switch-vm-test.sh" \
             --source "$SOURCE" --target "$TARGET" \
             --containerfile "$CONTAINERFILE" --context . --out evidence "${args[@]}"

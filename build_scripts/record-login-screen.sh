@@ -36,7 +36,7 @@ fi
 # systemd-sysusers can create them on a machine that switched in.
 conf="$root/usr/lib/sysusers.d/zz-tunaos-login-screen.conf"
 rm -f "$conf"
-for user in gdm gdm3 sddm plasmalogin lightdm greetd _greetd greeter cosmic-greeter dms-greeter; do
+for user in gdm gdm3 Debian-gdm sddm plasmalogin lightdm greetd _greetd greeter cosmic-greeter dms-greeter; do
 	line=$(awk -F: -v u="$user" '$1 == u' "$root/etc/passwd" 2>/dev/null || true)
 	[[ -n "$line" ]] || continue
 	if grep -qsE "^u!?[[:space:]]+\"?${user}\"?([[:space:]]|\$)" "$root"/usr/lib/sysusers.d/*.conf; then

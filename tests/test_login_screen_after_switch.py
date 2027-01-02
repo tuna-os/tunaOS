@@ -71,6 +71,22 @@ def test_a_leftover_mask_on_the_images_login_screen_is_overridden(tmp_path):
     assert generate(root, tmp_path)["gdm.service"] == "/usr/lib/systemd/system/gdm.service"
 
 
+def test_a_dangling_vendor_alias_does_not_count_as_installed(tmp_path):
+    root = tmp_path / "root"
+    image(root)
+    link(root, f"{UNITS}/gdm3.service", "sddm.service")  # names nothing here
+    link(root, LINK, "/lib/systemd/system/gdm3.service")
+    assert "display-manager.service" in generate(root, tmp_path)
+
+
+def test_a_working_relative_link_is_left_alone(tmp_path):
+    root = tmp_path / "root"
+    image(root)
+    write(root, f"{UNITS}/sddm.service")
+    link(root, LINK, "../../../usr/lib/systemd/system/sddm.service")
+    assert generate(root, tmp_path) == {}
+
+
 @pytest.mark.parametrize("choice", ["working", "alias", "local", "masked", "absent"])
 def test_a_persons_choice_is_left_alone(tmp_path, choice):
     root = tmp_path / "root"
@@ -124,14 +140,57 @@ def test_the_repair_keeps_an_installed_default_display_manager(tmp_path):
     assert (root / "etc/X11/default-display-manager").read_text() == "/usr/sbin/lightdm\n"
 
 
+def test_the_repair_matches_a_repaired_unit_in_default_display_manager(tmp_path):
+    root = tmp_path / "root"
+    write(root, "usr/sbin/lightdm").chmod(0o755)
+    write(root, "usr/lib/tunaos/default-display-manager", "/usr/sbin/gdm3\n")
+    write(root, "etc/X11/default-display-manager", "/usr/sbin/lightdm\n")
+    write(root, "etc/passwd")
+    # The generator had to start the image's own login screen on this boot.
+    link(root, "run/systemd/generator.early/display-manager.service", "/usr/lib/systemd/system/gdm.service")
+    run_repair_without_sysusers(root, tmp_path)
+    assert (root / "etc/X11/default-display-manager").read_text() == "/usr/sbin/gdm3\n"
+
+
+@pytest.mark.parametrize("declared, owner_matches, changed", [
+    (True, False, True),   # stale state is given back
+    (True, True, False),   # correct state is not touched
+    (False, False, False),  # an account this image does not declare
+])
+def test_the_repair_gives_greeter_state_back_only_when_it_should(tmp_path, declared, owner_matches, changed):
+    root = tmp_path / "root"
+    write(root, "var/lib/gdm/state")
+    uid = os.getuid() if owner_matches else os.getuid() + 1
+    write(root, "etc/passwd", f"gdm:x:{uid}:{uid}::/var/lib/gdm:/usr/sbin/nologin\n")
+    if declared:
+        write(root, "usr/lib/sysusers.d/gdm.conf", "u gdm - - /var/lib/gdm\n")
+    else:
+        write(root, "usr/lib/sysusers.d/gdm.conf", "g gdm -\n")
+    calls = run_repair_without_sysusers(root, tmp_path)
+    assert bool(calls) is changed
+
+
+@pytest.mark.skipif(os.geteuid() != 0, reason="needs root to give a file another owner")
+def test_stale_files_in_a_correct_greeter_home_are_given_back(tmp_path):
+    root = tmp_path / "root"
+    write(root, "var/lib/lightdm/old")
+    os.chown(root / "var/lib/lightdm/old", 4242, 4242)
+    write(root, "etc/passwd", "lightdm:x:0:0::/var/lib/lightdm:/bin/false\n")
+    write(root, "usr/lib/sysusers.d/lightdm.conf", "u lightdm - - /var/lib/lightdm\n")
+    assert run_repair_without_sysusers(root, tmp_path)
+
+
 def run_repair_without_sysusers(root, tmp_path):
     # The test host's systemd-sysusers would read the fake root; a stub keeps
     # these cases to the script's own steps.
     stubs = tmp_path / "stubs"
     stubs.mkdir()
     write(stubs, "systemd-sysusers", "#!/bin/sh\n").chmod(0o755)
+    calls = tmp_path / "chown-calls"
+    write(stubs, "chown", f'#!/bin/sh\necho "$@" >>"{calls}"\n').chmod(0o755)
     subprocess.run([str(REPAIR)], check=True, capture_output=True, env={
         **os.environ, "TUNAOS_ROOT": str(root), "PATH": f"{stubs}:{os.environ['PATH']}"})
+    return calls.read_text().splitlines() if calls.exists() else []
 
 
 def test_the_build_records_the_login_screen_and_undeclared_accounts(tmp_path):

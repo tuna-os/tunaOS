@@ -17,8 +17,11 @@ if command -v systemd-sysusers >/dev/null 2>&1; then
 fi
 
 # 2. The greeter's state under /var/lib can belong to the old system's user id.
-# Give it back to this system's greeter account.
-for user in gdm gdm3 sddm plasmalogin lightdm greetd _greetd greeter cosmic-greeter dms-greeter; do
+# Give it back to this system's greeter account. Only accounts that this image
+# declares as users: a leftover one (GDM with dynamic users has no gdm user)
+# may sit over state that belongs to other ids.
+for user in gdm gdm3 Debian-gdm sddm plasmalogin lightdm greetd _greetd greeter cosmic-greeter dms-greeter; do
+	grep -qsE "^u!?[[:space:]]+\"?${user}\"?([[:space:]]|\$)" "$root"/usr/lib/sysusers.d/*.conf || continue
 	entry=$(awk -F: -v u="$user" '$1 == u { print $3 ":" $4 ":" $6; exit }' "$root/etc/passwd" 2>/dev/null)
 	[ -n "$entry" ] || continue
 	uid=${entry%%:*}
@@ -27,21 +30,28 @@ for user in gdm gdm3 sddm plasmalogin lightdm greetd _greetd greeter cosmic-gree
 	home=${rest#*:}
 	case "$home" in /var/lib/?*) ;; *) continue ;; esac
 	[ -d "$root$home" ] && [ ! -L "$root$home" ] || continue
-	owner=$(stat -c %u "$root$home")
-	[ "$owner" = "$uid" ] && continue
-	log "giving $home back to $user (owned by uid $owner)"
+	# The directory itself, or anything in it that neither root nor the
+	# greeter owns: tmpfiles can fix the directory and leave its contents.
+	if [ "$(stat -c %u "$root$home")" = "$uid" ] &&
+		[ -z "$(find "$root$home" ! -user "$uid" ! -user 0 -print 2>/dev/null | head -n1)" ]; then
+		continue
+	fi
+	log "giving $home back to $user"
 	chown -R -h "$uid:$gid" "$root$home" || log "could not change the owner of $home"
 	if command -v restorecon >/dev/null 2>&1; then restorecon -R "$root$home" || true; fi
 done
 
 # 3. Debian and Ubuntu login screens refuse to start when
 # /etc/X11/default-display-manager names another one. Replace a value that
-# names a program this image does not have, and keep a copy.
+# names a program this image does not have, or that no longer matches when the
+# generator had to start the image's own login screen. Keep a copy.
 record="$root/usr/lib/tunaos/default-display-manager"
 file="$root/etc/X11/default-display-manager"
+override="$root/run/systemd/generator.early/display-manager.service"
 if [ -r "$record" ]; then
 	current=$(head -n1 "$file" 2>/dev/null || true)
-	if [ -z "$current" ] || [ ! -x "$root$current" ]; then
+	if [ -z "$current" ] || [ ! -x "$root$current" ] ||
+		{ [ -L "$override" ] && ! cmp -s "$record" "$file"; }; then
 		if [ -e "$file" ]; then cp -p "$file" "$file.before-switch"; fi
 		mkdir -p "${file%/*}"
 		cp "$record" "$file"

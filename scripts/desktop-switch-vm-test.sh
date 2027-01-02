@@ -8,8 +8,10 @@
 # host and reboots.
 #
 # With --control it first does the same switch to the target without the
-# login-screen repair, and fails unless that one ends with no login screen.
-# That keeps the test able to catch the fault it is for.
+# login-screen repair, and fails unless that one ends with no greeter at all.
+# That keeps the test able to catch the fault it is for. With --report-control
+# it does that switch too, and only records whether a greeter appeared: an image
+# that also enables its login screen directly in /etc may start one anyway.
 #
 # Needs root through sudo, podman, qemu, OVMF and /dev/kvm.
 # desktop-switch-vm.yml runs it.
@@ -18,10 +20,11 @@
 # shellcheck disable=SC2016
 #
 # Usage: desktop-switch-vm-test.sh --source REF --target REF
-#        --containerfile FILE [--context DIR] [--out DIR] [--control]
+#        --containerfile FILE [--context DIR] [--out DIR]
+#        [--control | --report-control]
 set -euo pipefail
 
-source_ref="" target_ref="" containerfile="" context="." out="switch-evidence" control=0
+source_ref="" target_ref="" containerfile="" context="." out="switch-evidence" control=0 strict_control=0
 while (($#)); do
 	case $1 in
 	--source) source_ref=$2 && shift ;;
@@ -29,7 +32,8 @@ while (($#)); do
 	--containerfile) containerfile=$2 && shift ;;
 	--context) context=$2 && shift ;;
 	--out) out=$2 && shift ;;
-	--control) control=1 ;;
+	--control) control=1 strict_control=1 ;;
+	--report-control) control=1 ;;
 	*) echo "unknown argument: $1" >&2 && exit 2 ;;
 	esac
 	shift
@@ -236,13 +240,23 @@ switch_to() { # tag
 	}
 }
 
-login_screen_up() {
+# A greeter session, whichever unit started it.
+greeter_session() {
+	guest 'for s in $(loginctl list-sessions --no-legend | awk "{print \$1}"); do loginctl show-session -P Class "$s"; done | grep -qx greeter' 2>/dev/null
+}
+
+any_greeter() {
 	local end=$((SECONDS + 240))
-	until guest 'systemctl -q is-active display-manager.service && for s in $(loginctl list-sessions --no-legend | awk "{print \$1}"); do loginctl show-session -P Class "$s"; done | grep -qx greeter' 2>/dev/null; do
+	until greeter_session; do
 		((SECONDS < end)) || return 1
 		sleep 5
 	done
-	# Still up after a while, and not restarting in a loop.
+}
+
+# The image's own login screen: a greeter, display-manager.service active, and
+# still up after a while, not restarting in a loop.
+login_screen_up() {
+	any_greeter && guest 'systemctl -q is-active display-manager.service' || return 1
 	sleep 45
 	guest 'systemctl -q is-active display-manager.service && test "$(systemctl show -P NRestarts display-manager.service)" = 0'
 }
@@ -255,13 +269,17 @@ collect() { # name
 if ((control)); then
 	echo "::group::Control: switch without the repair"
 	switch_to control || exit 1
-	if login_screen_up; then
+	if any_greeter; then
 		collect control
-		summary "FAIL: without the repair the switched system still reached a login screen, so this test proves nothing"
-		exit 1
+		if ((strict_control)); then
+			summary "FAIL: without the repair the switched system still reached a login screen, so this test proves nothing"
+			exit 1
+		fi
+		summary "control: without the repair a login screen still appeared (display-manager.service: $(guest 'systemctl is-active display-manager.service' || true))"
+	else
+		collect control
+		summary "control: without the repair, no login screen after the switch"
 	fi
-	collect control
-	summary "control: without the repair, no login screen after the switch (display-manager.service: $(guest 'systemctl is-active display-manager.service' || true))"
 	poweroff
 	rm -f "$work/control.qcow2"
 	echo "::endgroup::"
