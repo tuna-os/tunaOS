@@ -187,6 +187,8 @@ jobs:
           # The update signature policy, off in every published image, accepts
           # and refuses as it should with a throwaway key (#5491).
           nix build -L .#checks.x86_64-linux.update-signature-policy
+          # A TPM2 token unlocks a LUKS2 root in the systemd initrd (#5486).
+          nix build -L .#checks.x86_64-linux.icefish-tpm2-unlock
           nix eval --raw ".#checks.x86_64-linux.base-update-signature.drvPath"; echo
       - name: Nix formatting
         run: nix fmt -- --ci
